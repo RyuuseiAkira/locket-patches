@@ -11,13 +11,11 @@ Morphe patches for **Locket Widget** (`com.locket.Locket`).
 `https://github.com/RyuuseiAkira/locket-patches`
 
 Uninstall the Play Store version of Locket Widget first. The patched build is signed with a different key.
-Provide an unmodified APK / APKM (such as `com.locket.Locket` `1.247.1`).
+Provide an unmodified APK / APKM (such as `com.locket.Locket` `1.247.1`). If you install without root, keep **GmsCore support** enabled alongside a compatible [MicroG-RE](https://github.com/MorpheApp/MicroG-RE) build so Google Sign-In and Firebase services keep working.
 
 > GPLv3 · Not affiliated with Locket Labs. Targets the Locket Widget versions in the patch list below.
-> **Unlock Gold** depends on `spoofSignaturePatch` (`PackageManager` signature spoofing) so Firebase Auth,
-> Remote Config, and App Check still pass original-certificate checks on re-signed builds.
-> Server-enforced entitlements, backend payment receipts, and server-side subscription checks stay controlled
-> by Locket's servers; client-side Gold gates driven by `android_gold_subscription_override` are unlocked locally.
+> **Unlock Gold** and **Upload videos from camera roll** depend on `spoofSignaturePatch` (`PackageManager` signature spoofing) so Firebase Auth, Remote Config, and App Check still pass original-certificate checks on re-signed builds.
+> Server-enforced entitlements, backend payment receipts, and server-side subscription checks stay controlled by Locket's servers; client-side Gold gates driven by `android_gold_subscription_override` are unlocked locally.
 
 ## 🩹 Patches
 
@@ -31,22 +29,23 @@ Provide an unmodified APK / APKM (such as `com.locket.Locket` `1.247.1`).
 
 ## 📚 Documentation
 
-Technical notes, Hermes bytecode patching layout, and client/server scope live in [`docs/`](docs/):
+Technical notes, Hermes HBC v96 / DEX patching layout, defaults, and client/server scope live in [`docs/`](docs/):
 
-- [Unlock Gold & Hermes HBC v96 patching](docs/unlock-gold.md)
-- [Remove ads](docs/remove-ads.md)
-- [Bypass forced updates](docs/bypass-forced-updates.md)
-- [Disable tracking and analytics](docs/disable-tracking.md)
-- [Hide upgrade and invite prompts](docs/hide-upgrade-prompts.md)
-- [Remove share watermarks](docs/remove-share-watermarks.md)
-- [Default back camera](docs/default-back-camera.md)
-- [Upload videos from camera roll](docs/video-upload.md)
-- [GmsCore support (MicroG-RE)](docs/gmscore-support.md)
+- [Unlock Gold & Hermes HBC v96 patching](docs/unlock-gold.md) — client-side Gold subscription override (`default: true`)
+- [Upload videos from camera roll](docs/video-upload.md) — gallery video picker, 512 MiB limit, and Media3 transcode routing (`default: true`)
+- [Remove ads](docs/remove-ads.md) — history feed ads, reporting, ad eligibility gates, and Nimbus SDK startup (`default: true`)
+- [Bypass forced updates](docs/bypass-forced-updates.md) — force-update dialogs, Play in-app updates, and review prompts (`default: true`)
+- [Disable tracking and analytics](docs/disable-tracking.md) — AppsFlyer, Amplitude, Sentry, Firebase Analytics/Performance, and native telemetry (`default: true`)
+- [Hide upgrade and invite prompts](docs/hide-upgrade-prompts.md) — Gold banners, discovery popups, settings upsells, and referrals (`default: false`)
+- [Remove share watermarks](docs/remove-share-watermarks.md) — strips share overlays while keeping scaling and saving (`default: false`)
+- [Default back camera](docs/default-back-camera.md) — starts main camera on the rear lens (`default: false`)
+- [GmsCore support (MicroG-RE)](docs/gmscore-support.md) — non-root Google Sign-In and Play Services redirection (`default: true`)
 
 ## 🛠️ Building locally
 
-- `./gradlew buildAndroid` → the bundle lands in `patches/build/libs/patches-*.mpp`
-- Patch that file with [Morphe Desktop](https://github.com/MorpheApp/morphe-desktop) like any other bundle.
+- `./gradlew :patches:buildAndroid` → outputs the patch bundle under `patches/build/libs/patches-*.mpp`
+- `./gradlew :patches:test :patches:checkAndroidApi` → runs JVM unit tests and Android API compatibility checks
+- Patch your APK/APKM with [Morphe Desktop](https://github.com/MorpheApp/morphe-desktop) or Morphe Manager using that `.mpp` bundle.
 - Requires JDK 17+ and GitHub Packages `read:packages` credentials (`gpr.user`/`gpr.key` or `GITHUB_ACTOR`/`GITHUB_TOKEN`) to resolve `app.morphe:*` dependencies.
 
 ## 📜 License

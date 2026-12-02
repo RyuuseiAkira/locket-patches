@@ -200,6 +200,19 @@ object HermesHbc96 {
         }
 
         /**
+         * Rewrites an entry `LoadParam rX, 1; JmpTrue[Long] rX, +off` check inside the unique
+         * synchronous function named [functionName] containing all [requiredStrings] into an
+         * unconditional jump to the same branch target (`OP_JMP[Long]` + `OP_UNREACHABLE`).
+         */
+        data class ForceEntryJumpTrue(
+            val functionName: String,
+            val requiredStrings: List<String> = emptyList(),
+        ) : Mutation {
+            override val label: String
+                get() = "ForceEntryJumpTrue($functionName)"
+        }
+
+        /**
          * Enables camera-roll video selection (`MediaTypeOptions.All`), raises the pre-transcode
          * file-size ceiling to [maxFileSizeBytes], tags `fileType: asset.type` in `openCameraRoll`,
          * and routes picked videos into `Home`'s `onRecordingFinished` pipeline via a relocated
@@ -322,6 +335,7 @@ object HermesHbc96 {
                     is Mutation.FunctionEarlyReturn -> add(stringIds.getValue(mutation.functionName))
                     is Mutation.GeneratorEarlyReturn -> add(stringIds.getValue(mutation.functionName))
                     is Mutation.ReplaceCallStringConst -> add(stringIds.getValue(mutation.functionName))
+                    is Mutation.ForceEntryJumpTrue -> add(stringIds.getValue(mutation.functionName))
                     is Mutation.EnableCameraRollVideoUpload -> {
                         add(stringIds.getValue(""))
                         add(stringIds.getValue("?anon_0_"))
@@ -370,6 +384,14 @@ object HermesHbc96 {
                         mutation = mutation,
                     ),
                 )
+                is Mutation.ForceEntryJumpTrue -> appliedSites.add(
+                    applyForceEntryJumpTrue(
+                        bundle = output,
+                        stringIds = stringIds,
+                        functionsByName = functionsByName,
+                        mutation = mutation,
+                    ),
+                )
                 is Mutation.EnableCameraRollVideoUpload -> {
                     val result = applyEnableCameraRollVideoUpload(
                         bundle = output,
@@ -381,6 +403,7 @@ object HermesHbc96 {
                     )
                     output = result.bytes
                     currentContentEnd = result.contentEnd
+                    refreshFunctionBuckets(functionsByName, result.relocatedFunctions)
                     appliedSites.addAll(result.sites)
                 }
             }
@@ -418,6 +441,10 @@ object HermesHbc96 {
                     out.add(mutation.calleeName)
                     out.add(mutation.fromValue)
                     out.add(mutation.toValue)
+                    out.addAll(mutation.requiredStrings)
+                }
+                is Mutation.ForceEntryJumpTrue -> {
+                    out.add(mutation.functionName)
                     out.addAll(mutation.requiredStrings)
                 }
                 is Mutation.EnableCameraRollVideoUpload -> {
@@ -495,7 +522,7 @@ object HermesHbc96 {
         functionCount: Int,
         contentEnd: Int,
         wantedNameIds: Set<Int>,
-    ): Map<Int, List<FunctionMeta>> {
+    ): MutableMap<Int, MutableList<FunctionMeta>> {
         val grouped = LinkedHashMap<Int, MutableList<FunctionMeta>>(wantedNameIds.size * 2)
         for (id in wantedNameIds) {
             grouped[id] = ArrayList(2)
@@ -748,6 +775,89 @@ object HermesHbc96 {
             byteCount = 5,
             register = doneReg.toInt() and 0xff,
         )
+    }
+
+    private fun applyForceEntryJumpTrue(
+        bundle: ByteArray,
+        stringIds: Map<String, Int>,
+        functionsByName: Map<Int, List<FunctionMeta>>,
+        mutation: Mutation.ForceEntryJumpTrue,
+    ): AppliedSite {
+        val fnNameId = stringIds.getValue(mutation.functionName)
+        val reqIds = mutation.requiredStrings.map(stringIds::getValue)
+        val matching = functionsByName.getValue(fnNameId).filter { fn ->
+            fn.codeSize >= 6 &&
+                bundle[fn.codeOffset] != OP_START_GENERATOR &&
+                containsAllStringRefs(bundle, fn.codeOffset, fn.codeSize, reqIds)
+        }
+        require(matching.size == 1) {
+            "Expected 1 synchronous match for ${mutation.label}, found ${matching.size}."
+        }
+        val fn = matching[0]
+        val start = fn.codeOffset
+        val codeEnd = start + fn.codeSize
+
+        require(bundle[start] == OP_LOAD_PARAM && (bundle[start + 2].toInt() and 0xff) == 1) {
+            "Expected LoadParam rDst, 1 at entry of ${mutation.label}."
+        }
+        val paramReg = bundle[start + 1].toInt() and 0xff
+        val jmpPos = start + 3
+
+        val jmpLen: Int
+        val relOffset: Int
+        when (bundle[jmpPos]) {
+            OP_JMP_TRUE -> {
+                require(jmpPos + 3 <= codeEnd) { "Truncated JmpTrue in ${mutation.label}." }
+                require((bundle[jmpPos + 2].toInt() and 0xff) == paramReg) {
+                    "Expected JmpTrue on r$paramReg in ${mutation.label}."
+                }
+                relOffset = bundle[jmpPos + 1].toInt()
+                jmpLen = 3
+                bundle[jmpPos] = OP_JMP
+                bundle[jmpPos + 2] = OP_UNREACHABLE
+            }
+            OP_JMP_TRUE_LONG -> {
+                require(jmpPos + 6 <= codeEnd) { "Truncated JmpTrueLong in ${mutation.label}." }
+                require((bundle[jmpPos + 5].toInt() and 0xff) == paramReg) {
+                    "Expected JmpTrueLong on r$paramReg in ${mutation.label}."
+                }
+                relOffset = i32Le(bundle, jmpPos + 1)
+                jmpLen = 6
+                bundle[jmpPos] = OP_JMP_LONG
+                bundle[jmpPos + 5] = OP_UNREACHABLE
+            }
+            else -> throw IllegalArgumentException(
+                "Expected JmpTrue or JmpTrueLong after LoadParam in ${mutation.label}, " +
+                    "found 0x${(bundle[jmpPos].toInt() and 0xff).toString(16)}.",
+            )
+        }
+
+        val targetOff = jmpPos + relOffset
+        require(targetOff in (jmpPos + jmpLen) until codeEnd) {
+            "Disabled branch target ($targetOff) out of bounds [${jmpPos + jmpLen}, $codeEnd) in ${mutation.label}."
+        }
+
+        return AppliedSite(
+            label = mutation.label,
+            functionIndex = fn.index,
+            patchOffset = jmpPos,
+            byteCount = jmpLen,
+            register = paramReg,
+        )
+    }
+
+    private fun refreshFunctionBuckets(
+        functionsByName: MutableMap<Int, MutableList<FunctionMeta>>,
+        relocatedFunctions: List<FunctionMeta>,
+    ) {
+        for (relocated in relocatedFunctions) {
+            val bucket = functionsByName[relocated.nameId] ?: continue
+            for (i in bucket.indices) {
+                if (bucket[i].index == relocated.index) {
+                    bucket[i] = relocated
+                }
+            }
+        }
     }
 
     private fun applyReplaceCallStringConst(
@@ -1006,6 +1116,7 @@ object HermesHbc96 {
         val bytes: ByteArray,
         val contentEnd: Int,
         val sites: List<AppliedSite>,
+        val relocatedFunctions: List<FunctionMeta> = emptyList(),
     )
 
     private data class GetByIdMatch(
@@ -1112,7 +1223,12 @@ object HermesHbc96 {
         currentEnd = stageC.contentEnd
         sites.addAll(stageC.sites)
 
-        return VideoUploadOutcome(bytes = currentBytes, contentEnd = currentEnd, sites = sites)
+        return VideoUploadOutcome(
+            bytes = currentBytes,
+            contentEnd = currentEnd,
+            sites = sites,
+            relocatedFunctions = stageC.relocatedFunctions,
+        )
     }
 
     private fun patchCameraRollMediaTypesAll(
@@ -1416,6 +1532,7 @@ object HermesHbc96 {
             newHighestReadCacheIndex = newBytes.highestReadCacheIndex,
         )
 
+        val updatedMeta = readFunctionMeta(out, onSuccessFn.index, newContentEnd)
         return VideoUploadOutcome(
             bytes = out,
             contentEnd = newContentEnd,
@@ -1428,6 +1545,7 @@ object HermesHbc96 {
                     register = newFrameSize,
                 ),
             ),
+            relocatedFunctions = listOf(updatedMeta),
         )
     }
 

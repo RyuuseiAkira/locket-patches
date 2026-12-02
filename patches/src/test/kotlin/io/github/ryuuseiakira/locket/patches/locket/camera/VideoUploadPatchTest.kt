@@ -140,6 +140,34 @@ class VideoUploadPatchTest {
         }
     }
 
+    @Test
+    fun `refreshes relocated function offsets when subsequent mutation targets relocated closure in same batch`() {
+        val fixture = buildSyntheticVideoBundle()
+        val guard = byteArrayOf(HermesHbc96.OP_LOAD_CONST_UNDEFINED, 0x00, HermesHbc96.OP_RET, 0x00)
+        val result = HermesHbc96.patch(
+            bundle = fixture.bytes,
+            mutations = listOf(
+                HermesHbc96.Mutation.EnableCameraRollVideoUpload(),
+                HermesHbc96.Mutation.FunctionEarlyReturn(
+                    functionName = "",
+                    replacement = guard,
+                    requiredStrings = listOf("MEDIA_PROCESSING", "startLoading"),
+                ),
+            ),
+        )
+
+        val relocSite = result.appliedSites[3]
+        val followUpSite = result.appliedSites[4]
+        assertEquals(fixture.onSuccessIdx, followUpSite.functionIndex)
+        assertEquals(relocSite.patchOffset, followUpSite.patchOffset)
+        assertContentEquals(guard, result.bytes.copyOfRange(relocSite.patchOffset, relocSite.patchOffset + guard.size))
+        val contentEnd = result.bytes.size - HermesHbc96.SHA1_SIZE
+        assertContentEquals(
+            sha1(result.bytes, contentEnd),
+            result.bytes.copyOfRange(contentEnd, result.bytes.size),
+        )
+    }
+
     private class BundleFixture(
         val bytes: ByteArray,
         val stringMap: Map<String, Int>,

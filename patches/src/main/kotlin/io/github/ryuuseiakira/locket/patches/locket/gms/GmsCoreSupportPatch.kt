@@ -26,6 +26,7 @@ import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import io.github.ryuuseiakira.locket.patches.shared.Constants.COMPATIBILITY_LOCKET
+import io.github.ryuuseiakira.locket.patches.shared.setOrAppendMetaData
 import java.security.MessageDigest
 import java.security.cert.X509Certificate
 import java.util.Locale
@@ -394,18 +395,6 @@ internal fun rewriteManifestAttributes(element: XmlElement) {
         if (updated != original) {
             element.setAttribute(attrName, updated)
         }
-    }
-}
-
-private fun XmlElement.setOrAppendMetaData(name: String, value: String) {
-    val existing = children("meta-data").firstOrNull { it.attribute("android:name") == name }
-    if (existing != null) {
-        existing.setAttribute("android:value", value)
-        return
-    }
-    appendChild("meta-data") {
-        setAttribute("android:name", name)
-        setAttribute("android:value", value)
     }
 }
 

@@ -5,15 +5,33 @@ package io.github.ryuuseiakira.locket.patches.locket.privacy
 
 import app.morphe.patcher.Fingerprint
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
+import app.morphe.patcher.patch.PatchException
+import app.morphe.patcher.patch.mutableClassDefBy
 import app.morphe.patcher.patch.patch
+import app.morphe.patcher.patch.resourceXml
+import app.morphe.patcher.string
+import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
 import app.morphe.patcher.util.returnEarly
 import app.morphe.patches.all.misc.fix.spoofsignature.spoofSignaturePatch
+import com.android.tools.smali.dexlib2.AccessFlags
+import com.android.tools.smali.dexlib2.Opcode
+import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
+import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 import io.github.ryuuseiakira.locket.patches.shared.Constants.COMPATIBILITY_LOCKET
 import io.github.ryuuseiakira.locket.patches.shared.HermesHbc96
 import io.github.ryuuseiakira.locket.patches.shared.patchLocketBundle
+import io.github.ryuuseiakira.locket.patches.shared.setOrAppendMetaData
 
 private const val FIREBASE_ANALYTICS_CLASS = "Lcom/google/firebase/analytics/FirebaseAnalytics;"
 private const val RN_APPSFLYER_MODULE_CLASS = "Lcom/appsflyer/reactnative/RNAppsFlyerModule;"
+private const val AMPLITUDE_RN_MODULE_CLASS = "Lcom/amplitude/reactnative/AmplitudeReactNativeModule;"
+private const val ANALYTICS_MODULE_CLASS = "Lcom/locket/Locket/Analytics/AnalyticsModule;"
+private const val RN_SENTRY_MODULE_CLASS = "Lio/sentry/react/RNSentryModule;"
+private const val AMPLITUDE_NATIVE_API_KEY = "25340d2798ee21af509991697882791d"
+
+private const val STRING_TYPE = "Ljava/lang/String;"
+private const val READABLE_MAP_TYPE = "Lcom/facebook/react/bridge/ReadableMap;"
+private const val REACT_PROMISE_TYPE = "Lcom/facebook/react/bridge/Promise;"
 
 private val cameraDebugSetTelemetryFingerprint = Fingerprint(
     definingClass = "Lcom/locket/Locket/CameraDebug/CameraDebugModule;",
@@ -29,56 +47,141 @@ private val firebaseSetAnalyticsCollectionEnabledFingerprint = Fingerprint(
     returnType = "V",
 )
 
+private val analyticsSetUserIdFingerprint = Fingerprint(
+    definingClass = ANALYTICS_MODULE_CLASS,
+    name = "setUserId",
+    parameters = listOf(STRING_TYPE),
+    returnType = "V",
+)
+
+private val nativeAnalyticsHelperInitFingerprint = Fingerprint(
+    accessFlags = listOf(AccessFlags.CONSTRUCTOR),
+    parameters = listOf("Landroid/content/Context;"),
+    returnType = "V",
+    filters = listOf(string(AMPLITUDE_NATIVE_API_KEY)),
+)
+
 private val firebaseVoidHookParamLists = listOf(
-    listOf("Ljava/lang/String;", "Landroid/os/Bundle;"),
+    listOf(STRING_TYPE, "Landroid/os/Bundle;"),
     emptyList(),
     listOf("Landroid/os/Bundle;"),
     listOf("J"),
-    listOf("Ljava/lang/String;"),
-    listOf("Ljava/lang/String;", "Ljava/lang/String;"),
-    listOf("Landroid/app/Activity;", "Ljava/lang/String;", "Ljava/lang/String;"),
+    listOf(STRING_TYPE),
+    listOf(STRING_TYPE, STRING_TYPE),
+    listOf("Landroid/app/Activity;", STRING_TYPE, STRING_TYPE),
 )
 
 private val appsFlyerVoidHooks: List<Pair<String, List<String>>> = listOf(
     "startSdk" to emptyList(),
     "performOnDeepLinking" to emptyList(),
-    "logAdRevenue" to listOf("Lcom/facebook/react/bridge/ReadableMap;"),
-    "logCrossPromotionImpression" to listOf(
-        "Ljava/lang/String;",
-        "Ljava/lang/String;",
-        "Lcom/facebook/react/bridge/ReadableMap;",
-    ),
-    "setConsentData" to listOf("Lcom/facebook/react/bridge/ReadableMap;"),
+    "logAdRevenue" to listOf(READABLE_MAP_TYPE),
+    "logCrossPromotionImpression" to listOf(STRING_TYPE, STRING_TYPE, READABLE_MAP_TYPE),
+    "setConsentData" to listOf(READABLE_MAP_TYPE),
     "initSdkWithCallBack" to listOf(
-        "Lcom/facebook/react/bridge/ReadableMap;",
+        READABLE_MAP_TYPE,
         "Lcom/facebook/react/bridge/Callback;",
         "Lcom/facebook/react/bridge/Callback;",
     ),
     "logEvent" to listOf(
-        "Ljava/lang/String;",
-        "Lcom/facebook/react/bridge/ReadableMap;",
+        STRING_TYPE,
+        READABLE_MAP_TYPE,
         "Lcom/facebook/react/bridge/Callback;",
         "Lcom/facebook/react/bridge/Callback;",
     ),
 )
 
+private val amplitudePromiseHooks: List<Pair<String, List<String>>> = listOf(
+    "initialize" to listOf(STRING_TYPE, STRING_TYPE, REACT_PROMISE_TYPE),
+    "identify" to listOf(STRING_TYPE, READABLE_MAP_TYPE, REACT_PROMISE_TYPE),
+    "groupIdentify" to listOf(STRING_TYPE, STRING_TYPE, STRING_TYPE, READABLE_MAP_TYPE, REACT_PROMISE_TYPE),
+    "logEvent" to listOf(STRING_TYPE, STRING_TYPE, REACT_PROMISE_TYPE),
+    "logEventWithProperties" to listOf(STRING_TYPE, STRING_TYPE, READABLE_MAP_TYPE, REACT_PROMISE_TYPE),
+    "logRevenueV2" to listOf(STRING_TYPE, READABLE_MAP_TYPE, REACT_PROMISE_TYPE),
+    "setUserId" to listOf(STRING_TYPE, STRING_TYPE, REACT_PROMISE_TYPE),
+    "setUserProperties" to listOf(STRING_TYPE, READABLE_MAP_TYPE, REACT_PROMISE_TYPE),
+    "setAdvertisingIdForDeviceId" to listOf(STRING_TYPE, REACT_PROMISE_TYPE),
+    "setAppSetIdForDeviceId" to listOf(STRING_TYPE, REACT_PROMISE_TYPE),
+    "uploadEvents" to listOf(STRING_TYPE, REACT_PROMISE_TYPE),
+)
+
+private val sentryPromiseBoolHooks: List<Triple<String, List<String>, Boolean>> = listOf(
+    Triple("initNativeSdk", listOf(READABLE_MAP_TYPE, REACT_PROMISE_TYPE), false),
+    Triple("captureEnvelope", listOf(STRING_TYPE, READABLE_MAP_TYPE, REACT_PROMISE_TYPE), true),
+)
+
+private val sentryVoidHooks: List<Pair<String, List<String>>> = listOf(
+    "addBreadcrumb" to listOf(READABLE_MAP_TYPE),
+    "setUser" to listOf(READABLE_MAP_TYPE, READABLE_MAP_TYPE),
+)
+
+internal val MANIFEST_TRACKING_META_DATA: List<Pair<String, String>> = listOf(
+    "firebase_analytics_collection_enabled" to "false",
+    "firebase_analytics_collection_deactivated" to "true",
+    "google_analytics_adid_collection_enabled" to "false",
+    "google_analytics_ssaid_collection_enabled" to "false",
+    "google_analytics_automatic_screen_reporting_enabled" to "false",
+    "google_analytics_default_allow_analytics_storage" to "false",
+    "google_analytics_default_allow_ad_storage" to "false",
+    "google_analytics_default_allow_ad_user_data" to "false",
+    "google_analytics_default_allow_ad_personalization_signals" to "false",
+    "firebase_performance_collection_enabled" to "false",
+    "firebase_performance_collection_deactivated" to "true",
+)
+
+private fun MutableMethod.resolveBooleanPromiseEarly(
+    parameters: List<String>,
+    value: Boolean,
+) {
+    val impl = implementation
+        ?: throw PatchException("Method $definingClass->$name has no implementation.")
+    val totalRegs = impl.registerCount
+    val inWords = 1 + parameters.sumOf { if (it == "J" || it == "D") 2 else 1 }
+    val localRegs = totalRegs - inWords
+    val promiseParamIdx = inWords - 1
+    val promiseRawReg = totalRegs - 1
+    val booleanField = if (value) "TRUE" else "FALSE"
+
+    // Resolve the trailing Promise parameter immediately so JS callers never hang or reject.
+    val smali = when {
+        localRegs >= 2 -> """
+            move-object/from16 v0, p$promiseParamIdx
+            sget-object v1, Ljava/lang/Boolean;->$booleanField:Ljava/lang/Boolean;
+            invoke-interface {v0, v1}, $REACT_PROMISE_TYPE->resolve(Ljava/lang/Object;)V
+            return-void
+        """.trimIndent()
+        promiseRawReg <= 15 -> """
+            sget-object p0, Ljava/lang/Boolean;->$booleanField:Ljava/lang/Boolean;
+            invoke-interface {p$promiseParamIdx, p0}, $REACT_PROMISE_TYPE->resolve(Ljava/lang/Object;)V
+            return-void
+        """.trimIndent()
+        else -> throw PatchException(
+            "Method $definingClass->$name needs >= 2 locals or promiseReg <= 15 " +
+                "(totalRegs=$totalRegs, inWords=$inWords).",
+        )
+    }
+    addInstructions(0, smali)
+}
+
 /**
- * Disables client-side attribution, telemetry, Sentry performance/session capture, Amplitude event
- * logging, AppsFlyer reporting, native camera debug telemetry, and Firebase Analytics logging.
+ * Disables client-side attribution, telemetry, Sentry cold-start/runtime capture, Amplitude event
+ * logging, AppsFlyer reporting, native camera/widget telemetry, and Firebase Analytics/Performance
+ * startup flags.
  *
- * Attachment: `assets/index.android.bundle` Remote Config getters and telemetry helpers plus
- * `CameraDebugModule`, `FirebaseAnalytics`, and `RNAppsFlyerModule` in DEX.
- * Mechanism: Sets Sentry sample rates to `0` and tracking/debug flags to `false`, neuters JS
- * telemetry dispatchers, forces `FirebaseAnalytics` collection enabled argument to `false` while
- * returning early from analytics logging/property setters, and disables native `CameraDebug` and
- * `RNAppsFlyerModule` entry points.
- * Constraint: Preserves `FirebaseAnalytics` ID/consent task stubs, Crashlytics JS boundaries, and
- * core Firebase Auth/Messaging/App Check transport.
+ * Attachment: `assets/index.android.bundle` Remote Config getters and telemetry dispatchers,
+ * `CameraDebugModule`, `FirebaseAnalytics`, `RNAppsFlyerModule`, `AmplitudeReactNativeModule`,
+ * `AnalyticsModule` (and its native widget/notification helper), `RNSentryModule` in DEX, and
+ * `AndroidManifest.xml`.
+ * Mechanism: Zeroes Sentry sample rates and forces `getSentryInitConfig` onto its `{ integrations }`
+ * disabled path, neuters JS/RevenueCat analytics dispatchers, stubs native Amplitude/Sentry/AppsFlyer/
+ * Firebase/widget telemetry entry points with resolved Promises or `return-void`, and flips
+ * Firebase Analytics/ADID/Performance manifest `<meta-data>` flags before JS boots.
+ * Constraint: Preserves `FirebaseAnalytics` ID/consent task stubs, constructor `Object.<init>()`
+ * invariants, and core Firebase Auth/Messaging/App Check and Play billing functionality.
  */
 @Suppress("unused")
 val disableTrackingPatch = patch(
     name = "Disable tracking and analytics",
-    description = "Disables AppsFlyer, Amplitude, Sentry tracing, Firebase Analytics logging, and native camera debug telemetry.",
+    description = "Disables AppsFlyer, Amplitude, Sentry crash/tracing, Firebase Analytics/Performance, and native telemetry.",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_LOCKET)
@@ -142,6 +245,15 @@ val disableTrackingPatch = patch(
                 configKey = "sentry_profiles_sample_rate",
                 returnOpcode = HermesHbc96.OP_LOAD_CONST_ZERO,
             ),
+            HermesHbc96.Mutation.ForceEntryJumpTrue(
+                functionName = "getSentryInitConfig",
+                requiredStrings = listOf("SENTRY_DEFAULT_SAMPLE_RATE", "integrations"),
+            ),
+            HermesHbc96.Mutation.FunctionEarlyReturn(
+                functionName = "identifySentryUser",
+                replacement = earlyReturnUndefined,
+                requiredStrings = listOf("setUser", "id"),
+            ),
             HermesHbc96.Mutation.FunctionEarlyReturn(
                 functionName = "initAppsFlyer",
                 replacement = earlyReturnUndefined,
@@ -170,6 +282,24 @@ val disableTrackingPatch = patch(
                 functionName = "logEventToAmplitudeIfEnabled",
                 replacement = earlyReturnUndefined,
                 requiredStrings = listOf("isAmplitudeEventRemotelyEnabled", "logEvent"),
+            ),
+            HermesHbc96.Mutation.FunctionEarlyReturn(
+                functionName = "setAnalyticsUserId",
+                replacement = earlyReturnUndefined,
+                requiredStrings = listOf("setUserId", "user_uid"),
+            ),
+            HermesHbc96.Mutation.FunctionEarlyReturn(
+                functionName = "logEventToFirebase",
+                replacement = earlyReturnUndefined,
+                requiredStrings = listOf("logEvent", "Failed to log event \""),
+            ),
+            HermesHbc96.Mutation.FunctionEarlyReturn(
+                functionName = "trackEvent",
+                replacement = earlyReturnUndefined,
+                requiredStrings = listOf(
+                    "Skipping event tracking, the EventsTracker is silent",
+                    "eventsQueue",
+                ),
             ),
             HermesHbc96.Mutation.FunctionEarlyReturn(
                 functionName = "setNativeTelemetryEnabled",
@@ -211,6 +341,65 @@ val disableTrackingPatch = patch(
                 parameters = params,
                 returnType = "V",
             ).method.returnEarly()
+        }
+
+        for ((methodName, params) in amplitudePromiseHooks) {
+            Fingerprint(
+                definingClass = AMPLITUDE_RN_MODULE_CLASS,
+                name = methodName,
+                parameters = params,
+                returnType = "V",
+            ).method.resolveBooleanPromiseEarly(params, value = true)
+        }
+
+        analyticsSetUserIdFingerprint.method.returnEarly()
+
+        val helperInitMethod = nativeAnalyticsHelperInitFingerprint.method
+        val helperInstructions = helperInitMethod.implementation?.instructions
+            ?: throw PatchException("Missing instructions in native analytics helper constructor.")
+        val superInitIndex = helperInstructions.indexOfFirst { insn ->
+            insn.opcode == Opcode.INVOKE_DIRECT &&
+                ((insn as? ReferenceInstruction)?.reference as? MethodReference)?.name == "<init>"
+        }
+        if (superInitIndex < 0) {
+            throw PatchException(
+                "Expected invoke-direct <init>() inside ${helperInitMethod.definingClass}.",
+            )
+        }
+        // Keep super.<init>() to satisfy Dalvik verification, then skip Firebase/Amplitude SDK setup.
+        helperInitMethod.addInstructions(superInitIndex + 1, "return-void")
+
+        val helperClassDef = mutableClassDefBy(helperInitMethod.definingClass)
+        for (virtualMethod in helperClassDef.virtualMethods) {
+            if (virtualMethod.returnType == "V" && virtualMethod.implementation != null) {
+                virtualMethod.returnEarly()
+            }
+        }
+
+        for ((methodName, params, resolvedValue) in sentryPromiseBoolHooks) {
+            Fingerprint(
+                definingClass = RN_SENTRY_MODULE_CLASS,
+                name = methodName,
+                parameters = params,
+                returnType = "V",
+            ).method.resolveBooleanPromiseEarly(params, value = resolvedValue)
+        }
+
+        for ((methodName, params) in sentryVoidHooks) {
+            Fingerprint(
+                definingClass = RN_SENTRY_MODULE_CLASS,
+                name = methodName,
+                parameters = params,
+                returnType = "V",
+            ).method.returnEarly()
+        }
+
+        resourceXml("AndroidManifest.xml").use { manifest ->
+            val application = manifest.elements("application").firstOrNull()
+                ?: throw PatchException("AndroidManifest.xml does not contain an <application> element.")
+            for ((metaName, metaValue) in MANIFEST_TRACKING_META_DATA) {
+                application.setOrAppendMetaData(metaName, metaValue)
+            }
         }
     }
 }
