@@ -1,3 +1,9 @@
+## [1.1.0-dev.3](https://github.com/RyuuseiAkira/locket-patches/compare/v1.1.0-dev.2...v1.1.0-dev.3) (2026-12-02)
+
+### ✨ New Features
+
+* Harden tracking, ad SDK startup, and HBC batching ([d1aad50](https://github.com/RyuuseiAkira/locket-patches/commit/d1aad5058fc96a9de1d8494bac8bdbdb4a3817f4))
+
 ## [1.1.0-dev.2](https://github.com/RyuuseiAkira/locket-patches/compare/v1.1.0-dev.1...v1.1.0-dev.2) (2026-11-28)
 
 ### ✨ New Features
