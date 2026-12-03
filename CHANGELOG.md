@@ -1,3 +1,13 @@
+## [1.2.0-dev.1](https://github.com/RyuuseiAkira/locket-patches/compare/v1.1.1...v1.2.0-dev.1) (2026-12-03)
+
+### ✨ New Features
+
+* Add in-app Settings menu, faster camera shutter, and History reactions fix ([c87f025](https://github.com/RyuuseiAkira/locket-patches/commit/c87f0253c78f52f2f05f132db5d9f74543f790e4))
+
+### 🐛 Bug Fixes
+
+* **test:** Handle nullable Patch.description in FasterCameraShutterPatchTest ([2a7ceda](https://github.com/RyuuseiAkira/locket-patches/commit/2a7ceda92db43e5ae243056d5cd2793e247d3db0))
+
 ## [1.1.1](https://github.com/RyuuseiAkira/locket-patches/compare/v1.1.0...v1.1.1) (2026-12-03)
 
 ### 🐛 Bug Fixes
