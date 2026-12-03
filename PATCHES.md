@@ -1,12 +1,12 @@
 # Patches
 
-> Generated from `patches-list.json` — **v1.1.0-dev.3** (`dev`) · **9 patches** across **1 app** · back to [README](README.md)
+> Generated from `patches-list.json` — **v1.1.0-dev.4** (`dev`) · **9 patches** across **1 app** · back to [README](README.md)
 
 ---
 
 ## Locket Widget (com.locket.Locket)
 
-**Supported versions:** `1.247.1`
+**Supported versions:** `1.247.3` `1.247.1`
 
 | Patch | Details |
 |---|---|

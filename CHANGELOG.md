@@ -1,3 +1,9 @@
+## [1.1.0-dev.4](https://github.com/RyuuseiAkira/locket-patches/compare/v1.1.0-dev.3...v1.1.0-dev.4) (2026-12-03)
+
+### 🐛 Bug Fixes
+
+* **Disable tracking and analytics:** Resolve native analytics helper via AnalyticsModule and target 1.247.3 ([857b2a3](https://github.com/RyuuseiAkira/locket-patches/commit/857b2a3f5f653f2521b2fac2ff9349e173ff8b9e))
+
 ## [1.1.0-dev.3](https://github.com/RyuuseiAkira/locket-patches/compare/v1.1.0-dev.2...v1.1.0-dev.3) (2026-12-02)
 
 ### ✨ New Features
