@@ -19,6 +19,6 @@ class FasterCameraShutterPatchTest {
         assertEquals("com.locket.Locket", fasterCameraShutterPatch.compatibility?.single()?.packageName)
         assertTrue(spoofSignaturePatch in fasterCameraShutterPatch.dependencies)
         assertTrue(locketSettingsMenuPatch in fasterCameraShutterPatch.dependencies)
-        assertTrue("quality" in fasterCameraShutterPatch.description.lowercase())
+        assertTrue(fasterCameraShutterPatch.description?.lowercase()?.contains("quality") == true)
     }
 }
