@@ -8,6 +8,7 @@ import app.morphe.patches.all.misc.fix.spoofsignature.spoofSignaturePatch
 import io.github.ryuuseiakira.locket.patches.shared.setOrAppendMetaData
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class DisableTrackingPatchTest {
@@ -16,8 +17,37 @@ class DisableTrackingPatchTest {
         assertEquals("Disable tracking and analytics", disableTrackingPatch.name)
         assertTrue(disableTrackingPatch.default)
         assertEquals(1, disableTrackingPatch.compatibility?.size)
-        assertEquals("com.locket.Locket", disableTrackingPatch.compatibility?.single()?.packageName)
+        val compat = disableTrackingPatch.compatibility?.single()
+        assertEquals("com.locket.Locket", compat?.packageName)
+        assertTrue(compat?.targets?.any { it.version == "1.247.3" } == true)
         assertTrue(spoofSignaturePatch in disableTrackingPatch.dependencies)
+    }
+
+    @Test
+    fun `resolveNativeAnalyticsHelperClass resolves helper from setUserId or constructor fallback`() {
+        val fromSetUserId = resolveNativeAnalyticsHelperClass(
+            setUserIdCalls = sequenceOf(
+                MethodCallSite("Ljava/lang/StringBuilder;", "append", listOf("Ljava/lang/String;"), "Ljava/lang/StringBuilder;"),
+                MethodCallSite("Ljf/b;", "l", listOf("Ljava/lang/String;"), "V"),
+            ),
+            analyticsModuleInitCalls = emptySequence(),
+        )
+        assertEquals("Ljf/b;", fromSetUserId)
+
+        val fromInitFallback = resolveNativeAnalyticsHelperClass(
+            setUserIdCalls = emptySequence(),
+            analyticsModuleInitCalls = sequenceOf(
+                MethodCallSite("Lcom/facebook/react/bridge/ReactContextBaseJavaModule;", "<init>", listOf("Landroid/content/Context;"), "V"),
+                MethodCallSite("Lkg/c;", "<init>", listOf("Landroid/content/Context;"), "V"),
+            ),
+        )
+        assertEquals("Lkg/c;", fromInitFallback)
+
+        val absent = resolveNativeAnalyticsHelperClass(
+            setUserIdCalls = emptySequence(),
+            analyticsModuleInitCalls = emptySequence(),
+        )
+        assertNull(absent)
     }
 
     @Test

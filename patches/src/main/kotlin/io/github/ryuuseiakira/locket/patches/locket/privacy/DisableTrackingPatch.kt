@@ -5,15 +5,14 @@ package io.github.ryuuseiakira.locket.patches.locket.privacy
 
 import app.morphe.patcher.Fingerprint
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
+import app.morphe.patcher.extensions.InstructionExtensions.instructions
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.mutableClassDefBy
 import app.morphe.patcher.patch.patch
 import app.morphe.patcher.patch.resourceXml
-import app.morphe.patcher.string
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
 import app.morphe.patcher.util.returnEarly
 import app.morphe.patches.all.misc.fix.spoofsignature.spoofSignaturePatch
-import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
@@ -27,8 +26,8 @@ private const val RN_APPSFLYER_MODULE_CLASS = "Lcom/appsflyer/reactnative/RNApps
 private const val AMPLITUDE_RN_MODULE_CLASS = "Lcom/amplitude/reactnative/AmplitudeReactNativeModule;"
 private const val ANALYTICS_MODULE_CLASS = "Lcom/locket/Locket/Analytics/AnalyticsModule;"
 private const val RN_SENTRY_MODULE_CLASS = "Lio/sentry/react/RNSentryModule;"
-private const val AMPLITUDE_NATIVE_API_KEY = "25340d2798ee21af509991697882791d"
 
+private const val CONTEXT_TYPE = "Landroid/content/Context;"
 private const val STRING_TYPE = "Ljava/lang/String;"
 private const val READABLE_MAP_TYPE = "Lcom/facebook/react/bridge/ReadableMap;"
 private const val REACT_PROMISE_TYPE = "Lcom/facebook/react/bridge/Promise;"
@@ -54,12 +53,47 @@ private val analyticsSetUserIdFingerprint = Fingerprint(
     returnType = "V",
 )
 
-private val nativeAnalyticsHelperInitFingerprint = Fingerprint(
-    accessFlags = listOf(AccessFlags.CONSTRUCTOR),
-    parameters = listOf("Landroid/content/Context;"),
-    returnType = "V",
-    filters = listOf(string(AMPLITUDE_NATIVE_API_KEY)),
+internal data class MethodCallSite(
+    val definingClass: String,
+    val name: String,
+    val parameterTypes: List<String>,
+    val returnType: String,
 )
+
+private fun MethodReference.toCallSite(): MethodCallSite = MethodCallSite(
+    definingClass = definingClass,
+    name = name,
+    parameterTypes = parameterTypes.map { it.toString() },
+    returnType = returnType,
+)
+
+internal fun resolveNativeAnalyticsHelperClass(
+    setUserIdCalls: Sequence<MethodCallSite>,
+    analyticsModuleInitCalls: Sequence<MethodCallSite>,
+): String? {
+    fun isCandidateHelperClass(definingClass: String): Boolean =
+        definingClass != ANALYTICS_MODULE_CLASS &&
+            !definingClass.startsWith("Ljava/") &&
+            !definingClass.startsWith("Landroid/") &&
+            !definingClass.startsWith("Landroidx/") &&
+            !definingClass.startsWith("Lkotlin/") &&
+            !definingClass.startsWith("Lcom/facebook/react/")
+
+    val fromSetUserId = setUserIdCalls.firstOrNull { ref ->
+        ref.name != "<init>" &&
+            ref.returnType == "V" &&
+            ref.parameterTypes == listOf(STRING_TYPE) &&
+            isCandidateHelperClass(ref.definingClass)
+    }?.definingClass
+    if (fromSetUserId != null) return fromSetUserId
+
+    return analyticsModuleInitCalls.firstOrNull { ref ->
+        ref.name == "<init>" &&
+            ref.returnType == "V" &&
+            ref.parameterTypes == listOf(CONTEXT_TYPE) &&
+            isCandidateHelperClass(ref.definingClass)
+    }?.definingClass
+}
 
 private val firebaseVoidHookParamLists = listOf(
     listOf(STRING_TYPE, "Landroid/os/Bundle;"),
@@ -352,27 +386,42 @@ val disableTrackingPatch = patch(
             ).method.resolveBooleanPromiseEarly(params, value = true)
         }
 
+        val setUserIdCalls = analyticsSetUserIdFingerprint.originalMethod.instructions
+            .asSequence()
+            .mapNotNull { ((it as? ReferenceInstruction)?.reference as? MethodReference)?.toCallSite() }
+        val analyticsModuleClass = mutableClassDefBy(ANALYTICS_MODULE_CLASS)
+        val analyticsModuleInitCalls = analyticsModuleClass.methods
+            .asSequence()
+            .filter { it.name == "<init>" }
+            .flatMap { it.implementation?.instructions?.asSequence() ?: emptySequence() }
+            .mapNotNull { ((it as? ReferenceInstruction)?.reference as? MethodReference)?.toCallSite() }
+        val helperClassType = resolveNativeAnalyticsHelperClass(setUserIdCalls, analyticsModuleInitCalls)
+
         analyticsSetUserIdFingerprint.method.returnEarly()
 
-        val helperInitMethod = nativeAnalyticsHelperInitFingerprint.method
-        val helperInstructions = helperInitMethod.implementation?.instructions
-            ?: throw PatchException("Missing instructions in native analytics helper constructor.")
-        val superInitIndex = helperInstructions.indexOfFirst { insn ->
-            insn.opcode == Opcode.INVOKE_DIRECT &&
-                ((insn as? ReferenceInstruction)?.reference as? MethodReference)?.name == "<init>"
-        }
-        if (superInitIndex < 0) {
-            throw PatchException(
-                "Expected invoke-direct <init>() inside ${helperInitMethod.definingClass}.",
-            )
-        }
-        // Keep super.<init>() to satisfy Dalvik verification, then skip Firebase/Amplitude SDK setup.
-        helperInitMethod.addInstructions(superInitIndex + 1, "return-void")
+        if (helperClassType != null) {
+            val helperClassDef = mutableClassDefBy(helperClassType)
+            val helperInitMethod = helperClassDef.methods.firstOrNull { method ->
+                method.name == "<init>" &&
+                    method.returnType == "V" &&
+                    method.parameterTypes == listOf(CONTEXT_TYPE)
+            }
+            val helperInstructions = helperInitMethod?.implementation?.instructions
+            if (helperInitMethod != null && helperInstructions != null) {
+                val superInitIndex = helperInstructions.indexOfFirst { insn ->
+                    insn.opcode == Opcode.INVOKE_DIRECT &&
+                        ((insn as? ReferenceInstruction)?.reference as? MethodReference)?.name == "<init>"
+                }
+                if (superInitIndex >= 0) {
+                    // Keep super.<init>() to satisfy Dalvik verification, then skip Firebase/Amplitude SDK setup.
+                    helperInitMethod.addInstructions(superInitIndex + 1, "return-void")
+                }
+            }
 
-        val helperClassDef = mutableClassDefBy(helperInitMethod.definingClass)
-        for (virtualMethod in helperClassDef.virtualMethods) {
-            if (virtualMethod.returnType == "V" && virtualMethod.implementation != null) {
-                virtualMethod.returnEarly()
+            for (virtualMethod in helperClassDef.virtualMethods) {
+                if (virtualMethod.returnType == "V" && virtualMethod.implementation != null) {
+                    virtualMethod.returnEarly()
+                }
             }
         }
 

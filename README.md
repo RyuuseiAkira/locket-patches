@@ -11,7 +11,7 @@ Morphe patches for **Locket Widget** (`com.locket.Locket`).
 `https://github.com/RyuuseiAkira/locket-patches`
 
 Uninstall the Play Store version of Locket Widget first. The patched build is signed with a different key.
-Provide an unmodified APK / APKM (such as `com.locket.Locket` `1.247.1`). If you install without root, keep **GmsCore support** enabled alongside a compatible [MicroG-RE](https://github.com/MorpheApp/MicroG-RE) build so Google Sign-In and Firebase services keep working.
+Provide an unmodified APK / APKM (such as `com.locket.Locket` `1.247.3`). If you install without root, keep **GmsCore support** enabled alongside a compatible [MicroG-RE](https://github.com/MorpheApp/MicroG-RE) build so Google Sign-In and Firebase services keep working.
 
 > GPLv3 · Not affiliated with Locket Labs. Targets the Locket Widget versions in the patch list below.
 > **Unlock Gold** and **Upload videos from camera roll** depend on `spoofSignaturePatch` (`PackageManager` signature spoofing) so Firebase Auth, Remote Config, and App Check still pass original-certificate checks on re-signed builds.
