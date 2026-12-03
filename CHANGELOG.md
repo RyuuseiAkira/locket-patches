@@ -1,3 +1,9 @@
+## [1.1.1](https://github.com/RyuuseiAkira/locket-patches/compare/v1.1.0...v1.1.1) (2026-12-03)
+
+### 🐛 Bug Fixes
+
+* Remove GmsCore support patch ([4a1d6f3](https://github.com/RyuuseiAkira/locket-patches/commit/4a1d6f311c105d49199fe83d75bd667e5484383f))
+
 ## [1.1.0](https://github.com/RyuuseiAkira/locket-patches/compare/v1.0.0...v1.1.0) (2026-12-03)
 
 ### ✨ New Features
