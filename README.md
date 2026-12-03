@@ -11,7 +11,7 @@ Morphe patches for **Locket Widget** (`com.locket.Locket`).
 `https://github.com/RyuuseiAkira/locket-patches`
 
 Uninstall the Play Store version of Locket Widget first. The patched build is signed with a different key.
-Provide an unmodified APK / APKM (such as `com.locket.Locket` `1.247.3`). If you install without root, keep **GmsCore support** enabled alongside a compatible [MicroG-RE](https://github.com/MorpheApp/MicroG-RE) build so Google Sign-In and Firebase services keep working.
+Provide an unmodified APK / APKM (such as `com.locket.Locket` `1.247.3`).
 
 > GPLv3 · Not affiliated with Locket Labs. Targets the Locket Widget versions in the patch list below.
 > **Unlock Gold** and **Upload videos from camera roll** depend on `spoofSignaturePatch` (`PackageManager` signature spoofing) so Firebase Auth, Remote Config, and App Check still pass original-certificate checks on re-signed builds.
@@ -39,7 +39,6 @@ Technical notes, Hermes HBC v96 / DEX patching layout, defaults, and client/serv
 - [Hide upgrade and invite prompts](docs/hide-upgrade-prompts.md) — Gold banners, discovery popups, settings upsells, and referrals (`default: false`)
 - [Remove share watermarks](docs/remove-share-watermarks.md) — strips share overlays while keeping scaling and saving (`default: false`)
 - [Default back camera](docs/default-back-camera.md) — starts main camera on the rear lens (`default: false`)
-- [GmsCore support (MicroG-RE)](docs/gmscore-support.md) — non-root Google Sign-In and Play Services redirection (`default: true`)
 
 ## 🛠️ Building locally
 
