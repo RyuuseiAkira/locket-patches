@@ -5,16 +5,20 @@ package io.github.ryuuseiakira.locket.patches.locket.gold
 
 import app.morphe.patcher.patch.patch
 import app.morphe.patches.all.misc.fix.spoofsignature.spoofSignaturePatch
+import io.github.ryuuseiakira.locket.patches.locket.settings.locketSettingsMenuPatch
 import io.github.ryuuseiakira.locket.patches.shared.Constants.COMPATIBILITY_LOCKET
 import io.github.ryuuseiakira.locket.patches.shared.HermesHbc96
+import io.github.ryuuseiakira.locket.patches.shared.markPatchAppliedInMainApplication
 import io.github.ryuuseiakira.locket.patches.shared.patchLocketBundle
 
 /**
- * Enables client-side Locket Gold gates by rewriting `androidGoldSubscriptionOverride` to return
- * `true` without querying Firebase Remote Config.
+ * Enables client-side Locket Gold gates by rewriting `androidGoldSubscriptionOverride` to read the
+ * live toggle published via `LocketPatchesRuntime` (falling through to stock behavior if paused or off).
  *
- * Attachment: `assets/index.android.bundle` (`androidGoldSubscriptionOverride` helper).
- * Mechanism: In-place 5-byte HBC v96 `Call2 -> LoadConstTrue; Ret; Unreachable` rewrite plus
+ * Attachment: `assets/index.android.bundle` (`androidGoldSubscriptionOverride` helper) and
+ * `MainApplication.onCreate`.
+ * Mechanism: Relocates `androidGoldSubscriptionOverride` with a `GuardWithRNFBConfig` prefix
+ * checking `nativeModuleProxy.RNFBConfigModule.android_gold_subscription_override`, plus
  * `spoofSignaturePatch` so Firebase Auth, Remote Config, and App Check accept re-signed APKs.
  * Constraint: Server-side entitlement validation and Play billing receipts remain server-enforced.
  */
@@ -26,15 +30,16 @@ val unlockGoldPatch = patch(
 ) {
     compatibleWith(COMPATIBILITY_LOCKET)
 
-    dependsOn(spoofSignaturePatch)
+    dependsOn(spoofSignaturePatch, locketSettingsMenuPatch)
 
     execute {
+        markPatchAppliedInMainApplication("markUnlockGoldApplied")
+
         patchLocketBundle(
-            HermesHbc96.Mutation.RemoteConfigReturnConst(
+            HermesHbc96.Mutation.GuardWithRNFBConfig(
                 functionName = "androidGoldSubscriptionOverride",
-                getterMethodName = "getBoolean",
                 configKey = "android_gold_subscription_override",
-                returnOpcode = HermesHbc96.OP_LOAD_CONST_TRUE,
+                stubReturnOpcode = HermesHbc96.OP_LOAD_CONST_TRUE,
             ),
         )
     }

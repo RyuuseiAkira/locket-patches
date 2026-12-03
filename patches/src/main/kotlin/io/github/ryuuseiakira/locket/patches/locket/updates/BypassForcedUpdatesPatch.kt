@@ -5,10 +5,12 @@ package io.github.ryuuseiakira.locket.patches.locket.updates
 
 import app.morphe.patcher.Fingerprint
 import app.morphe.patcher.patch.patch
-import app.morphe.patcher.util.returnEarly
 import app.morphe.patches.all.misc.fix.spoofsignature.spoofSignaturePatch
+import io.github.ryuuseiakira.locket.patches.locket.settings.locketSettingsMenuPatch
 import io.github.ryuuseiakira.locket.patches.shared.Constants.COMPATIBILITY_LOCKET
 import io.github.ryuuseiakira.locket.patches.shared.HermesHbc96
+import io.github.ryuuseiakira.locket.patches.shared.guardVoidEarly
+import io.github.ryuuseiakira.locket.patches.shared.markPatchAppliedInMainApplication
 import io.github.ryuuseiakira.locket.patches.shared.patchLocketBundle
 
 private val appUpdateStartUpdateFingerprint = Fingerprint(
@@ -38,9 +40,11 @@ val bypassForcedUpdatesPatch = patch(
 ) {
     compatibleWith(COMPATIBILITY_LOCKET)
 
-    dependsOn(spoofSignaturePatch)
+    dependsOn(spoofSignaturePatch, locketSettingsMenuPatch)
 
     execute {
+        markPatchAppliedInMainApplication("markBypassUpdatesApplied")
+
         patchLocketBundle(
             HermesHbc96.Mutation.GeneratorEarlyReturn(
                 functionName = "?anon_0_",
@@ -68,6 +72,6 @@ val bypassForcedUpdatesPatch = patch(
             ),
         )
 
-        appUpdateStartUpdateFingerprint.method.returnEarly()
+        appUpdateStartUpdateFingerprint.method.guardVoidEarly("shouldBypassUpdates")
     }
 }

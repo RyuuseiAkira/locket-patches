@@ -5,10 +5,12 @@ package io.github.ryuuseiakira.locket.patches.locket.ads
 
 import app.morphe.patcher.Fingerprint
 import app.morphe.patcher.patch.patch
-import app.morphe.patcher.util.returnEarly
 import app.morphe.patches.all.misc.fix.spoofsignature.spoofSignaturePatch
+import io.github.ryuuseiakira.locket.patches.locket.settings.locketSettingsMenuPatch
 import io.github.ryuuseiakira.locket.patches.shared.Constants.COMPATIBILITY_LOCKET
 import io.github.ryuuseiakira.locket.patches.shared.HermesHbc96
+import io.github.ryuuseiakira.locket.patches.shared.guardVoidEarly
+import io.github.ryuuseiakira.locket.patches.shared.markPatchAppliedInMainApplication
 import io.github.ryuuseiakira.locket.patches.shared.patchLocketBundle
 
 private val nimbusAdsInitializeFingerprint = Fingerprint(
@@ -25,11 +27,10 @@ private val nimbusAdsInitializeFingerprint = Fingerprint(
  * Attachment: `assets/index.android.bundle` (`androidHistoryAdsEnabled`,
  * `androidHistoryAdsReportingEnabled`, `isUserEligibleForAds`) and `NimbusAdsModule.initialize`
  * in DEX.
- * Mechanism: Overrides Remote Config `Call2` getters to `false`, short-circuits
- * `isUserEligibleForAds` to `LoadConstFalse r0; Ret r0`, and returns early from
- * `NimbusAdsModule.initialize()V`.
- * Constraint: Fixed-length HBC v96 rewrites depend on unique named helper functions; native module
- * hook preserves React module registration while preventing Nimbus SDK initialization.
+ * Mechanism: Guards `androidHistoryAdsEnabled` and `isUserEligibleForAds` behind `LocketPatchesRuntime`,
+ * disables `androidHistoryAdsReportingEnabled`, and gates `NimbusAdsModule.initialize()V` via
+ * `LocketPatchesSettings.shouldBlockAds()`.
+ * Constraint: Native module hook preserves React module registration while preventing Nimbus SDK initialization.
  */
 @Suppress("unused")
 val removeAdsPatch = patch(
@@ -39,15 +40,16 @@ val removeAdsPatch = patch(
 ) {
     compatibleWith(COMPATIBILITY_LOCKET)
 
-    dependsOn(spoofSignaturePatch)
+    dependsOn(spoofSignaturePatch, locketSettingsMenuPatch)
 
     execute {
+        markPatchAppliedInMainApplication("markRemoveAdsApplied")
+
         patchLocketBundle(
-            HermesHbc96.Mutation.RemoteConfigReturnConst(
+            HermesHbc96.Mutation.GuardWithRNFBConfig(
                 functionName = "androidHistoryAdsEnabled",
-                getterMethodName = "getBoolean",
                 configKey = "android_history_ads_enabled",
-                returnOpcode = HermesHbc96.OP_LOAD_CONST_FALSE,
+                stubReturnOpcode = HermesHbc96.OP_LOAD_CONST_FALSE,
             ),
             HermesHbc96.Mutation.RemoteConfigReturnConst(
                 functionName = "androidHistoryAdsReportingEnabled",
@@ -55,18 +57,14 @@ val removeAdsPatch = patch(
                 configKey = "android_history_ads_reporting_enabled",
                 returnOpcode = HermesHbc96.OP_LOAD_CONST_FALSE,
             ),
-            HermesHbc96.Mutation.FunctionEarlyReturn(
+            HermesHbc96.Mutation.GuardWithRNFBConfig(
                 functionName = "isUserEligibleForAds",
-                replacement = byteArrayOf(
-                    HermesHbc96.OP_LOAD_CONST_FALSE,
-                    0x00,
-                    HermesHbc96.OP_RET,
-                    0x00,
-                ),
+                configKey = "android_history_ads_enabled",
+                stubReturnOpcode = HermesHbc96.OP_LOAD_CONST_FALSE,
                 requiredStrings = listOf("historyAdsEarliestLegalNoticeDate"),
             ),
         )
 
-        nimbusAdsInitializeFingerprint.method.returnEarly()
+        nimbusAdsInitializeFingerprint.method.guardVoidEarly("shouldBlockAds")
     }
 }

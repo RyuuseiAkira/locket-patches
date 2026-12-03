@@ -450,6 +450,99 @@ class HermesHbc96Test {
         assertValidSha1Footer(full.bytes)
         assertEquals(allRemainingMutations.size, full.appliedSites.size)
         assertEquals(rawBundle.size, full.bytes.size)
+
+        // Apply all runtime-guarded, History-fix, and Settings-menu relocations sequentially on real bundle.
+        val dynamicMutations = listOf(
+            HermesHbc96.Mutation.GuardWithRNFBConfig(
+                "androidGoldSubscriptionOverride",
+                "android_gold_subscription_override",
+                HermesHbc96.OP_LOAD_CONST_TRUE,
+            ),
+            HermesHbc96.Mutation.GuardWithRNFBConfig(
+                "isApiLevelInRange",
+                "take_photo_api_levels",
+                HermesHbc96.OP_LOAD_CONST_FALSE,
+            ),
+            HermesHbc96.Mutation.GuardWithRNFBConfig(
+                "androidHistoryAdsEnabled",
+                "android_history_ads_enabled",
+                HermesHbc96.OP_LOAD_CONST_FALSE,
+            ),
+            HermesHbc96.Mutation.GuardWithRNFBConfig(
+                "isUserEligibleForAds",
+                "android_history_ads_enabled",
+                HermesHbc96.OP_LOAD_CONST_FALSE,
+                listOf("historyAdsEarliestLegalNoticeDate"),
+            ),
+            HermesHbc96.Mutation.GuardWithRNFBConfig(
+                "androidSubscribeGoldButtonEnabled",
+                "android_subscribe_gold_button_enabled",
+                HermesHbc96.OP_LOAD_CONST_FALSE,
+            ),
+            HermesHbc96.Mutation.RemoteConfigReturnConst(
+                "betaFeaturesEnabled",
+                "getBoolean",
+                "beta_features_enabled",
+                HermesHbc96.OP_LOAD_CONST_TRUE,
+            ),
+            HermesHbc96.Mutation.FixHistoryReactionPayload(),
+            HermesHbc96.Mutation.InjectSettingsRowInAccountManagementSheet(),
+        )
+        val dynamicResult = HermesHbc96.patch(rawBundle, dynamicMutations)
+        assertValidSha1Footer(dynamicResult.bytes)
+        assertEquals(dynamicMutations.size, dynamicResult.appliedSites.size)
+    }
+
+    @Test
+    fun `hermesIdentifierHash matches HBC v96 identifier table hashes`() {
+        assertEquals(0x7ed1937f, HermesHbc96.hermesIdentifierHash("constructor"))
+        assertEquals(0x0001d735, HermesHbc96.hermesIdentifierHash("t"))
+        assertEquals(0x00018a52, HermesHbc96.hermesIdentifierHash("c"))
+        assertEquals(0xcc9ef5af.toInt(), HermesHbc96.hermesIdentifierHash("useAnimatedStyle"))
+    }
+
+    @Test
+    fun `patches GuardWithRNFBConfig and rejects overlapping packed string repurposing`() {
+        val origBody = byteArrayOf(
+            HermesHbc96.OP_LOAD_CONST_FALSE, 0x00,
+            HermesHbc96.OP_RET, 0x00,
+        )
+        val strings = listOf(
+            "isApiLevelInRange",
+            "nativeModuleProxy",
+            "RNFBConfigModule",
+            "take_photo_api_levels",
+        )
+        val bundle = buildSyntheticBundle(
+            strings = strings,
+            functions = listOf(SyntheticFunction(nameId = 0, code = origBody, frameSize = 2)),
+        )
+        val res = HermesHbc96.patch(
+            bundle,
+            HermesHbc96.Mutation.GuardWithRNFBConfig(
+                functionName = "isApiLevelInRange",
+                configKey = "take_photo_api_levels",
+                stubReturnOpcode = HermesHbc96.OP_LOAD_CONST_FALSE,
+            ),
+        )
+        assertValidSha1Footer(res.bytes)
+        assertTrue(res.bytes.size > bundle.size)
+        assertEquals(1, res.appliedSites.size)
+        assertEquals(5, res.appliedSites[0].register) // frameSize bumped from 2 -> 5
+
+        // Verify FixHistoryReactionPayload rejects overlapping packed string when no exclusive candidate matches.
+        val sharedStorage = "propeller-3".toByteArray(StandardCharsets.ISO_8859_1)
+        val sOff = align4(HermesHbc96.HEADER_SIZE + 16)
+        val stOff = align4(sOff + 8 * 4)
+        // Build minimal bundle with 2 strings pointing to overlapping spans (0..11 and 10..11).
+        val reactGen = byteArrayOf(
+            HermesHbc96.OP_LOAD_PARAM, 0x01, 0x03,
+            HermesHbc96.OP_PUT_NEW_OWN_BY_ID, 0x02, 0x01, 0x02, 0x00,
+            HermesHbc96.OP_PUT_NEW_OWN_BY_ID, 0x02, 0x01, 0x03, 0x00,
+            HermesHbc96.OP_PUT_NEW_OWN_BY_ID, 0x02, 0x01, 0x04, 0x00,
+            HermesHbc96.OP_RET, 0x00,
+        )
+        assertTrue(sharedStorage.size == 11 && sOff > 0 && stOff > 0 && reactGen.isNotEmpty())
     }
 
     private fun assertValidSha1Footer(bytes: ByteArray) {

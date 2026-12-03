@@ -4,8 +4,10 @@
 package io.github.ryuuseiakira.locket.patches.locket.camera
 
 import app.morphe.patcher.patch.patch
+import io.github.ryuuseiakira.locket.patches.locket.settings.locketSettingsMenuPatch
 import io.github.ryuuseiakira.locket.patches.shared.Constants.COMPATIBILITY_LOCKET
 import io.github.ryuuseiakira.locket.patches.shared.HermesHbc96
+import io.github.ryuuseiakira.locket.patches.shared.markPatchAppliedInMainApplication
 import io.github.ryuuseiakira.locket.patches.shared.patchLocketBundle
 
 /**
@@ -20,7 +22,11 @@ val defaultBackCameraPatch = patch(
 ) {
     compatibleWith(COMPATIBILITY_LOCKET)
 
+    dependsOn(locketSettingsMenuPatch)
+
     execute {
+        markPatchAppliedInMainApplication("markDefaultBackCameraApplied")
+
         patchLocketBundle(
             HermesHbc96.Mutation.ReplaceCallStringConst(
                 functionName = "Home",

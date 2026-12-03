@@ -5,8 +5,10 @@ package io.github.ryuuseiakira.locket.patches.locket.ui
 
 import app.morphe.patcher.patch.patch
 import app.morphe.patches.all.misc.fix.spoofsignature.spoofSignaturePatch
+import io.github.ryuuseiakira.locket.patches.locket.settings.locketSettingsMenuPatch
 import io.github.ryuuseiakira.locket.patches.shared.Constants.COMPATIBILITY_LOCKET
 import io.github.ryuuseiakira.locket.patches.shared.HermesHbc96
+import io.github.ryuuseiakira.locket.patches.shared.markPatchAppliedInMainApplication
 import io.github.ryuuseiakira.locket.patches.shared.patchLocketBundle
 
 /**
@@ -17,7 +19,8 @@ import io.github.ryuuseiakira.locket.patches.shared.patchLocketBundle
  * `getFeatureDiscoveryPopupConfig`, `settingsUpsellFeatures`, `rewardedReferralsConfig`,
  * `linkReferralsEnabled`, and `isEligibleForRewardedReferralsPopup`).
  * Mechanism: Sets prompt/gate flags to `false` or `null` and `settingsUpsellFeatures` to `{}` so
- * callers take their built-in empty/disabled branches without null-dereference errors.
+ * callers take their built-in empty/disabled branches without null-dereference errors, with
+ * `androidSubscribeGoldButtonEnabled` guarded by `LocketPatchesRuntime`.
  * Constraint: Opt-in (`default = false`) to preserve Settings Gold management and referral UI for
  * users who want them.
  */
@@ -29,15 +32,16 @@ val hideUpgradePromptsPatch = patch(
 ) {
     compatibleWith(COMPATIBILITY_LOCKET)
 
-    dependsOn(spoofSignaturePatch)
+    dependsOn(spoofSignaturePatch, locketSettingsMenuPatch)
 
     execute {
+        markPatchAppliedInMainApplication("markHideUpsellsApplied")
+
         patchLocketBundle(
-            HermesHbc96.Mutation.RemoteConfigReturnConst(
+            HermesHbc96.Mutation.GuardWithRNFBConfig(
                 functionName = "androidSubscribeGoldButtonEnabled",
-                getterMethodName = "getBoolean",
                 configKey = "android_subscribe_gold_button_enabled",
-                returnOpcode = HermesHbc96.OP_LOAD_CONST_FALSE,
+                stubReturnOpcode = HermesHbc96.OP_LOAD_CONST_FALSE,
             ),
             HermesHbc96.Mutation.FunctionEarlyReturn(
                 functionName = "getFeatureDiscoveryPopupConfig",

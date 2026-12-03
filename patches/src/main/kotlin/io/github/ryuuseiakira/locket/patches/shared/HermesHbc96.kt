@@ -29,9 +29,12 @@ object HermesHbc96 {
 
     const val OP_UNREACHABLE: Byte = 0x00
     const val OP_NEW_OBJECT: Byte = 0x03
+    const val OP_NEW_ARRAY: Byte = 0x07
     const val OP_MOV: Byte = 0x08
     const val OP_GET_ENVIRONMENT: Byte = 0x29
     const val OP_LOAD_FROM_ENVIRONMENT: Byte = 0x2e
+    const val OP_LOAD_FROM_ENVIRONMENT_L: Byte = 0x2f
+    const val OP_GET_GLOBAL_OBJECT: Byte = 0x30
     const val OP_CREATE_ENVIRONMENT: Byte = 0x32
     const val OP_GET_BY_ID_SHORT: Byte = 0x36
     const val OP_GET_BY_ID: Byte = 0x37
@@ -47,15 +50,19 @@ object HermesHbc96 {
     const val OP_PUT_NEW_OWN_BY_ID_LONG: Byte = 0x41
     const val OP_PUT_NEW_OWN_NE_BY_ID: Byte = 0x42
     const val OP_PUT_NEW_OWN_NE_BY_ID_LONG: Byte = 0x43
+    const val OP_DEFINE_OWN_BY_INDEX: Byte = 0x44
+    const val OP_PUT_BY_VAL: Byte = 0x4a
     const val OP_CALL1: Byte = 0x51
     const val OP_CALL2: Byte = 0x53
     const val OP_CALL3: Byte = 0x54
     const val OP_RET: Byte = 0x5c
+    const val OP_ASYNC_BREAK_CHECK: Byte = 0x62
     const val OP_CREATE_CLOSURE: Byte = 0x64
     const val OP_CREATE_CLOSURE_LONG_INDEX: Byte = 0x65
     const val OP_CREATE_GENERATOR_CLOSURE: Byte = 0x66
     const val OP_CREATE_GENERATOR_CLOSURE_LONG_INDEX: Byte = 0x67
     const val OP_LOAD_PARAM: Byte = 0x6c
+    const val OP_LOAD_CONST_UINT8: Byte = 0x6e
     const val OP_LOAD_CONST_INT: Byte = 0x6f
     const val OP_LOAD_CONST_STRING: Byte = 0x73
     const val OP_LOAD_CONST_STRING_LONG_INDEX: Byte = 0x74
@@ -73,6 +80,8 @@ object HermesHbc96 {
     const val OP_JMP_LONG: Byte = 0x8f.toByte()
     const val OP_JMP_TRUE: Byte = 0x90.toByte()
     const val OP_JMP_TRUE_LONG: Byte = 0x91.toByte()
+    const val OP_JMP_FALSE: Byte = 0x92.toByte()
+    const val OP_JMP_FALSE_LONG: Byte = 0x93.toByte()
     const val OP_JGREATER: Byte = 0xa8.toByte()
     const val OP_JGREATER_LONG: Byte = 0xa9.toByte()
     const val OP_JEQUAL: Byte = 0xb8.toByte()
@@ -230,6 +239,50 @@ object HermesHbc96 {
             override val label: String
                 get() = "EnableCameraRollVideoUpload($maxFileSizeBytes)"
         }
+
+        /**
+         * Relocates [functionName] to EOF with a runtime prefix checking
+         * `global.nativeModuleProxy.RNFBConfigModule[configKey]`. When truthy, returns
+         * [stubReturnOpcode]; when falsy or undefined, executes the original function body verbatim.
+         */
+        data class GuardWithRNFBConfig(
+            val functionName: String,
+            val configKey: String,
+            val stubReturnOpcode: Byte,
+            val requiredStrings: List<String> = emptyList(),
+        ) : Mutation {
+            override val label: String
+                get() = "GuardWithRNFBConfig($functionName:$configKey)"
+        }
+
+        /**
+         * Structurally locates the History `ReactionSelectorWithEmojiPicker` send generator
+         * (`reactToMoment` with `LoadParam rX, 3` -> `intensity`), repurposes an exclusive
+         * 11-byte identifier to [propertyName] (`from_memory`), and rewrites the payload property
+         * value to `true`.
+         */
+        data class FixHistoryReactionPayload(
+            val propertyName: String = "from_memory",
+            val identifierCandidates: List<String> = FROM_MEMORY_CANDIDATES,
+        ) : Mutation {
+            override val label: String
+                get() = "FixHistoryReactionPayload($propertyName)"
+        }
+
+        /**
+         * Clones the `betaFeaturesEnabled` `Cell` in `AccountManagementSheet` to append a
+         * `"Locket Patches"` settings row opening [deepLinkUrl], repurposing two exclusive unused
+         * icon strings and adjusting all crossed jumps before relocating `AccountManagementSheet`.
+         */
+        data class InjectSettingsRowInAccountManagementSheet(
+            val rowTitle: String = "Locket Patches",
+            val deepLinkUrl: String = "com.locket.locket://x/extras",
+            val titleCandidates: List<String> = SETTINGS_TITLE_CANDIDATES,
+            val urlCandidates: List<String> = SETTINGS_URL_CANDIDATES,
+        ) : Mutation {
+            override val label: String
+                get() = "InjectSettingsRowInAccountManagementSheet($rowTitle)"
+        }
     }
 
     data class AppliedSite(
@@ -316,9 +369,26 @@ object HermesHbc96 {
             "Hermes metadata tables extend past content end ($strStorageEnd > $contentEnd)."
         }
 
+        var output = bundle.copyOf()
+        var currentContentEnd = contentEnd
+
+        repurposeStringsForMutations(
+            bundle = output,
+            kindTableOff = kindTableOff.toInt(),
+            identTableOff = identTableOff.toInt(),
+            smallStrOff = smallStrOff.toInt(),
+            ovfStrOff = ovfStrOff.toInt(),
+            strStorageOff = strStorageOff.toInt(),
+            stringCount = stringCount,
+            overflowStringCount = overflowStringCount,
+            stringStorageSize = stringStorageSize,
+            identifierCount = identifierCount,
+            mutations = mutations,
+        )
+
         val requiredStrings = collectRequiredStrings(mutations)
         val stringIds = resolveStringIds(
-            bundle = bundle,
+            bundle = output,
             smallStrOff = smallStrOff.toInt(),
             ovfStrOff = ovfStrOff.toInt(),
             strStorageOff = strStorageOff.toInt(),
@@ -341,13 +411,19 @@ object HermesHbc96 {
                         add(stringIds.getValue("?anon_0_"))
                         add(stringIds.getValue("Home"))
                     }
+                    is Mutation.GuardWithRNFBConfig -> add(stringIds.getValue(mutation.functionName))
+                    is Mutation.FixHistoryReactionPayload -> {
+                        add(stringIds.getValue("?anon_0_"))
+                        add(stringIds.getValue(""))
+                    }
+                    is Mutation.InjectSettingsRowInAccountManagementSheet -> {
+                        add(stringIds.getValue("AccountManagementSheet"))
+                    }
                 }
             }
         }
-        val functionsByName = resolveWantedFunctions(bundle, functionCount, contentEnd, wantedNameIds)
+        val functionsByName = resolveWantedFunctions(output, functionCount, contentEnd, wantedNameIds)
 
-        var output = bundle.copyOf()
-        var currentContentEnd = contentEnd
         val appliedSites = ArrayList<AppliedSite>(mutations.size)
 
         for (mutation in mutations) {
@@ -406,6 +482,42 @@ object HermesHbc96 {
                     refreshFunctionBuckets(functionsByName, result.relocatedFunctions)
                     appliedSites.addAll(result.sites)
                 }
+                is Mutation.GuardWithRNFBConfig -> {
+                    val result = applyGuardWithRNFBConfig(
+                        bundle = output,
+                        contentEnd = currentContentEnd,
+                        functionCount = functionCount,
+                        stringIds = stringIds,
+                        functionsByName = functionsByName,
+                        mutation = mutation,
+                    )
+                    output = result.bytes
+                    currentContentEnd = result.contentEnd
+                    refreshFunctionBuckets(functionsByName, result.relocatedFunctions)
+                    appliedSites.addAll(result.sites)
+                }
+                is Mutation.FixHistoryReactionPayload -> appliedSites.add(
+                    applyFixHistoryReactionPayload(
+                        bundle = output,
+                        stringIds = stringIds,
+                        functionsByName = functionsByName,
+                        mutation = mutation,
+                    ),
+                )
+                is Mutation.InjectSettingsRowInAccountManagementSheet -> {
+                    val result = applyInjectSettingsRowInAccountManagementSheet(
+                        bundle = output,
+                        contentEnd = currentContentEnd,
+                        functionCount = functionCount,
+                        stringIds = stringIds,
+                        functionsByName = functionsByName,
+                        mutation = mutation,
+                    )
+                    output = result.bytes
+                    currentContentEnd = result.contentEnd
+                    refreshFunctionBuckets(functionsByName, result.relocatedFunctions)
+                    appliedSites.addAll(result.sites)
+                }
             }
         }
 
@@ -449,6 +561,42 @@ object HermesHbc96 {
                 }
                 is Mutation.EnableCameraRollVideoUpload -> {
                     out.addAll(VIDEO_UPLOAD_REQUIRED_STRINGS)
+                }
+                is Mutation.GuardWithRNFBConfig -> {
+                    out.add(mutation.functionName)
+                    out.add("nativeModuleProxy")
+                    out.add("RNFBConfigModule")
+                    out.add(mutation.configKey)
+                    out.addAll(mutation.requiredStrings)
+                }
+                is Mutation.FixHistoryReactionPayload -> {
+                    out.add("?anon_0_")
+                    out.add("")
+                    out.add("reactToMoment")
+                    out.add("owner_uid")
+                    out.add("reaction")
+                    out.add("intensity")
+                    out.add(mutation.propertyName)
+                }
+                is Mutation.InjectSettingsRowInAccountManagementSheet -> {
+                    out.add("AccountManagementSheet")
+                    out.add("ActivityIndicator")
+                    out.add("betaFeaturesEnabled")
+                    out.add("jsx")
+                    out.add("Cell")
+                    out.add("LocketVectorDrawable")
+                    out.add("giftIcon")
+                    out.add("ic_settings")
+                    out.add("resourceName")
+                    out.add("style")
+                    out.add("icon")
+                    out.add("title")
+                    out.add("onPress")
+                    out.add("Linking")
+                    out.add("openURL")
+                    out.add("bind")
+                    out.add(mutation.rowTitle)
+                    out.add(mutation.deepLinkUrl)
                 }
             }
         }
@@ -1140,6 +1288,8 @@ object HermesHbc96 {
         val objReg: Int,
         val valReg: Int,
         val stringId: Int,
+        val idOffset: Int,
+        val idWidth: Int,
         val len: Int,
     )
 
@@ -1153,6 +1303,8 @@ object HermesHbc96 {
 
     private data class JumpMatch(
         val targetRelPc: Int,
+        val origRel: Int,
+        val isLong: Boolean,
         val isConditional: Boolean,
         val len: Int,
     )
@@ -1166,6 +1318,7 @@ object HermesHbc96 {
     private class LoadEnvMatch(
         val dstReg: Int,
         val envReg: Int,
+        val slot: Int,
         val len: Int,
     )
 
@@ -2348,6 +2501,8 @@ object HermesHbc96 {
                     objReg = bundle[pos + 1].toInt() and 0xff,
                     valReg = bundle[pos + 2].toInt() and 0xff,
                     stringId = bundle[pos + 3].toInt() and 0xff,
+                    idOffset = pos + 3,
+                    idWidth = 1,
                     len = 4,
                 )
             } else null
@@ -2356,6 +2511,8 @@ object HermesHbc96 {
                     objReg = bundle[pos + 1].toInt() and 0xff,
                     valReg = bundle[pos + 2].toInt() and 0xff,
                     stringId = u16Le(bundle, pos + 3),
+                    idOffset = pos + 3,
+                    idWidth = 2,
                     len = 5,
                 )
             } else null
@@ -2365,6 +2522,8 @@ object HermesHbc96 {
                     objReg = bundle[pos + 1].toInt() and 0xff,
                     valReg = bundle[pos + 2].toInt() and 0xff,
                     stringId = sid,
+                    idOffset = pos + 3,
+                    idWidth = 4,
                     len = 7,
                 )
             } else null
@@ -2379,13 +2538,15 @@ object HermesHbc96 {
                 LoadEnvMatch(
                     dstReg = bundle[pos + 1].toInt() and 0xff,
                     envReg = bundle[pos + 2].toInt() and 0xff,
+                    slot = bundle[pos + 3].toInt() and 0xff,
                     len = 4,
                 )
             } else null
-            0x2f.toByte() -> if (pos + 5 <= codeEnd) {
+            OP_LOAD_FROM_ENVIRONMENT_L -> if (pos + 5 <= codeEnd) {
                 LoadEnvMatch(
                     dstReg = bundle[pos + 1].toInt() and 0xff,
                     envReg = bundle[pos + 2].toInt() and 0xff,
+                    slot = u16Le(bundle, pos + 3),
                     len = 5,
                 )
             } else null
@@ -2496,6 +2657,8 @@ object HermesHbc96 {
         val relPc = (pos - funcBase) + rel
         return JumpMatch(
             targetRelPc = relPc,
+            origRel = rel,
+            isLong = isLong,
             isConditional = op != 0x8e && op != 0x8f,
             len = len,
         )
@@ -2649,6 +2812,780 @@ object HermesHbc96 {
             data = data.copyOf(next)
         }
     }
+
+    /** Computes the Hermes HBC v96 identifier hash (Jenkins one-at-a-time without final avalanche). */
+    internal fun hermesIdentifierHash(value: String): Int {
+        var h = 0
+        for (ch in value) {
+            h += ch.code
+            h += h shl 10
+            h = h xor (h ushr 6)
+        }
+        return h
+    }
+
+    private data class StringStorageSpan(
+        val id: Int,
+        val start: Int,
+        val end: Int,
+        val isUtf16: Boolean,
+        val charLen: Int,
+    )
+
+    private fun repurposeStringsForMutations(
+        bundle: ByteArray,
+        kindTableOff: Int,
+        identTableOff: Int,
+        smallStrOff: Int,
+        ovfStrOff: Int,
+        strStorageOff: Int,
+        stringCount: Int,
+        overflowStringCount: Int,
+        stringStorageSize: Int,
+        identifierCount: Int,
+        mutations: List<Mutation>,
+    ) {
+        val handled = LinkedHashSet<String>()
+        for (mutation in mutations) {
+            when (mutation) {
+                is Mutation.FixHistoryReactionPayload -> {
+                    if (handled.add("id:${mutation.propertyName}")) {
+                        repurposeExclusiveStringInPlace(
+                            bundle = bundle,
+                            kindTableOff = kindTableOff,
+                            identTableOff = identTableOff,
+                            smallStrOff = smallStrOff,
+                            ovfStrOff = ovfStrOff,
+                            strStorageOff = strStorageOff,
+                            stringCount = stringCount,
+                            overflowStringCount = overflowStringCount,
+                            stringStorageSize = stringStorageSize,
+                            identifierCount = identifierCount,
+                            candidates = mutation.identifierCandidates,
+                            replacement = mutation.propertyName,
+                            requireIdentifier = true,
+                        )
+                    }
+                }
+                is Mutation.InjectSettingsRowInAccountManagementSheet -> {
+                    if (handled.add("str:${mutation.rowTitle}")) {
+                        repurposeExclusiveStringInPlace(
+                            bundle = bundle,
+                            kindTableOff = kindTableOff,
+                            identTableOff = identTableOff,
+                            smallStrOff = smallStrOff,
+                            ovfStrOff = ovfStrOff,
+                            strStorageOff = strStorageOff,
+                            stringCount = stringCount,
+                            overflowStringCount = overflowStringCount,
+                            stringStorageSize = stringStorageSize,
+                            identifierCount = identifierCount,
+                            candidates = mutation.titleCandidates,
+                            replacement = mutation.rowTitle,
+                            requireIdentifier = false,
+                        )
+                    }
+                    if (handled.add("str:${mutation.deepLinkUrl}")) {
+                        repurposeExclusiveStringInPlace(
+                            bundle = bundle,
+                            kindTableOff = kindTableOff,
+                            identTableOff = identTableOff,
+                            smallStrOff = smallStrOff,
+                            ovfStrOff = ovfStrOff,
+                            strStorageOff = strStorageOff,
+                            stringCount = stringCount,
+                            overflowStringCount = overflowStringCount,
+                            stringStorageSize = stringStorageSize,
+                            identifierCount = identifierCount,
+                            candidates = mutation.urlCandidates,
+                            replacement = mutation.deepLinkUrl,
+                            requireIdentifier = false,
+                        )
+                    }
+                }
+                else -> Unit
+            }
+        }
+    }
+
+    private fun repurposeExclusiveStringInPlace(
+        bundle: ByteArray,
+        kindTableOff: Int,
+        identTableOff: Int,
+        smallStrOff: Int,
+        ovfStrOff: Int,
+        strStorageOff: Int,
+        stringCount: Int,
+        overflowStringCount: Int,
+        stringStorageSize: Int,
+        identifierCount: Int,
+        candidates: List<String>,
+        replacement: String,
+        requireIdentifier: Boolean,
+    ): Int {
+        val repBytes = replacement.toByteArray(Charsets.ISO_8859_1)
+        require(repBytes.size == replacement.length && replacement.all { it.code in 0..0x7f }) {
+            "Replacement string '$replacement' must be pure ASCII."
+        }
+
+        val spans = ArrayList<StringStorageSpan>(stringCount)
+        val byText = LinkedHashMap<String, MutableList<StringStorageSpan>>()
+        val candidateSet = candidates.toSet()
+
+        for (id in 0 until stringCount) {
+            val entry = i32Le(bundle, smallStrOff + id * 4)
+            val isUtf16 = (entry and 1) != 0
+            val smallOffset = (entry ushr 1) and 0x7fffff
+            val smallLen = (entry ushr 24) and 0xff
+
+            val realOffset: Int
+            val charLen: Int
+            if (smallLen == 0xff) {
+                require(smallOffset < overflowStringCount) {
+                    "Overflow string index $smallOffset out of bounds ($overflowStringCount)."
+                }
+                val ovfPos = ovfStrOff + smallOffset * OVERFLOW_STRING_ENTRY_SIZE
+                realOffset = u32Le(bundle, ovfPos).toInt()
+                charLen = u32Le(bundle, ovfPos + 4).toInt()
+            } else {
+                realOffset = smallOffset
+                charLen = smallLen
+            }
+            val byteLen = if (isUtf16) charLen * 2 else charLen
+            val span = StringStorageSpan(id, realOffset, realOffset + byteLen, isUtf16, charLen)
+            spans.add(span)
+
+            if (!isUtf16 && charLen == repBytes.size && id <= 0xffff) {
+                val rawText = String(bundle, strStorageOff + realOffset, byteLen, Charsets.ISO_8859_1)
+                if (rawText == replacement) {
+                    byText.getOrPut(replacement) { ArrayList(2) }.add(span)
+                } else if (rawText in candidateSet) {
+                    byText.getOrPut(rawText) { ArrayList(2) }.add(span)
+                }
+            }
+        }
+
+        fun hasOverlap(target: StringStorageSpan): Boolean =
+            spans.any { other -> other.id != target.id && other.start < target.end && other.end > target.start }
+
+        val existing = byText[replacement]
+        if (existing != null && existing.size == 1 && !hasOverlap(existing[0])) {
+            return existing[0].id
+        }
+
+        val kindCount = (i32Le(bundle, OFF_STRING_KIND_COUNT))
+        fun identifierIndexFor(targetId: Int): Int? {
+            var covered = 0
+            var identIdx = 0
+            for (k in 0 until kindCount) {
+                val entry = i32Le(bundle, kindTableOff + k * 4)
+                val isIdentRun = ((entry ushr 31) and 1) == 1
+                val count = entry and 0x7fffffff
+                if (targetId < covered + count) {
+                    return if (isIdentRun) identIdx + (targetId - covered) else null
+                }
+                if (isIdentRun) identIdx += count
+                covered += count
+            }
+            return null
+        }
+
+        for (candidate in candidates) {
+            val hits = byText[candidate] ?: continue
+            if (hits.size != 1) continue
+            val span = hits[0]
+            if (span.start + repBytes.size > stringStorageSize) continue
+            if (hasOverlap(span)) continue
+            val identIdx = identifierIndexFor(span.id)
+            if (requireIdentifier && identIdx == null) continue
+
+            System.arraycopy(repBytes, 0, bundle, strStorageOff + span.start, repBytes.size)
+            if (identIdx != null && identIdx < identifierCount) {
+                writeU32Le(
+                    bundle,
+                    identTableOff + identIdx * 4,
+                    hermesIdentifierHash(replacement).toLong() and 0xffffffffL,
+                )
+            }
+            return span.id
+        }
+
+        throw IllegalArgumentException(
+            "No non-overlapping ${repBytes.size}-byte ASCII string candidate found for '$replacement' " +
+                "in $candidates (requireIdentifier=$requireIdentifier).",
+        )
+    }
+
+    private fun applyGuardWithRNFBConfig(
+        bundle: ByteArray,
+        contentEnd: Int,
+        functionCount: Int,
+        stringIds: Map<String, Int>,
+        functionsByName: Map<Int, List<FunctionMeta>>,
+        mutation: Mutation.GuardWithRNFBConfig,
+    ): VideoUploadOutcome {
+        val fnNameId = stringIds.getValue(mutation.functionName)
+        val requiredIds = mutation.requiredStrings.map { stringIds.getValue(it) }
+        val candidates = functionsByName.getValue(fnNameId)
+            .filter { containsAllStringRefs(bundle, it.codeOffset, it.codeSize, requiredIds) }
+        require(candidates.size == 1) {
+            "Expected 1 '${mutation.functionName}' function matching ${mutation.requiredStrings}, found ${candidates.size}."
+        }
+        val orig = candidates.single()
+        require(!orig.overflowed) {
+            "'${mutation.functionName}' fn#${orig.index} unexpectedly uses overflowed header."
+        }
+        require((orig.flags and FLAG_HAS_EXCEPTION_HANDLER) == 0) {
+            "'${mutation.functionName}' fn#${orig.index} unexpectedly carries exception handlers."
+        }
+        require((orig.flags and FLAG_HAS_DEBUG_INFO) == 0) {
+            "'${mutation.functionName}' fn#${orig.index} unexpectedly carries debug info."
+        }
+
+        val proxyStrId = stringIds.getValue("nativeModuleProxy")
+        val moduleStrId = stringIds.getValue("RNFBConfigModule")
+        val keyStrId = stringIds.getValue(mutation.configKey)
+
+        val rA = orig.frameSize
+        val rB = orig.frameSize + 1
+        val rC = orig.frameSize + 2
+        val newFrameSize = maxOf(orig.frameSize + 3, 4)
+        require(newFrameSize <= MAX_SMALL_FRAME_SIZE) {
+            "Guarded '${mutation.functionName}' frameSize ($newFrameSize) exceeds SmallFuncHeader max."
+        }
+
+        val baseCache = maxOf(orig.highestReadCacheIndex, maxUsedReadCacheIndex(bundle, orig)) + 1
+        val c0 = baseCache
+        val c1 = baseCache + 1
+        val c2 = baseCache + 2
+        require(c2 <= 0xff) {
+            "Guarded '${mutation.functionName}' read cache index ($c2) exceeded 8-bit limit."
+        }
+
+        val buf = ByteArrayList(orig.codeSize + 48)
+        buf.addByte(OP_GET_GLOBAL_OBJECT)
+        buf.addByte(rA)
+        emitGetById(buf, dst = rB, obj = rA, cacheIdx = c0, stringId = proxyStrId)
+        emitGetById(buf, dst = rC, obj = rB, cacheIdx = c1, stringId = moduleStrId)
+        emitGetById(buf, dst = rA, obj = rC, cacheIdx = c2, stringId = keyStrId)
+
+        val jmpStubPos = buf.size
+        buf.addByte(OP_JMP_TRUE_LONG)
+        buf.addI32Le(0)
+        buf.addByte(rA)
+
+        // Original bytecode falls through when toggle is false/paused.
+        buf.addBytes(bundle, orig.codeOffset, orig.codeSize)
+
+        val stubOff = buf.size
+        buf.addByte(mutation.stubReturnOpcode)
+        buf.addByte(rA)
+        buf.addByte(OP_RET)
+        buf.addByte(rA)
+
+        val newCode = buf.toByteArray()
+        writeU32Le(newCode, jmpStubPos + 1, (stubOff - jmpStubPos).toLong())
+
+        return relocateSmallFunction(
+            bundle = bundle,
+            contentEnd = contentEnd,
+            functionCount = functionCount,
+            orig = orig,
+            newCode = newCode,
+            newFrameSize = newFrameSize,
+            newHighestReadCacheIndex = c2,
+            siteLabel = mutation.label,
+        )
+    }
+
+    private fun applyFixHistoryReactionPayload(
+        bundle: ByteArray,
+        stringIds: Map<String, Int>,
+        functionsByName: Map<Int, List<FunctionMeta>>,
+        mutation: Mutation.FixHistoryReactionPayload,
+    ): AppliedSite {
+        val reactId = stringIds.getValue("reactToMoment")
+        val ownerId = stringIds.getValue("owner_uid")
+        val reactionId = stringIds.getValue("reaction")
+        val intensityId = stringIds.getValue("intensity")
+        val fromMemoryId = stringIds.getValue(mutation.propertyName)
+        val required = listOf(reactId, ownerId, reactionId, intensityId)
+
+        val candidates = (functionsByName[stringIds.getValue("?anon_0_")].orEmpty() +
+            functionsByName[stringIds.getValue("")].orEmpty())
+            .filter { containsAllStringRefs(bundle, it.codeOffset, it.codeSize, required) }
+
+        var matchedFn: FunctionMeta? = null
+        var matchedLoadParamPos = -1
+        var matchedIntensityReg = -1
+        var matchedPut: PutNewOwnMatch? = null
+        var matchCount = 0
+
+        for (fn in candidates) {
+            val base = fn.codeOffset
+            val codeEnd = base + fn.codeSize
+            val param3Loads = LinkedHashMap<Int, Int>() // reg -> pos
+            var pos = base
+            val recentPuts = ArrayList<PutNewOwnMatch>(8)
+            while (pos < codeEnd) {
+                val op = bundle[pos]
+                if (op == OP_LOAD_PARAM && pos + 3 <= codeEnd && (bundle[pos + 2].toInt() and 0xff) == 3) {
+                    param3Loads[bundle[pos + 1].toInt() and 0xff] = pos
+                }
+                val put = decodePutNewOwnById(bundle, pos, codeEnd)
+                if (put != null) {
+                    recentPuts.add(put)
+                    if (recentPuts.size >= 3) {
+                        val p1 = recentPuts[recentPuts.size - 3]
+                        val p2 = recentPuts[recentPuts.size - 2]
+                        val p3 = recentPuts[recentPuts.size - 1]
+                        val loadPos = param3Loads[p3.valReg]
+                        if (p1.stringId == ownerId &&
+                            p2.stringId == reactionId &&
+                            p3.stringId == intensityId &&
+                            p1.objReg == p2.objReg &&
+                            p2.objReg == p3.objReg &&
+                            loadPos != null
+                        ) {
+                            matchCount++
+                            matchedFn = fn
+                            matchedLoadParamPos = loadPos
+                            matchedIntensityReg = p3.valReg
+                            matchedPut = p3
+                        }
+                    }
+                }
+                pos += stepInstruction(bundle, pos, codeEnd)
+            }
+        }
+
+        require(matchCount == 1 && matchedFn != null && matchedPut != null) {
+            "Expected 1 History reactToMoment generator payload site, found $matchCount."
+        }
+
+        bundle[matchedLoadParamPos] = OP_LOAD_CONST_TRUE
+        bundle[matchedLoadParamPos + 1] = matchedIntensityReg.toByte()
+        bundle[matchedLoadParamPos + 2] = OP_ASYNC_BREAK_CHECK
+
+        writeStringIdOperand(
+            bytes = bundle,
+            offset = matchedPut.idOffset,
+            width = matchedPut.idWidth,
+            stringId = fromMemoryId,
+            label = mutation.propertyName,
+        )
+
+        return AppliedSite(
+            label = mutation.label,
+            functionIndex = matchedFn.index,
+            patchOffset = matchedLoadParamPos,
+            byteCount = 3 + matchedPut.len,
+            register = matchedIntensityReg,
+        )
+    }
+
+    private fun applyInjectSettingsRowInAccountManagementSheet(
+        bundle: ByteArray,
+        contentEnd: Int,
+        functionCount: Int,
+        stringIds: Map<String, Int>,
+        functionsByName: Map<Int, List<FunctionMeta>>,
+        mutation: Mutation.InjectSettingsRowInAccountManagementSheet,
+    ): VideoUploadOutcome {
+        val amsCandidates = functionsByName.getValue(stringIds.getValue("AccountManagementSheet"))
+        require(amsCandidates.size == 1) {
+            "Expected 1 AccountManagementSheet function, found ${amsCandidates.size}."
+        }
+        val fn = amsCandidates.single()
+        require(!fn.overflowed) { "AccountManagementSheet unexpectedly uses overflowed header." }
+        require((fn.flags and FLAG_HAS_EXCEPTION_HANDLER) == 0) {
+            "AccountManagementSheet unexpectedly carries exception handlers."
+        }
+        require((fn.flags and FLAG_HAS_DEBUG_INFO) == 0) {
+            "AccountManagementSheet unexpectedly carries debug info."
+        }
+
+        val base = fn.codeOffset
+        val codeEnd = base + fn.codeSize
+
+        val activityIndId = stringIds.getValue("ActivityIndicator")
+        val betaFnStrId = stringIds.getValue("betaFeaturesEnabled")
+        val jsxId = stringIds.getValue("jsx")
+        val cellId = stringIds.getValue("Cell")
+        val drawableId = stringIds.getValue("LocketVectorDrawable")
+        val giftIconId = stringIds.getValue("giftIcon")
+        val icSettingsId = stringIds.getValue("ic_settings")
+        val resourceNameId = stringIds.getValue("resourceName")
+        val styleId = stringIds.getValue("style")
+        val iconPropId = stringIds.getValue("icon")
+        val titlePropId = stringIds.getValue("title")
+        val onPressPropId = stringIds.getValue("onPress")
+        val linkingId = stringIds.getValue("Linking")
+        val openUrlId = stringIds.getValue("openURL")
+        val bindId = stringIds.getValue("bind")
+        val titleStrId = stringIds.getValue(mutation.rowTitle)
+        val urlStrId = stringIds.getValue(mutation.deepLinkUrl)
+
+        // 1. Resolve react-native env slot from LoadFromEnv + GetById("ActivityIndicator").
+        var rnSlot = -1
+        var rnEnvReg = -1
+        var pos = base
+        while (pos < codeEnd) {
+            val env = decodeLoadFromEnvironment(bundle, pos, codeEnd)
+            if (env != null) {
+                val g = decodeGetById(bundle, pos + env.len, codeEnd)
+                if (g != null && g.objReg == env.dstReg && g.stringId == activityIndId) {
+                    rnSlot = env.slot
+                    rnEnvReg = env.envReg
+                    break
+                }
+            }
+            pos += stepInstruction(bundle, pos, codeEnd)
+        }
+        require(rnSlot >= 0) { "Unable to locate react-native environment slot in AccountManagementSheet." }
+
+        // 2. Locate betaFeaturesEnabled check + JmpFalse block.
+        var betaBlockStart = -1
+        var betaBlockEnd = -1
+        pos = base
+        while (pos < codeEnd) {
+            val env = decodeLoadFromEnvironment(bundle, pos, codeEnd)
+            if (env != null) {
+                val pGet = pos + env.len
+                val get = decodeGetById(bundle, pGet, codeEnd)
+                if (get != null && get.objReg == env.dstReg && get.stringId == betaFnStrId) {
+                    val pCall = pGet + get.len
+                    val call = decodeCall(bundle, pCall, codeEnd)
+                    if (call != null && bundle[pCall] == OP_CALL1 && call.calleeReg == get.dstReg) {
+                        val pJmp = pCall + call.len
+                        val jmp = decodeJump(bundle, base, pJmp, codeEnd)
+                        if (jmp != null && bundle[pJmp] == OP_JMP_FALSE) {
+                            betaBlockStart = pJmp + jmp.len
+                            betaBlockEnd = base + jmp.targetRelPc
+                            break
+                        }
+                    }
+                }
+            }
+            pos += stepInstruction(bundle, pos, codeEnd)
+        }
+        require(betaBlockStart in base until betaBlockEnd && betaBlockEnd <= codeEnd) {
+            "Unable to locate betaFeaturesEnabled Cell block in AccountManagementSheet."
+        }
+
+        // 3. Extract JSX, Cell, LocketVectorDrawable, giftIcon slots, rUndef, rBetaOut inside beta block.
+        var slotJsx = -1
+        var slotCell = -1
+        var slotDrawable = -1
+        var slotGiftIcon = -1
+        var rEnvBase = rnEnvReg
+        var rUndef = -1
+        var rBetaOut = -1
+        val betaScratchRegs = LinkedHashSet<Int>()
+
+        pos = betaBlockStart
+        var lastEnvPair: Pair<Int, LoadEnvMatch>? = null
+        while (pos < betaBlockEnd) {
+            val access = instructionRegAccess(bundle, pos, betaBlockEnd)
+            for (w in access.writes) betaScratchRegs.add(w)
+            val env = decodeLoadFromEnvironment(bundle, pos, betaBlockEnd)
+            if (env != null) {
+                rEnvBase = env.envReg
+                lastEnvPair = pos to env
+                pos += env.len
+                continue
+            }
+            val get = decodeGetById(bundle, pos, betaBlockEnd)
+            if (get != null && lastEnvPair != null && get.objReg == lastEnvPair.second.dstReg) {
+                when (get.stringId) {
+                    jsxId -> if (slotJsx < 0) slotJsx = lastEnvPair.second.slot
+                    cellId -> if (slotCell < 0) slotCell = lastEnvPair.second.slot
+                    drawableId -> if (slotDrawable < 0) slotDrawable = lastEnvPair.second.slot
+                    giftIconId -> if (slotGiftIcon < 0) slotGiftIcon = lastEnvPair.second.slot
+                }
+                lastEnvPair = null
+                pos += get.len
+                continue
+            }
+            lastEnvPair = null
+            val call = decodeCall(bundle, pos, betaBlockEnd)
+            if (call != null && bundle[pos] == OP_CALL3 && pos + call.len == betaBlockEnd) {
+                rUndef = call.argRegs[0]
+                rBetaOut = call.dstReg
+            }
+            pos += access.len
+        }
+        require(slotJsx >= 0 && slotCell >= 0 && slotDrawable >= 0 && slotGiftIcon >= 0 && rUndef >= 0 && rBetaOut >= 0) {
+            "Missing JSX/Cell/Icon anchors in AccountManagementSheet betaFeaturesEnabled block " +
+                "(jsx=$slotJsx, cell=$slotCell, drawable=$slotDrawable, gift=$slotGiftIcon, rUndef=$rUndef, rBetaOut=$rBetaOut)."
+        }
+
+        // 4. Find memo store immediately after betaBlockEnd: PutByVal(rMemoArr, rSlotReg, rBetaOut); Mov(rMemoTarget, rBetaOut).
+        var rMemoArr = -1
+        var rSlotReg = -1
+        var rMemoTarget = -1
+        var insertOff = -1
+
+        pos = betaBlockEnd
+        var scanSteps = 0
+        while (pos < codeEnd && scanSteps < 16) {
+            if (bundle[pos] == OP_PUT_BY_VAL &&
+                pos + 7 <= codeEnd &&
+                (bundle[pos + 3].toInt() and 0xff) == rBetaOut &&
+                bundle[pos + 4] == OP_MOV &&
+                (bundle[pos + 6].toInt() and 0xff) == rBetaOut
+            ) {
+                rMemoArr = bundle[pos + 1].toInt() and 0xff
+                rSlotReg = bundle[pos + 2].toInt() and 0xff
+                rMemoTarget = bundle[pos + 5].toInt() and 0xff
+                insertOff = (pos + 7) - base
+                break
+            }
+            pos += stepInstruction(bundle, pos, codeEnd)
+            scanSteps++
+        }
+        require(insertOff > 0) {
+            "Unable to locate memoization PutByVal/Mov after betaFeaturesEnabled block in AccountManagementSheet."
+        }
+
+        // 5. Select 7 dead scratch registers at insertOff without disturbing preserved state.
+        val excluded = mutableSetOf(rEnvBase, rUndef, rMemoArr, rSlotReg, rMemoTarget, rBetaOut)
+        val deadRegs = ArrayList<Int>(7)
+        val candidatePool = betaScratchRegs.filter { it !in excluded } + ((fn.frameSize - 1) downTo 0).filter { it !in excluded }
+        for (cand in candidatePool.distinct()) {
+            if (!canReadBeforeWrite(bundle, base, codeEnd, listOf(base + insertOff), cand)) {
+                deadRegs.add(cand)
+                if (deadRegs.size == 7) break
+            }
+        }
+        require(deadRegs.size == 7) {
+            "Unable to allocate 7 dead scratch registers in AccountManagementSheet at +$insertOff."
+        }
+        val rProps = deadRegs[0]
+        val rJsxFn = deadRegs[1]
+        val rComp = deadRegs[2]
+        val rIcon = deadRegs[3]
+        val rTmp1 = deadRegs[4]
+        val rTmp2 = deadRegs[5]
+        val rTmp3 = deadRegs[6]
+
+        val nextCache = maxOf(fn.highestReadCacheIndex, maxUsedReadCacheIndex(bundle, fn)) + 1
+        val cJsx = nextCache
+        val cDraw = nextCache + 1
+        val cGift = nextCache + 2
+        val cLink = nextCache + 3
+        val cOpenUrl = nextCache + 4
+        val cBind = nextCache + 5
+        val cCell = nextCache + 6
+        require(cCell <= 0xff) {
+            "AccountManagementSheet read cache index ($cCell) exceeded 8-bit limit."
+        }
+
+        val rowBuf = ByteArrayList(192)
+        // Build icon: jsx(LocketVectorDrawable, { resourceName: "ic_settings", style: giftIcon })
+        emitLoadFromEnv(rowBuf, rTmp1, rEnvBase, slotJsx)
+        emitGetById(rowBuf, rJsxFn, rTmp1, cJsx, jsxId)
+        emitLoadFromEnv(rowBuf, rTmp1, rEnvBase, slotDrawable)
+        emitGetById(rowBuf, rComp, rTmp1, cDraw, drawableId)
+        rowBuf.addByte(OP_NEW_OBJECT)
+        rowBuf.addByte(rProps)
+        emitLoadConstString(rowBuf, rTmp1, icSettingsId)
+        emitPutNewOwnById(rowBuf, rProps, rTmp1, resourceNameId)
+        emitLoadFromEnv(rowBuf, rTmp1, rEnvBase, slotGiftIcon)
+        emitGetById(rowBuf, rTmp1, rTmp1, cGift, giftIconId)
+        emitPutNewOwnById(rowBuf, rProps, rTmp1, styleId)
+        rowBuf.addByte(OP_CALL3); rowBuf.addByte(rIcon); rowBuf.addByte(rJsxFn); rowBuf.addByte(rUndef); rowBuf.addByte(rComp); rowBuf.addByte(rProps)
+
+        // Build onPress: Linking.openURL.bind(Linking, url)
+        emitLoadFromEnv(rowBuf, rTmp1, rEnvBase, rnSlot)
+        emitGetById(rowBuf, rTmp1, rTmp1, cLink, linkingId)
+        emitGetById(rowBuf, rTmp2, rTmp1, cOpenUrl, openUrlId)
+        emitGetById(rowBuf, rComp, rTmp2, cBind, bindId)
+        emitLoadConstString(rowBuf, rTmp3, urlStrId)
+        rowBuf.addByte(OP_CALL3); rowBuf.addByte(rTmp1); rowBuf.addByte(rComp); rowBuf.addByte(rTmp2); rowBuf.addByte(rTmp1); rowBuf.addByte(rTmp3)
+
+        // Build patchesRow: jsx(Cell, { title, onPress, icon })
+        rowBuf.addByte(OP_NEW_OBJECT)
+        rowBuf.addByte(rProps)
+        emitLoadConstString(rowBuf, rTmp2, titleStrId)
+        emitPutNewOwnById(rowBuf, rProps, rTmp2, titlePropId)
+        emitPutNewOwnById(rowBuf, rProps, rTmp1, onPressPropId)
+        emitPutNewOwnById(rowBuf, rProps, rIcon, iconPropId)
+        emitLoadFromEnv(rowBuf, rTmp1, rEnvBase, slotCell)
+        emitGetById(rowBuf, rComp, rTmp1, cCell, cellId)
+        rowBuf.addByte(OP_CALL3); rowBuf.addByte(rTmp1); rowBuf.addByte(rJsxFn); rowBuf.addByte(rUndef); rowBuf.addByte(rComp); rowBuf.addByte(rProps)
+
+        // Replace row value with [betaRow, patchesRow] in memo slot and memo target register.
+        rowBuf.addByte(OP_NEW_ARRAY); rowBuf.addByte(rProps); rowBuf.addU16Le(2)
+        rowBuf.addByte(OP_DEFINE_OWN_BY_INDEX); rowBuf.addByte(rProps); rowBuf.addByte(rBetaOut); rowBuf.addByte(0)
+        rowBuf.addByte(OP_DEFINE_OWN_BY_INDEX); rowBuf.addByte(rProps); rowBuf.addByte(rTmp1); rowBuf.addByte(1)
+        rowBuf.addByte(OP_PUT_BY_VAL); rowBuf.addByte(rMemoArr); rowBuf.addByte(rSlotReg); rowBuf.addByte(rProps)
+        rowBuf.addByte(OP_MOV); rowBuf.addByte(rMemoTarget); rowBuf.addByte(rProps)
+
+        val rowBlock = rowBuf.toByteArray()
+        val delta = rowBlock.size
+        val newCode = ByteArray(fn.codeSize + delta)
+        System.arraycopy(bundle, base, newCode, 0, insertOff)
+        System.arraycopy(rowBlock, 0, newCode, insertOff, delta)
+        System.arraycopy(bundle, base + insertOff, newCode, insertOff + delta, fn.codeSize - insertOff)
+
+        // Adjust all relative jumps in original bytecode whose source and target span insertOff.
+        var relPos = 0
+        while (relPos < fn.codeSize) {
+            val insLen = stepInstruction(bundle, base + relPos, codeEnd)
+            val jmp = decodeJump(bundle, base, base + relPos, codeEnd)
+            if (jmp != null) {
+                val origSrc = relPos
+                val origTgt = jmp.targetRelPc
+                val newSrc = if (origSrc < insertOff) origSrc else origSrc + delta
+                val newTgt = if (origTgt < insertOff) origTgt else origTgt + delta
+                val newRel = newTgt - newSrc
+                if (newRel != jmp.origRel) {
+                    if (jmp.isLong) {
+                        writeU32Le(newCode, newSrc + 1, newRel.toLong() and 0xffffffffL)
+                    } else {
+                        require(newRel in Byte.MIN_VALUE..Byte.MAX_VALUE) {
+                            "Short jump at +$origSrc in AccountManagementSheet overflows after row insertion ($newRel)."
+                        }
+                        newCode[newSrc + 1] = newRel.toByte()
+                    }
+                }
+            }
+            relPos += insLen
+        }
+
+        return relocateSmallFunction(
+            bundle = bundle,
+            contentEnd = contentEnd,
+            functionCount = functionCount,
+            orig = fn,
+            newCode = newCode,
+            newFrameSize = fn.frameSize,
+            newHighestReadCacheIndex = cCell,
+            siteLabel = mutation.label,
+        )
+    }
+
+    private fun relocateSmallFunction(
+        bundle: ByteArray,
+        contentEnd: Int,
+        functionCount: Int,
+        orig: FunctionMeta,
+        newCode: ByteArray,
+        newFrameSize: Int,
+        newHighestReadCacheIndex: Int,
+        siteLabel: String,
+    ): VideoUploadOutcome {
+        require(newFrameSize <= MAX_SMALL_FRAME_SIZE) {
+            "Relocated fn#${orig.index} frameSize ($newFrameSize) exceeds SmallFuncHeader max ($MAX_SMALL_FRAME_SIZE)."
+        }
+        require(newCode.size <= MAX_SMALL_BYTECODE_SIZE) {
+            "Relocated fn#${orig.index} code size (${newCode.size}) exceeds SmallFuncHeader max ($MAX_SMALL_BYTECODE_SIZE)."
+        }
+        validateBytecodeFunction(
+            code = newCode,
+            frameSize = newFrameSize,
+            functionCount = functionCount,
+        )
+
+        val relocOffLong = align4(contentEnd.toLong())
+        require(relocOffLong <= MAX_SMALL_OFFSET.toLong()) {
+            "Relocated fn#${orig.index} offset ($relocOffLong) exceeds SmallFuncHeader max ($MAX_SMALL_OFFSET)."
+        }
+        val relocOff = relocOffLong.toInt()
+        val newContentEnd = relocOff + newCode.size
+        val newBundleSize = newContentEnd + SHA1_SIZE
+
+        val out = ByteArray(newBundleSize)
+        System.arraycopy(bundle, 0, out, 0, contentEnd)
+        System.arraycopy(newCode, 0, out, relocOff, newCode.size)
+
+        writeU32Le(out, OFF_FILE_LENGTH, newBundleSize.toLong())
+        writeSmallFuncRelocationHeader(
+            bytes = out,
+            funcIdx = orig.index,
+            orig = orig,
+            newOffset = relocOff,
+            newSize = newCode.size,
+            newFrameSize = newFrameSize,
+            newHighestReadCacheIndex = newHighestReadCacheIndex,
+        )
+
+        val updatedMeta = readFunctionMeta(out, orig.index, newContentEnd)
+        return VideoUploadOutcome(
+            bytes = out,
+            contentEnd = newContentEnd,
+            sites = listOf(
+                AppliedSite(
+                    label = siteLabel,
+                    functionIndex = orig.index,
+                    patchOffset = relocOff,
+                    byteCount = newCode.size,
+                    register = newFrameSize,
+                ),
+            ),
+            relocatedFunctions = listOf(updatedMeta),
+        )
+    }
+
+    private fun emitLoadFromEnv(buf: ByteArrayList, dst: Int, envReg: Int, slot: Int) {
+        if (slot <= 0xff) {
+            buf.addByte(OP_LOAD_FROM_ENVIRONMENT)
+            buf.addByte(dst)
+            buf.addByte(envReg)
+            buf.addByte(slot)
+        } else {
+            buf.addByte(OP_LOAD_FROM_ENVIRONMENT_L)
+            buf.addByte(dst)
+            buf.addByte(envReg)
+            buf.addU16Le(slot)
+        }
+    }
+
+    private fun emitPutNewOwnById(buf: ByteArrayList, obj: Int, valReg: Int, stringId: Int) {
+        when {
+            stringId <= 0xff -> {
+                buf.addByte(OP_PUT_NEW_OWN_BY_ID_SHORT)
+                buf.addByte(obj)
+                buf.addByte(valReg)
+                buf.addByte(stringId)
+            }
+            stringId <= 0xffff -> {
+                buf.addByte(OP_PUT_NEW_OWN_BY_ID)
+                buf.addByte(obj)
+                buf.addByte(valReg)
+                buf.addU16Le(stringId)
+            }
+            else -> {
+                buf.addByte(OP_PUT_NEW_OWN_BY_ID_LONG)
+                buf.addByte(obj)
+                buf.addByte(valReg)
+                buf.addI32Le(stringId)
+            }
+        }
+    }
+
+    private val FROM_MEMORY_CANDIDATES = listOf(
+        "holly-berry",
+        "house-crack",
+        "funnel-plot",
+        "cup-outline",
+        "feed-merged",
+        "format-size",
+        "propeller-3",
+    )
+
+    private val SETTINGS_TITLE_CANDIDATES = listOf(
+        "beaker-outline",
+        "create-outline",
+        "cookie-outline",
+        "basket-outline",
+        "coffee-outline",
+    )
+
+    private val SETTINGS_URL_CANDIDATES = listOf(
+        "credit-card-wireless-outline",
+    )
 
     private val VIDEO_UPLOAD_REQUIRED_STRINGS = listOf(
         "",

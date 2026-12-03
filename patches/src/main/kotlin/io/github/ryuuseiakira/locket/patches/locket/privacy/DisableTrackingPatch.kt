@@ -16,8 +16,11 @@ import app.morphe.patches.all.misc.fix.spoofsignature.spoofSignaturePatch
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
+import io.github.ryuuseiakira.locket.patches.locket.settings.locketSettingsMenuPatch
 import io.github.ryuuseiakira.locket.patches.shared.Constants.COMPATIBILITY_LOCKET
 import io.github.ryuuseiakira.locket.patches.shared.HermesHbc96
+import io.github.ryuuseiakira.locket.patches.shared.guardVoidEarly
+import io.github.ryuuseiakira.locket.patches.shared.markPatchAppliedInMainApplication
 import io.github.ryuuseiakira.locket.patches.shared.patchLocketBundle
 import io.github.ryuuseiakira.locket.patches.shared.setOrAppendMetaData
 
@@ -220,9 +223,11 @@ val disableTrackingPatch = patch(
 ) {
     compatibleWith(COMPATIBILITY_LOCKET)
 
-    dependsOn(spoofSignaturePatch)
+    dependsOn(spoofSignaturePatch, locketSettingsMenuPatch)
 
     execute {
+        markPatchAppliedInMainApplication("markDisableTrackingApplied")
+
         val earlyReturnUndefined = byteArrayOf(
             HermesHbc96.OP_LOAD_CONST_UNDEFINED,
             0x00,
@@ -365,7 +370,7 @@ val disableTrackingPatch = patch(
                 isStatic = false,
                 parameters = params,
                 returnType = "V",
-            ).method.returnEarly()
+            ).method.guardVoidEarly("shouldDisableTracking")
         }
 
         for ((methodName, params) in appsFlyerVoidHooks) {
@@ -374,7 +379,7 @@ val disableTrackingPatch = patch(
                 name = methodName,
                 parameters = params,
                 returnType = "V",
-            ).method.returnEarly()
+            ).method.guardVoidEarly("shouldDisableTracking")
         }
 
         for ((methodName, params) in amplitudePromiseHooks) {
@@ -397,7 +402,7 @@ val disableTrackingPatch = patch(
             .mapNotNull { ((it as? ReferenceInstruction)?.reference as? MethodReference)?.toCallSite() }
         val helperClassType = resolveNativeAnalyticsHelperClass(setUserIdCalls, analyticsModuleInitCalls)
 
-        analyticsSetUserIdFingerprint.method.returnEarly()
+        analyticsSetUserIdFingerprint.method.guardVoidEarly("shouldDisableTracking")
 
         if (helperClassType != null) {
             val helperClassDef = mutableClassDefBy(helperClassType)
@@ -420,7 +425,7 @@ val disableTrackingPatch = patch(
 
             for (virtualMethod in helperClassDef.virtualMethods) {
                 if (virtualMethod.returnType == "V" && virtualMethod.implementation != null) {
-                    virtualMethod.returnEarly()
+                    virtualMethod.guardVoidEarly("shouldDisableTracking")
                 }
             }
         }
@@ -440,7 +445,7 @@ val disableTrackingPatch = patch(
                 name = methodName,
                 parameters = params,
                 returnType = "V",
-            ).method.returnEarly()
+            ).method.guardVoidEarly("shouldDisableTracking")
         }
 
         resourceXml("AndroidManifest.xml").use { manifest ->
