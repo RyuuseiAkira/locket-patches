@@ -1,3 +1,9 @@
+## [1.3.0-dev.1](https://github.com/RyuuseiAkira/locket-patches/compare/v1.2.0...v1.3.0-dev.1) (2026-12-04)
+
+### ✨ New Features
+
+* Add QR code & scanner, Catch Up deck, Custom quick reactions, Account export & copy link, and History caption uncap ([84ec4de](https://github.com/RyuuseiAkira/locket-patches/commit/84ec4de3e134d876aa0643ac09bf405f6ec4299b))
+
 ## [1.2.0](https://github.com/RyuuseiAkira/locket-patches/compare/v1.1.1...v1.2.0) (2026-12-04)
 
 ### ✨ New Features
