@@ -45,7 +45,7 @@ final class LocketPatchesDialog extends Dialog {
     private final LocketTheme theme;
     private final LocketSheetComponents ui;
     private final List<View> pauseAffectedRows = new ArrayList<>();
-    private final Map<LocketPatchFeature, List<View>> featureOptionRows =
+    private final Map<LocketPatchFeature, LocketSheetComponents.OptionGroupViews> featureOptionGroups =
             new EnumMap<>(LocketPatchFeature.class);
 
     private View sheetContainer;
@@ -243,25 +243,34 @@ final class LocketPatchesDialog extends Dialog {
 
                 List<LocketPatchOption> options = LocketPatchOption.forFeature(feature);
                 if (!options.isEmpty()) {
-                    List<View> childViews = new ArrayList<>(options.size());
+                    // Tighten parent bottom padding so the nested summary strip groups cleanly with its owner.
+                    row.setPadding(theme.dp(14), theme.dp(13), theme.dp(14), theme.dp(8));
+
+                    final LocketSheetComponents.OptionGroupViews group = ui.addCollapsibleOptionGroup(
+                            card,
+                            LocketPatchesSettings.formatFeatureOptionsSummary(currentFeature)
+                    );
                     for (final LocketPatchOption option : options) {
-                        View optRow;
                         if (option.type == LocketPatchOption.Type.BOOL) {
-                            optRow = ui.addOptionToggleRow(
-                                    card,
+                            ui.addOptionToggleRow(
+                                    group.trayContainer,
                                     option.title,
                                     option.subtitle,
                                     LocketPatchesSettings.getOptionBoolean(option),
-                                    checked -> LocketPatchesSettings.setOptionBoolean(hostActivity, option, checked),
+                                    checked -> {
+                                        LocketPatchesSettings.setOptionBoolean(hostActivity, option, checked);
+                                        group.refreshSummary(LocketPatchesSettings.formatFeatureOptionsSummary(currentFeature));
+                                    },
                                     this::showRestartBanner
                             );
                         } else {
                             final TextView[] chipRef = new TextView[1];
+                            boolean isEmoji = option.type == LocketPatchOption.Type.EMOJI_TEXT;
                             TextView chip = ui.addOptionValueRow(
-                                    card,
+                                    group.trayContainer,
                                     option.title,
-                                    option.subtitle,
                                     LocketPatchesSettings.formatOptionValue(option),
+                                    isEmoji,
                                     () -> new LocketOptionPickerDialog(
                                             hostActivity,
                                             theme,
@@ -270,16 +279,15 @@ final class LocketPatchesDialog extends Dialog {
                                                 if (chipRef[0] != null) {
                                                     chipRef[0].setText(LocketPatchesSettings.formatOptionValue(option));
                                                 }
+                                                group.refreshSummary(LocketPatchesSettings.formatFeatureOptionsSummary(currentFeature));
                                                 showRestartBanner();
                                             }
                                     ).show()
                             );
                             chipRef[0] = chip;
-                            optRow = (View) chip.getParent();
                         }
-                        childViews.add(optRow);
                     }
-                    featureOptionRows.put(feature, childViews);
+                    featureOptionGroups.put(currentFeature, group);
                 }
             }
             if (card.getChildCount() > 0) {
@@ -499,22 +507,19 @@ final class LocketPatchesDialog extends Dialog {
         for (View row : pauseAffectedRows) {
             row.setAlpha(targetAlpha);
         }
-        for (LocketPatchFeature feature : featureOptionRows.keySet()) {
+        for (LocketPatchFeature feature : featureOptionGroups.keySet()) {
             updateFeatureOptionRowStates(feature);
         }
     }
 
     private void updateFeatureOptionRowStates(LocketPatchFeature feature) {
-        List<View> rows = featureOptionRows.get(feature);
-        if (rows == null || rows.isEmpty()) {
+        LocketSheetComponents.OptionGroupViews group = featureOptionGroups.get(feature);
+        if (group == null) {
             return;
         }
         boolean active = !feature.isToggleable()
                 || (!LocketPatchesSettings.isPaused() && LocketPatchesSettings.isEnabled(feature));
-        float alpha = active ? 1.0f : 0.45f;
-        for (View row : rows) {
-            row.setAlpha(alpha);
-        }
+        group.setActive(active);
     }
 
     private String buildExportLogSubtitle() {

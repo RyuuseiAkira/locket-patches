@@ -1,5 +1,5 @@
 // extensions/extension/src/main/java/io/github/ryuuseiakira/locket/extension/LocketOptionPickerDialog.java
-// Java / Android API 26+ / Locket-styled bottom-sheet picker for numeric presets, custom numbers, and custom emojis
+// Java / Android API 26+ / Locket-styled bottom-sheet picker for numeric presets, custom values, emojis, and log modes
 
 package io.github.ryuuseiakira.locket.extension;
 
@@ -7,25 +7,31 @@ import android.app.Activity;
 import android.app.Dialog;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.TextWatcher;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
 /**
- * Compact Locket-styled modal sheet shown when the user taps a numeric or emoji option row in
- * {@link LocketPatchesDialog}, offering one-tap presets plus a validated custom input field.
+ * Compact Locket-styled modal sheet shown when the user taps a numeric, emoji, or logging-mode
+ * option row in {@link LocketPatchesDialog}, offering one-tap presets, validated custom input,
+ * per-option reset, gesture-bar/IME inset clearance, and swipe-to-dismiss.
  */
 final class LocketOptionPickerDialog extends Dialog {
 
@@ -37,6 +43,8 @@ final class LocketOptionPickerDialog extends Dialog {
     private final Runnable onValueSaved;
 
     private View sheetContainer;
+    private float dragStartRawY;
+    private boolean isDraggingSheet;
 
     LocketOptionPickerDialog(
             Activity activity,
@@ -89,6 +97,23 @@ final class LocketOptionPickerDialog extends Dialog {
             window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
             window.setBackgroundDrawable(new ColorDrawable(LocketTheme.COLOR_BACKDROP));
             window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                WindowManager.LayoutParams lp = window.getAttributes();
+                lp.layoutInDisplayCutoutMode =
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+                window.setAttributes(lp);
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                window.setDecorFitsSystemWindows(false);
+                WindowInsetsController controller = window.getInsetsController();
+                if (controller != null) {
+                    controller.setSystemBarsAppearance(
+                            0,
+                            WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                                    | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+                    );
+                }
+            }
         }
         if (sheetContainer != null) {
             sheetContainer.setTranslationY(theme.dp(48));
@@ -100,6 +125,16 @@ final class LocketOptionPickerDialog extends Dialog {
                     .setInterpolator(new DecelerateInterpolator())
                     .start();
         }
+    }
+
+    @SuppressWarnings("deprecation")
+    private static int legacyTopInset(WindowInsets insets) {
+        return insets.getSystemWindowInsetTop();
+    }
+
+    @SuppressWarnings("deprecation")
+    private static int legacyBottomInset(WindowInsets insets) {
+        return insets.getSystemWindowInsetBottom();
     }
 
     private void buildUi() {
@@ -119,8 +154,31 @@ final class LocketOptionPickerDialog extends Dialog {
         sheet.setLayoutParams(sheetLp);
         this.sheetContainer = sheet;
 
-        sheet.addView(ui.buildGrabber());
-        sheet.addView(buildHeader());
+        backdrop.setOnApplyWindowInsetsListener((v, insets) -> {
+            int topInset;
+            int bottomInset;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                android.graphics.Insets sys = insets.getInsets(
+                        WindowInsets.Type.systemBars() | WindowInsets.Type.ime());
+                topInset = sys.top;
+                bottomInset = sys.bottom;
+            } else {
+                topInset = legacyTopInset(insets);
+                bottomInset = legacyBottomInset(insets);
+            }
+            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) sheet.getLayoutParams();
+            lp.topMargin = topInset + theme.dp(48);
+            sheet.setLayoutParams(lp);
+            sheet.setPadding(0, 0, 0, bottomInset);
+            return insets;
+        });
+
+        LinearLayout dragHandle = new LinearLayout(hostActivity);
+        dragHandle.setOrientation(LinearLayout.VERTICAL);
+        dragHandle.addView(ui.buildGrabber());
+        dragHandle.addView(buildHeader());
+        attachSwipeToDismiss(dragHandle);
+        sheet.addView(dragHandle);
 
         ScrollView scroll = new ScrollView(hostActivity);
         scroll.setLayoutParams(new LinearLayout.LayoutParams(
@@ -139,6 +197,7 @@ final class LocketOptionPickerDialog extends Dialog {
             }
             ui.addSection(body, "LOGGING LEVEL", modeCard);
         } else {
+            boolean matchedPreset = false;
             // 1. Presets card
             if (option.presets.length > 0) {
                 LinearLayout presetCard = ui.buildCard();
@@ -148,6 +207,9 @@ final class LocketOptionPickerDialog extends Dialog {
 
                 for (LocketPatchOption.Preset preset : option.presets) {
                     boolean selected = preset.value.equals(currentRaw);
+                    if (selected) {
+                        matchedPreset = true;
+                    }
                     addPresetRow(presetCard, preset, selected);
                 }
                 ui.addSection(body, "PRESETS", presetCard);
@@ -156,17 +218,18 @@ final class LocketOptionPickerDialog extends Dialog {
             // 2. Custom input card (numeric range or custom emoji text)
             LinearLayout customCard = ui.buildCard();
             customCard.setPadding(theme.dp(14), theme.dp(14), theme.dp(14), theme.dp(14));
+            String activeSuffix = matchedPreset ? "" : " · ACTIVE";
             if (option.isNumeric()) {
                 buildCustomNumberSection(customCard);
                 ui.addSection(
                         body,
                         "CUSTOM (" + option.minValue + "–" + option.maxValue
-                                + (option.unit.isEmpty() ? "" : " " + option.unit) + ")",
+                                + (option.unit.isEmpty() ? "" : " " + option.unit) + ")" + activeSuffix,
                         customCard
                 );
             } else if (option.type == LocketPatchOption.Type.EMOJI_TEXT) {
                 buildCustomEmojiSection(customCard);
-                ui.addSection(body, "CUSTOM EMOJIS (1–9)", customCard);
+                ui.addSection(body, "CUSTOM EMOJIS (1–9)" + activeSuffix, customCard);
             }
         }
 
@@ -186,6 +249,7 @@ final class LocketOptionPickerDialog extends Dialog {
         titles.setOrientation(LinearLayout.VERTICAL);
         titles.setLayoutParams(new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        titles.setPadding(0, 0, theme.dp(10), 0);
 
         TextView title = new TextView(hostActivity);
         title.setText(logModePicker ? "Diagnostic logging" : option.title);
@@ -206,6 +270,25 @@ final class LocketOptionPickerDialog extends Dialog {
 
         header.addView(titles);
 
+        if (!logModePicker && LocketPatchesSettings.isOptionModified(option)) {
+            TextView resetBtn = new TextView(hostActivity);
+            resetBtn.setText("Reset");
+            resetBtn.setTextColor(LocketTheme.COLOR_GOLD_LIGHT);
+            resetBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+            resetBtn.setTypeface(theme.fontBold);
+            resetBtn.setPadding(theme.dp(10), theme.dp(6), theme.dp(10), theme.dp(6));
+            resetBtn.setBackground(theme.buildValueChipBackground());
+            LinearLayout.LayoutParams resetLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            resetLp.rightMargin = theme.dp(8);
+            resetBtn.setLayoutParams(resetLp);
+            resetBtn.setOnClickListener(v -> {
+                LocketPatchesSettings.resetOptionToDefault(hostActivity, option);
+                notifySavedAndDismiss();
+            });
+            header.addView(resetBtn);
+        }
+
         View closeBtn = ui.buildIconBadge(
                 "ic_close_v2", LocketTheme.COLOR_WHITE, LocketTheme.COLOR_WHITE_08, theme.dp(32), theme.dp(14));
         closeBtn.setOnClickListener(v -> dismiss());
@@ -215,16 +298,7 @@ final class LocketOptionPickerDialog extends Dialog {
     }
 
     private void addLogModeRow(LinearLayout card, final LocketPatchesLogger.LogMode mode, boolean selected) {
-        if (card.getChildCount() > 0) {
-            View divider = new View(hostActivity);
-            divider.setBackgroundColor(LocketTheme.COLOR_WHITE_08);
-            LinearLayout.LayoutParams divLp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, 1);
-            divLp.leftMargin = theme.dp(16);
-            divLp.rightMargin = theme.dp(16);
-            divider.setLayoutParams(divLp);
-            card.addView(divider);
-        }
+        addPickerDivider(card);
 
         LinearLayout row = new LinearLayout(hostActivity);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -260,24 +334,14 @@ final class LocketOptionPickerDialog extends Dialog {
         row.addView(textCol);
 
         if (selected) {
-            TextView check = ui.buildPill("ACTIVE", LocketTheme.COLOR_GOLD_TINT, LocketTheme.COLOR_GOLD);
-            row.addView(check);
+            row.addView(buildSelectionIndicator());
         }
 
         card.addView(row);
     }
 
     private void addPresetRow(LinearLayout card, LocketPatchOption.Preset preset, boolean selected) {
-        if (card.getChildCount() > 0) {
-            View divider = new View(hostActivity);
-            divider.setBackgroundColor(LocketTheme.COLOR_WHITE_08);
-            LinearLayout.LayoutParams divLp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, 1);
-            divLp.leftMargin = theme.dp(16);
-            divLp.rightMargin = theme.dp(16);
-            divider.setLayoutParams(divLp);
-            card.addView(divider);
-        }
+        addPickerDivider(card);
 
         LinearLayout row = new LinearLayout(hostActivity);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -305,14 +369,36 @@ final class LocketOptionPickerDialog extends Dialog {
         label.setTypeface(selected ? theme.fontBold : theme.fontSemibold);
         label.setLayoutParams(new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        label.setPadding(0, 0, theme.dp(10), 0);
         row.addView(label);
 
         if (selected) {
-            TextView check = ui.buildPill("ACTIVE", LocketTheme.COLOR_GOLD_TINT, LocketTheme.COLOR_GOLD);
-            row.addView(check);
+            row.addView(buildSelectionIndicator());
         }
 
         card.addView(row);
+    }
+
+    private View buildSelectionIndicator() {
+        ImageView checkIcon = ui.buildTintedIcon("ic_checkmark", LocketTheme.COLOR_GOLD, theme.dp(18));
+        if (checkIcon != null) {
+            return checkIcon;
+        }
+        return ui.buildPill("ACTIVE", LocketTheme.COLOR_GOLD_TINT, LocketTheme.COLOR_GOLD);
+    }
+
+    private void addPickerDivider(LinearLayout card) {
+        if (card.getChildCount() == 0) {
+            return;
+        }
+        View divider = new View(hostActivity);
+        divider.setBackgroundColor(LocketTheme.COLOR_WHITE_08);
+        LinearLayout.LayoutParams divLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 1);
+        divLp.leftMargin = theme.dp(16);
+        divLp.rightMargin = theme.dp(16);
+        divider.setLayoutParams(divLp);
+        card.addView(divider);
     }
 
     private void buildCustomNumberSection(LinearLayout container) {
@@ -482,6 +568,57 @@ final class LocketOptionPickerDialog extends Dialog {
             onValueSaved.run();
         }
         dismiss();
+    }
+
+    private void attachSwipeToDismiss(View handle) {
+        final int dismissThreshold = theme.dp(96);
+        handle.setOnTouchListener((v, event) -> {
+            if (sheetContainer == null) {
+                return false;
+            }
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    dragStartRawY = event.getRawY();
+                    isDraggingSheet = false;
+                    return true;
+                case MotionEvent.ACTION_MOVE: {
+                    float dy = event.getRawY() - dragStartRawY;
+                    if (dy > theme.dp(6)) {
+                        isDraggingSheet = true;
+                    }
+                    if (isDraggingSheet) {
+                        sheetContainer.setTranslationY(Math.max(0f, dy));
+                    }
+                    return true;
+                }
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL: {
+                    if (!isDraggingSheet) {
+                        return false;
+                    }
+                    float dy = Math.max(0f, event.getRawY() - dragStartRawY);
+                    isDraggingSheet = false;
+                    if (dy >= dismissThreshold) {
+                        sheetContainer.animate()
+                                .translationY(sheetContainer.getHeight())
+                                .alpha(0f)
+                                .setDuration(170L)
+                                .setInterpolator(new DecelerateInterpolator())
+                                .withEndAction(this::dismiss)
+                                .start();
+                    } else {
+                        sheetContainer.animate()
+                                .translationY(0f)
+                                .setDuration(170L)
+                                .setInterpolator(new DecelerateInterpolator())
+                                .start();
+                    }
+                    return true;
+                }
+                default:
+                    return false;
+            }
+        });
     }
 
     private static final class SimpleTextWatcher implements TextWatcher {

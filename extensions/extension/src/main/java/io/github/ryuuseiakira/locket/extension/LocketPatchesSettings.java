@@ -330,6 +330,84 @@ public final class LocketPatchesSettings {
         LocketPatchesLogger.info("Settings", "Option " + option.id + " = " + normalized);
     }
 
+    /** Returns {@code true} when the user has overridden [option] away from its effective default. */
+    public static boolean isOptionModified(LocketPatchOption option) {
+        if (option == null) {
+            return false;
+        }
+        SharedPreferences prefs = preferences();
+        if (prefs == null || !prefs.contains(option.prefKey)) {
+            return false;
+        }
+        if (option.isNumeric()) {
+            int defVal = option.clampInt(parseIntOrDefault(effectiveDefault(option), option.minValue));
+            return getOptionInt(option) != defVal;
+        }
+        if (option.type == LocketPatchOption.Type.BOOL) {
+            boolean defVal = "true".equalsIgnoreCase(effectiveDefault(option));
+            return getOptionBoolean(option) != defVal;
+        }
+        String defRaw = effectiveDefault(option);
+        String defDisplay = defRaw;
+        if (option.type == LocketPatchOption.Type.EMOJI_TEXT) {
+            try {
+                defDisplay = LocketEmojiParser.toDisplayString(defRaw);
+            } catch (IllegalArgumentException ignored) {
+                defDisplay = defRaw;
+            }
+        }
+        return !getOptionString(option).equals(defDisplay);
+    }
+
+    /** Restores a single option back to its Morphe patch default (or built-in registry default). */
+    public static void resetOptionToDefault(Context context, LocketPatchOption option) {
+        if (option == null) {
+            return;
+        }
+        init(context);
+        SharedPreferences prefs = preferences();
+        if (prefs != null && prefs.contains(option.prefKey)) {
+            if (!prefs.edit().remove(option.prefKey).commit()) {
+                LocketPatchesLogger.warn("Settings", "Failed to reset " + option.prefKey);
+            }
+        }
+        LocketPatchesLogger.info("Settings", "Reset option " + option.id + " to default");
+    }
+
+    /** Formats a compact one-line summary of all sub-options belonging to [feature]. */
+    public static String formatFeatureOptionsSummary(LocketPatchFeature feature) {
+        List<LocketPatchOption> options = LocketPatchOption.forFeature(feature);
+        if (options.isEmpty()) {
+            return "";
+        }
+        StringBuilder sb = new StringBuilder(64);
+        for (int i = 0; i < options.size(); i++) {
+            LocketPatchOption opt = options.get(i);
+            if (i > 0) {
+                sb.append(" · ");
+            }
+            sb.append(formatCompactOptionToken(opt));
+        }
+        return sb.toString();
+    }
+
+    private static String formatCompactOptionToken(LocketPatchOption option) {
+        switch (option) {
+            case CAPTIONS_UNCAP_HISTORY:
+                return getOptionBoolean(option) ? "Full History" : "Capped History";
+            case QUICK_REACTIONS_PIN_ORDER:
+                return getOptionBoolean(option) ? "Pinned" : "Smart sort";
+            case CATCH_UP_ALWAYS_OPEN:
+                return "Always open: " + (getOptionBoolean(option) ? "ON" : "OFF");
+            case UNSEND_SKIP_CONFIRMATION:
+                return "Skip prompts: " + (getOptionBoolean(option) ? "ON" : "OFF");
+            case VIDEO_MAX_SIZE_MIB:
+                return "Max " + formatOptionValue(option);
+            default:
+                return formatOptionValue(option);
+        }
+    }
+
     private static int parseIntOrDefault(String raw, int fallback) {
         if (raw == null) {
             return fallback;
