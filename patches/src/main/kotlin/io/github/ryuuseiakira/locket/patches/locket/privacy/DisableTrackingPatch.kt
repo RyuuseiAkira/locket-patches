@@ -345,7 +345,7 @@ val disableTrackingPatch = patch(
                 name = methodName,
                 parameters = params,
                 returnType = "V",
-            ).method.guardPromiseBooleanEarly(PatchFeatureId.DISABLE_TRACKING, params, resolvedValue = true)
+            ).method.guardPromiseBooleanEarly(PatchFeatureId.DISABLE_TRACKING, resolvedValue = true)
         }
 
         val setUserIdCalls = analyticsSetUserIdFingerprint.originalMethod.instructions
@@ -392,7 +392,7 @@ val disableTrackingPatch = patch(
                 name = methodName,
                 parameters = params,
                 returnType = "V",
-            ).method.guardPromiseBooleanEarly(PatchFeatureId.DISABLE_TRACKING, params, resolvedValue = resolvedValue)
+            ).method.guardPromiseBooleanEarly(PatchFeatureId.DISABLE_TRACKING, resolvedValue = resolvedValue)
         }
 
         for ((methodName, params) in sentryVoidHooks) {

@@ -347,14 +347,19 @@ internal object HbcDecoder {
         else -> 0
     }
 
-    fun containsAllStringRefs(code: ByteArray, requiredIds: List<Int>): Boolean {
+    fun containsAllStringRefs(
+        code: ByteArray,
+        requiredIds: List<Int>,
+        startOff: Int = 0,
+        endOff: Int = code.size,
+    ): Boolean {
         if (requiredIds.isEmpty()) return true
         val remaining = requiredIds.toMutableSet()
-        var pos = 0
-        while (pos < code.size && remaining.isNotEmpty()) {
-            val strId = extractStringId(code, pos)
+        var pos = startOff
+        while (pos < endOff && remaining.isNotEmpty()) {
+            val strId = extractStringId(code, pos, endOff)
             if (strId != null) remaining.remove(strId)
-            pos += HbcOpcodes.stepInstruction(code, pos, code.size)
+            pos += HbcOpcodes.stepInstruction(code, pos, endOff)
         }
         return remaining.isEmpty()
     }

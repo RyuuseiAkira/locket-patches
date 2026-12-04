@@ -1,5 +1,5 @@
 // patches/src/main/kotlin/io/github/ryuuseiakira/locket/patches/shared/hermes/HbcAssembler.kt
-// Kotlin / Morphe Patcher (JVM 11, Android API 26) / Symbolic HBC v96 bytecode assembler with label back-patching & identifier enforcement
+// Kotlin / Morphe Patcher (JVM 11, Android API 26) / Symbolic HBC v96 bytecode assembler with label & register verification
 
 package io.github.ryuuseiakira.locket.patches.shared.hermes
 
@@ -28,14 +28,13 @@ import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_PUT_NEW
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_PUT_NEW_OWN_BY_ID_LONG
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_PUT_NEW_OWN_BY_ID_SHORT
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_RET
-import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_STRICT_EQ
 
 /**
  * Symbolic bytecode builder for Hermes HBC v96.
  *
- * Manages [Label] forward/backward jump fixups, allocates read-cache indices safely, and
- * enforces `doc.isIdentifier(stringId)` on every `GetById*` / `PutNewOwnById*` emission so
- * `StringKind::String` IDs can never trigger `libhermes.so` crashes at runtime.
+ * Enforces `Reg8` bounds (`0..255`), verifies that every referenced [Label] is bound before
+ * [finish], allocates read-cache indices safely, and requires `doc.isIdentifier(stringId)` on
+ * every `GetById*` / `PutNewOwnById*` emission.
  */
 internal class HbcAssembler(
     private val doc: HbcDocument,
@@ -48,6 +47,7 @@ internal class HbcAssembler(
     }
 
     private val buf = ByteArrayList(initialCapacity)
+    private val labels = ArrayList<Label>(8)
     private var nextCache: Int = initialReadCacheIndex
     private var maxCacheUsed: Int = initialReadCacheIndex - 1
 
@@ -57,7 +57,7 @@ internal class HbcAssembler(
     val highestReadCacheIndex: Int
         get() = maxCacheUsed.coerceAtLeast(0)
 
-    fun createLabel(name: String = ""): Label = Label(name)
+    fun createLabel(name: String = ""): Label = Label(name).also { labels.add(it) }
 
     fun bind(label: Label) {
         require(label.boundOffset < 0) { "Label '${label.name}' already bound at +${label.boundOffset}." }
@@ -78,40 +78,42 @@ internal class HbcAssembler(
     fun emitI32Le(v: Int) = buf.addI32Le(v)
 
     fun getGlobalObject(dst: Int) {
+        checkReg8(dst, "dst")
         buf.addByte(OP_GET_GLOBAL_OBJECT)
         buf.addByte(dst)
     }
 
     fun mov(dst: Int, src: Int) {
+        checkReg8(dst, "dst")
+        checkReg8(src, "src")
         buf.addByte(OP_MOV)
         buf.addByte(dst)
         buf.addByte(src)
     }
 
     fun newObject(dst: Int) {
+        checkReg8(dst, "dst")
         buf.addByte(OP_NEW_OBJECT)
         buf.addByte(dst)
     }
 
-    fun strictEq(dst: Int, lhs: Int, rhs: Int) {
-        buf.addByte(OP_STRICT_EQ)
-        buf.addByte(dst)
-        buf.addByte(lhs)
-        buf.addByte(rhs)
-    }
-
     fun loadParam(dst: Int, paramIdx: Int) {
+        checkReg8(dst, "dst")
+        require(paramIdx in 0..0xff) { "LoadParam index $paramIdx out of 8-bit range." }
         buf.addByte(OP_LOAD_PARAM)
         buf.addByte(dst)
         buf.addByte(paramIdx)
     }
 
     fun loadConstOp(opcode: Byte, dst: Int) {
+        checkReg8(dst, "dst")
         buf.addByte(opcode)
         buf.addByte(dst)
     }
 
     fun loadConstString(dst: Int, stringId: Int) {
+        checkReg8(dst, "dst")
+        require(stringId >= 0) { "Negative stringId=$stringId." }
         if (stringId <= 0xffff) {
             buf.addByte(OP_LOAD_CONST_STRING)
             buf.addByte(dst)
@@ -124,6 +126,9 @@ internal class HbcAssembler(
     }
 
     fun loadFromEnv(dst: Int, envReg: Int, slot: Int) {
+        checkReg8(dst, "dst")
+        checkReg8(envReg, "envReg")
+        require(slot in 0..0xffff) { "Environment slot $slot out of 16-bit range." }
         if (slot <= 0xff) {
             buf.addByte(OP_LOAD_FROM_ENVIRONMENT)
             buf.addByte(dst)
@@ -137,11 +142,9 @@ internal class HbcAssembler(
         }
     }
 
-    /**
-     * Emits `GetById[Short|Long]` with automatic read-cache allocation and hard verification that
-     * [stringId] has `StringKind::Identifier`.
-     */
     fun getById(dst: Int, obj: Int, stringId: Int, explicitCacheIdx: Int? = null) {
+        checkReg8(dst, "dst")
+        checkReg8(obj, "obj")
         require(doc.isIdentifier(stringId)) {
             "Refusing to emit GetById for non-identifier stringId=$stringId; use getByVal/getProp instead."
         }
@@ -177,6 +180,9 @@ internal class HbcAssembler(
     }
 
     fun getByVal(dst: Int, obj: Int, keyReg: Int) {
+        checkReg8(dst, "dst")
+        checkReg8(obj, "obj")
+        checkReg8(keyReg, "keyReg")
         buf.addByte(OP_GET_BY_VAL)
         buf.addByte(dst)
         buf.addByte(obj)
@@ -184,6 +190,9 @@ internal class HbcAssembler(
     }
 
     fun putByVal(obj: Int, keyReg: Int, valReg: Int) {
+        checkReg8(obj, "obj")
+        checkReg8(keyReg, "keyReg")
+        checkReg8(valReg, "valReg")
         buf.addByte(OP_PUT_BY_VAL)
         buf.addByte(obj)
         buf.addByte(keyReg)
@@ -201,6 +210,8 @@ internal class HbcAssembler(
     }
 
     fun putNewOwnById(obj: Int, valReg: Int, stringId: Int) {
+        checkReg8(obj, "obj")
+        checkReg8(valReg, "valReg")
         require(doc.isIdentifier(stringId)) {
             "Refusing to emit PutNewOwnById for non-identifier stringId=$stringId."
         }
@@ -227,6 +238,9 @@ internal class HbcAssembler(
     }
 
     fun createClosure(dst: Int, envReg: Int, funcIdx: Int) {
+        checkReg8(dst, "dst")
+        checkReg8(envReg, "envReg")
+        require(funcIdx >= 0) { "Negative funcIdx=$funcIdx." }
         if (funcIdx <= 0xffff) {
             buf.addByte(OP_CREATE_CLOSURE)
             buf.addByte(dst)
@@ -241,6 +255,7 @@ internal class HbcAssembler(
     }
 
     fun call1(dst: Int, callee: Int, thisArg: Int) {
+        checkReg8(dst, "dst"); checkReg8(callee, "callee"); checkReg8(thisArg, "thisArg")
         buf.addByte(OP_CALL1)
         buf.addByte(dst)
         buf.addByte(callee)
@@ -248,6 +263,7 @@ internal class HbcAssembler(
     }
 
     fun call2(dst: Int, callee: Int, thisArg: Int, arg0: Int) {
+        checkReg8(dst, "dst"); checkReg8(callee, "callee"); checkReg8(thisArg, "thisArg"); checkReg8(arg0, "arg0")
         buf.addByte(OP_CALL2)
         buf.addByte(dst)
         buf.addByte(callee)
@@ -256,6 +272,8 @@ internal class HbcAssembler(
     }
 
     fun call3(dst: Int, callee: Int, thisArg: Int, arg0: Int, arg1: Int) {
+        checkReg8(dst, "dst"); checkReg8(callee, "callee"); checkReg8(thisArg, "thisArg")
+        checkReg8(arg0, "arg0"); checkReg8(arg1, "arg1")
         buf.addByte(OP_CALL3)
         buf.addByte(dst)
         buf.addByte(callee)
@@ -265,6 +283,7 @@ internal class HbcAssembler(
     }
 
     fun ret(reg: Int) {
+        checkReg8(reg, "reg")
         buf.addByte(OP_RET)
         buf.addByte(reg)
     }
@@ -276,6 +295,7 @@ internal class HbcAssembler(
     }
 
     fun jmpTrue(reg: Int, target: Label) {
+        checkReg8(reg, "reg")
         val instrOff = buf.size
         buf.addByte(OP_JMP_TRUE_LONG)
         buf.addI32Le(resolveOrDefer(target, instrOff))
@@ -283,13 +303,25 @@ internal class HbcAssembler(
     }
 
     fun jmpFalse(reg: Int, target: Label) {
+        checkReg8(reg, "reg")
         val instrOff = buf.size
         buf.addByte(OP_JMP_FALSE_LONG)
         buf.addI32Le(resolveOrDefer(target, instrOff))
         buf.addByte(reg)
     }
 
-    fun finish(): ByteArray = buf.toByteArray()
+    fun finish(): ByteArray {
+        for (label in labels) {
+            require(label.fixupInstrOffsets.isEmpty()) {
+                "Unbound label '${label.name}' has unresolved jump fixup(s) at ${label.fixupInstrOffsets}."
+            }
+        }
+        return buf.toByteArray()
+    }
+
+    private fun checkReg8(reg: Int, role: String) {
+        require(reg in 0..0xff) { "Register $role=r$reg out of 8-bit Reg8 range [0, 255]." }
+    }
 
     private fun resolveOrDefer(label: Label, instrOff: Int): Int {
         if (label.boundOffset >= 0) {

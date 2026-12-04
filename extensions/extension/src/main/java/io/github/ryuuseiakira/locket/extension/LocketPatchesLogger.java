@@ -13,6 +13,7 @@ import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
+import android.os.Process;
 import android.provider.MediaStore;
 import android.util.Log;
 import android.widget.Toast;
@@ -361,19 +362,33 @@ public final class LocketPatchesLogger {
         values.put(MediaStore.MediaColumns.MIME_TYPE, "text/plain");
         values.put(MediaStore.MediaColumns.RELATIVE_PATH,
                 Environment.DIRECTORY_DOWNLOADS + "/LocketPatches");
+        values.put(MediaStore.MediaColumns.IS_PENDING, 1);
 
         Uri uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
         if (uri == null) {
             return null;
         }
+        boolean committed = false;
         try (OutputStream out = resolver.openOutputStream(uri)) {
             if (out == null) {
                 return null;
             }
             out.write(content.getBytes(StandardCharsets.UTF_8));
             out.flush();
+            ContentValues done = new ContentValues();
+            done.put(MediaStore.MediaColumns.IS_PENDING, 0);
+            resolver.update(uri, done, null, null);
+            committed = true;
+            return uri;
+        } finally {
+            if (!committed) {
+                try {
+                    resolver.delete(uri, null, null);
+                } catch (RuntimeException ignored) {
+                    // Best-effort cleanup of incomplete MediaStore row.
+                }
+            }
         }
-        return uri;
     }
 
     private static File writeToExternalAppDownloads(Context context, String fileName, String content)
@@ -481,21 +496,28 @@ public final class LocketPatchesLogger {
     }
 
     private static String captureRecentLogcat() {
-        Process process = null;
+        java.lang.Process process = null;
         try {
-            process = Runtime.getRuntime().exec(new String[]{
-                    "logcat", "-d", "-v", "time", "-t", "250"
-            });
-            StringBuilder out = new StringBuilder(4096);
+            process = new ProcessBuilder(
+                    "logcat", "-d", "-v", "time", "--pid=" + Process.myPid(), "-t", "250"
+            ).redirectErrorStream(true).start();
+            ArrayDeque<String> tailLines = new ArrayDeque<>(256);
             try (BufferedReader reader = new BufferedReader(
                     new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
                 String line;
                 while ((line = reader.readLine()) != null) {
-                    out.append(line).append('\n');
-                    if (out.length() > MAX_LOGCAT_CHARS) {
-                        out.delete(0, out.length() - MAX_LOGCAT_CHARS);
+                    if (tailLines.size() >= 256) {
+                        tailLines.removeFirst();
                     }
+                    tailLines.addLast(line);
                 }
+            }
+            StringBuilder out = new StringBuilder(4096);
+            for (String line : tailLines) {
+                out.append(line).append('\n');
+            }
+            if (out.length() > MAX_LOGCAT_CHARS) {
+                return out.substring(out.length() - MAX_LOGCAT_CHARS);
             }
             return out.toString();
         } catch (IOException | RuntimeException ex) {

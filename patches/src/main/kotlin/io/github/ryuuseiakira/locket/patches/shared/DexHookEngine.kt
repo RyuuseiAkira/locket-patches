@@ -195,14 +195,14 @@ internal fun MutableMethod.guardEmptyArrayReturnEarly(featureId: String, arrayTy
  */
 internal fun MutableMethod.guardPromiseBooleanEarly(
     featureId: String,
-    parameters: List<String>,
     resolvedValue: Boolean,
 ) {
     val impl = implementation
         ?: throw PatchException("Method $definingClass->$name has no implementation.")
     val totalRegs = impl.registerCount
-    val inWords = 1 + parameters.sumOf { if (it == "J" || it == "D") 2 else 1 }
-    val localRegs = totalRegs - inWords
+    val inWords = parameterWordCount()
+    require(inWords >= 1) { "Method $definingClass->$name has no trailing Promise parameter." }
+    val localRegs = (totalRegs - inWords).coerceAtLeast(0)
     val promiseParamIdx = inWords - 1
     val promiseRawReg = totalRegs - 1
     val booleanField = if (resolvedValue) "TRUE" else "FALSE"

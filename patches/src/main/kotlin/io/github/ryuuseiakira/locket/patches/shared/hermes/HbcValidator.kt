@@ -11,9 +11,9 @@ package io.github.ryuuseiakira.locket.patches.shared.hermes
  * 2. Every register operand is `< frameSize`.
  * 3. Every `GetById*` / `PutById*` / `PutNewOwnById*` string operand has `StringKind::Identifier`
  *    when the bundle carries a `stringKindTable` (preventing `libhermes.so` `SIGSEGV`).
- * 4. Every jump target lands on an exact instruction boundary inside `0 until code.size`.
- * 5. Every `Call1`/`Call2`/`Call3`/`Call4` satisfies `frameSize >= outgoingSlots` AND keeps all
- *    call operand registers below `frameSize - outgoingSlots` (preventing caller-frame smash).
+ * 4. Every jump target and exception-handler `(start, end, target)` lands on an exact instruction boundary.
+ * 5. Every `Call1`–`Call4` satisfies `frameSize >= outgoingSlots` AND keeps all call operand
+ *    registers below `frameSize - outgoingSlots` (preventing caller-frame smash).
  * 6. `highestReadCacheIndex >= maxUsedReadCacheIndex`.
  */
 internal object HbcValidator {
@@ -23,6 +23,7 @@ internal object HbcValidator {
         code: ByteArray,
         frameSize: Int,
         highestReadCacheIndex: Int,
+        exceptionHandlers: List<Triple<Int, Int, Int>> = emptyList(),
     ) {
         val validPcs = HashSet<Int>(code.size / 2 + 1)
         val jumpTargets = ArrayList<Pair<Int, Int>>()
@@ -104,6 +105,22 @@ internal object HbcValidator {
         for ((srcPc, tgtPc) in jumpTargets) {
             require(tgtPc in validPcs) {
                 "Jump at +$srcPc targets +$tgtPc which is not a valid instruction boundary (codeSize=${code.size})."
+            }
+        }
+
+        for ((idx, eh) in exceptionHandlers.withIndex()) {
+            val (start, end, target) = eh
+            require(start <= end) {
+                "Exception handler #$idx start (+$start) exceeds end (+$end)."
+            }
+            require(start in validPcs) {
+                "Exception handler #$idx start +$start is not on an instruction boundary."
+            }
+            require(end == code.size || end in validPcs) {
+                "Exception handler #$idx end +$end is not on an instruction boundary."
+            }
+            require(target in validPcs) {
+                "Exception handler #$idx target +$target is not on an instruction boundary."
             }
         }
 

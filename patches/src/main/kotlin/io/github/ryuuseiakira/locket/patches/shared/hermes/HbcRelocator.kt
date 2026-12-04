@@ -14,19 +14,37 @@ internal data class RelocationResult(
     val sites: List<AppliedSite>,
 )
 
+/**
+ * Result of inserting a bytecode block via [HbcRelocator.insertAndAdjustJumpsWithMap], exposing both
+ * the actual post-widening PC of the inserted block ([insertedAtPc]) and the exact mapping from
+ * original instruction PCs to new instruction PCs ([origToNewPc]).
+ */
+internal class InsertionOutcome(
+    val code: ByteArray,
+    val insertedAtPc: Int,
+    val origToNewPc: Map<Int, Int>,
+)
+
 internal object HbcRelocator {
+
+    fun insertAndAdjustJumps(
+        origCode: ByteArray,
+        insertOff: Int,
+        insertedBlock: ByteArray,
+        label: String,
+    ): ByteArray = insertAndAdjustJumpsWithMap(origCode, insertOff, insertedBlock, label).code
 
     /**
      * Inserts [insertedBlock] at [insertOff] inside [origCode], updating all relative jump offsets.
      * Automatically widens any `Addr8` short jump whose updated relative distance overflows
      * `[-128, 127]` into its 32-bit `*Long` opcode (+3 bytes) and re-converges all offsets.
      */
-    fun insertAndAdjustJumps(
+    fun insertAndAdjustJumpsWithMap(
         origCode: ByteArray,
         insertOff: Int,
         insertedBlock: ByteArray,
         label: String,
-    ): ByteArray {
+    ): InsertionOutcome {
         data class Insn(val origPc: Int, val raw: ByteArray, val jump: JumpMatch?)
 
         val insns = ArrayList<Insn>()
@@ -40,6 +58,7 @@ internal object HbcRelocator {
 
         val widened = BooleanArray(insns.size)
         val newOffsets = IntArray(insns.size)
+        var actualInsertedAtPc = 0
 
         fun recomputeOffsets(): Map<Int, Int> {
             val origToNew = HashMap<Int, Int>(insns.size + 1)
@@ -48,6 +67,7 @@ internal object HbcRelocator {
             for (i in insns.indices) {
                 val ins = insns[i]
                 if (!inserted && ins.origPc >= insertOff) {
+                    actualInsertedAtPc = cursor
                     cursor += insertedBlock.size
                     inserted = true
                 }
@@ -56,6 +76,7 @@ internal object HbcRelocator {
                 cursor += ins.raw.size + if (widened[i]) 3 else 0
             }
             if (!inserted) {
+                actualInsertedAtPc = cursor
                 cursor += insertedBlock.size
             }
             origToNew[origCode.size] = cursor
@@ -114,13 +135,17 @@ internal object HbcRelocator {
         if (!inserted) {
             out.addBytes(insertedBlock)
         }
-        return out.toByteArray()
+        return InsertionOutcome(
+            code = out.toByteArray(),
+            insertedAtPc = actualInsertedAtPc,
+            origToNewPc = origToNew,
+        )
     }
 
     /**
-     * Validates [newCode], appends it (plus any shifted exception-handler table) into [doc]'s
-     * growable tail without copying the whole bundle, updates the `SmallFuncHeader` in-place, and
-     * refreshes [doc]'s function index.
+     * Validates [newCode] (and any shifted exception handlers), appends them into [doc]'s growable
+     * tail without copying the whole bundle, updates the `SmallFuncHeader` in-place, and refreshes
+     * [doc]'s function index.
      */
     fun relocateSmallFunction(
         doc: HbcDocument,
@@ -146,15 +171,10 @@ internal object HbcRelocator {
         require(newCode.size <= MAX_SMALL_BYTECODE_SIZE) {
             "Relocated fn#${orig.index} code size (${newCode.size}) exceeds SmallFuncHeader max ($MAX_SMALL_BYTECODE_SIZE)."
         }
-        HbcValidator.validateFunction(
-            doc = doc,
-            code = newCode,
-            frameSize = newFrameSize,
-            highestReadCacheIndex = newHighestReadCacheIndex,
-        )
 
         val hasExc = (orig.flags and FLAG_HAS_EXCEPTION_HANDLER) != 0
         var shiftedExcWords: IntArray? = null
+        val shiftedExcTriples = ArrayList<Triple<Int, Int, Int>>()
         if (hasExc) {
             require((orig.flags and FLAG_HAS_DEBUG_INFO) == 0) {
                 "Relocated fn#${orig.index} cannot relocate exception handlers together with debug info."
@@ -180,15 +200,21 @@ internal object HbcRelocator {
                 val newStart = start + exceptionHandlerDelta
                 val newEnd = end + exceptionHandlerDelta
                 val newTarget = target + exceptionHandlerDelta
-                require(newStart in 0..newCode.size && newEnd in newStart..newCode.size && newTarget in 0..newCode.size) {
-                    "Relocated fn#${orig.index} shifted exception entry #$i ($newStart,$newEnd,$newTarget) out of range."
-                }
                 words[1 + i * 3] = newStart
                 words[1 + i * 3 + 1] = newEnd
                 words[1 + i * 3 + 2] = newTarget
+                shiftedExcTriples.add(Triple(newStart, newEnd, newTarget))
             }
             shiftedExcWords = words
         }
+
+        HbcValidator.validateFunction(
+            doc = doc,
+            code = newCode,
+            frameSize = newFrameSize,
+            highestReadCacheIndex = newHighestReadCacheIndex,
+            exceptionHandlers = shiftedExcTriples,
+        )
 
         val relocOff = doc.appendAligned4(newCode)
         require(relocOff <= MAX_SMALL_OFFSET) {

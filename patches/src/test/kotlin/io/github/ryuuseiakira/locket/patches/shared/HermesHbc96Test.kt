@@ -6,6 +6,7 @@ package io.github.ryuuseiakira.locket.patches.shared
 import io.github.ryuuseiakira.locket.patches.shared.HbcTestFixtures.assertValidSha1Footer
 import io.github.ryuuseiakira.locket.patches.shared.HbcTestFixtures.buildBundle
 import io.github.ryuuseiakira.locket.patches.shared.HbcTestFixtures.i32Le
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcAssembler
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcDocument
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcRelocator
@@ -563,6 +564,49 @@ class HermesHbc96Test {
         assertFailsWith<IllegalArgumentException> {
             HbcValidator.validateFunction(doc, badJump, frameSize = 4, highestReadCacheIndex = 0)
         }
+
+        // 4. Exception handler targeting a mid-instruction byte must fail closed.
+        val validCode = byteArrayOf(HbcOpcodes.OP_LOAD_CONST_STRING, 0, 0, 0, HbcOpcodes.OP_RET, 0)
+        assertFailsWith<IllegalArgumentException> {
+            HbcValidator.validateFunction(
+                doc = doc,
+                code = validCode,
+                frameSize = 4,
+                highestReadCacheIndex = 0,
+                exceptionHandlers = listOf(Triple(0, 4, 2)), // +2 is mid-instruction!
+            )
+        }
+
+        // 5. HbcAssembler rejects unbound labels on finish() and negative Reg8 indices on emit.
+        assertFailsWith<IllegalArgumentException> {
+            val asm = HbcAssembler(doc)
+            val unbound = asm.createLabel("dangling")
+            asm.jmp(unbound)
+            asm.finish()
+        }
+        assertFailsWith<IllegalArgumentException> {
+            HbcAssembler(doc).ret(-1)
+        }
+    }
+
+    @Test
+    fun `insertAndAdjustJumpsWithMap tracks exact PCs when pre-insert short jumps widen`() {
+        // +0: Jmp +4 (short, crosses insertOff=2 -> widens by +3B to JmpLong!)
+        // +2: LoadConstUndefined r0 (insertOff = 2)
+        // +4: Ret r0
+        val orig = byteArrayOf(
+            HbcOpcodes.OP_JMP, 4,
+            HbcOpcodes.OP_LOAD_CONST_UNDEFINED, 0,
+            HbcOpcodes.OP_RET, 0,
+        )
+        val filler = ByteArray(140) { HbcOpcodes.OP_ASYNC_BREAK_CHECK }
+        val outcome = HbcRelocator.insertAndAdjustJumpsWithMap(orig, insertOff = 2, insertedBlock = filler, label = "mapTest")
+
+        // Jmp widened 2B -> 5B, so filler was actually inserted at +5 (not +2),
+        // orig +2 shifted to 5 + 140 = 145, and orig +4 shifted to 147.
+        assertEquals(5, outcome.insertedAtPc)
+        assertEquals(145, outcome.origToNewPc[2])
+        assertEquals(147, outcome.origToNewPc[4])
     }
 
     @Test

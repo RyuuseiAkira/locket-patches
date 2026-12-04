@@ -55,10 +55,9 @@ internal object GoldCosmeticsRewriter {
             if (op == OP_JMP_TRUE || op == OP_JMP_TRUE_LONG) {
                 val jmp = HbcDecoder.decodeJump(origCode, pos, origCode.size)
                 if (jmp != null && jmp.targetRelPc > pos && jmp.targetRelPc < origCode.size) {
-                    val fallthrough = origCode.copyOfRange(pos + jmp.len, jmp.targetRelPc)
-                    val yellowWindow = origCode.copyOfRange(jmp.targetRelPc, minOf(origCode.size, jmp.targetRelPc + 32))
-                    if (HbcDecoder.containsAllStringRefs(fallthrough, listOf(defaultBorderId)) &&
-                        HbcDecoder.containsAllStringRefs(yellowWindow, listOf(yellowId))
+                    val yellowEnd = minOf(origCode.size, jmp.targetRelPc + 32)
+                    if (HbcDecoder.containsAllStringRefs(origCode, listOf(defaultBorderId), pos + jmp.len, jmp.targetRelPc) &&
+                        HbcDecoder.containsAllStringRefs(origCode, listOf(yellowId), jmp.targetRelPc, yellowEnd)
                     ) {
                         matchCount++
                         insertOff = pos
@@ -85,20 +84,22 @@ internal object GoldCosmeticsRewriter {
         )
         val (r0, r1, r2) = freeRegs
 
-        // Insert a compact 5-byte JmpLong trampoline at insertOff so nearby short branches stay intact.
+        // Insert a compact 5-byte JmpLong trampoline at insertOff so nearby short branches stay intact,
+        // using InsertionOutcome's exact PC map so pre-insert jump widening never skews offsets.
         val jumpStub = byteArrayOf(OP_JMP_LONG, 0, 0, 0, 0)
-        val bodyWithStub = HbcRelocator.insertAndAdjustJumps(
+        val insertion = HbcRelocator.insertAndAdjustJumpsWithMap(
             origCode = origCode,
             insertOff = insertOff,
             insertedBlock = jumpStub,
             label = "getDynamicStyles",
         )
+        val bodyWithStub = insertion.code
+        val stubOff = insertion.insertedAtPc
         val trampolineOff = bodyWithStub.size
-        HbcOpcodes.writeU32Le(bodyWithStub, insertOff + 1, (trampolineOff - insertOff).toLong() and 0xffffffffL)
+        HbcOpcodes.writeU32Le(bodyWithStub, stubOff + 1, (trampolineOff - stubOff).toLong() and 0xffffffffL)
 
-        // Locate the shifted positions of the original JmpTrue and YELLOW block in bodyWithStub.
-        val shiftedOrigJmp = insertOff + jumpStub.size
-        val shiftedYellowTarget = findShiftedTarget(origCode, bodyWithStub, insertOff, jumpStub.size, origYellowTarget)
+        val shiftedOrigJmp = insertion.origToNewPc.getValue(insertOff)
+        val shiftedYellowTarget = insertion.origToNewPc.getValue(origYellowTarget)
 
         val baseCache = maxOf(fn.highestReadCacheIndex, HbcDecoder.maxUsedReadCacheIndex(origCode)) + 1
         val asm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = bodyWithStub.size + 160)
@@ -237,21 +238,5 @@ internal object GoldCosmeticsRewriter {
             newHighestReadCacheIndex = maxOf(orig.highestReadCacheIndex, asm.highestReadCacheIndex),
             siteLabel = mutation.label,
         )
-    }
-
-    /** Computes the shifted PC of [origTarget] in [bodyWithStub] (accounting for any widened jumps). */
-    private fun findShiftedTarget(
-        origCode: ByteArray,
-        bodyWithStub: ByteArray,
-        insertOff: Int,
-        stubLen: Int,
-        origTarget: Int,
-    ): Int {
-        val shiftedJmpPos = insertOff + stubLen
-        val jmp = HbcDecoder.decodeJump(bodyWithStub, shiftedJmpPos, bodyWithStub.size)
-        if (jmp != null) {
-            return jmp.targetRelPc
-        }
-        return origTarget + stubLen
     }
 }

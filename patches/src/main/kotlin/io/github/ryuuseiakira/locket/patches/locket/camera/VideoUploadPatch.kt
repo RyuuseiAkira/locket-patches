@@ -3,6 +3,7 @@
 
 package io.github.ryuuseiakira.locket.patches.locket.camera
 
+import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.intOption
 import app.morphe.patcher.patch.patch
 import app.morphe.patches.all.misc.fix.spoofsignature.spoofSignaturePatch
@@ -45,7 +46,11 @@ val videoUploadPatch = patch(
     execute {
         markFeatureAppliedInMainApplication(PatchFeatureId.VIDEO_UPLOAD)
 
-        val limitBytes = (maxVideoSizeMiB ?: 512) * 1024 * 1024
+        val sizeMiB = maxVideoSizeMiB ?: 512
+        if (sizeMiB !in 16..2047) {
+            throw PatchException("maxVideoSizeMiB must be between 16 and 2047 MiB (got $sizeMiB).")
+        }
+        val limitBytes = (sizeMiB.toLong() * 1024L * 1024L).toInt()
         queueBundleMutations(
             "Upload videos from camera roll",
             HermesMutation.EnableCameraRollVideoUpload(

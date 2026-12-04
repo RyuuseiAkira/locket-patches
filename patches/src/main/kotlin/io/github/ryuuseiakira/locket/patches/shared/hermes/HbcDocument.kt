@@ -5,6 +5,7 @@ package io.github.ryuuseiakira.locket.patches.shared.hermes
 
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
+import java.util.Arrays
 
 /**
  * Growable byte buffer used both for bytecode assembly and for the append-only relocation tail
@@ -67,6 +68,13 @@ internal class ByteArrayList(initialCapacity: Int = 256) {
         System.arraycopy(data, 0, dst, dstOffset, size)
     }
 
+    fun overwriteBytes(dstOffset: Int, src: ByteArray, srcOffset: Int, length: Int) {
+        require(dstOffset >= 0 && dstOffset + length <= size) {
+            "Tail overwrite [$dstOffset, ${dstOffset + length}) out of bounds [0, $size)."
+        }
+        System.arraycopy(src, srcOffset, data, dstOffset, length)
+    }
+
     fun copySlice(offset: Int, length: Int): ByteArray = data.copyOfRange(offset, offset + length)
 
     fun toByteArray(): ByteArray = data.copyOf(size)
@@ -123,6 +131,9 @@ internal class HbcDocument private constructor(
 ) {
     private val tail = ByteArrayList(16 * 1024)
     private val functionsByName = HashMap<Int, MutableList<FunctionMeta>>()
+    private val repurposedStringIds = HashSet<Int>(4)
+    private var cachedSortedSpans: LongArray? = null
+    private var cachedPrefixMaxEnd: IntArray? = null
 
     /** Current byte length of content before the 20-byte SHA-1 trailer. */
     val contentEnd: Int
@@ -159,8 +170,15 @@ internal class HbcDocument private constructor(
         require(offset >= 0 && offset + length <= contentEnd) {
             "Write span [$offset, ${offset + length}) outside document content [0, $contentEnd)."
         }
-        for (i in 0 until length) {
-            setByte(offset + i, src[srcOffset + i])
+        if (length <= 0) return
+        if (offset + length <= origContentEnd) {
+            System.arraycopy(src, srcOffset, base, offset, length)
+        } else if (offset >= origContentEnd) {
+            tail.overwriteBytes(offset - origContentEnd, src, srcOffset, length)
+        } else {
+            val basePart = origContentEnd - offset
+            System.arraycopy(src, srcOffset, base, offset, basePart)
+            tail.overwriteBytes(0, src, srcOffset + basePart, length - basePart)
         }
     }
 
@@ -417,6 +435,9 @@ internal class HbcDocument private constructor(
     /**
      * Repurposes a non-overlapping ASCII string slot from [candidates] in-place to [targetValue],
      * updating the HBC identifier hash table if the repurposed slot is an identifier.
+     *
+     * Uses cached sorted `[start, end)` storage intervals + prefix-max end bounds so overlap
+     * verification runs in $O(\log S)$ per candidate without boxing 65,000 span objects.
      */
     fun repurposeExclusiveStringInPlace(
         candidates: List<String>,
@@ -424,13 +445,13 @@ internal class HbcDocument private constructor(
         requireIdentifier: Boolean,
     ) {
         val targetBytes = targetValue.toByteArray(StandardCharsets.ISO_8859_1)
-        val spans = ArrayList<StringStorageSpan>(stringCount)
-        val candidateSpans = HashMap<String, StringStorageSpan>()
+        require(targetBytes.isNotEmpty()) { "Cannot repurpose an empty string slot." }
+        val candidateSpans = HashMap<String, StringStorageSpan>(candidates.size * 2)
         val candidateBytes = candidates.associateWith { it.toByteArray(StandardCharsets.ISO_8859_1) }
 
         for (index in 0 until stringCount) {
             val entry = HbcOpcodes.readI32Le(base, smallStrOff + index * 4)
-            val isUtf16 = (entry and 1) != 0
+            if ((entry and 1) != 0) continue // Skip UTF-16 entries
             var off = (entry ushr 1) and 0x7fffff
             var len = (entry ushr 24) and 0xff
             if (len == 0xff) {
@@ -438,39 +459,47 @@ internal class HbcDocument private constructor(
                 off = HbcOpcodes.readU32Le(base, ovfPos).toInt()
                 len = HbcOpcodes.readU32Le(base, ovfPos + 4).toInt()
             }
-            val byteLen = if (isUtf16) len * 2 else len
-            val span = StringStorageSpan(index, isUtf16, off, byteLen)
-            spans.add(span)
+            if (len != targetBytes.size) continue
 
-            if (!isUtf16 && byteLen == targetBytes.size) {
-                val absOff = strStorageOff + off
-                if (matchesCodeUnits(absOff, false, targetBytes)) {
-                    return // Already present in the bundle.
+            val absOff = strStorageOff + off
+            if (matchesCodeUnits(absOff, false, targetBytes)) {
+                if (!requireIdentifier || isIdentifier(index)) {
+                    return // Already present with compatible string kind.
                 }
-                for ((candName, candRaw) in candidateBytes) {
-                    if (candName !in candidateSpans &&
-                        candRaw.size == byteLen &&
-                        matchesCodeUnits(absOff, false, candRaw)
-                    ) {
-                        candidateSpans[candName] = span
-                    }
+            }
+            if (index in repurposedStringIds) continue
+
+            for ((candName, candRaw) in candidateBytes) {
+                if (candName !in candidateSpans &&
+                    candRaw.size == len &&
+                    matchesCodeUnits(absOff, false, candRaw)
+                ) {
+                    candidateSpans[candName] = StringStorageSpan(index, false, off, len)
                 }
             }
         }
 
-        fun hasOverlap(target: StringStorageSpan): Boolean {
+        val (sortedSpans, prefixMaxEnd) = ensureSortedSpanIndex()
+
+        fun isExclusiveSpan(target: StringStorageSpan): Boolean {
             val tStart = target.byteOffset
             val tEnd = tStart + target.byteLength
-            return spans.any { other ->
-                other.index != target.index &&
-                    other.byteLength > 0 &&
-                    other.byteOffset < tEnd &&
-                    other.byteOffset + other.byteLength > tStart
+            val lo = lowerBoundStart(sortedSpans, tStart)
+            if (lo > 0 && prefixMaxEnd[lo - 1] > tStart) return false
+
+            var countInWindow = 0
+            var i = lo
+            while (i < sortedSpans.size) {
+                val sStart = (sortedSpans[i] ushr 32).toInt()
+                if (sStart >= tEnd) break
+                if (++countInWindow > 1) return false
+                i++
             }
+            return countInWindow == 1
         }
 
         fun identifierIndexFor(targetId: Int): Int? {
-            if (stringKindCount <= 0 || identifierCount <= 0) return null
+            if (!hasStringKindTable || identifierCount <= 0 || !isIdentifier(targetId)) return null
             var curStr = 0
             var identOrdinal = 0
             for (k in 0 until stringKindCount) {
@@ -488,22 +517,71 @@ internal class HbcDocument private constructor(
 
         for (candName in candidates) {
             val span = candidateSpans[candName] ?: continue
-            if (hasOverlap(span)) continue
-            val identIdx = identifierIndexFor(span.index)
-            if (requireIdentifier && hasStringKindTable && identIdx == null) continue
+            if (requireIdentifier && !isIdentifier(span.index)) continue
+            if (!isExclusiveSpan(span)) continue
 
+            val identIdx = identifierIndexFor(span.index)
             val absOff = strStorageOff + span.byteOffset
             System.arraycopy(targetBytes, 0, base, absOff, targetBytes.size)
             if (identIdx != null && identIdx < identifierCount) {
                 val newHash = hermesIdentifierHash(targetValue)
                 HbcOpcodes.writeU32Le(base, identifierOff + identIdx * 4, newHash.toLong() and 0xffffffffL)
             }
+            repurposedStringIds.add(span.index)
             return
         }
 
         throw IllegalArgumentException(
             "Unable to find a non-overlapping ${targetBytes.size}-byte candidate string to repurpose for '$targetValue' (tried $candidates).",
         )
+    }
+
+    private fun ensureSortedSpanIndex(): Pair<LongArray, IntArray> {
+        val existingSpans = cachedSortedSpans
+        val existingPrefix = cachedPrefixMaxEnd
+        if (existingSpans != null && existingPrefix != null) {
+            return existingSpans to existingPrefix
+        }
+        val raw = LongArray(stringCount)
+        var n = 0
+        for (index in 0 until stringCount) {
+            val entry = HbcOpcodes.readI32Le(base, smallStrOff + index * 4)
+            val isUtf16 = (entry and 1) != 0
+            var off = (entry ushr 1) and 0x7fffff
+            var len = (entry ushr 24) and 0xff
+            if (len == 0xff) {
+                val ovfPos = ovfStrOff + off * OVERFLOW_STRING_ENTRY_SIZE
+                off = HbcOpcodes.readU32Le(base, ovfPos).toInt()
+                len = HbcOpcodes.readU32Le(base, ovfPos + 4).toInt()
+            }
+            val byteLen = if (isUtf16) len * 2 else len
+            if (byteLen > 0) {
+                raw[n++] = (off.toLong() shl 32) or ((off + byteLen).toLong() and 0xffffffffL)
+            }
+        }
+        val spans = raw.copyOf(n)
+        Arrays.sort(spans) // Non-negative offsets sort identically under signed & unsigned Long order.
+        val prefix = IntArray(n)
+        var maxEnd = 0
+        for (i in 0 until n) {
+            val end = spans[i].toInt()
+            if (end > maxEnd) maxEnd = end
+            prefix[i] = maxEnd
+        }
+        cachedSortedSpans = spans
+        cachedPrefixMaxEnd = prefix
+        return spans to prefix
+    }
+
+    private fun lowerBoundStart(sortedSpans: LongArray, targetStart: Int): Int {
+        var lo = 0
+        var hi = sortedSpans.size
+        while (lo < hi) {
+            val mid = (lo + hi) ushr 1
+            val midStart = (sortedSpans[mid] ushr 32).toInt()
+            if (midStart < targetStart) lo = mid + 1 else hi = mid
+        }
+        return lo
     }
 
     /** Materializes the final HBC v96 bundle bytes with updated `fileLength` and trailing SHA-1 footer. */

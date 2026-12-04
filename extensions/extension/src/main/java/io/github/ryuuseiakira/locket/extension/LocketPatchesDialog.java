@@ -259,7 +259,7 @@ final class LocketPatchesDialog extends Dialog {
         );
         clearLogsSubtitle = ui.addActionRow(
                 actionsCard,
-                "ic_trash",
+                "ic_delete",
                 LocketTheme.COLOR_WHITE,
                 LocketTheme.COLOR_WHITE_08,
                 "Clear saved logs",
