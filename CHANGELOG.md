@@ -1,3 +1,9 @@
+## [1.2.0-dev.3](https://github.com/RyuuseiAkira/locket-patches/compare/v1.2.0-dev.2...v1.2.0-dev.3) (2026-12-04)
+
+### ✨ New Features
+
+* polish Settings UI, add patch categories & options, fix runtime toggle gaps ([a62cbbe](https://github.com/RyuuseiAkira/locket-patches/commit/a62cbbe71aa1cb683e50f60f9971c3c2801e80ad))
+
 ## [1.2.0-dev.2](https://github.com/RyuuseiAkira/locket-patches/compare/v1.2.0-dev.1...v1.2.0-dev.2) (2026-12-04)
 
 ### ✨ New Features
