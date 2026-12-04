@@ -1,6 +1,6 @@
 {
   "NOTE": "Do NOT manually edit this file. This file is automatically updated when semantic release (release.yml) runs. Manually editing this file can break your releases and break third party tools that use this file.",
-  "version": "1.3.0-dev.3",
+  "version": "1.3.0-dev.4",
   "patches": [
     {
       "name": "Account export & copy link",
@@ -1080,7 +1080,7 @@
     },
     {
       "name": "Unlock Catch Up deck",
-      "description": "Enables Locket's hidden swipeable Catch Up card stack for missed moments and its Settings preview row. [Toggle in Settings: Restart]",
+      "description": "Enables Locket's hidden swipeable Catch Up card stack on widget taps and exposes the Catch-Up Preview row in Settings. [Toggle in Settings: Restart]",
       "default": true,
       "category": "Feed & Privacy",
       "compatiblePackages": [
@@ -1117,7 +1117,17 @@
           ]
         }
       ],
-      "options": []
+      "options": [
+        {
+          "key": "alwaysOpenFromWidget",
+          "title": "Always open Catch Up on widget tap",
+          "description": "Opens the Catch Up swipe deck on every home-screen widget tap, even when there are no new unread friend moments.",
+          "required": false,
+          "type": "kotlin.Boolean",
+          "default": false,
+          "values": null
+        }
+      ]
     },
     {
       "name": "Unlock Gold",
