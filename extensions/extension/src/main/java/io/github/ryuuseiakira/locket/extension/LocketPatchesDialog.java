@@ -30,7 +30,9 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Bottom-sheet modal styled after Locket's {@code AccountManagementSheet}, rendering toggle
@@ -43,6 +45,8 @@ final class LocketPatchesDialog extends Dialog {
     private final LocketTheme theme;
     private final LocketSheetComponents ui;
     private final List<View> pauseAffectedRows = new ArrayList<>();
+    private final Map<LocketPatchFeature, List<View>> featureOptionRows =
+            new EnumMap<>(LocketPatchFeature.class);
 
     private View sheetContainer;
     private View restartBanner;
@@ -210,8 +214,12 @@ final class LocketPatchesDialog extends Dialog {
                     iconBg = LocketTheme.COLOR_WHITE_08;
                 }
 
+                final LocketPatchFeature currentFeature = feature;
                 LocketSheetComponents.ToggleListener listener = feature.isToggleable()
-                        ? checked -> LocketPatchesSettings.setEnabled(hostActivity, feature, checked)
+                        ? checked -> {
+                            LocketPatchesSettings.setEnabled(hostActivity, currentFeature, checked);
+                            updateFeatureOptionRowStates(currentFeature);
+                        }
                         : null;
 
                 View row = ui.addToggleRow(
@@ -228,6 +236,47 @@ final class LocketPatchesDialog extends Dialog {
                 );
                 if (feature.isToggleable()) {
                     pauseAffectedRows.add(row);
+                }
+
+                List<LocketPatchOption> options = LocketPatchOption.forFeature(feature);
+                if (!options.isEmpty()) {
+                    List<View> childViews = new ArrayList<>(options.size());
+                    for (final LocketPatchOption option : options) {
+                        View optRow;
+                        if (option.type == LocketPatchOption.Type.BOOL) {
+                            optRow = ui.addOptionToggleRow(
+                                    card,
+                                    option.title,
+                                    option.subtitle,
+                                    LocketPatchesSettings.getOptionBoolean(option),
+                                    checked -> LocketPatchesSettings.setOptionBoolean(hostActivity, option, checked),
+                                    this::showRestartBanner
+                            );
+                        } else {
+                            final TextView[] chipRef = new TextView[1];
+                            TextView chip = ui.addOptionValueRow(
+                                    card,
+                                    option.title,
+                                    option.subtitle,
+                                    LocketPatchesSettings.formatOptionValue(option),
+                                    () -> new LocketOptionPickerDialog(
+                                            hostActivity,
+                                            theme,
+                                            option,
+                                            () -> {
+                                                if (chipRef[0] != null) {
+                                                    chipRef[0].setText(LocketPatchesSettings.formatOptionValue(option));
+                                                }
+                                                showRestartBanner();
+                                            }
+                                    ).show()
+                            );
+                            chipRef[0] = chip;
+                            optRow = (View) chip.getParent();
+                        }
+                        childViews.add(optRow);
+                    }
+                    featureOptionRows.put(feature, childViews);
                 }
             }
             if (card.getChildCount() > 0) {
@@ -425,6 +474,22 @@ final class LocketPatchesDialog extends Dialog {
         float targetAlpha = paused ? 0.45f : 1.0f;
         for (View row : pauseAffectedRows) {
             row.setAlpha(targetAlpha);
+        }
+        for (LocketPatchFeature feature : featureOptionRows.keySet()) {
+            updateFeatureOptionRowStates(feature);
+        }
+    }
+
+    private void updateFeatureOptionRowStates(LocketPatchFeature feature) {
+        List<View> rows = featureOptionRows.get(feature);
+        if (rows == null || rows.isEmpty()) {
+            return;
+        }
+        boolean active = !feature.isToggleable()
+                || (!LocketPatchesSettings.isPaused() && LocketPatchesSettings.isEnabled(feature));
+        float alpha = active ? 1.0f : 0.45f;
+        for (View row : rows) {
+            row.setAlpha(alpha);
         }
     }
 

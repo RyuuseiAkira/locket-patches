@@ -1,0 +1,416 @@
+// extensions/extension/src/main/java/io/github/ryuuseiakira/locket/extension/LocketOptionPickerDialog.java
+// Java / Android API 26+ / Locket-styled bottom-sheet picker for numeric presets, custom numbers, and custom emojis
+
+package io.github.ryuuseiakira.locket.extension;
+
+import android.app.Activity;
+import android.app.Dialog;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.GradientDrawable;
+import android.text.Editable;
+import android.text.InputType;
+import android.text.TextWatcher;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
+import android.view.animation.DecelerateInterpolator;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+/**
+ * Compact Locket-styled modal sheet shown when the user taps a numeric or emoji option row in
+ * {@link LocketPatchesDialog}, offering one-tap presets plus a validated custom input field.
+ */
+final class LocketOptionPickerDialog extends Dialog {
+
+    private final Activity hostActivity;
+    private final LocketTheme theme;
+    private final LocketSheetComponents ui;
+    private final LocketPatchOption option;
+    private final Runnable onValueSaved;
+
+    private View sheetContainer;
+
+    LocketOptionPickerDialog(
+            Activity activity,
+            LocketTheme theme,
+            LocketPatchOption option,
+            Runnable onValueSaved
+    ) {
+        super(activity, android.R.style.Theme_Translucent_NoTitleBar);
+        this.hostActivity = activity;
+        this.theme = theme;
+        this.ui = new LocketSheetComponents(theme);
+        this.option = option;
+        this.onValueSaved = onValueSaved;
+        requestWindowFeature(Window.FEATURE_NO_TITLE);
+        setCanceledOnTouchOutside(true);
+        buildUi();
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        Window window = getWindow();
+        if (window != null) {
+            window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+            window.setBackgroundDrawable(new ColorDrawable(LocketTheme.COLOR_BACKDROP));
+            window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        }
+        if (sheetContainer != null) {
+            sheetContainer.setTranslationY(theme.dp(48));
+            sheetContainer.setAlpha(0f);
+            sheetContainer.animate()
+                    .translationY(0f)
+                    .alpha(1f)
+                    .setDuration(190L)
+                    .setInterpolator(new DecelerateInterpolator())
+                    .start();
+        }
+    }
+
+    private void buildUi() {
+        FrameLayout backdrop = new FrameLayout(hostActivity);
+        backdrop.setLayoutParams(new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        backdrop.setOnClickListener(v -> dismiss());
+
+        LinearLayout sheet = new LinearLayout(hostActivity);
+        sheet.setOrientation(LinearLayout.VERTICAL);
+        sheet.setClickable(true);
+        sheet.setBackground(theme.buildSheetBackground());
+        FrameLayout.LayoutParams sheetLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sheetLp.gravity = Gravity.BOTTOM;
+        sheetLp.topMargin = theme.dp(72);
+        sheet.setLayoutParams(sheetLp);
+        this.sheetContainer = sheet;
+
+        sheet.addView(ui.buildGrabber());
+        sheet.addView(buildHeader());
+
+        ScrollView scroll = new ScrollView(hostActivity);
+        scroll.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        scroll.setVerticalScrollBarEnabled(false);
+
+        LinearLayout body = new LinearLayout(hostActivity);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(theme.dp(16), theme.dp(4), theme.dp(16), theme.dp(24));
+
+        // 1. Presets card
+        if (option.presets.length > 0) {
+            LinearLayout presetCard = ui.buildCard();
+            String currentRaw = option.isNumeric()
+                    ? Integer.toString(LocketPatchesSettings.getOptionInt(option))
+                    : LocketPatchesSettings.getOptionString(option);
+
+            for (LocketPatchOption.Preset preset : option.presets) {
+                boolean selected = preset.value.equals(currentRaw);
+                addPresetRow(presetCard, preset, selected);
+            }
+            ui.addSection(body, "PRESETS", presetCard);
+        }
+
+        // 2. Custom input card (numeric range or custom emoji text)
+        LinearLayout customCard = ui.buildCard();
+        customCard.setPadding(theme.dp(14), theme.dp(14), theme.dp(14), theme.dp(14));
+        if (option.isNumeric()) {
+            buildCustomNumberSection(customCard);
+            ui.addSection(
+                    body,
+                    "CUSTOM (" + option.minValue + "–" + option.maxValue
+                            + (option.unit.isEmpty() ? "" : " " + option.unit) + ")",
+                    customCard
+            );
+        } else if (option.type == LocketPatchOption.Type.EMOJI_TEXT) {
+            buildCustomEmojiSection(customCard);
+            ui.addSection(body, "CUSTOM EMOJIS (1–9)", customCard);
+        }
+
+        scroll.addView(body);
+        sheet.addView(scroll);
+        backdrop.addView(sheet);
+        setContentView(backdrop);
+    }
+
+    private View buildHeader() {
+        LinearLayout header = new LinearLayout(hostActivity);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(theme.dp(20), theme.dp(8), theme.dp(16), theme.dp(10));
+
+        LinearLayout titles = new LinearLayout(hostActivity);
+        titles.setOrientation(LinearLayout.VERTICAL);
+        titles.setLayoutParams(new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView title = new TextView(hostActivity);
+        title.setText(option.title);
+        title.setTextColor(LocketTheme.COLOR_WHITE);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+        title.setTypeface(theme.fontBold);
+        titles.addView(title);
+
+        TextView subtitle = new TextView(hostActivity);
+        subtitle.setText(option.subtitle);
+        subtitle.setTextColor(LocketTheme.COLOR_WHITE_60);
+        subtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        subtitle.setTypeface(theme.fontMedium);
+        subtitle.setPadding(0, theme.dp(2), 0, 0);
+        titles.addView(subtitle);
+
+        header.addView(titles);
+
+        View closeBtn = ui.buildIconBadge(
+                "ic_close_v2", LocketTheme.COLOR_WHITE, LocketTheme.COLOR_WHITE_08, theme.dp(32), theme.dp(14));
+        closeBtn.setOnClickListener(v -> dismiss());
+        header.addView(closeBtn);
+
+        return header;
+    }
+
+    private void addPresetRow(LinearLayout card, LocketPatchOption.Preset preset, boolean selected) {
+        if (card.getChildCount() > 0) {
+            View divider = new View(hostActivity);
+            divider.setBackgroundColor(LocketTheme.COLOR_WHITE_08);
+            LinearLayout.LayoutParams divLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, 1);
+            divLp.leftMargin = theme.dp(16);
+            divLp.rightMargin = theme.dp(16);
+            divider.setLayoutParams(divLp);
+            card.addView(divider);
+        }
+
+        LinearLayout row = new LinearLayout(hostActivity);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(theme.dp(16), theme.dp(13), theme.dp(16), theme.dp(13));
+        row.setBackground(theme.buildRowRipple());
+        row.setOnClickListener(v -> {
+            if (option.isNumeric()) {
+                try {
+                    int parsed = Integer.parseInt(preset.value);
+                    LocketPatchesSettings.setOptionInt(hostActivity, option, parsed);
+                } catch (NumberFormatException ignored) {
+                    return;
+                }
+            } else if (option.type == LocketPatchOption.Type.EMOJI_TEXT) {
+                LocketPatchesSettings.setOptionString(hostActivity, option, preset.value);
+            }
+            notifySavedAndDismiss();
+        });
+
+        TextView label = new TextView(hostActivity);
+        label.setText(preset.label);
+        label.setTextColor(selected ? LocketTheme.COLOR_GOLD : LocketTheme.COLOR_WHITE);
+        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        label.setTypeface(selected ? theme.fontBold : theme.fontSemibold);
+        label.setLayoutParams(new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        row.addView(label);
+
+        if (selected) {
+            TextView check = ui.buildPill("ACTIVE", LocketTheme.COLOR_GOLD_TINT, LocketTheme.COLOR_GOLD);
+            row.addView(check);
+        }
+
+        card.addView(row);
+    }
+
+    private void buildCustomNumberSection(LinearLayout container) {
+        LinearLayout inputRow = new LinearLayout(hostActivity);
+        inputRow.setOrientation(LinearLayout.HORIZONTAL);
+        inputRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        EditText input = buildStyledInput(
+                Integer.toString(LocketPatchesSettings.getOptionInt(option)),
+                option.minValue + "–" + option.maxValue,
+                InputType.TYPE_CLASS_NUMBER
+        );
+        LinearLayout.LayoutParams inputLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        inputLp.rightMargin = theme.dp(10);
+        input.setLayoutParams(inputLp);
+        inputRow.addView(input);
+
+        TextView saveBtn = buildSaveButton();
+        inputRow.addView(saveBtn);
+        container.addView(inputRow);
+
+        TextView errorView = buildValidationLabel();
+        container.addView(errorView);
+
+        Runnable validate = () -> {
+            String text = input.getText().toString().trim();
+            if (text.isEmpty()) {
+                setError(errorView, saveBtn, "Enter a number between " + option.minValue + " and " + option.maxValue + ".");
+                return;
+            }
+            try {
+                int val = Integer.parseInt(text);
+                if (val < option.minValue || val > option.maxValue) {
+                    setError(errorView, saveBtn, "Must be between " + option.minValue + " and " + option.maxValue + ".");
+                } else {
+                    clearError(errorView, saveBtn);
+                }
+            } catch (NumberFormatException ex) {
+                setError(errorView, saveBtn, "Enter a valid whole number.");
+            }
+        };
+
+        input.addTextChangedListener(new SimpleTextWatcher(validate));
+        saveBtn.setOnClickListener(v -> {
+            String text = input.getText().toString().trim();
+            try {
+                int val = Integer.parseInt(text);
+                if (val < option.minValue || val > option.maxValue) {
+                    validate.run();
+                    return;
+                }
+                LocketPatchesSettings.setOptionInt(hostActivity, option, val);
+                notifySavedAndDismiss();
+            } catch (NumberFormatException ex) {
+                validate.run();
+            }
+        });
+    }
+
+    private void buildCustomEmojiSection(LinearLayout container) {
+        LinearLayout inputRow = new LinearLayout(hostActivity);
+        inputRow.setOrientation(LinearLayout.HORIZONTAL);
+        inputRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        EditText input = buildStyledInput(
+                LocketPatchesSettings.getOptionString(option),
+                "e.g. ❤️ 🔥 😂 😭 💀",
+                InputType.TYPE_CLASS_TEXT
+        );
+        LinearLayout.LayoutParams inputLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        inputLp.rightMargin = theme.dp(10);
+        input.setLayoutParams(inputLp);
+        inputRow.addView(input);
+
+        TextView saveBtn = buildSaveButton();
+        inputRow.addView(saveBtn);
+        container.addView(inputRow);
+
+        TextView errorView = buildValidationLabel();
+        container.addView(errorView);
+
+        Runnable validate = () -> {
+            String err = LocketEmojiParser.validateMessage(input.getText().toString());
+            if (err != null) {
+                setError(errorView, saveBtn, err);
+            } else {
+                clearError(errorView, saveBtn);
+            }
+        };
+
+        input.addTextChangedListener(new SimpleTextWatcher(validate));
+        saveBtn.setOnClickListener(v -> {
+            String raw = input.getText().toString();
+            String err = LocketEmojiParser.validateMessage(raw);
+            if (err != null) {
+                setError(errorView, saveBtn, err);
+                return;
+            }
+            LocketPatchesSettings.setOptionString(hostActivity, option, raw);
+            notifySavedAndDismiss();
+        });
+    }
+
+    private EditText buildStyledInput(String initialText, String hint, int inputType) {
+        EditText input = new EditText(hostActivity);
+        input.setText(initialText);
+        input.setSelection(initialText.length());
+        input.setHint(hint);
+        input.setHintTextColor(LocketTheme.COLOR_WHITE_50);
+        input.setTextColor(LocketTheme.COLOR_WHITE);
+        input.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        input.setTypeface(theme.fontMedium);
+        input.setInputType(inputType);
+        input.setSingleLine(true);
+        input.setPadding(theme.dp(12), theme.dp(10), theme.dp(12), theme.dp(10));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(LocketTheme.COLOR_SHEET_BG);
+        bg.setCornerRadius(theme.dp(12));
+        bg.setStroke(theme.dp(1), LocketTheme.COLOR_WHITE_20);
+        input.setBackground(bg);
+        return input;
+    }
+
+    private TextView buildSaveButton() {
+        TextView btn = new TextView(hostActivity);
+        btn.setText("Apply");
+        btn.setTextColor(LocketTheme.COLOR_SHEET_BG);
+        btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        btn.setTypeface(theme.fontBold);
+        btn.setPadding(theme.dp(16), theme.dp(10), theme.dp(16), theme.dp(10));
+        GradientDrawable bg = new GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                new int[]{LocketTheme.COLOR_GOLD_LIGHT, LocketTheme.COLOR_GOLD}
+        );
+        bg.setCornerRadius(theme.dp(12));
+        btn.setBackground(bg);
+        return btn;
+    }
+
+    private TextView buildValidationLabel() {
+        TextView label = new TextView(hostActivity);
+        label.setTextColor(LocketTheme.COLOR_DANGER);
+        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        label.setTypeface(theme.fontMedium);
+        label.setPadding(theme.dp(2), theme.dp(6), theme.dp(2), 0);
+        label.setVisibility(View.GONE);
+        return label;
+    }
+
+    private static void setError(TextView errorView, TextView saveBtn, String message) {
+        errorView.setText(message);
+        errorView.setVisibility(View.VISIBLE);
+        saveBtn.setAlpha(0.45f);
+        saveBtn.setEnabled(false);
+    }
+
+    private static void clearError(TextView errorView, TextView saveBtn) {
+        errorView.setVisibility(View.GONE);
+        saveBtn.setAlpha(1.0f);
+        saveBtn.setEnabled(true);
+    }
+
+    private void notifySavedAndDismiss() {
+        if (onValueSaved != null) {
+            onValueSaved.run();
+        }
+        dismiss();
+    }
+
+    private static final class SimpleTextWatcher implements TextWatcher {
+        private final Runnable onChange;
+
+        SimpleTextWatcher(Runnable onChange) {
+            this.onChange = onChange;
+        }
+
+        @Override
+        public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+        }
+
+        @Override
+        public void onTextChanged(CharSequence s, int start, int before, int count) {
+        }
+
+        @Override
+        public void afterTextChanged(Editable s) {
+            onChange.run();
+        }
+    }
+}

@@ -12,6 +12,8 @@ import io.github.ryuuseiakira.locket.patches.locket.settings.locketSettingsMenuP
 import io.github.ryuuseiakira.locket.patches.shared.Constants.CATEGORY_CAMERA_MEDIA
 import io.github.ryuuseiakira.locket.patches.shared.Constants.COMPATIBILITY_LOCKET
 import io.github.ryuuseiakira.locket.patches.shared.PatchFeatureId
+import io.github.ryuuseiakira.locket.patches.shared.PatchOptionId
+import io.github.ryuuseiakira.locket.patches.shared.applyPatchDefaultInMainApplication
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HermesMutation
 import io.github.ryuuseiakira.locket.patches.shared.markFeatureAppliedInMainApplication
 import io.github.ryuuseiakira.locket.patches.shared.queueBundleMutations
@@ -99,6 +101,12 @@ val unlimitedCaptionsPatch = patch(
             throw PatchException("maxSingleLineChars must be in 36..1000 (got $single).")
         }
 
+        val uncapHistory = uncapHistoryLines ?: true
+        applyPatchDefaultInMainApplication(PatchOptionId.CAPTIONS_MAX_LINES, lines.toString())
+        applyPatchDefaultInMainApplication(PatchOptionId.CAPTIONS_MAX_MULTILINE_CHARS, multi.toString())
+        applyPatchDefaultInMainApplication(PatchOptionId.CAPTIONS_MAX_SINGLE_LINE_CHARS, single.toString())
+        applyPatchDefaultInMainApplication(PatchOptionId.CAPTIONS_UNCAP_HISTORY, uncapHistory.toString())
+
         queueBundleMutations(
             "Unlimited captions",
             HermesMutation.UnlockUnlimitedCaptions(
@@ -106,7 +114,7 @@ val unlimitedCaptionsPatch = patch(
                 maxLines = lines,
                 maxMultilineChars = multi,
                 maxSingleLineChars = single,
-                uncapHistoryLines = uncapHistoryLines ?: true,
+                uncapHistoryLines = uncapHistory,
             ),
         )
     }

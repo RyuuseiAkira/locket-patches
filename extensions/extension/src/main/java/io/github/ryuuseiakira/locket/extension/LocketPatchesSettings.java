@@ -9,8 +9,11 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.os.Build;
 
+import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -28,6 +31,8 @@ public final class LocketPatchesSettings {
 
     private static final EnumSet<LocketPatchFeature> APPLIED =
             EnumSet.noneOf(LocketPatchFeature.class);
+    private static final Map<LocketPatchOption, String> PATCH_DEFAULTS =
+            new EnumMap<>(LocketPatchOption.class);
 
     private static volatile Context appContext;
     private static volatile SharedPreferences cachedPrefs;
@@ -125,6 +130,148 @@ public final class LocketPatchesSettings {
         return feature != null && !isPaused() && isEnabled(feature);
     }
 
+    /** Called from {@code MainApplication.onCreate} by patches to record Morphe patch-time option defaults. */
+    public static void applyPatchDefault(String idEqValue) {
+        if (idEqValue == null) {
+            return;
+        }
+        int sep = idEqValue.indexOf('=');
+        if (sep <= 0 || sep >= idEqValue.length() - 1) {
+            LocketPatchesLogger.warn("Settings", "Malformed applyPatchDefault entry: " + idEqValue);
+            return;
+        }
+        String id = idEqValue.substring(0, sep);
+        String rawValue = idEqValue.substring(sep + 1);
+        LocketPatchOption option = LocketPatchOption.fromId(id);
+        if (option == null) {
+            LocketPatchesLogger.warn("Settings", "Unknown option id in applyPatchDefault: " + id);
+            return;
+        }
+        synchronized (PATCH_DEFAULTS) {
+            PATCH_DEFAULTS.put(option, rawValue);
+        }
+    }
+
+    private static String effectiveDefault(LocketPatchOption option) {
+        synchronized (PATCH_DEFAULTS) {
+            String patchDefault = PATCH_DEFAULTS.get(option);
+            if (patchDefault != null && !patchDefault.isEmpty()) {
+                return patchDefault;
+            }
+        }
+        return option.defaultValue;
+    }
+
+    public static int getOptionInt(LocketPatchOption option) {
+        if (option == null) {
+            return 0;
+        }
+        int fallback = parseIntOrDefault(effectiveDefault(option), option.minValue);
+        SharedPreferences prefs = preferences();
+        if (prefs != null && prefs.contains(option.prefKey)) {
+            return option.clampInt(prefs.getInt(option.prefKey, fallback));
+        }
+        return option.clampInt(fallback);
+    }
+
+    public static boolean getOptionBoolean(LocketPatchOption option) {
+        if (option == null) {
+            return false;
+        }
+        boolean fallback = "true".equalsIgnoreCase(effectiveDefault(option));
+        SharedPreferences prefs = preferences();
+        if (prefs != null && prefs.contains(option.prefKey)) {
+            return prefs.getBoolean(option.prefKey, fallback);
+        }
+        return fallback;
+    }
+
+    public static String getOptionString(LocketPatchOption option) {
+        if (option == null) {
+            return "";
+        }
+        String fallback = effectiveDefault(option);
+        SharedPreferences prefs = preferences();
+        String raw = (prefs != null && prefs.contains(option.prefKey))
+                ? prefs.getString(option.prefKey, fallback)
+                : fallback;
+        if (raw == null || raw.trim().isEmpty()) {
+            return fallback;
+        }
+        if (option.type == LocketPatchOption.Type.EMOJI_TEXT) {
+            try {
+                return LocketEmojiParser.toDisplayString(raw);
+            } catch (IllegalArgumentException ignored) {
+                return fallback;
+            }
+        }
+        return raw;
+    }
+
+    public static String formatOptionValue(LocketPatchOption option) {
+        if (option == null) {
+            return "";
+        }
+        if (option.isNumeric()) {
+            int val = getOptionInt(option);
+            if (option.unit.isEmpty()) {
+                return Integer.toString(val);
+            }
+            if ("%".equals(option.unit) || "p".equals(option.unit)) {
+                return val + option.unit;
+            }
+            return val + " " + option.unit;
+        }
+        if (option.type == LocketPatchOption.Type.BOOL) {
+            return getOptionBoolean(option) ? "ON" : "OFF";
+        }
+        return getOptionString(option);
+    }
+
+    public static void setOptionInt(Context context, LocketPatchOption option, int value) {
+        if (option == null || !option.isNumeric()) {
+            return;
+        }
+        int clamped = option.clampInt(value);
+        init(context);
+        SharedPreferences prefs = preferences();
+        if (prefs != null && !prefs.edit().putInt(option.prefKey, clamped).commit()) {
+            LocketPatchesLogger.warn("Settings", "Failed to persist " + option.prefKey + " = " + clamped);
+        }
+        LocketPatchesLogger.info("Settings", "Option " + option.id + " = " + clamped);
+    }
+
+    public static void setOptionBoolean(Context context, LocketPatchOption option, boolean value) {
+        if (option == null || option.type != LocketPatchOption.Type.BOOL) {
+            return;
+        }
+        setBoolean(context, option.prefKey, value);
+    }
+
+    public static void setOptionString(Context context, LocketPatchOption option, String value) {
+        if (option == null || option.type != LocketPatchOption.Type.EMOJI_TEXT) {
+            return;
+        }
+        String normalized = LocketEmojiParser.toDisplayString(value);
+        init(context);
+        SharedPreferences prefs = preferences();
+        if (prefs != null && !prefs.edit().putString(option.prefKey, normalized).commit()) {
+            LocketPatchesLogger.warn("Settings", "Failed to persist " + option.prefKey);
+        }
+        LocketPatchesLogger.info("Settings", "Option " + option.id + " = " + normalized);
+    }
+
+    private static int parseIntOrDefault(String raw, int fallback) {
+        if (raw == null) {
+            return fallback;
+        }
+        try {
+            return Integer.parseInt(raw.trim());
+        } catch (NumberFormatException ignored) {
+            return fallback;
+        }
+    }
+
     /** Called directly by live Dalvik hooks (`invoke-static {v0}, ...->isActive(Ljava/lang/String;)Z`). */
     public static boolean isActive(String featureId) {
         return isActive(LocketPatchFeature.fromId(featureId));
@@ -173,6 +320,10 @@ public final class LocketPatchesSettings {
                 sb.append(" (paused)");
             }
             sb.append('\n');
+            List<LocketPatchOption> options = LocketPatchOption.forFeature(feature);
+            for (LocketPatchOption opt : options) {
+                sb.append("  * ").append(opt.title).append(": ").append(formatOptionValue(opt)).append('\n');
+            }
         }
         return sb.toString().trim();
     }

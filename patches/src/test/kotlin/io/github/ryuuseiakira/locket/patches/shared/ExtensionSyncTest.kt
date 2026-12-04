@@ -106,6 +106,7 @@ class ExtensionSyncTest {
         val extRoot = File(repoRoot, "extensions/extension/src/main/java/io/github/ryuuseiakira/locket/extension")
 
         val featureJava = File(extRoot, "LocketPatchFeature.java").readText()
+        val optionJava = File(extRoot, "LocketPatchOption.java").readText()
         val settingsJava = File(extRoot, "LocketPatchesSettings.java").readText()
         val runtimeJava = File(extRoot, "LocketPatchesRuntime.java").readText()
 
@@ -167,18 +168,59 @@ class ExtensionSyncTest {
             .toSet()
         assertEquals(30, markedConsts.size, "All 30 PatchFeatureId constants must be marked applied by patches.")
 
-        // 4. Every configKey used in runtime-guarded Hermes mutations is declared in LocketPatchFeature.
+        // 4. Every configKey used in runtime-guarded Hermes mutations is declared in LocketPatchFeature or LocketPatchOption.
+        val optionEntryRegex = Regex(
+            """[A-Z0-9_]+\(\s*"([^"]+)",\s*LocketPatchFeature\.[A-Z0-9_]+,\s*"([^"]+)",\s*"([^"]+)"""",
+            RegexOption.DOT_MATCHES_ALL,
+        )
+        val javaOptionEntries = optionEntryRegex.findAll(optionJava).toList()
+        val javaOptionIds = javaOptionEntries.map { it.groupValues[1] }.toSet()
+        val javaOptionPrefKeys = javaOptionEntries.map { it.groupValues[2] }.toSet()
+        val javaOptionValueKeys = javaOptionEntries.map { it.groupValues[3] }.toSet()
+        assertEquals(13, javaOptionIds.size, "Expected 13 option entries in LocketPatchOption.java.")
+        assertEquals(13, javaOptionPrefKeys.size, "Option SharedPreferences keys must be unique.")
+        assertEquals(13, javaOptionValueKeys.size, "Option RNFBConfigModule valueKeys must be unique.")
+        assertTrue(
+            (javaConfigKeys intersect javaOptionValueKeys).isEmpty(),
+            "Option valueKeys must not collide with LocketPatchFeature runtimeConfigKeys: ${javaConfigKeys intersect javaOptionValueKeys}",
+        )
+
+        val kotlinOptionIds = setOf(
+            PatchOptionId.HQ_IMAGE_SIZE_PX,
+            PatchOptionId.HQ_IMAGE_QUALITY_PCT,
+            PatchOptionId.HQ_VIDEO_RESOLUTION_PX,
+            PatchOptionId.HQ_MAX_RECORDING_SEC,
+            PatchOptionId.VIDEO_MAX_SIZE_MIB,
+            PatchOptionId.CAPTIONS_MAX_LINES,
+            PatchOptionId.CAPTIONS_MAX_MULTILINE_CHARS,
+            PatchOptionId.CAPTIONS_MAX_SINGLE_LINE_CHARS,
+            PatchOptionId.CAPTIONS_UNCAP_HISTORY,
+            PatchOptionId.QUICK_REACTIONS_EMOJIS,
+            PatchOptionId.QUICK_REACTIONS_PIN_ORDER,
+            PatchOptionId.CATCH_UP_ALWAYS_OPEN,
+            PatchOptionId.UNSEND_SKIP_CONFIRMATION,
+        )
+        assertEquals(javaOptionIds, kotlinOptionIds, "Kotlin PatchOptionId must match Java LocketPatchOption 1-to-1.")
+
+        val appliedDefaultConsts = Regex("""applyPatchDefaultInMainApplication\(PatchOptionId\.([A-Z0-9_]+),""")
+            .findAll(patchSources.joinToString("\n") { it.second })
+            .map { it.groupValues[1] }
+            .toSet()
+        assertEquals(13, appliedDefaultConsts.size, "All 13 PatchOptionId constants must register defaults in patches.")
+
         val guardKeyRegex = Regex(
-            """(?:GuardWithRNFBConfig|GuardIntWithRNFBConfig|GuardDoubleWithRNFBConfig|UpgradeCameraQualityAndVideoConfig|UnlockAllCaptionOverlays|UnlockQrCode|UnlockMomentSavingAndSharing|CustomQuickReactions|GuardChatReadReceipts|UnlockUnsendAndDelete|UnlockUnlimitedCaptions|UnmirrorFrontCameraSelfie|ForceGoldAvatarRing|ForceSelfGoldBadge|BypassCaptureMethodTakePhoto|GuardInitialCameraFacing|FilterSnapshotFallbackCatch)\([^)]*configKey\s*=\s*"([^"]+)"""",
+            """(?:GuardWithRNFBConfig|GuardIntWithRNFBConfig|GuardDoubleWithRNFBConfig|UpgradeCameraQualityAndVideoConfig|UnlockAllCaptionOverlays|UnlockQrCode|UnlockMomentSavingAndSharing|CustomQuickReactions|GuardChatReadReceipts|UnlockUnsendAndDelete|UnlockUnlimitedCaptions|UnmirrorFrontCameraSelfie|ForceGoldAvatarRing|ForceSelfGoldBadge|BypassCaptureMethodTakePhoto|GuardInitialCameraFacing|FilterSnapshotFallbackCatch|UnlockCatchUpPreview)\([^)]*configKey\s*=\s*"([^"]+)"""",
             RegexOption.DOT_MATCHES_ALL,
         )
         val usedConfigKeys = patchSources.flatMap { (_, text) ->
             guardKeyRegex.findAll(text).map { it.groupValues[1] }
         }.toSet()
-        assertEquals(javaConfigKeys, usedConfigKeys, "Hermes runtime config keys must match LocketPatchFeature.java 1-to-1.")
+        val expectedUsedKeys = javaConfigKeys + "android_catch_up_debug_always_open"
+        assertEquals(expectedUsedKeys, usedConfigKeys, "Hermes runtime config keys must match LocketPatchFeature + option trigger keys 1-to-1.")
 
         // 5. Verify unified DEX bridge methods exist on LocketPatchesSettings and LocketPatchesRuntime.
         assertTrue(settingsJava.contains("public static void markApplied(String featureId)"))
+        assertTrue(settingsJava.contains("public static void applyPatchDefault(String idEqValue)"))
         assertTrue(settingsJava.contains("public static boolean isActive(String featureId)"))
         assertTrue(runtimeJava.contains("public static void addConfigConstants(Map values)"))
 

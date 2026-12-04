@@ -770,15 +770,15 @@ class HermesHbc96Test {
             HermesMutation.FunctionEarlyReturn("setNativeTelemetryEnabled", earlyReturnUndefined, listOf("CameraDebug", "setTelemetryEnabled")),
             // History reactions + camera roll video upload + default back camera (runtime-guarded)
             HermesMutation.FixHistoryReactionPayload(),
-            HermesMutation.EnableCameraRollVideoUpload(),
+            HermesMutation.EnableCameraRollVideoUpload(maxSizeValueKey = "maxSize"),
             HermesMutation.GuardInitialCameraFacing("cameraPosition"),
             // Wave-3 camera enhancements (captureMethod bypass, async capture overrides, snapshot fallback catch filter)
             HermesMutation.BypassCaptureMethodTakePhoto("take_photo_api_levels"),
             HermesMutation.ReturnTrueFromAsyncCaptureOverrides,
             HermesMutation.FilterSnapshotFallbackCatch("Camera is not ready for a snapshot"),
             // 7 next-wave patches (High-quality media, Overlays, Save moments, Chat ghost, Screenshot privacy, Captions, Unmirror)
-            HermesMutation.GuardDoubleWithRNFBConfig("androidUploadThumbnailImageQuality", "android_use_thumbnails_in_timeline", 0.92),
-            HermesMutation.GuardIntWithRNFBConfig("androidUploadThumbnailImageSize", "android_use_thumbnails_in_timeline", 1440),
+            HermesMutation.GuardDoubleWithRNFBConfig("androidUploadThumbnailImageQuality", "android_use_thumbnails_in_timeline", 0.92, valueKey = "android_upload_thumbnail_image_quality"),
+            HermesMutation.GuardIntWithRNFBConfig("androidUploadThumbnailImageSize", "android_use_thumbnails_in_timeline", 1440, valueKey = "android_upload_thumbnail_image_size"),
             HermesMutation.GuardWithRNFBConfig("androidUseThumbnailsInTimeline", "android_use_thumbnails_in_timeline", HbcOpcodes.OP_LOAD_CONST_FALSE),
             HermesMutation.UpgradeCameraQualityAndVideoConfig("android_use_thumbnails_in_timeline", 1080, 15_000),
             HermesMutation.GuardWithRNFBConfig("androidMusicCaptionSendEnabled", "android_overlay_items_enabled", HbcOpcodes.OP_LOAD_CONST_TRUE),
@@ -796,6 +796,7 @@ class HermesHbc96Test {
             HermesMutation.GuardWithRNFBConfig("androidCatchUpEnabled", "android_catch_up_enabled", HbcOpcodes.OP_LOAD_CONST_TRUE),
             HermesMutation.GuardWithRNFBConfig("androidCatchUpSkeletonDismissEnabled", "android_catch_up_enabled", HbcOpcodes.OP_LOAD_CONST_TRUE),
             HermesMutation.UnlockCatchUpPreview("android_catch_up_enabled"),
+            HermesMutation.GuardWithRNFBConfig("isCatchUpAlwaysOpenDebugActive", "android_catch_up_debug_always_open", HbcOpcodes.OP_LOAD_CONST_TRUE),
             HermesMutation.CustomQuickReactions(
                 configKey = "quick_reaction_params",
                 emojiCodePoints = Wave2FeaturesRewriter.parseEmojiCodePoints("❤️ 🔥 😂 😭 💀"),
@@ -809,10 +810,32 @@ class HermesHbc96Test {
         val fullResult = HermesPatcher.patch(rawBundle, productionMutations)
         assertValidSha1Footer(fullResult.bytes)
         // Multi-site mutations: EnableCameraRollVideoUpload (+3), UpgradeCameraQualityAndVideoConfig (+1),
-        // UnlockMomentSavingAndSharing (+2), GuardChatReadReceipts (+1), UnlockUnsendAndDelete (+4),
+        // UnlockMomentSavingAndSharing (+2), GuardChatReadReceipts (+1), UnlockUnsendAndDelete (+6),
         // UnlockUnlimitedCaptions (+3), UnmirrorFrontCameraSelfie (+3), UnlockCatchUpPreview (+1)
-        // = +18 extra sites over productionMutations.size.
-        assertEquals(productionMutations.size + 18, fullResult.appliedSites.size)
+        // = +20 extra sites over productionMutations.size.
+        assertEquals(productionMutations.size + 20, fullResult.appliedSites.size)
+
+        // Verify all 13 runtime option value keys + quick-reaction split strings resolve in the real bundle.
+        val stockDoc = HbcDocument.parse(rawBundle)
+        val runtimeValueKeys = setOf(
+            "android_upload_thumbnail_image_size",
+            "android_upload_thumbnail_image_quality",
+            "android_camera_video_recording",
+            "maximumDuration",
+            "MULTILINE_MAX_LINES",
+            "maxLength",
+            "MAX_CHARS",
+            "max_lines",
+            "maxSize",
+            "default_reactions",
+            "suggestions_enabled",
+            "android_catch_up_debug_always_open",
+            "unsend_message_confirmation_title",
+            "split",
+            "|",
+        )
+        val resolvedKeys = stockDoc.resolveStringIds(runtimeValueKeys)
+        assertEquals(runtimeValueKeys, resolvedKeys.keys, "Every runtime option valueKey must exist in the Locket bundle.")
 
         // Also verify alternate option modes (skipConfirmation = true, uncapHistoryLines = false,
         // pinOrder = false, alwaysOpenFromWidget = true) and reverse AccountManagementSheet composition.
@@ -854,6 +877,8 @@ class HermesHbc96Test {
             "androidUploadThumbnailImageSize",
             "androidUploadThumbnailImageQuality",
             "android_use_thumbnails_in_timeline",
+            "android_upload_thumbnail_image_size",
+            "android_upload_thumbnail_image_quality",
             "__turboModuleProxy",
             "RNFBConfigModule",
             "getConstants",
@@ -873,8 +898,8 @@ class HermesHbc96Test {
         val result = HermesPatcher.patch(
             bundle,
             listOf(
-                HermesMutation.GuardIntWithRNFBConfig("androidUploadThumbnailImageSize", "android_use_thumbnails_in_timeline", 1440),
-                HermesMutation.GuardDoubleWithRNFBConfig("androidUploadThumbnailImageQuality", "android_use_thumbnails_in_timeline", 0.92),
+                HermesMutation.GuardIntWithRNFBConfig("androidUploadThumbnailImageSize", "android_use_thumbnails_in_timeline", 1440, valueKey = "android_upload_thumbnail_image_size"),
+                HermesMutation.GuardDoubleWithRNFBConfig("androidUploadThumbnailImageQuality", "android_use_thumbnails_in_timeline", 0.92, valueKey = "android_upload_thumbnail_image_quality"),
             ),
         )
         assertEquals(2, result.appliedSites.size)

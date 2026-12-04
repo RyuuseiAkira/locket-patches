@@ -115,7 +115,7 @@ public enum LocketPatchFeature {
             "ic_videocam",
             false,
             "Upload videos from camera roll",
-            "Gallery video picker — size limit configured at patch time"
+            "Gallery video picker — adjust max file size below"
     ),
     DEFAULT_BACK_CAMERA(
             "default_back_camera",

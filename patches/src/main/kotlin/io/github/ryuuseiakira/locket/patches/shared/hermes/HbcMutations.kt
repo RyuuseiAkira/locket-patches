@@ -71,6 +71,7 @@ sealed interface HermesMutation {
 
     data class EnableCameraRollVideoUpload(
         val maxFileSizeBytes: Int = DEFAULT_VIDEO_PICKER_MAX_FILE_BYTES,
+        val maxSizeValueKey: String? = null,
     ) : HermesMutation {
         init {
             require(maxFileSizeBytes > 0) {
@@ -97,6 +98,7 @@ sealed interface HermesMutation {
         val configKey: String,
         val intValue: Int,
         val requiredStrings: List<String> = emptyList(),
+        val valueKey: String? = null,
     ) : HermesMutation {
         override val label: String
             get() = "GuardIntWithRNFBConfig($functionName:$configKey=$intValue)"
@@ -107,6 +109,7 @@ sealed interface HermesMutation {
         val configKey: String,
         val doubleValue: Double,
         val requiredStrings: List<String> = emptyList(),
+        val valueKey: String? = null,
     ) : HermesMutation {
         override val label: String
             get() = "GuardDoubleWithRNFBConfig($functionName:$configKey=$doubleValue)"
@@ -116,6 +119,8 @@ sealed interface HermesMutation {
         val configKey: String = "android_use_thumbnails_in_timeline",
         val videoResolutionPx: Int = 1080,
         val maxDurationMs: Int = 15_000,
+        val videoResolutionValueKey: String = "android_camera_video_recording",
+        val maxDurationValueKey: String = "maximumDuration",
     ) : HermesMutation {
         override val label: String
             get() = "UpgradeCameraQualityAndVideoConfig(${videoResolutionPx}p,${maxDurationMs}ms)"
@@ -145,6 +150,7 @@ sealed interface HermesMutation {
     data class UnlockUnsendAndDelete(
         val configKey: String = "android_unsend_message_enabled",
         val skipConfirmation: Boolean = false,
+        val skipConfirmKey: String = "unsend_message_confirmation_title",
     ) : HermesMutation {
         override val label: String
             get() = "UnlockUnsendAndDelete($configKey,skipConfirm=$skipConfirmation)"
@@ -156,6 +162,10 @@ sealed interface HermesMutation {
         val maxMultilineChars: Int = 1000,
         val maxSingleLineChars: Int = 240,
         val uncapHistoryLines: Boolean = true,
+        val maxLinesValueKey: String = "MULTILINE_MAX_LINES",
+        val maxMultilineCharsValueKey: String = "maxLength",
+        val maxSingleLineCharsValueKey: String = "MAX_CHARS",
+        val uncapHistoryValueKey: String = "max_lines",
     ) : HermesMutation {
         override val label: String
             get() = "UnlockUnlimitedCaptions(lines=$maxLines,multi=$maxMultilineChars,single=$maxSingleLineChars,uncapHistory=$uncapHistoryLines)"
@@ -172,6 +182,8 @@ sealed interface HermesMutation {
         val configKey: String = "quick_reaction_params",
         val emojiCodePoints: List<IntArray>,
         val pinOrder: Boolean = true,
+        val emojisValueKey: String = "default_reactions",
+        val suggestionsValueKey: String = "suggestions_enabled",
     ) : HermesMutation {
         override val label: String
             get() = "CustomQuickReactions($configKey,count=${emojiCodePoints.size},pinOrder=$pinOrder)"
@@ -378,10 +390,8 @@ object HermesPatcher {
                         add(stringIds.getValue("t18"))
                         add(stringIds.getValue("?anon_0_"))
                         add(stringIds.getValue("useCurrentHistoryMoment"))
-                        if (m.skipConfirmation) {
-                            add(stringIds.getValue("t16"))
-                            add(stringIds.getValue(""))
-                        }
+                        add(stringIds.getValue("t16"))
+                        add(stringIds.getValue(""))
                     }
                     is HermesMutation.UnlockUnlimitedCaptions -> {
                         add(stringIds.getValue(""))
@@ -538,17 +548,26 @@ object HermesPatcher {
                 is HermesMutation.ForceEntryJumpTrue -> {
                     add(m.functionName); addAll(m.requiredStrings)
                 }
-                is HermesMutation.EnableCameraRollVideoUpload -> addAll(VideoUploadRewriter.REQUIRED_STRINGS)
+                is HermesMutation.EnableCameraRollVideoUpload -> {
+                    addAll(VideoUploadRewriter.REQUIRED_STRINGS)
+                    m.maxSizeValueKey?.let { key ->
+                        add(key)
+                        add("__turboModuleProxy"); add("nativeModuleProxy")
+                        add("RNFBConfigModule"); add("getConstants")
+                    }
+                }
                 is HermesMutation.GuardWithRNFBConfig -> {
                     add(m.functionName); add(m.configKey); addAll(m.requiredStrings)
                     add("__turboModuleProxy"); add("nativeModuleProxy"); add("RNFBConfigModule"); add("getConstants")
                 }
                 is HermesMutation.GuardIntWithRNFBConfig -> {
                     add(m.functionName); add(m.configKey); addAll(m.requiredStrings)
+                    m.valueKey?.let(::add)
                     add("__turboModuleProxy"); add("nativeModuleProxy"); add("RNFBConfigModule"); add("getConstants")
                 }
                 is HermesMutation.GuardDoubleWithRNFBConfig -> {
                     add(m.functionName); add(m.configKey); addAll(m.requiredStrings)
+                    m.valueKey?.let(::add)
                     add("__turboModuleProxy"); add("nativeModuleProxy"); add("RNFBConfigModule"); add("getConstants")
                 }
                 is HermesMutation.UpgradeCameraQualityAndVideoConfig -> {
@@ -556,6 +575,7 @@ object HermesPatcher {
                     add("Camera is not ready for a snapshot"); add("jpg")
                     add("getAndroidCameraVideoRecordingConfig"); add("android_camera_video_recording")
                     add("default"); add("gold"); add("maximumDuration"); add("size"); add("fileType"); add("mp4")
+                    add(m.videoResolutionValueKey); add(m.maxDurationValueKey)
                     add("__turboModuleProxy"); add("nativeModuleProxy"); add("RNFBConfigModule")
                     add("getConstants"); add(m.configKey)
                 }
@@ -592,10 +612,9 @@ object HermesPatcher {
                     add("applyOptimisticReactionAdded"); add("Failed to add group reaction")
                     add("useCurrentHistoryMoment"); add("celebrity"); add("canShare"); add("isOwnMoment")
                     add("canDelete")
-                    if (m.skipConfirmation) {
-                        add("t16"); add(""); add("hasDeletedFirstPhoto"); add("user")
-                        add("delete_first_photo_alert_title"); add("delete_photo_globally_confirmation")
-                    }
+                    add("t16"); add(""); add("hasDeletedFirstPhoto"); add("user")
+                    add("delete_first_photo_alert_title"); add("delete_photo_globally_confirmation")
+                    add(m.skipConfirmKey)
                     add("__turboModuleProxy"); add("nativeModuleProxy"); add("RNFBConfigModule")
                     add("getConstants"); add(m.configKey)
                 }
@@ -603,6 +622,8 @@ object HermesPatcher {
                     add(""); add("MULTILINE_MAX_LINES"); add("MULTILINE_MAX_CHARS"); add("MAX_CHARS")
                     add("BasicCaptionOverlayWrapperForSentOverlayItem"); add("max_lines")
                     add("numberOfLines"); add("Caption")
+                    add(m.maxLinesValueKey); add(m.maxMultilineCharsValueKey)
+                    add(m.maxSingleLineCharsValueKey); add(m.uncapHistoryValueKey)
                     add("__turboModuleProxy"); add("nativeModuleProxy"); add("RNFBConfigModule")
                     add("getConstants"); add(m.configKey)
                 }
@@ -617,6 +638,7 @@ object HermesPatcher {
                     add("Invalid JSON in quick_reaction_params"); add("String"); add("fromCodePoint")
                     add("concat"); add("suggestions_enabled"); add("default_reactions")
                     add("default_bonus_count"); add("frequency_weight"); add("time_weight")
+                    add("split"); add("|"); add(m.emojisValueKey); add(m.suggestionsValueKey)
                     add("__turboModuleProxy"); add("nativeModuleProxy"); add("RNFBConfigModule")
                     add("getConstants"); add(m.configKey)
                 }

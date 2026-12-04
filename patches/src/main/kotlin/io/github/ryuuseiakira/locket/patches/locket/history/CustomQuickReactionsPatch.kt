@@ -12,6 +12,8 @@ import io.github.ryuuseiakira.locket.patches.locket.settings.locketSettingsMenuP
 import io.github.ryuuseiakira.locket.patches.shared.Constants.CATEGORY_FEED_PRIVACY
 import io.github.ryuuseiakira.locket.patches.shared.Constants.COMPATIBILITY_LOCKET
 import io.github.ryuuseiakira.locket.patches.shared.PatchFeatureId
+import io.github.ryuuseiakira.locket.patches.shared.PatchOptionId
+import io.github.ryuuseiakira.locket.patches.shared.applyPatchDefaultInMainApplication
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HermesMutation
 import io.github.ryuuseiakira.locket.patches.shared.hermes.Wave2FeaturesRewriter
 import io.github.ryuuseiakira.locket.patches.shared.markFeatureAppliedInMainApplication
@@ -62,18 +64,22 @@ val customQuickReactionsPatch = patch(
     execute {
         markFeatureAppliedInMainApplication(PatchFeatureId.CUSTOM_QUICK_REACTIONS)
 
+        val rawEmojis = emojis ?: DEFAULT_EMOJIS
         val parsed = try {
-            Wave2FeaturesRewriter.parseEmojiCodePoints(emojis ?: DEFAULT_EMOJIS)
+            Wave2FeaturesRewriter.parseEmojiCodePoints(rawEmojis)
         } catch (ex: IllegalArgumentException) {
             throw PatchException("Invalid quick-reaction emojis option: ${ex.message}", ex)
         }
+        val pin = pinOrder ?: true
+        applyPatchDefaultInMainApplication(PatchOptionId.QUICK_REACTIONS_EMOJIS, rawEmojis.trim())
+        applyPatchDefaultInMainApplication(PatchOptionId.QUICK_REACTIONS_PIN_ORDER, pin.toString())
 
         queueBundleMutations(
             "Custom quick reactions",
             HermesMutation.CustomQuickReactions(
                 configKey = "quick_reaction_params",
                 emojiCodePoints = parsed,
-                pinOrder = pinOrder ?: true,
+                pinOrder = pin,
             ),
         )
     }

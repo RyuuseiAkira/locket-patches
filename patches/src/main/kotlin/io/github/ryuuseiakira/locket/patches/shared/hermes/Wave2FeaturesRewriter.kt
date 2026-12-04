@@ -38,8 +38,8 @@ import java.util.Locale
  */
 internal object Wave2FeaturesRewriter {
 
-    /** Locals `r0..r7` used by the quick-reaction stub (array, String ctor, fromCodePoint, temps). */
-    private const val QUICK_REACTION_STUB_LOCALS = 8
+    /** Locals `r0..r8` used by the quick-reaction stub (`r8` holds cached RNFBConfigModule constants). */
+    private const val QUICK_REACTION_STUB_LOCALS = 9
 
     private val DELIMITER_REGEX = Regex("[\\s,]+")
 
@@ -157,11 +157,14 @@ internal object Wave2FeaturesRewriter {
         val defaultBonusId = stringIds.getValue("default_bonus_count")
         val freqWeightId = stringIds.getValue("frequency_weight")
         val timeWeightId = stringIds.getValue("time_weight")
+        val splitId = stringIds.getValue("split")
+        val pipeId = stringIds.getValue("|")
+        val emojisValueKeyId = stringIds.getValue(mutation.emojisValueKey)
+        val suggestionsValueKeyId = stringIds.getValue(mutation.suggestionsValueKey)
 
         // Note: fn#16956 has frameSize = 17 and a stack-top `Construct` in its Catch handler.
-        // Using strictly `Call2` (8 outgoing slots) with locals r0..r7 needs frameSize >= 16, so
-        // `orig.frameSize` (`17`) is preserved with zero stack-top register displacement; smaller
-        // frames without stack-top ops are bumped to 16 instead of failing validation.
+        // Using strictly `Call2` (8 outgoing slots) with locals r0..r8 needs frameSize >= 17, so
+        // `orig.frameSize` (`17`) is preserved with zero stack-top register displacement.
         return RNFBConfigGuardRewriter.guardFunctionBody(
             doc = doc,
             stringIds = stringIds,
@@ -170,6 +173,23 @@ internal object Wave2FeaturesRewriter {
             siteLabel = mutation.label,
             minFrameSize = QUICK_REACTION_STUB_LOCALS + CALL2_OUTGOING_SLOTS,
         ) { asm ->
+            // r1 holds cached RNFBConfigModule constants on stub entry; stash in r8.
+            asm.mov(8, 1)
+
+            val lblBakedEmojis = asm.createLabel("bakedEmojis")
+            val lblBuildResult = asm.createLabel("buildResult")
+
+            // Fast runtime path: if constants[emojisValueKey] is a non-empty string, r1 = value.split("|").
+            asm.loadConstString(5, emojisValueKeyId)
+            asm.getByVal(4, 8, 5)
+            asm.jmpFalse(4, lblBakedEmojis)
+            asm.getById(5, 4, splitId)
+            asm.loadConstString(6, pipeId)
+            asm.call2(1, 5, 4, 6)
+            asm.jmp(lblBuildResult)
+
+            // Fallback path: construct baked patch-time emoji array via String.fromCodePoint(...).
+            asm.bind(lblBakedEmojis)
             // r2 = global.String, r3 = String.fromCodePoint
             asm.getGlobalObject(2)
             asm.getById(2, 2, stringCtorId)
@@ -193,9 +213,12 @@ internal object Wave2FeaturesRewriter {
                 asm.putOwnByIndex(1, 4, idx)
             }
 
-            // r0 = { suggestions_enabled: !pinOrder, default_reactions: r1, default_bonus_count: 10, frequency_weight: 1, time_weight: 1 }
+            // r0 = { suggestions_enabled: runtime || !pinOrder, default_reactions: r1, default_bonus_count: 10, frequency_weight: 1, time_weight: 1 }
+            asm.bind(lblBuildResult)
             asm.newObject(0)
-            asm.loadConstOp(if (mutation.pinOrder) OP_LOAD_CONST_FALSE else OP_LOAD_CONST_TRUE, 4)
+            RNFBConfigGuardRewriter.emitReadConfigValue(asm, rConst = 8, rDst = 4, rTmp = 5, valueKeyId = suggestionsValueKeyId) { dst ->
+                asm.loadConstOp(if (mutation.pinOrder) OP_LOAD_CONST_FALSE else OP_LOAD_CONST_TRUE, dst)
+            }
             asm.putNewOwnById(0, 4, suggestionsEnabledId)
             asm.putNewOwnById(0, 1, defaultReactionsId)
             asm.loadConstInt(4, 10)

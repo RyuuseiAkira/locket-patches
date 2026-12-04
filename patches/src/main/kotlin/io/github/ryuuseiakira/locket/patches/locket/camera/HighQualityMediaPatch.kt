@@ -11,6 +11,8 @@ import io.github.ryuuseiakira.locket.patches.locket.settings.locketSettingsMenuP
 import io.github.ryuuseiakira.locket.patches.shared.Constants.CATEGORY_CAMERA_MEDIA
 import io.github.ryuuseiakira.locket.patches.shared.Constants.COMPATIBILITY_LOCKET
 import io.github.ryuuseiakira.locket.patches.shared.PatchFeatureId
+import io.github.ryuuseiakira.locket.patches.shared.PatchOptionId
+import io.github.ryuuseiakira.locket.patches.shared.applyPatchDefaultInMainApplication
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HermesMutation
 import io.github.ryuuseiakira.locket.patches.shared.installVideoTransformerAndEncoderHooks
@@ -114,17 +116,24 @@ val highQualityMediaPatch = patch(
             throw PatchException("maxRecordingSeconds must be in 3..60 (got $durSec).")
         }
 
+        applyPatchDefaultInMainApplication(PatchOptionId.HQ_IMAGE_SIZE_PX, imgPx.toString())
+        applyPatchDefaultInMainApplication(PatchOptionId.HQ_IMAGE_QUALITY_PCT, qualityPct.toString())
+        applyPatchDefaultInMainApplication(PatchOptionId.HQ_VIDEO_RESOLUTION_PX, vidPx.toString())
+        applyPatchDefaultInMainApplication(PatchOptionId.HQ_MAX_RECORDING_SEC, durSec.toString())
+
         queueBundleMutations(
             "High-quality media",
             HermesMutation.GuardDoubleWithRNFBConfig(
                 functionName = "androidUploadThumbnailImageQuality",
                 configKey = "android_use_thumbnails_in_timeline",
                 doubleValue = qualityPct / 100.0,
+                valueKey = "android_upload_thumbnail_image_quality",
             ),
             HermesMutation.GuardIntWithRNFBConfig(
                 functionName = "androidUploadThumbnailImageSize",
                 configKey = "android_use_thumbnails_in_timeline",
                 intValue = imgPx,
+                valueKey = "android_upload_thumbnail_image_size",
             ),
             HermesMutation.GuardWithRNFBConfig(
                 functionName = "androidUseThumbnailsInTimeline",

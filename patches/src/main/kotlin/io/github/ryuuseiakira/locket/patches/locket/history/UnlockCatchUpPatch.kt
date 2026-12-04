@@ -12,6 +12,8 @@ import io.github.ryuuseiakira.locket.patches.locket.settings.locketSettingsMenuP
 import io.github.ryuuseiakira.locket.patches.shared.Constants.CATEGORY_FEED_PRIVACY
 import io.github.ryuuseiakira.locket.patches.shared.Constants.COMPATIBILITY_LOCKET
 import io.github.ryuuseiakira.locket.patches.shared.PatchFeatureId
+import io.github.ryuuseiakira.locket.patches.shared.PatchOptionId
+import io.github.ryuuseiakira.locket.patches.shared.applyPatchDefaultInMainApplication
 import io.github.ryuuseiakira.locket.patches.shared.guardBooleanReturnEarly
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HermesMutation
@@ -61,13 +63,17 @@ val unlockCatchUpPatch = patch(
     execute {
         markFeatureAppliedInMainApplication(PatchFeatureId.UNLOCK_CATCH_UP)
 
+        val alwaysOpen = alwaysOpenFromWidget ?: false
+        applyPatchDefaultInMainApplication(PatchOptionId.CATCH_UP_ALWAYS_OPEN, alwaysOpen.toString())
+
         // Hook native widget/MainActivity Remote Config gate so widget taps attach locket://widget?type=catchup.
         nativeCatchUpEnabledFingerprint.method.guardBooleanReturnEarly(
             PatchFeatureId.UNLOCK_CATCH_UP,
             true,
         )
 
-        val mutations = mutableListOf<HermesMutation>(
+        queueBundleMutations(
+            "Unlock Catch Up deck",
             HermesMutation.GuardWithRNFBConfig(
                 functionName = "androidCatchUpEnabled",
                 configKey = "android_catch_up_enabled",
@@ -81,19 +87,11 @@ val unlockCatchUpPatch = patch(
             HermesMutation.UnlockCatchUpPreview(
                 configKey = "android_catch_up_enabled",
             ),
-        )
-
-        if (alwaysOpenFromWidget == true) {
-            mutations += HermesMutation.GuardWithRNFBConfig(
+            HermesMutation.GuardWithRNFBConfig(
                 functionName = "isCatchUpAlwaysOpenDebugActive",
-                configKey = "android_catch_up_enabled",
+                configKey = "android_catch_up_debug_always_open",
                 stubReturnOpcode = HbcOpcodes.OP_LOAD_CONST_TRUE,
-            )
-        }
-
-        queueBundleMutations(
-            "Unlock Catch Up deck",
-            *mutations.toTypedArray(),
+            ),
         )
     }
 }

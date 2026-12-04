@@ -59,6 +59,23 @@ internal object PatchFeatureId {
     const val FIX_HISTORY_REACTIONS = "fix_history_reactions"
 }
 
+/** Option IDs matching `LocketPatchOption.id` in the Java extension (verified 1:1 by `ExtensionSyncTest`). */
+internal object PatchOptionId {
+    const val HQ_IMAGE_SIZE_PX = "hq_image_size_px"
+    const val HQ_IMAGE_QUALITY_PCT = "hq_image_quality_pct"
+    const val HQ_VIDEO_RESOLUTION_PX = "hq_video_resolution_px"
+    const val HQ_MAX_RECORDING_SEC = "hq_max_recording_sec"
+    const val VIDEO_MAX_SIZE_MIB = "video_max_size_mib"
+    const val CAPTIONS_MAX_LINES = "captions_max_lines"
+    const val CAPTIONS_MAX_MULTILINE_CHARS = "captions_max_multiline_chars"
+    const val CAPTIONS_MAX_SINGLE_LINE_CHARS = "captions_max_single_line_chars"
+    const val CAPTIONS_UNCAP_HISTORY = "captions_uncap_history"
+    const val QUICK_REACTIONS_EMOJIS = "quick_reactions_emojis"
+    const val QUICK_REACTIONS_PIN_ORDER = "quick_reactions_pin_order"
+    const val CATCH_UP_ALWAYS_OPEN = "catch_up_always_open"
+    const val UNSEND_SKIP_CONFIRMATION = "unsend_skip_confirmation"
+}
+
 internal val mainApplicationOnCreateFingerprint = Fingerprint(
     definingClass = "Lcom/locket/Locket/MainApplication;",
     name = "onCreate",
@@ -132,6 +149,38 @@ internal fun markFeatureAppliedInMainApplication(featureId: String) {
             invoke-static {v0}, $LOCKET_PATCHES_SETTINGS_CLASS->markApplied(Ljava/lang/String;)V
         """.trimIndent(),
     )
+}
+
+/**
+ * Records a Morphe patch-time option default in `MainApplication.onCreate` via
+ * `LocketPatchesSettings.applyPatchDefault("optionId=value")`, reusing `v0`.
+ */
+internal fun applyPatchDefaultInMainApplication(optionId: String, value: String) {
+    val method = mainApplicationOnCreateFingerprint.method
+    if (method.localRegisterCount() < 1) {
+        throw PatchException("MainApplication.onCreate has no spare local register for applyPatchDefault(\"$optionId\").")
+    }
+    val escaped = escapeSmaliString("$optionId=$value")
+    method.addInstructions(
+        method.indexAfterSuperCall("onCreate"),
+        """
+            const-string v0, "$escaped"
+            invoke-static {v0}, $LOCKET_PATCHES_SETTINGS_CLASS->applyPatchDefault(Ljava/lang/String;)V
+        """.trimIndent(),
+    )
+}
+
+private fun escapeSmaliString(raw: String): String = buildString(raw.length + 8) {
+    for (ch in raw) {
+        when (ch) {
+            '\\' -> append("\\\\")
+            '"' -> append("\\\"")
+            '\n' -> append("\\n")
+            '\r' -> append("\\r")
+            '\t' -> append("\\t")
+            else -> append(ch)
+        }
+    }
 }
 
 /**

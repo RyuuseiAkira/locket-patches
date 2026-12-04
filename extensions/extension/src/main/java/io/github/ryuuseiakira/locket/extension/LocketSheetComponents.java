@@ -252,6 +252,135 @@ final class LocketSheetComponents {
         return subtitle;
     }
 
+    /**
+     * Adds an indented sub-option choice row beneath its parent feature, showing a gold-tinted
+     * value chip on the right. Returns the value chip {@link TextView} so callers can refresh it
+     * in place after the picker saves a new value.
+     */
+    TextView addOptionValueRow(
+            LinearLayout card,
+            String titleText,
+            String subtitleText,
+            String initialValueText,
+            Runnable onClick
+    ) {
+        addIndentedDivider(card);
+
+        LinearLayout row = new LinearLayout(theme.context);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(theme.dp(64), theme.dp(10), theme.dp(14), theme.dp(10));
+        row.setBackground(theme.buildRowRipple());
+        row.setOnClickListener(v -> onClick.run());
+
+        LinearLayout textCol = new LinearLayout(theme.context);
+        textCol.setOrientation(LinearLayout.VERTICAL);
+        textCol.setLayoutParams(new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        textCol.setPadding(0, 0, theme.dp(10), 0);
+
+        TextView title = new TextView(theme.context);
+        title.setText(titleText);
+        title.setTextColor(LocketTheme.COLOR_WHITE);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        title.setTypeface(theme.fontSemibold);
+        textCol.addView(title);
+
+        TextView subtitle = new TextView(theme.context);
+        subtitle.setText(subtitleText);
+        subtitle.setTextColor(LocketTheme.COLOR_WHITE_50);
+        subtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        subtitle.setTypeface(theme.fontMedium);
+        subtitle.setPadding(0, theme.dp(2), 0, 0);
+        textCol.addView(subtitle);
+
+        row.addView(textCol);
+
+        TextView valueChip = new TextView(theme.context);
+        valueChip.setText(initialValueText);
+        valueChip.setTextColor(LocketTheme.COLOR_GOLD_LIGHT);
+        valueChip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        valueChip.setTypeface(theme.fontBold);
+        valueChip.setPadding(theme.dp(10), theme.dp(5), theme.dp(10), theme.dp(5));
+        GradientDrawable chipBg = new GradientDrawable();
+        chipBg.setColor(LocketTheme.COLOR_GOLD_TINT);
+        chipBg.setCornerRadius(theme.dp(10));
+        chipBg.setStroke(theme.dp(1), LocketTheme.COLOR_GOLD_STROKE);
+        valueChip.setBackground(chipBg);
+        row.addView(valueChip);
+
+        card.addView(row);
+        return valueChip;
+    }
+
+    /** Adds an indented boolean sub-option toggle row beneath its parent feature. */
+    View addOptionToggleRow(
+            LinearLayout card,
+            String titleText,
+            String subtitleText,
+            boolean initialChecked,
+            ToggleListener listener,
+            Runnable onRestartRequired
+    ) {
+        addIndentedDivider(card);
+
+        LinearLayout row = new LinearLayout(theme.context);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(theme.dp(64), theme.dp(10), theme.dp(14), theme.dp(10));
+        row.setBackground(theme.buildRowRipple());
+
+        LinearLayout textCol = new LinearLayout(theme.context);
+        textCol.setOrientation(LinearLayout.VERTICAL);
+        textCol.setLayoutParams(new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        textCol.setPadding(0, 0, theme.dp(10), 0);
+
+        TextView title = new TextView(theme.context);
+        title.setText(titleText);
+        title.setTextColor(LocketTheme.COLOR_WHITE);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        title.setTypeface(theme.fontSemibold);
+        textCol.addView(title);
+
+        TextView subtitle = new TextView(theme.context);
+        subtitle.setText(subtitleText);
+        subtitle.setTextColor(LocketTheme.COLOR_WHITE_50);
+        subtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        subtitle.setTypeface(theme.fontMedium);
+        subtitle.setPadding(0, theme.dp(2), 0, 0);
+        textCol.addView(subtitle);
+
+        row.addView(textCol);
+
+        LocketToggleView toggle = new LocketToggleView(theme.context, initialChecked);
+        toggle.setOnToggleListener(isChecked -> {
+            listener.onChanged(isChecked);
+            if (onRestartRequired != null) {
+                onRestartRequired.run();
+            }
+        });
+        row.setOnClickListener(v -> toggle.toggle());
+        row.addView(toggle);
+
+        card.addView(row);
+        return row;
+    }
+
+    private void addIndentedDivider(LinearLayout card) {
+        if (card.getChildCount() == 0) {
+            return;
+        }
+        View divider = new View(theme.context);
+        divider.setBackgroundColor(LocketTheme.COLOR_WHITE_06);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 1);
+        lp.leftMargin = theme.dp(64);
+        lp.rightMargin = theme.dp(16);
+        divider.setLayoutParams(lp);
+        card.addView(divider);
+    }
+
     private void addDivider(LinearLayout card) {
         if (card.getChildCount() == 0) {
             return;
