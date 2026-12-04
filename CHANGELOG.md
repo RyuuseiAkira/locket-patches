@@ -1,3 +1,9 @@
+## [1.3.0-dev.3](https://github.com/RyuuseiAkira/locket-patches/compare/v1.3.0-dev.2...v1.3.0-dev.3) (2026-12-04)
+
+### ✨ New Features
+
+* Wave-3 camera/media patches (video passthrough, smooth render, double-shutter guard) & upgrades (Crashlytics/Sessions, adaptive bitrate, toggleable back camera) ([eef55f8](https://github.com/RyuuseiAkira/locket-patches/commit/eef55f8a4bceafe0d8c64187a379a7284b219456))
+
 ## [1.3.0-dev.2](https://github.com/RyuuseiAkira/locket-patches/compare/v1.3.0-dev.1...v1.3.0-dev.2) (2026-12-04)
 
 ### 🐛 Bug Fixes
