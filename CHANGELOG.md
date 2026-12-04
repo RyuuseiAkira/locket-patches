@@ -1,3 +1,9 @@
+## [1.2.0-dev.8](https://github.com/RyuuseiAkira/locket-patches/compare/v1.2.0-dev.7...v1.2.0-dev.8) (2026-12-04)
+
+### 🐛 Bug Fixes
+
+* Harden Hermes assembler/relocator/validator, optimize string spans, and fix Android logger & delete icon ([e3a83e6](https://github.com/RyuuseiAkira/locket-patches/commit/e3a83e6c523604ca094c7b5546422f2b3b230910))
+
 ## [1.2.0-dev.7](https://github.com/RyuuseiAkira/locket-patches/compare/v1.2.0-dev.6...v1.2.0-dev.7) (2026-12-04)
 
 ### ✨ New Features
