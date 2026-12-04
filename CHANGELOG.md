@@ -1,3 +1,9 @@
+## [1.2.0-dev.4](https://github.com/RyuuseiAkira/locket-patches/compare/v1.2.0-dev.3...v1.2.0-dev.4) (2026-12-04)
+
+### 🐛 Bug Fixes
+
+* resolve RNFBConfigModule via Bridgeless __turboModuleProxy and preserve stack-top frameSize ([0c509fa](https://github.com/RyuuseiAkira/locket-patches/commit/0c509fa476bc68086625cb746a7701c6aff31f24))
+
 ## [1.2.0-dev.3](https://github.com/RyuuseiAkira/locket-patches/compare/v1.2.0-dev.2...v1.2.0-dev.3) (2026-12-04)
 
 ### ✨ New Features
