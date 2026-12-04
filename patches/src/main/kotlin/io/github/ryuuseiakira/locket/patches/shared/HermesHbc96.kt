@@ -51,6 +51,7 @@ object HermesHbc96 {
     const val OP_PUT_NEW_OWN_NE_BY_ID: Byte = 0x42
     const val OP_PUT_NEW_OWN_NE_BY_ID_LONG: Byte = 0x43
     const val OP_DEFINE_OWN_BY_INDEX: Byte = 0x44
+    const val OP_GET_BY_VAL: Byte = 0x49
     const val OP_PUT_BY_VAL: Byte = 0x4a
     const val OP_CALL1: Byte = 0x51
     const val OP_CALL2: Byte = 0x53
@@ -3194,7 +3195,9 @@ object HermesHbc96 {
             }
         }
 
-        // 2. Old Architecture fallback: global.nativeModuleProxy?.RNFBConfigModule
+        // 2. Old Architecture fallback: global.nativeModuleProxy?.["RNFBConfigModule"]
+        //    Uses LoadConstString + GetByVal because "RNFBConfigModule" has StringKind::String
+        //    (not Identifier) in HBC v96, and GetById requires StringKind::Identifier.
         if (legacyProxyStrId != null) {
             val tryLegacyOff = buf.size
             if (jmpToTryLegacy >= 0) {
@@ -3207,7 +3210,11 @@ object HermesHbc96 {
             buf.addByte(r1)
             falseJumps.add(jmpNoLegacy)
 
-            emitGetById(buf, dst = r1, obj = r1, cacheIdx = nextCache++, stringId = moduleStrId)
+            emitLoadConstString(buf, dst = r2, stringId = moduleStrId)
+            buf.addByte(OP_GET_BY_VAL)
+            buf.addByte(r1)
+            buf.addByte(r1)
+            buf.addByte(r2)
             val jmpNoMod = buf.size
             buf.addByte(OP_JMP_FALSE_LONG)
             buf.addI32Le(0)
@@ -3215,45 +3222,69 @@ object HermesHbc96 {
             falseJumps.add(jmpNoMod)
         }
 
-        // 3a. Direct constant property on module (Old Arch / spread interop)
+        // 3a. Bridgeless / TurboModule: mod.getConstants()?.[configKey]
+        //     Call getConstants() FIRST so JavaInteropTurboModule never receives arbitrary
+        //     config-key property lookups, and read [configKey] via LoadConstString + GetByVal
+        //     so StringKind::String keys (such as "gold_badge_enabled") are 100% Hermes-safe.
         val haveModuleOff = buf.size
         if (jmpToHaveModule >= 0) {
             buf.patchI32Le(jmpToHaveModule + 1, haveModuleOff - jmpToHaveModule)
         }
-        emitGetById(buf, dst = r2, obj = r1, cacheIdx = nextCache++, stringId = configKeyId)
-        val jmpDirectTrue = buf.size
-        buf.addByte(OP_JMP_TRUE_LONG)
-        buf.addI32Le(0)
-        buf.addByte(r2)
-        trueJumps.add(jmpDirectTrue)
-
-        // 3b. Bridgeless / TurboModule: mod.getConstants()?.[configKey]
+        var jmpToTryDirect1 = -1
+        var jmpToTryDirect2 = -1
         if (getConstantsStrId != null) {
             emitGetById(buf, dst = r2, obj = r1, cacheIdx = nextCache++, stringId = getConstantsStrId)
-            val jmpNoGetter = buf.size
+            jmpToTryDirect1 = buf.size
             buf.addByte(OP_JMP_FALSE_LONG)
             buf.addI32Le(0)
             buf.addByte(r2)
-            falseJumps.add(jmpNoGetter)
 
             buf.addByte(OP_CALL1)
-            buf.addByte(r1)
+            buf.addByte(r0)
             buf.addByte(r2)
             buf.addByte(r1)
 
-            val jmpNoConstants = buf.size
+            jmpToTryDirect2 = buf.size
             buf.addByte(OP_JMP_FALSE_LONG)
             buf.addI32Le(0)
-            buf.addByte(r1)
-            falseJumps.add(jmpNoConstants)
+            buf.addByte(r0)
 
-            emitGetById(buf, dst = r2, obj = r1, cacheIdx = nextCache++, stringId = configKeyId)
+            emitLoadConstString(buf, dst = r2, stringId = configKeyId)
+            buf.addByte(OP_GET_BY_VAL)
+            buf.addByte(r2)
+            buf.addByte(r0)
+            buf.addByte(r2)
+
             val jmpGetterTrue = buf.size
             buf.addByte(OP_JMP_TRUE_LONG)
             buf.addI32Le(0)
             buf.addByte(r2)
             trueJumps.add(jmpGetterTrue)
+
+            val jmpGetterFalse = buf.size
+            buf.addByte(OP_JMP_LONG)
+            buf.addI32Le(0)
+            falseJumps.add(jmpGetterFalse)
         }
+
+        // 3b. Direct property fallback when module has no getConstants() method.
+        val tryDirectOff = buf.size
+        if (jmpToTryDirect1 >= 0) {
+            buf.patchI32Le(jmpToTryDirect1 + 1, tryDirectOff - jmpToTryDirect1)
+        }
+        if (jmpToTryDirect2 >= 0) {
+            buf.patchI32Le(jmpToTryDirect2 + 1, tryDirectOff - jmpToTryDirect2)
+        }
+        emitLoadConstString(buf, dst = r2, stringId = configKeyId)
+        buf.addByte(OP_GET_BY_VAL)
+        buf.addByte(r2)
+        buf.addByte(r1)
+        buf.addByte(r2)
+        val jmpDirectTrue = buf.size
+        buf.addByte(OP_JMP_TRUE_LONG)
+        buf.addI32Le(0)
+        buf.addByte(r2)
+        trueJumps.add(jmpDirectTrue)
 
         val highestCache = nextCache - 1
         require(highestCache <= 0xff) {
