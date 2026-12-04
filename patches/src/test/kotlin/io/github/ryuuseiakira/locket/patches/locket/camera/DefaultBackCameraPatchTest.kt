@@ -10,7 +10,6 @@ import java.security.MessageDigest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
@@ -18,7 +17,7 @@ class DefaultBackCameraPatchTest {
     @Test
     fun `patch metadata matches expected defaults`() {
         assertEquals("Default back camera", defaultBackCameraPatch.name)
-        assertFalse(defaultBackCameraPatch.default)
+        assertTrue(defaultBackCameraPatch.default)
         assertEquals(1, defaultBackCameraPatch.compatibility?.size)
         assertEquals("com.locket.Locket", defaultBackCameraPatch.compatibility?.single()?.packageName)
     }

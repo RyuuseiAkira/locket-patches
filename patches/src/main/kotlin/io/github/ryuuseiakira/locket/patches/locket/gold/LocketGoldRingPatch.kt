@@ -13,21 +13,24 @@ import io.github.ryuuseiakira.locket.patches.shared.markPatchAppliedInMainApplic
 import io.github.ryuuseiakira.locket.patches.shared.patchLocketBundle
 
 /**
- * Displays Locket's client-side Gold `#FFB800` avatar ring and Gold heart badge (`ic_gold_heart`)
- * locally on the device, with independent toggles in Locket Patches settings.
+ * Displays Locket's client-side Gold `#FFB800` avatar ring and self-only Gold heart badge
+ * (`ic_gold_heart`) locally on the device, with independent toggles in Locket Patches settings.
  *
  * Attachment: `assets/index.android.bundle` (`AvatarV2`'s `getDynamicStyles` and
- * `doesUserHaveGoldBadge`) and `MainApplication.onCreate`.
+ * `CurrentUserProvider`'s `useMemo` factory) and `MainApplication.onCreate`.
  * Mechanism: Injects a runtime check on `withBorderInGold` before the `DEFAULT_BORDER_COLOR` vs
  * `YELLOW` branch in `getDynamicStyles` (preserving explicit `borderCustomColor` overrides), and
- * guards `doesUserHaveGoldBadge` behind `gold_badge_enabled`.
- * Constraint: Purely client-side cosmetic effect; opt-in (`default = false`).
+ * clones `currentUser` with `badge = "locket_gold"` in `CurrentUserProvider` when
+ * `gold_badge_enabled` is active so only the signed-in user's own Lockets & profile show the
+ * Gold heart badge while friends retain their real badge status.
+ * Constraint: Purely client-side cosmetic effect; enabled at patch time (`default = true`), with
+ * the Gold heart badge switch defaulting OFF in Locket Patches Settings.
  */
 @Suppress("unused")
 val locketGoldRingPatch = patch(
     name = "Locket Gold ring & badge",
-    description = "Shows the client-side Locket Gold avatar ring and Gold heart badge locally. [Toggle in Settings: Restart (separate ring & badge switches)]",
-    default = false,
+    description = "Shows the client-side Locket Gold avatar ring and self-only Gold heart badge locally. [Toggle in Settings: Restart (badge defaults OFF)]",
+    default = true,
 ) {
     compatibleWith(COMPATIBILITY_LOCKET)
     category(CATEGORY_GOLD_APPEARANCE)
@@ -42,10 +45,8 @@ val locketGoldRingPatch = patch(
             HermesHbc96.Mutation.ForceGoldAvatarRing(
                 configKey = "withBorderInGold",
             ),
-            HermesHbc96.Mutation.GuardWithRNFBConfig(
-                functionName = "doesUserHaveGoldBadge",
+            HermesHbc96.Mutation.ForceSelfGoldBadge(
                 configKey = "gold_badge_enabled",
-                stubReturnOpcode = HermesHbc96.OP_LOAD_CONST_TRUE,
             ),
         )
     }

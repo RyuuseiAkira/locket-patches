@@ -56,6 +56,7 @@ class ExtensionSyncTest {
         for (patch in allPatches) {
             assertFalse(patch.name.isNullOrBlank(), "Patch name must not be blank.")
             assertFalse(patch.description.isNullOrBlank(), "Patch ${patch.name} missing description.")
+            assertTrue(patch.default, "Patch ${patch.name} must be enabled by default.")
             assertTrue(
                 patch.category in allowedCategories,
                 "Patch ${patch.name} has unexpected category: ${patch.category}",
@@ -109,8 +110,11 @@ class ExtensionSyncTest {
             )
         }
 
-        // 3. Every configKey used in GuardWithRNFBConfig / ForceGoldAvatarRing is published in LocketPatchesRuntime.java.
-        val guardKeyRegex = Regex("""(?:GuardWithRNFBConfig|ForceGoldAvatarRing)\([^)]*configKey\s*=\s*"([^"]+)"""", RegexOption.DOT_MATCHES_ALL)
+        // 3. Every configKey used in GuardWithRNFBConfig / ForceGoldAvatarRing / ForceSelfGoldBadge is published in LocketPatchesRuntime.java.
+        val guardKeyRegex = Regex(
+            """(?:GuardWithRNFBConfig|ForceGoldAvatarRing|ForceSelfGoldBadge)\([^)]*configKey\s*=\s*"([^"]+)"""",
+            RegexOption.DOT_MATCHES_ALL,
+        )
         val usedConfigKeys = patchSources.flatMap { (_, text) ->
             guardKeyRegex.findAll(text).map { it.groupValues[1] }
         }.toSet()

@@ -10,9 +10,11 @@
 
 1. **Gold avatar ring (`ForceGoldAvatarRing`):**
    - Structurally locates `AvatarV2`'s `getDynamicStyles` (`OUTER_CIRCLE_SIZE_VARIANTS`, `withBorderInGold`, `DEFAULT_BORDER_COLOR`, `YELLOW`).
-   - Inserts a runtime check on `global.nativeModuleProxy.RNFBConfigModule.withBorderInGold` immediately before the `withBorderInGold ? Colors.YELLOW : DEFAULT_BORDER_COLOR` branch while preserving explicit `borderCustomColor` overrides (e.g. custom streak/group rings).
-2. **Gold heart badge (`doesUserHaveGoldBadge`):**
-   - Wraps `doesUserHaveGoldBadge` via `GuardWithRNFBConfig(..., "gold_badge_enabled", OP_LOAD_CONST_TRUE)` so Locket renders `ic_gold_heart` on avatars and History moments.
+   - Inserts a runtime check on `RNFBConfigModule.getConstants()["withBorderInGold"]` immediately before the `withBorderInGold ? Colors.YELLOW : DEFAULT_BORDER_COLOR` branch while preserving explicit `borderCustomColor` overrides (e.g. custom streak/group rings).
+2. **Self-only Gold heart badge (`ForceSelfGoldBadge`):**
+   - Structurally locates `CurrentUserProvider`'s `useMemo` factory (`currentUser`, `mutateUser`, `updateCurrentUser`).
+   - When `gold_badge_enabled` is ON, shallow-clones `currentUser` via `Object.assign({}, currentUser)` and sets `badge = "locket_gold"` on the clone before returning the context object.
+   - Because `doesUserHaveGoldBadge` stays untouched, only the signed-in user's own Lockets & profile display `ic_gold_heart` while friends keep their actual badge state.
 3. **In-app Settings toggles:**
-   - Exposes two independent switches (**Gold avatar ring** and **Gold heart badge**) inside **Locket Patches** (`Restart` required to apply).
-   - Purely client-side visual effect; opt-in (`default: false`).
+   - Exposes two independent switches (**Gold avatar ring** — default ON, and **Gold heart badge** — default OFF) inside **Locket Patches** (`Restart` required to apply).
+   - Purely client-side visual effect; patch is enabled by default in Morphe (`default: true`).

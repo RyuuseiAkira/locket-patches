@@ -18,13 +18,13 @@ import io.github.ryuuseiakira.locket.patches.shared.patchLocketBundle
  * Attachment: `assets/index.android.bundle` (`androidMarkMomentAsViewed`) and `MainApplication.onCreate`.
  * Mechanism: Guards `androidMarkMomentAsViewed` via `GuardWithRNFBConfig` returning `false` when
  * Ghost mode is enabled, or falling through to stock behavior when off/paused.
- * Constraint: Opt-in (`default = false`).
+ * Constraint: Enabled at patch time (`default = true`); toggle defaults OFF in Locket Patches Settings.
  */
 @Suppress("unused")
 val ghostModePatch = patch(
     name = "Ghost mode",
-    description = "Prevents Locket from marking viewed History moments as seen. [Toggle in Settings: Restart]",
-    default = false,
+    description = "Prevents Locket from marking viewed History moments as seen. [Toggle in Settings: Restart (defaults OFF)]",
+    default = true,
 ) {
     compatibleWith(COMPATIBILITY_LOCKET)
     category(CATEGORY_FEED_PRIVACY)

@@ -34,14 +34,14 @@ private val imageMarkerDrawFingerprint = Fingerprint(
  * Mechanism: When `LocketPatchesSettings.shouldStripWatermarks()` is true, returns a zero-length
  * typed overlay array before Glide downloads or Canvas composites any watermark bitmap; otherwise
  * executes the stock getter live without requiring restart.
- * Constraint: Opt-in (`default = false`); resolves the R8-renamed getter via signature/reference
- * inside the un-obfuscated `ImageMarker` bitmap composer so future R8 renames still resolve.
+ * Constraint: Resolves the R8-renamed getter via signature/reference inside the un-obfuscated
+ * `ImageMarker` bitmap composer so future R8 renames still resolve; toggleable live in Settings.
  */
 @Suppress("unused")
 val removeShareWatermarksPatch = patch(
     name = "Remove share watermarks",
     description = "Strips Locket overlay watermarks from shared History and Moment images while preserving normal saving and scaling. [Toggle in Settings: Live]",
-    default = false,
+    default = true,
 ) {
     compatibleWith(COMPATIBILITY_LOCKET)
     category(CATEGORY_CAMERA_MEDIA)

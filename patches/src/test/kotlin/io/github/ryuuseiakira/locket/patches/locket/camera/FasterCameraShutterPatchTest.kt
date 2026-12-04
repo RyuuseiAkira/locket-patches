@@ -7,14 +7,13 @@ import app.morphe.patches.all.misc.fix.spoofsignature.spoofSignaturePatch
 import io.github.ryuuseiakira.locket.patches.locket.settings.locketSettingsMenuPatch
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class FasterCameraShutterPatchTest {
     @Test
-    fun `patch metadata, opt-in default, and dependencies are configured properly`() {
+    fun `patch metadata, default enabled state, and dependencies are configured properly`() {
         assertEquals("Faster camera shutter", fasterCameraShutterPatch.name)
-        assertFalse(fasterCameraShutterPatch.default)
+        assertTrue(fasterCameraShutterPatch.default)
         assertEquals(1, fasterCameraShutterPatch.compatibility?.size)
         assertEquals("com.locket.Locket", fasterCameraShutterPatch.compatibility?.single()?.packageName)
         assertTrue(spoofSignaturePatch in fasterCameraShutterPatch.dependencies)

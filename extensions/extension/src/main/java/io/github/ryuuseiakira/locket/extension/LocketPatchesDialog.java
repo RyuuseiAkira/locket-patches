@@ -270,7 +270,7 @@ final class LocketPatchesDialog extends Dialog {
                     COLOR_GOLD,
                     COLOR_GOLD_TINT,
                     "Gold heart badge",
-                    "Shows the client-side Gold heart badge on avatars and History moments",
+                    "Shows the Gold heart badge on your own Lockets & profile only (friends stay stock)",
                     ToggleMode.RESTART,
                     LocketPatchesSettings.isGoldBadge(),
                     true,
@@ -499,7 +499,7 @@ final class LocketPatchesDialog extends Dialog {
                 COLOR_DANGER,
                 0x1AFF453A,
                 "Reset to defaults",
-                "Restore all switches back to default enabled state",
+                "Restore all switches back to their default state",
                 COLOR_DANGER,
                 () -> {
                     LocketPatchesSettings.resetToDefaults(hostActivity);

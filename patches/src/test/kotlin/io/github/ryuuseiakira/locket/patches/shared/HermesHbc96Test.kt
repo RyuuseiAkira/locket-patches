@@ -469,11 +469,7 @@ class HermesHbc96Test {
                 HermesHbc96.OP_LOAD_CONST_TRUE,
             ),
             HermesHbc96.Mutation.ForceGoldAvatarRing("withBorderInGold"),
-            HermesHbc96.Mutation.GuardWithRNFBConfig(
-                "doesUserHaveGoldBadge",
-                "gold_badge_enabled",
-                HermesHbc96.OP_LOAD_CONST_TRUE,
-            ),
+            HermesHbc96.Mutation.ForceSelfGoldBadge("gold_badge_enabled"),
             HermesHbc96.Mutation.GuardWithRNFBConfig(
                 "androidMarkMomentAsViewed",
                 "android_mark_moment_as_viewed",
@@ -617,6 +613,42 @@ class HermesHbc96Test {
         )
         assertValidSha1Footer(constructRes.bytes)
         assertEquals(11, constructRes.appliedSites[0].register)
+
+        // Verify ForceSelfGoldBadge clones currentUser and bumps frameSize to >= 15 for Call3 + r0..r5.
+        val memoStrings = listOf(
+            "",
+            "currentUser",
+            "mutateUser",
+            "updateCurrentUser",
+            "__turboModuleProxy",
+            "nativeModuleProxy",
+            "RNFBConfigModule",
+            "getConstants",
+            "gold_badge_enabled",
+            "Object",
+            "assign",
+            "badge",
+            "locket_gold",
+        )
+        val memoBody = byteArrayOf(
+            HermesHbc96.OP_NEW_OBJECT, 0x00,
+            HermesHbc96.OP_LOAD_CONST_NULL, 0x01,
+            HermesHbc96.OP_PUT_NEW_OWN_BY_ID_SHORT, 0x00, 0x01, 0x01, // currentUser
+            HermesHbc96.OP_PUT_NEW_OWN_BY_ID_SHORT, 0x00, 0x01, 0x02, // mutateUser
+            HermesHbc96.OP_PUT_NEW_OWN_BY_ID_SHORT, 0x00, 0x01, 0x03, // updateCurrentUser
+            HermesHbc96.OP_RET, 0x00,
+        )
+        val memoBundle = buildSyntheticBundle(
+            strings = memoStrings,
+            functions = listOf(SyntheticFunction(nameId = 0, code = memoBody, frameSize = 3)),
+        )
+        val selfBadgeRes = HermesHbc96.patch(
+            memoBundle,
+            HermesHbc96.Mutation.ForceSelfGoldBadge(configKey = "gold_badge_enabled"),
+        )
+        assertValidSha1Footer(selfBadgeRes.bytes)
+        assertEquals(1, selfBadgeRes.appliedSites.size)
+        assertEquals(15, selfBadgeRes.appliedSites[0].register) // r0..r5 + 9 Call3 outgoing slots
 
         // Verify FixHistoryReactionPayload rejects overlapping packed string when no exclusive candidate matches.
         val sharedStorage = "propeller-3".toByteArray(StandardCharsets.ISO_8859_1)

@@ -19,13 +19,13 @@ import io.github.ryuuseiakira.locket.patches.shared.patchLocketBundle
  * Attachment: `assets/index.android.bundle` (`androidBackgroundBlurEnabled`) and `MainApplication.onCreate`.
  * Mechanism: Guards `androidBackgroundBlurEnabled` via `GuardWithRNFBConfig` returning `true` when
  * enabled, or falling through to stock Remote Config when off/paused.
- * Constraint: Opt-in (`default = false`) as GPU blur surfaces can add rendering overhead on older devices.
+ * Constraint: GPU blur surfaces can add rendering overhead on older devices; toggleable in Settings.
  */
 @Suppress("unused")
 val backgroundBlurPatch = patch(
     name = "Frosted background blur",
     description = "Enables Locket's frosted glass background blur across navigation bars, reply bars, and sheets. [Toggle in Settings: Restart]",
-    default = false,
+    default = true,
 ) {
     compatibleWith(COMPATIBILITY_LOCKET)
     category(CATEGORY_GOLD_APPEARANCE)

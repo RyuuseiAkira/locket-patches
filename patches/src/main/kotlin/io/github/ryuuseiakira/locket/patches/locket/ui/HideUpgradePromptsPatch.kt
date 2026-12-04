@@ -22,14 +22,14 @@ import io.github.ryuuseiakira.locket.patches.shared.patchLocketBundle
  * Mechanism: Sets prompt/gate flags to `false` or `null` and `settingsUpsellFeatures` to `{}` so
  * callers take their built-in empty/disabled branches without null-dereference errors, with
  * `androidSubscribeGoldButtonEnabled` guarded by `LocketPatchesRuntime`.
- * Constraint: Opt-in (`default = false`) to preserve Settings Gold management and referral UI for
- * users who want them.
+ * Constraint: Toggleable in Locket Patches Settings for users who want to restore Settings Gold
+ * management or referral UI.
  */
 @Suppress("unused")
 val hideUpgradePromptsPatch = patch(
     name = "Hide upgrade and invite prompts",
     description = "Hides Gold subscription banners, feature discovery popups, settings upsells, and rewarded referral prompts. [Toggle in Settings: Restart]",
-    default = false,
+    default = true,
 ) {
     compatibleWith(COMPATIBILITY_LOCKET)
     category(CATEGORY_FEED_PRIVACY)

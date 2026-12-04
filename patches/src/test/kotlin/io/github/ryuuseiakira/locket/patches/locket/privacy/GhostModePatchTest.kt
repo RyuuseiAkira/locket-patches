@@ -7,14 +7,13 @@ import app.morphe.patches.all.misc.fix.spoofsignature.spoofSignaturePatch
 import io.github.ryuuseiakira.locket.patches.locket.settings.locketSettingsMenuPatch
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class GhostModePatchTest {
     @Test
-    fun `patch metadata, opt-in default, and dependencies are configured properly`() {
+    fun `patch metadata, default enabled state, and dependencies are configured properly`() {
         assertEquals("Ghost mode", ghostModePatch.name)
-        assertFalse(ghostModePatch.default)
+        assertTrue(ghostModePatch.default)
         assertEquals(1, ghostModePatch.compatibility?.size)
         assertEquals("com.locket.Locket", ghostModePatch.compatibility?.single()?.packageName)
         assertTrue(spoofSignaturePatch in ghostModePatch.dependencies)

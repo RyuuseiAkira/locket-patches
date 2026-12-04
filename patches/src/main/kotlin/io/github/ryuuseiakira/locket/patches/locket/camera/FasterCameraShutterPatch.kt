@@ -19,14 +19,14 @@ import io.github.ryuuseiakira.locket.patches.shared.patchLocketBundle
  * Attachment: `assets/index.android.bundle` (`isApiLevelInRange` helper).
  * Mechanism: Prepends a runtime check against `nativeModuleProxy.RNFBConfigModule.take_photo_api_levels`
  * to return `false` when active, or falls through verbatim to the stock API range logic when off/paused.
- * Constraint: Opt-in (`default = false`) because preview-frame snapshots trade HDR, focus lock,
- * and low-light multi-frame quality for faster capture speed.
+ * Constraint: Preview-frame snapshots trade HDR, focus lock, and low-light multi-frame quality
+ * for faster capture speed; toggleable in Locket Patches Settings.
  */
 @Suppress("unused")
 val fasterCameraShutterPatch = patch(
     name = "Faster camera shutter",
     description = "Uses fast preview snapshots on Android 14+ (API 34+) instead of full-capture takePhoto. Trades HDR/low-light quality for shutter speed. [Toggle in Settings: Restart]",
-    default = false,
+    default = true,
 ) {
     compatibleWith(COMPATIBILITY_LOCKET)
     category(CATEGORY_CAMERA_MEDIA)

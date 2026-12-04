@@ -18,13 +18,13 @@ import io.github.ryuuseiakira.locket.patches.shared.patchLocketBundle
  * Attachment: `assets/index.android.bundle` (`androidHapticsEnabled`) and `MainApplication.onCreate`.
  * Mechanism: Guards `androidHapticsEnabled` via `GuardWithRNFBConfig` returning `false` when
  * enabled, or falling through to stock haptic behavior when off/paused.
- * Constraint: Opt-in (`default = false`).
+ * Constraint: Enabled at patch time (`default = true`); toggle defaults OFF in Locket Patches Settings.
  */
 @Suppress("unused")
 val disableHapticsPatch = patch(
     name = "Disable haptic feedback",
-    description = "Disables vibration and haptic feedback across camera, tabs, and buttons. [Toggle in Settings: Restart]",
-    default = false,
+    description = "Disables vibration and haptic feedback across camera, tabs, and buttons. [Toggle in Settings: Restart (defaults OFF)]",
+    default = true,
 ) {
     compatibleWith(COMPATIBILITY_LOCKET)
     category(CATEGORY_GOLD_APPEARANCE)

@@ -128,19 +128,19 @@ public final class LocketPatchesSettings {
     public static boolean isGoldRing() { return getToggle(KEY_GOLD_RING, true); }
     public static void setGoldRing(Context context, boolean enabled) { setBoolean(context, KEY_GOLD_RING, enabled); }
 
-    public static boolean isGoldBadge() { return getToggle(KEY_GOLD_BADGE, true); }
+    public static boolean isGoldBadge() { return getToggle(KEY_GOLD_BADGE, false); }
     public static void setGoldBadge(Context context, boolean enabled) { setBoolean(context, KEY_GOLD_BADGE, enabled); }
 
     public static boolean isFastCamera() { return getToggle(KEY_FAST_CAMERA, true); }
     public static void setFastCamera(Context context, boolean enabled) { setBoolean(context, KEY_FAST_CAMERA, enabled); }
 
-    public static boolean isGhostMode() { return getToggle(KEY_GHOST_MODE, true); }
+    public static boolean isGhostMode() { return getToggle(KEY_GHOST_MODE, false); }
     public static void setGhostMode(Context context, boolean enabled) { setBoolean(context, KEY_GHOST_MODE, enabled); }
 
     public static boolean isBackgroundBlur() { return getToggle(KEY_BACKGROUND_BLUR, true); }
     public static void setBackgroundBlur(Context context, boolean enabled) { setBoolean(context, KEY_BACKGROUND_BLUR, enabled); }
 
-    public static boolean isDisableHaptics() { return getToggle(KEY_DISABLE_HAPTICS, true); }
+    public static boolean isDisableHaptics() { return getToggle(KEY_DISABLE_HAPTICS, false); }
     public static void setDisableHaptics(Context context, boolean enabled) { setBoolean(context, KEY_DISABLE_HAPTICS, enabled); }
 
     public static boolean isRemoveAds() { return getToggle(KEY_REMOVE_ADS, true); }

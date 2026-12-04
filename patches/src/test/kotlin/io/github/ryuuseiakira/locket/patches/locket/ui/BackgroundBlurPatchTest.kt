@@ -7,14 +7,13 @@ import app.morphe.patches.all.misc.fix.spoofsignature.spoofSignaturePatch
 import io.github.ryuuseiakira.locket.patches.locket.settings.locketSettingsMenuPatch
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class BackgroundBlurPatchTest {
     @Test
-    fun `patch metadata, opt-in default, and dependencies are configured properly`() {
+    fun `patch metadata, default enabled state, and dependencies are configured properly`() {
         assertEquals("Frosted background blur", backgroundBlurPatch.name)
-        assertFalse(backgroundBlurPatch.default)
+        assertTrue(backgroundBlurPatch.default)
         assertEquals(1, backgroundBlurPatch.compatibility?.size)
         assertEquals("com.locket.Locket", backgroundBlurPatch.compatibility?.single()?.packageName)
         assertTrue(spoofSignaturePatch in backgroundBlurPatch.dependencies)

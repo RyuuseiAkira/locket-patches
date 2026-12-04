@@ -297,6 +297,20 @@ object HermesHbc96 {
             override val label: String
                 get() = "ForceGoldAvatarRing($configKey)"
         }
+
+        /**
+         * Structurally locates `CurrentUserProvider`'s memo factory (`{ currentUser, mutateUser,
+         * updateCurrentUser }`) and clones `currentUser` with `badge: "locket_gold"` when
+         * `RNFBConfigModule.getConstants()[configKey]` is truthy, so the Gold heart badge displays
+         * only on the logged-in user's own Lockets and profile while leaving friends untouched.
+         */
+        data class ForceSelfGoldBadge(
+            val configKey: String = "gold_badge_enabled",
+            val badgeValue: String = "locket_gold",
+        ) : Mutation {
+            override val label: String
+                get() = "ForceSelfGoldBadge($configKey:$badgeValue)"
+        }
     }
 
     data class AppliedSite(
@@ -436,6 +450,9 @@ object HermesHbc96 {
                     is Mutation.ForceGoldAvatarRing -> {
                         add(stringIds.getValue("getDynamicStyles"))
                     }
+                    is Mutation.ForceSelfGoldBadge -> {
+                        add(stringIds.getValue(""))
+                    }
                 }
             }
         }
@@ -549,6 +566,20 @@ object HermesHbc96 {
                     refreshFunctionBuckets(functionsByName, result.relocatedFunctions)
                     appliedSites.addAll(result.sites)
                 }
+                is Mutation.ForceSelfGoldBadge -> {
+                    val result = applyForceSelfGoldBadge(
+                        bundle = output,
+                        contentEnd = currentContentEnd,
+                        functionCount = functionCount,
+                        stringIds = stringIds,
+                        functionsByName = functionsByName,
+                        mutation = mutation,
+                    )
+                    output = result.bytes
+                    currentContentEnd = result.contentEnd
+                    refreshFunctionBuckets(functionsByName, result.relocatedFunctions)
+                    appliedSites.addAll(result.sites)
+                }
             }
         }
 
@@ -637,6 +668,21 @@ object HermesHbc96 {
                     out.add("withBorderInGold")
                     out.add("DEFAULT_BORDER_COLOR")
                     out.add("YELLOW")
+                    out.add("__turboModuleProxy")
+                    out.add("nativeModuleProxy")
+                    out.add("RNFBConfigModule")
+                    out.add("getConstants")
+                    out.add(mutation.configKey)
+                }
+                is Mutation.ForceSelfGoldBadge -> {
+                    out.add("")
+                    out.add("currentUser")
+                    out.add("mutateUser")
+                    out.add("updateCurrentUser")
+                    out.add("Object")
+                    out.add("assign")
+                    out.add("badge")
+                    out.add(mutation.badgeValue)
                     out.add("__turboModuleProxy")
                     out.add("nativeModuleProxy")
                     out.add("RNFBConfigModule")
@@ -3868,6 +3914,163 @@ object HermesHbc96 {
             newCode = newCode,
             newFrameSize = fn.frameSize,
             newHighestReadCacheIndex = patches.highestReadCacheIndex,
+            siteLabel = mutation.label,
+        )
+    }
+
+    private fun applyForceSelfGoldBadge(
+        bundle: ByteArray,
+        contentEnd: Int,
+        functionCount: Int,
+        stringIds: Map<String, Int>,
+        functionsByName: Map<Int, List<FunctionMeta>>,
+        mutation: Mutation.ForceSelfGoldBadge,
+    ): VideoUploadOutcome {
+        val currentUserId = stringIds.getValue("currentUser")
+        val mutateUserId = stringIds.getValue("mutateUser")
+        val updateCurrentUserId = stringIds.getValue("updateCurrentUser")
+        val requiredIds = listOf(currentUserId, mutateUserId, updateCurrentUserId)
+
+        val candidates = functionsByName[stringIds.getValue("")].orEmpty()
+            .filter { containsAllStringRefs(bundle, it.codeOffset, it.codeSize, requiredIds) }
+        require(candidates.size == 1) {
+            "Expected 1 CurrentUserProvider memo factory matching (currentUser, mutateUser, updateCurrentUser), found ${candidates.size}."
+        }
+        val orig = candidates.single()
+        require(!orig.overflowed) { "CurrentUserProvider memo factory fn#${orig.index} unexpectedly uses overflowed header." }
+        require((orig.flags and FLAG_HAS_EXCEPTION_HANDLER) == 0) {
+            "CurrentUserProvider memo factory fn#${orig.index} unexpectedly carries exception handlers."
+        }
+        require((orig.flags and FLAG_HAS_DEBUG_INFO) == 0) {
+            "CurrentUserProvider memo factory fn#${orig.index} unexpectedly carries debug info."
+        }
+        require(orig.codeSize >= 2 && bundle[orig.codeOffset + orig.codeSize - 2] == OP_RET) {
+            "CurrentUserProvider memo factory fn#${orig.index} does not terminate with OP_RET."
+        }
+
+        val retReg = bundle[orig.codeOffset + orig.codeSize - 1].toInt() and 0xff
+        val turboProxyStrId = stringIds["__turboModuleProxy"]
+        val legacyProxyStrId = stringIds["nativeModuleProxy"]
+        val moduleStrId = stringIds.getValue("RNFBConfigModule")
+        val getConstantsStrId = stringIds["getConstants"]
+        val configKeyId = stringIds.getValue(mutation.configKey)
+        val objectStrId = stringIds.getValue("Object")
+        val assignStrId = stringIds.getValue("assign")
+        val badgeStrId = stringIds.getValue("badge")
+        val badgeValueStrId = stringIds.getValue(mutation.badgeValue)
+
+        // Uses r0..r5 (6 locals) + Call3 (9 outgoing StackFrameLayout slots) = frameSize >= 15.
+        val newFrameSize = maxOf(orig.frameSize, 6 + CALLER_OUTGOING_REGS_RESERVE + 1)
+        require(newFrameSize <= MAX_SMALL_FRAME_SIZE) {
+            "Relocated CurrentUserProvider memo factory frameSize ($newFrameSize) exceeds SmallFuncHeader max."
+        }
+
+        var nextCache = maxOf(orig.highestReadCacheIndex, maxUsedReadCacheIndex(bundle, orig)) + 1
+        val buf = ByteArrayList(orig.codeSize + 192)
+        // Copy original body up to (excluding) the trailing `Ret retReg`.
+        buf.addBytes(bundle, orig.codeOffset, orig.codeSize - 2)
+
+        // r3 = result ({ currentUser, mutateUser, updateCurrentUser }), r4 = result.currentUser
+        buf.addByte(OP_MOV)
+        buf.addByte(3)
+        buf.addByte(retReg)
+
+        emitGetById(buf, dst = 4, obj = 3, cacheIdx = nextCache++, stringId = currentUserId)
+        val jmpNullUser = buf.size
+        buf.addByte(OP_JMP_FALSE_LONG)
+        buf.addI32Le(0)
+        buf.addByte(4)
+
+        val checkPatches = emitRNFBConfigCheck(
+            buf = buf,
+            r0 = 0,
+            r1 = 1,
+            r2 = 2,
+            baseCache = nextCache,
+            turboProxyStrId = turboProxyStrId,
+            legacyProxyStrId = legacyProxyStrId,
+            moduleStrId = moduleStrId,
+            getConstantsStrId = getConstantsStrId,
+            configKeyId = configKeyId,
+        )
+        nextCache = checkPatches.highestReadCacheIndex + 1
+
+        val jmpCheckFalsy = buf.size
+        buf.addByte(OP_JMP_LONG)
+        buf.addI32Le(0)
+
+        // applyBadge: clone currentUser via Object.assign({}, currentUser) and set badge = "locket_gold"
+        val applyBadgeOff = buf.size
+        buf.addByte(OP_GET_GLOBAL_OBJECT)
+        buf.addByte(0)
+        emitGetById(buf, dst = 1, obj = 0, cacheIdx = nextCache++, stringId = objectStrId)
+        val jmpNoObj = buf.size
+        buf.addByte(OP_JMP_FALSE_LONG)
+        buf.addI32Le(0)
+        buf.addByte(1)
+        emitGetById(buf, dst = 2, obj = 1, cacheIdx = nextCache++, stringId = assignStrId)
+        val jmpNoAssign = buf.size
+        buf.addByte(OP_JMP_FALSE_LONG)
+        buf.addI32Le(0)
+        buf.addByte(2)
+
+        val highestCache = nextCache - 1
+        require(highestCache <= 0xff) {
+            "Relocated CurrentUserProvider memo factory read cache index ($highestCache) exceeded 8-bit limit."
+        }
+
+        buf.addByte(OP_NEW_OBJECT)
+        buf.addByte(5)
+        // Call3 r4, r2 (Object.assign), r1 (Object), r5 ({}), r4 (currentUser)
+        buf.addByte(OP_CALL3)
+        buf.addByte(4)
+        buf.addByte(2)
+        buf.addByte(1)
+        buf.addByte(5)
+        buf.addByte(4)
+
+        // r4["badge"] = "locket_gold" (PutByVal needs 0 write-cache slots)
+        emitLoadConstString(buf, dst = 5, stringId = badgeStrId)
+        emitLoadConstString(buf, dst = 0, stringId = badgeValueStrId)
+        buf.addByte(OP_PUT_BY_VAL)
+        buf.addByte(4)
+        buf.addByte(5)
+        buf.addByte(0)
+
+        // r3["currentUser"] = r4
+        emitLoadConstString(buf, dst = 5, stringId = currentUserId)
+        buf.addByte(OP_PUT_BY_VAL)
+        buf.addByte(3)
+        buf.addByte(5)
+        buf.addByte(4)
+
+        val doneOff = buf.size
+        buf.addByte(OP_RET)
+        buf.addByte(3)
+
+        val newCode = buf.toByteArray()
+        for (jmpOff in checkPatches.trueJumpOffsets) {
+            writeU32Le(newCode, jmpOff + 1, (applyBadgeOff - jmpOff).toLong() and 0xffffffffL)
+        }
+        val doneJumps = buildList {
+            add(jmpNullUser)
+            addAll(checkPatches.falseJumpOffsets)
+            add(jmpCheckFalsy)
+            add(jmpNoObj)
+            add(jmpNoAssign)
+        }
+        for (jmpOff in doneJumps) {
+            writeU32Le(newCode, jmpOff + 1, (doneOff - jmpOff).toLong() and 0xffffffffL)
+        }
+
+        return relocateSmallFunction(
+            bundle = bundle,
+            contentEnd = contentEnd,
+            functionCount = functionCount,
+            orig = orig,
+            newCode = newCode,
+            newFrameSize = newFrameSize,
+            newHighestReadCacheIndex = highestCache,
             siteLabel = mutation.label,
         )
     }
