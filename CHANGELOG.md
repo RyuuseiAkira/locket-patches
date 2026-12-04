@@ -1,3 +1,9 @@
+## [1.3.0-dev.5](https://github.com/RyuuseiAkira/locket-patches/compare/v1.3.0-dev.4...v1.3.0-dev.5) (2026-12-04)
+
+### ✨ New Features
+
+* **settings:** expose all 13 Morphe patch options as runtime in-app settings ([f000307](https://github.com/RyuuseiAkira/locket-patches/commit/f00030799685e2426e91499c9ef9802d5d5f1efc))
+
 ## [1.3.0-dev.4](https://github.com/RyuuseiAkira/locket-patches/compare/v1.3.0-dev.3...v1.3.0-dev.4) (2026-12-04)
 
 ### 🐛 Bug Fixes
