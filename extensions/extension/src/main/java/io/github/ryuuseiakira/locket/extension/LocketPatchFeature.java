@@ -141,7 +141,7 @@ public enum LocketPatchFeature {
             "ic_photo_library",
             true,
             "High-quality media",
-            "100% upload quality, 1440px+ photos, 1080p video recording, and full-res History"
+            "High-res photo uploads (92%, 1440px+), 1080p video recording, and full-res History"
     ),
     UNLOCK_OVERLAYS(
             "unlock_overlays",

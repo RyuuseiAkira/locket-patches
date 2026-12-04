@@ -17,8 +17,12 @@ class HighQualityMediaPatchTest {
         assertEquals("com.locket.Locket", highQualityMediaPatch.compatibility?.single()?.packageName)
         assertTrue(spoofSignaturePatch in highQualityMediaPatch.dependencies)
         assertTrue(locketSettingsMenuPatch in highQualityMediaPatch.dependencies)
-        assertEquals(setOf("imageUploadSizePx", "videoResolutionPx", "maxRecordingSeconds"), highQualityMediaPatch.options.keys)
+        assertEquals(
+            setOf("imageUploadSizePx", "imageUploadQualityPercent", "videoResolutionPx", "maxRecordingSeconds"),
+            highQualityMediaPatch.options.keys,
+        )
         assertEquals(1440, highQualityMediaPatch.options["imageUploadSizePx"]?.default)
+        assertEquals(92, highQualityMediaPatch.options["imageUploadQualityPercent"]?.default)
         assertEquals(1080, highQualityMediaPatch.options["videoResolutionPx"]?.default)
         assertEquals(15, highQualityMediaPatch.options["maxRecordingSeconds"]?.default)
     }

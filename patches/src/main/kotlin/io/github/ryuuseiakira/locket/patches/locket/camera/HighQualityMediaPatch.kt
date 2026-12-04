@@ -27,7 +27,7 @@ import io.github.ryuuseiakira.locket.patches.shared.queueBundleMutations
 @Suppress("unused")
 val highQualityMediaPatch = patch(
     name = "High-quality media",
-    description = "Uploads full-quality photos (100%, 1440px+), unlocks 1080p extended camera video recording, and loads full-res photos in History. [Toggle in Settings: Restart]",
+    description = "Uploads high-quality photos (92% WebP/JPEG, 1440px+), unlocks 1080p extended camera video recording, and loads full-res photos in History. [Toggle in Settings: Restart]",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_LOCKET)
@@ -42,12 +42,27 @@ val highQualityMediaPatch = patch(
             "1020 px (Stock)" to 1020,
             "1440 px (Default)" to 1440,
             "1920 px (Full HD)" to 1920,
-            "2160 px (4K)" to 2160,
+            "2160 px (4K — use <= 92% quality)" to 2160,
         ),
         title = "Photo upload size (px)",
-        description = "Square upload resolution for captured and gallery Moment photos (1020–2160 px).",
+        description = "Square upload resolution for captured and gallery Moment photos (1020–2160 px). Note: 2160 px requires <= 92% quality to stay within Locket's storage upload limit.",
         required = true,
     ) { value -> value != null && value in 1020..2160 }
+
+    val imageUploadQualityPercent by intOption(
+        key = "imageUploadQualityPercent",
+        default = 92,
+        values = mapOf(
+            "83% (Stock)" to 83,
+            "90% (Safe for 2160px / 4K)" to 90,
+            "92% (Default)" to 92,
+            "95% (High — 1440px–1920px)" to 95,
+            "100% (Max — may fail above 1440px)" to 100,
+        ),
+        title = "Photo upload quality (%)",
+        description = "WebP/JPEG compression quality for Moment uploads (80–100%). 100% at 2160px exceeds Locket's storage file-size limit; 90–92% keeps 4K uploads working cleanly.",
+        required = true,
+    ) { value -> value != null && value in 80..100 }
 
     val videoResolutionPx by intOption(
         key = "videoResolutionPx",
@@ -81,10 +96,14 @@ val highQualityMediaPatch = patch(
         markFeatureAppliedInMainApplication(PatchFeatureId.HIGH_QUALITY_MEDIA)
 
         val imgPx = imageUploadSizePx ?: 1440
+        val qualityPct = imageUploadQualityPercent ?: 92
         val vidPx = videoResolutionPx ?: 1080
         val durSec = maxRecordingSeconds ?: 15
         if (imgPx !in 1020..2160) {
             throw PatchException("imageUploadSizePx must be in 1020..2160 (got $imgPx).")
+        }
+        if (qualityPct !in 80..100) {
+            throw PatchException("imageUploadQualityPercent must be in 80..100 (got $qualityPct).")
         }
         if (vidPx !in 720..2160) {
             throw PatchException("videoResolutionPx must be in 720..2160 (got $vidPx).")
@@ -98,7 +117,7 @@ val highQualityMediaPatch = patch(
             HermesMutation.GuardDoubleWithRNFBConfig(
                 functionName = "androidUploadThumbnailImageQuality",
                 configKey = "android_use_thumbnails_in_timeline",
-                doubleValue = 1.0,
+                doubleValue = qualityPct / 100.0,
             ),
             HermesMutation.GuardIntWithRNFBConfig(
                 functionName = "androidUploadThumbnailImageSize",
