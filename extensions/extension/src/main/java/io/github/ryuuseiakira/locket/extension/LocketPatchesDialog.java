@@ -475,6 +475,16 @@ final class LocketPatchesDialog extends Dialog {
         );
         addActionRow(
                 actionsCard,
+                "ic_nav_share",
+                COLOR_WHITE,
+                COLOR_WHITE_08,
+                "Export log",
+                "Save & share diagnostic log, toggle states, crash history, and recent logcat",
+                COLOR_WHITE,
+                () -> LocketPatchesLogger.exportLog(hostActivity)
+        );
+        addActionRow(
+                actionsCard,
                 "ic_copy",
                 COLOR_WHITE,
                 COLOR_WHITE_08,
@@ -981,6 +991,7 @@ final class LocketPatchesDialog extends Dialog {
     }
 
     private void restartApp() {
+        LocketPatchesLogger.info("Dialog", "User triggered Restart Locket");
         LocketPatchesSettings.clearPendingRestart();
         dismiss();
         Intent launch = hostActivity.getPackageManager()

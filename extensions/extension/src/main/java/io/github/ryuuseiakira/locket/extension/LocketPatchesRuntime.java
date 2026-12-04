@@ -28,17 +28,40 @@ public final class LocketPatchesRuntime {
 
     public static void addConfigConstants(Map values) {
         if (values == null) {
+            LocketPatchesLogger.warn("Runtime", "addConfigConstants called with null map");
             return;
         }
         boolean paused = LocketPatchesSettings.isPaused();
-        values.put(KEY_UNLOCK_GOLD, !paused && LocketPatchesSettings.isUnlockGold());
-        values.put(KEY_GOLD_RING, !paused && LocketPatchesSettings.isGoldRing());
-        values.put(KEY_GOLD_BADGE, !paused && LocketPatchesSettings.isGoldBadge());
-        values.put(KEY_FAST_CAMERA, !paused && LocketPatchesSettings.isFastCamera());
-        values.put(KEY_GHOST_MODE, !paused && LocketPatchesSettings.isGhostMode());
-        values.put(KEY_BACKGROUND_BLUR, !paused && LocketPatchesSettings.isBackgroundBlur());
-        values.put(KEY_DISABLE_HAPTICS, !paused && LocketPatchesSettings.isDisableHaptics());
-        values.put(KEY_REMOVE_ADS, !paused && LocketPatchesSettings.isRemoveAds());
-        values.put(KEY_HIDE_GOLD_BUTTON, !paused && LocketPatchesSettings.isHideUpsells());
+        boolean unlockGold = !paused && LocketPatchesSettings.isUnlockGold();
+        boolean goldRing = !paused && LocketPatchesSettings.isGoldRing();
+        boolean goldBadge = !paused && LocketPatchesSettings.isGoldBadge();
+        boolean fastCamera = !paused && LocketPatchesSettings.isFastCamera();
+        boolean ghostMode = !paused && LocketPatchesSettings.isGhostMode();
+        boolean bgBlur = !paused && LocketPatchesSettings.isBackgroundBlur();
+        boolean disableHaptics = !paused && LocketPatchesSettings.isDisableHaptics();
+        boolean removeAds = !paused && LocketPatchesSettings.isRemoveAds();
+        boolean hideUpsells = !paused && LocketPatchesSettings.isHideUpsells();
+
+        values.put(KEY_UNLOCK_GOLD, unlockGold);
+        values.put(KEY_GOLD_RING, goldRing);
+        values.put(KEY_GOLD_BADGE, goldBadge);
+        values.put(KEY_FAST_CAMERA, fastCamera);
+        values.put(KEY_GHOST_MODE, ghostMode);
+        values.put(KEY_BACKGROUND_BLUR, bgBlur);
+        values.put(KEY_DISABLE_HAPTICS, disableHaptics);
+        values.put(KEY_REMOVE_ADS, removeAds);
+        values.put(KEY_HIDE_GOLD_BUTTON, hideUpsells);
+
+        LocketPatchesLogger.info("Runtime", "Published RNFBConfigModule constants"
+                + " (paused=" + paused
+                + ", gold=" + unlockGold
+                + ", ring=" + goldRing
+                + ", badge=" + goldBadge
+                + ", fastCam=" + fastCamera
+                + ", ghost=" + ghostMode
+                + ", blur=" + bgBlur
+                + ", noHaptics=" + disableHaptics
+                + ", noAds=" + removeAds
+                + ", hideUpsells=" + hideUpsells + ")");
     }
 }

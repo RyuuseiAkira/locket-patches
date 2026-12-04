@@ -58,6 +58,7 @@ public final class LocketPatchesEntry {
         // Clear synthetic URI before super.onNewIntent so React Native Linking ignores it.
         intent.setData(null);
         intent.setAction(null);
+        LocketPatchesLogger.info("Entry", "Intercepted " + EXTRAS_URI);
         show(activity);
     }
 
@@ -81,7 +82,10 @@ public final class LocketPatchesEntry {
         dialogRef = new WeakReference<>(dialog);
         try {
             dialog.show();
-        } catch (RuntimeException ignored) {
+            LocketPatchesLogger.info("Entry", "Opened LocketPatchesDialog ("
+                    + LocketPatchesSettings.getAppliedPatchCount() + " patches)");
+        } catch (RuntimeException ex) {
+            LocketPatchesLogger.error("Entry", "Failed to show LocketPatchesDialog", ex);
             dialogRef.clear();
         }
     }

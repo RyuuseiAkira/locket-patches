@@ -61,6 +61,7 @@ public final class LocketPatchesSettings {
         }
         Context application = context.getApplicationContext();
         appContext = application != null ? application : context;
+        LocketPatchesLogger.init(appContext);
     }
 
     public static boolean isPendingRestart() { return pendingRestart; }
@@ -235,6 +236,7 @@ public final class LocketPatchesSettings {
             prefs.edit().clear().apply();
         }
         markPendingRestart();
+        LocketPatchesLogger.info("Settings", "Reset all toggles to defaults");
     }
 
     private static boolean getToggle(String key, boolean defaultValue) {
@@ -248,6 +250,7 @@ public final class LocketPatchesSettings {
         if (prefs != null) {
             prefs.edit().putBoolean(key, value).apply();
         }
+        LocketPatchesLogger.info("Settings", "Toggle " + key + " = " + value);
     }
 
     private static SharedPreferences preferences() {

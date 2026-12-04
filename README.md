@@ -29,7 +29,7 @@ Provide an unmodified APK / APKM (such as `com.locket.Locket` `1.247.3`).
 
 ## ⚙️ In-App Settings Toggles
 
-Open **Locket → Profile / Settings → Locket Patches** (Support section) — or long-press the Locket launcher icon → **Locket Patches** — to control installed patches without repatching. Every row displays its toggle mode, and **Actions** includes **Restart Locket**, **Copy debug info**, and **Reset to defaults**:
+Open **Locket → Profile / Settings → Locket Patches** (Support section) — or long-press the Locket launcher icon → **Locket Patches** — to control installed patches without repatching. Every row displays its toggle mode, and **Actions** includes **Restart Locket**, **Export log**, **Copy debug info**, and **Reset to defaults**:
 
 | Patch | Default | In-App Settings Toggle | Notes |
 |---|---|---|---|
