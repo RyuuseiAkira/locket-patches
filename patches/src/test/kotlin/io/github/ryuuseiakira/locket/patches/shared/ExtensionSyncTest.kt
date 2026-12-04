@@ -9,11 +9,15 @@ import io.github.ryuuseiakira.locket.patches.locket.camera.fasterCameraShutterPa
 import io.github.ryuuseiakira.locket.patches.locket.camera.highQualityMediaPatch
 import io.github.ryuuseiakira.locket.patches.locket.camera.unlimitedCaptionsPatch
 import io.github.ryuuseiakira.locket.patches.locket.camera.unlockOverlaysPatch
+import io.github.ryuuseiakira.locket.patches.locket.camera.unlockQrCodePatch
 import io.github.ryuuseiakira.locket.patches.locket.camera.unmirrorSelfiePatch
 import io.github.ryuuseiakira.locket.patches.locket.camera.videoUploadPatch
 import io.github.ryuuseiakira.locket.patches.locket.gold.locketGoldRingPatch
 import io.github.ryuuseiakira.locket.patches.locket.gold.unlockGoldPatch
+import io.github.ryuuseiakira.locket.patches.locket.history.customQuickReactionsPatch
 import io.github.ryuuseiakira.locket.patches.locket.history.fixHistoryReactionsPatch
+import io.github.ryuuseiakira.locket.patches.locket.history.unlockCatchUpPatch
+import io.github.ryuuseiakira.locket.patches.locket.privacy.accountExportAndLinkPatch
 import io.github.ryuuseiakira.locket.patches.locket.privacy.chatGhostModePatch
 import io.github.ryuuseiakira.locket.patches.locket.privacy.disableTrackingPatch
 import io.github.ryuuseiakira.locket.patches.locket.privacy.ghostModePatch
@@ -46,13 +50,17 @@ class ExtensionSyncTest {
         defaultBackCameraPatch,
         highQualityMediaPatch,
         unlockOverlaysPatch,
+        unlockQrCodePatch,
         saveMomentsPatch,
         unlimitedCaptionsPatch,
         unmirrorSelfiePatch,
+        unlockCatchUpPatch,
+        customQuickReactionsPatch,
         ghostModePatch,
         chatGhostModePatch,
         unsendDeletePatch,
         screenshotPrivacyPatch,
+        accountExportAndLinkPatch,
         removeAdsPatch,
         hideUpgradePromptsPatch,
         bypassForcedUpdatesPatch,
@@ -68,7 +76,7 @@ class ExtensionSyncTest {
             Constants.CATEGORY_CAMERA_MEDIA,
             Constants.CATEGORY_FEED_PRIVACY,
         )
-        assertEquals(23, allPatches.size)
+        assertEquals(27, allPatches.size)
         for (patch in allPatches) {
             assertFalse(patch.name.isNullOrBlank(), "Patch name must not be blank.")
             assertFalse(patch.description.isNullOrBlank(), "Patch ${patch.name} missing description.")
@@ -99,7 +107,7 @@ class ExtensionSyncTest {
             .filter { it.isFile && it.extension == "kt" }
             .map { it.name to it.readText() }
             .toList()
-        assertEquals(23, patchSources.size, "Expected 23 Kotlin patch files.")
+        assertEquals(27, patchSources.size, "Expected 27 Kotlin patch files.")
 
         // 1. Parse all enum feature IDs and runtimeConfigKeys from LocketPatchFeature.java.
         val enumEntryRegex = Regex(
@@ -109,7 +117,7 @@ class ExtensionSyncTest {
         val javaFeatureEntries = enumEntryRegex.findAll(featureJava).toList()
         val javaFeatureIds = javaFeatureEntries.map { it.groupValues[1] }.toSet()
         val javaConfigKeys = javaFeatureEntries.mapNotNull { it.groupValues[4].takeIf(String::isNotEmpty) }.toSet()
-        assertEquals(23, javaFeatureIds.size, "Expected 23 feature entries in LocketPatchFeature.java.")
+        assertEquals(27, javaFeatureIds.size, "Expected 27 feature entries in LocketPatchFeature.java.")
 
         // 2. Every PatchFeatureId.* constant matches a LocketPatchFeature.id 1-to-1.
         val kotlinFeatureIds = setOf(
@@ -124,13 +132,17 @@ class ExtensionSyncTest {
             PatchFeatureId.DEFAULT_BACK_CAMERA,
             PatchFeatureId.HIGH_QUALITY_MEDIA,
             PatchFeatureId.UNLOCK_OVERLAYS,
+            PatchFeatureId.UNLOCK_QR_CODE,
             PatchFeatureId.SAVE_MOMENTS,
             PatchFeatureId.UNLIMITED_CAPTIONS,
             PatchFeatureId.UNMIRROR_SELFIE,
+            PatchFeatureId.UNLOCK_CATCH_UP,
+            PatchFeatureId.CUSTOM_QUICK_REACTIONS,
             PatchFeatureId.GHOST_MODE,
             PatchFeatureId.CHAT_GHOST_MODE,
             PatchFeatureId.UNSEND_DELETE,
             PatchFeatureId.SCREENSHOT_PRIVACY,
+            PatchFeatureId.ACCOUNT_EXPORT_LINK,
             PatchFeatureId.REMOVE_ADS,
             PatchFeatureId.HIDE_UPSELLS,
             PatchFeatureId.BYPASS_UPDATES,
@@ -144,11 +156,11 @@ class ExtensionSyncTest {
             .findAll(patchSources.joinToString("\n") { it.second })
             .map { it.groupValues[1] }
             .toSet()
-        assertEquals(23, markedConsts.size, "All 23 PatchFeatureId constants must be marked applied by patches.")
+        assertEquals(27, markedConsts.size, "All 27 PatchFeatureId constants must be marked applied by patches.")
 
         // 4. Every configKey used in runtime-guarded Hermes mutations is declared in LocketPatchFeature.
         val guardKeyRegex = Regex(
-            """(?:GuardWithRNFBConfig|GuardIntWithRNFBConfig|GuardDoubleWithRNFBConfig|UpgradeCameraQualityAndVideoConfig|UnlockAllCaptionOverlays|UnlockMomentSavingAndSharing|GuardChatReadReceipts|UnlockUnsendAndDelete|UnlockUnlimitedCaptions|UnmirrorFrontCameraSelfie|ForceGoldAvatarRing|ForceSelfGoldBadge)\([^)]*configKey\s*=\s*"([^"]+)"""",
+            """(?:GuardWithRNFBConfig|GuardIntWithRNFBConfig|GuardDoubleWithRNFBConfig|UpgradeCameraQualityAndVideoConfig|UnlockAllCaptionOverlays|UnlockQrCode|UnlockMomentSavingAndSharing|CustomQuickReactions|GuardChatReadReceipts|UnlockUnsendAndDelete|UnlockUnlimitedCaptions|UnmirrorFrontCameraSelfie|ForceGoldAvatarRing|ForceSelfGoldBadge)\([^)]*configKey\s*=\s*"([^"]+)"""",
             RegexOption.DOT_MATCHES_ALL,
         )
         val usedConfigKeys = patchSources.flatMap { (_, text) ->
@@ -168,14 +180,18 @@ class ExtensionSyncTest {
         assertEquals(false, defaultsById["disable_haptics"], "Disable haptic feedback must default OFF in Settings.")
         assertEquals(false, defaultsById["chat_ghost_mode"], "Chat ghost mode must default OFF in Settings.")
         assertEquals(false, defaultsById["unmirror_selfie"], "Unmirror front camera must default OFF in Settings.")
+        assertEquals(false, defaultsById["custom_quick_reactions"], "Custom quick reactions must default OFF in Settings.")
         assertEquals(true, defaultsById["gold_ring"], "Gold avatar ring must default ON in Settings.")
         assertEquals(true, defaultsById["unlock_gold"], "Unlock Gold must default ON in Settings.")
         assertEquals(true, defaultsById["high_quality_media"], "High-quality media must default ON in Settings.")
         assertEquals(true, defaultsById["unlock_overlays"], "Unlock overlays must default ON in Settings.")
+        assertEquals(true, defaultsById["unlock_qr_code"], "Unlock QR code must default ON in Settings.")
         assertEquals(true, defaultsById["save_moments"], "Save & share any moment must default ON in Settings.")
         assertEquals(true, defaultsById["unlimited_captions"], "Unlimited captions must default ON in Settings.")
+        assertEquals(true, defaultsById["unlock_catch_up"], "Unlock Catch Up must default ON in Settings.")
         assertEquals(true, defaultsById["unsend_delete"], "Unsend & delete must default ON in Settings.")
         assertEquals(true, defaultsById["screenshot_privacy"], "Screenshot privacy must default ON in Settings.")
+        assertEquals(true, defaultsById["account_export_link"], "Account export & copy link must default ON in Settings.")
     }
 
     private fun locateRepoRoot(): File? {

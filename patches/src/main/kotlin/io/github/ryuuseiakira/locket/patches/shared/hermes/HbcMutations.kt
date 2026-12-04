@@ -155,9 +155,26 @@ sealed interface HermesMutation {
         val maxLines: Int = 12,
         val maxMultilineChars: Int = 1000,
         val maxSingleLineChars: Int = 240,
+        val uncapHistoryLines: Boolean = true,
     ) : HermesMutation {
         override val label: String
-            get() = "UnlockUnlimitedCaptions(lines=$maxLines,multi=$maxMultilineChars,single=$maxSingleLineChars)"
+            get() = "UnlockUnlimitedCaptions(lines=$maxLines,multi=$maxMultilineChars,single=$maxSingleLineChars,uncapHistory=$uncapHistoryLines)"
+    }
+
+    data class UnlockQrCode(
+        val configKey: String = "android_qr_code_config",
+    ) : HermesMutation {
+        override val label: String
+            get() = "UnlockQrCode($configKey)"
+    }
+
+    data class CustomQuickReactions(
+        val configKey: String = "quick_reaction_params",
+        val emojiCodePoints: List<IntArray>,
+        val pinOrder: Boolean = true,
+    ) : HermesMutation {
+        override val label: String
+            get() = "CustomQuickReactions($configKey,count=${emojiCodePoints.size},pinOrder=$pinOrder)"
     }
 
     data class UnmirrorFrontCameraSelfie(
@@ -321,7 +338,12 @@ object HermesPatcher {
                             add(stringIds.getValue(""))
                         }
                     }
-                    is HermesMutation.UnlockUnlimitedCaptions -> add(stringIds.getValue(""))
+                    is HermesMutation.UnlockUnlimitedCaptions -> {
+                        add(stringIds.getValue(""))
+                        add(stringIds.getValue("BasicCaptionOverlayWrapperForSentOverlayItem"))
+                    }
+                    is HermesMutation.UnlockQrCode -> add(stringIds.getValue("androidQrCodeConfig"))
+                    is HermesMutation.CustomQuickReactions -> add(stringIds.getValue("quickReactionParams"))
                     is HermesMutation.UnmirrorFrontCameraSelfie -> {
                         add(stringIds.getValue("?anon_0_"))
                         add(stringIds.getValue(""))
@@ -375,6 +397,10 @@ object HermesPatcher {
                         appliedSites.addAll(UnsendDeleteRewriter.applyUnlockUnsendAndDelete(doc, stringIds, m).sites)
                     is HermesMutation.UnlockUnlimitedCaptions ->
                         appliedSites.addAll(CaptionAndMirrorRewriter.applyUnlockUnlimitedCaptions(doc, stringIds, m).sites)
+                    is HermesMutation.UnlockQrCode ->
+                        appliedSites.addAll(Wave2FeaturesRewriter.applyUnlockQrCode(doc, stringIds, m).sites)
+                    is HermesMutation.CustomQuickReactions ->
+                        appliedSites.addAll(Wave2FeaturesRewriter.applyCustomQuickReactions(doc, stringIds, m).sites)
                     is HermesMutation.UnmirrorFrontCameraSelfie ->
                         appliedSites.addAll(CaptionAndMirrorRewriter.applyUnmirrorFrontCameraSelfie(doc, stringIds, m).sites)
                     is HermesMutation.FixHistoryReactionPayload ->
@@ -478,6 +504,22 @@ object HermesPatcher {
                 }
                 is HermesMutation.UnlockUnlimitedCaptions -> {
                     add(""); add("MULTILINE_MAX_LINES"); add("MULTILINE_MAX_CHARS"); add("MAX_CHARS")
+                    add("BasicCaptionOverlayWrapperForSentOverlayItem"); add("max_lines")
+                    add("numberOfLines"); add("Caption")
+                    add("__turboModuleProxy"); add("nativeModuleProxy"); add("RNFBConfigModule")
+                    add("getConstants"); add(m.configKey)
+                }
+                is HermesMutation.UnlockQrCode -> {
+                    add("androidQrCodeConfig"); add("android_qr_code_config"); add("QrCodeConfigJsonCodec")
+                    add("profileEnabled"); add("scanningEnabled")
+                    add("__turboModuleProxy"); add("nativeModuleProxy"); add("RNFBConfigModule")
+                    add("getConstants"); add(m.configKey)
+                }
+                is HermesMutation.CustomQuickReactions -> {
+                    add("quickReactionParams"); add("quick_reaction_params")
+                    add("Invalid JSON in quick_reaction_params"); add("String"); add("fromCodePoint")
+                    add("concat"); add("suggestions_enabled"); add("default_reactions")
+                    add("default_bonus_count"); add("frequency_weight"); add("time_weight")
                     add("__turboModuleProxy"); add("nativeModuleProxy"); add("RNFBConfigModule")
                     add("getConstants"); add(m.configKey)
                 }

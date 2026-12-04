@@ -14,6 +14,7 @@ import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcValidator
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HermesMutation
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HermesPatcher
 import io.github.ryuuseiakira.locket.patches.shared.hermes.MomentSaveShareRewriter
+import io.github.ryuuseiakira.locket.patches.shared.hermes.Wave2FeaturesRewriter
 import java.io.File
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
@@ -737,8 +738,20 @@ class HermesHbc96Test {
             HermesMutation.GuardWithRNFBConfig("androidUnsendMessageEnabled", "android_unsend_message_enabled", HbcOpcodes.OP_LOAD_CONST_TRUE),
             HermesMutation.UnlockUnsendAndDelete("android_unsend_message_enabled", skipConfirmation = false),
             HermesMutation.FunctionEarlyReturn("captureScreenshot", byteArrayOf(HbcOpcodes.OP_LOAD_CONST_NULL, 0x00, HbcOpcodes.OP_RET, 0x00)),
-            HermesMutation.UnlockUnlimitedCaptions("MULTILINE_MAX_CHARS", 12, 1000, 240),
+            HermesMutation.UnlockUnlimitedCaptions("MULTILINE_MAX_CHARS", 12, 1000, 240, uncapHistoryLines = true),
             HermesMutation.UnmirrorFrontCameraSelfie("is_mirrored"),
+            // Wave-2 patches (QR code & scanner, Catch Up deck, Custom quick reactions, Account export & copy link)
+            HermesMutation.UnlockQrCode("android_qr_code_config"),
+            HermesMutation.GuardWithRNFBConfig("androidQrCodeDiscoveryTooltipsEnabled", "android_qr_code_config", HbcOpcodes.OP_LOAD_CONST_TRUE),
+            HermesMutation.GuardWithRNFBConfig("androidCatchUpEnabled", "android_catch_up_enabled", HbcOpcodes.OP_LOAD_CONST_TRUE),
+            HermesMutation.GuardWithRNFBConfig("androidCatchUpSkeletonDismissEnabled", "android_catch_up_enabled", HbcOpcodes.OP_LOAD_CONST_TRUE),
+            HermesMutation.CustomQuickReactions(
+                configKey = "quick_reaction_params",
+                emojiCodePoints = Wave2FeaturesRewriter.parseEmojiCodePoints("❤️ 🔥 😂 😭 💀"),
+                pinOrder = true,
+            ),
+            HermesMutation.GuardWithRNFBConfig("androidUserDataExportEnabled", "android_user_data_export_enabled", HbcOpcodes.OP_LOAD_CONST_TRUE),
+            HermesMutation.GuardWithRNFBConfig("androidCopyLinkEnabled", "android_user_data_export_enabled", HbcOpcodes.OP_LOAD_CONST_TRUE),
         )
 
         // Single-pass patch matching real Morphe finalize execution!
@@ -746,19 +759,25 @@ class HermesHbc96Test {
         assertValidSha1Footer(fullResult.bytes)
         // Multi-site mutations: EnableCameraRollVideoUpload (+3), UpgradeCameraQualityAndVideoConfig (+1),
         // UnlockMomentSavingAndSharing (+2), GuardChatReadReceipts (+1), UnlockUnsendAndDelete (+4),
-        // UnlockUnlimitedCaptions (+2), UnmirrorFrontCameraSelfie (+3) = +16 extra sites over productionMutations.size.
-        assertEquals(productionMutations.size + 16, fullResult.appliedSites.size)
+        // UnlockUnlimitedCaptions (+3), UnmirrorFrontCameraSelfie (+3) = +17 extra sites over productionMutations.size.
+        assertEquals(productionMutations.size + 17, fullResult.appliedSites.size)
 
-        // Also verify skipConfirmation = true mode (adds dmSkipConfirm + historySkipConfirm = 7 sites total).
+        // Also verify alternate option modes (skipConfirmation = true, uncapHistoryLines = false, pinOrder = false).
         val skipConfirmResult = HermesPatcher.patch(
             rawBundle,
             listOf(
                 HermesMutation.UnlockMomentSavingAndSharing("android_history_share_config"),
                 HermesMutation.UnlockUnsendAndDelete("android_unsend_message_enabled", skipConfirmation = true),
+                HermesMutation.UnlockUnlimitedCaptions("MULTILINE_MAX_CHARS", 12, 1000, 240, uncapHistoryLines = false),
+                HermesMutation.CustomQuickReactions(
+                    configKey = "quick_reaction_params",
+                    emojiCodePoints = Wave2FeaturesRewriter.parseEmojiCodePoints("👨‍👩‍👧‍👦 🫶 💯"),
+                    pinOrder = false,
+                ),
             ),
         )
         assertValidSha1Footer(skipConfirmResult.bytes)
-        assertEquals(3 + 7, skipConfirmResult.appliedSites.size)
+        assertEquals(3 + 7 + 4 + 1, skipConfirmResult.appliedSites.size)
     }
 
     @Test
@@ -827,5 +846,29 @@ class HermesHbc96Test {
         assertTrue(0 !in dead, "r0 is read by Ret r0 at +2.")
         assertTrue(2 !in dead, "r2 is read in Catch handler at +6 and must not be reused as scratch.")
         assertEquals(3, dead.size)
+    }
+
+    @Test
+    fun `parseEmojiCodePoints segments variation selectors, ZWJ clusters, and contiguous emojis`() {
+        // Space-separated with VS-16 ("❤️" = U+2764 U+FE0F) and supplementary planes
+        val classic = Wave2FeaturesRewriter.parseEmojiCodePoints("❤️ 🔥 😂 😭 💀")
+        assertEquals(5, classic.size)
+        assertEquals(listOf(0x2764, 0xFE0F), classic[0].toList())
+        assertEquals(listOf(0x1F525), classic[1].toList())
+        assertEquals(listOf(0x1F602), classic[2].toList())
+
+        // Contiguous + comma-separated + multi-codepoint ZWJ sequence ("👨‍💻" = Man + ZWJ + Laptop)
+        val contiguousAndZwj = Wave2FeaturesRewriter.parseEmojiCodePoints("🔥💀,👨‍💻")
+        assertEquals(3, contiguousAndZwj.size)
+        assertEquals(listOf(0x1F525), contiguousAndZwj[0].toList())
+        assertEquals(listOf(0x1F480), contiguousAndZwj[1].toList())
+        assertEquals(listOf(0x1F468, 0x200D, 0x1F4BB), contiguousAndZwj[2].toList())
+
+        assertFailsWith<IllegalArgumentException> {
+            Wave2FeaturesRewriter.parseEmojiCodePoints(" ,  ")
+        }
+        assertFailsWith<IllegalArgumentException> {
+            Wave2FeaturesRewriter.parseEmojiCodePoints("1 2 3 4 5 6 7 8 9 10")
+        }
     }
 }

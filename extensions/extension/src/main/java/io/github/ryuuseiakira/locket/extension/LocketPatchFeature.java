@@ -180,7 +180,7 @@ public enum LocketPatchFeature {
             "ic_text",
             false,
             "Unlimited captions",
-            "Raises text caption line & character caps (up to 12 lines / 1,000 chars)"
+            "Raises text caption caps (12 lines / 1,000 chars) & shows full captions in History"
     ),
     UNMIRROR_SELFIE(
             "unmirror_selfie",
@@ -194,6 +194,19 @@ public enum LocketPatchFeature {
             false,
             "Unmirror front camera",
             "Flips front-camera selfies horizontally on preview & upload"
+    ),
+    UNLOCK_QR_CODE(
+            "unlock_qr_code",
+            "unlock_qr_code",
+            "lp_unlock_qr_code",
+            "android_qr_code_config",
+            true,
+            Section.CAMERA_MEDIA,
+            ToggleMode.RESTART,
+            "ic_qr_code",
+            true,
+            "Unlock QR code & scanner",
+            "Enables the 3D gyroscope QR profile card and in-app camera QR friend scanner"
     ),
     GHOST_MODE(
             "ghost_mode",
@@ -233,6 +246,45 @@ public enum LocketPatchFeature {
             true,
             "Unsend & delete",
             "Unlocks Group Chat unsend, removes the 24h DM unsend limit, and enables deleting any moment"
+    ),
+    UNLOCK_CATCH_UP(
+            "unlock_catch_up",
+            "unlock_catch_up",
+            "lp_unlock_catch_up",
+            "android_catch_up_enabled",
+            true,
+            Section.FEED_PRIVACY,
+            ToggleMode.RESTART,
+            "ic_expand_content",
+            true,
+            "Unlock Catch Up deck",
+            "Enables Locket's swipeable Catch Up stack for missed moments & Settings preview"
+    ),
+    CUSTOM_QUICK_REACTIONS(
+            "custom_quick_reactions",
+            "custom_quick_reactions",
+            "lp_custom_reactions",
+            "quick_reaction_params",
+            false,
+            Section.FEED_PRIVACY,
+            ToggleMode.RESTART,
+            "ic_reactions",
+            false,
+            "Custom quick reactions",
+            "Replaces the default Moment reaction bar with your custom emojis"
+    ),
+    ACCOUNT_EXPORT_LINK(
+            "account_export_link",
+            "account_export_link",
+            "lp_account_export_link",
+            "android_user_data_export_enabled",
+            true,
+            Section.FEED_PRIVACY,
+            ToggleMode.RESTART,
+            "ic_copy_link",
+            false,
+            "Account export & copy link",
+            "Unlocks Account Data Export in Privacy settings and 1-tap Copy Profile Link"
     ),
     SCREENSHOT_PRIVACY(
             "screenshot_privacy",

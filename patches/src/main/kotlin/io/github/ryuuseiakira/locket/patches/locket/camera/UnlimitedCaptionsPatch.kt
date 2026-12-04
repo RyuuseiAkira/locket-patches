@@ -4,6 +4,7 @@
 package io.github.ryuuseiakira.locket.patches.locket.camera
 
 import app.morphe.patcher.patch.PatchException
+import app.morphe.patcher.patch.booleanOption
 import app.morphe.patcher.patch.intOption
 import app.morphe.patcher.patch.patch
 import app.morphe.patches.all.misc.fix.spoofsignature.spoofSignaturePatch
@@ -24,7 +25,7 @@ import io.github.ryuuseiakira.locket.patches.shared.queueBundleMutations
 @Suppress("unused")
 val unlimitedCaptionsPatch = patch(
     name = "Unlimited captions",
-    description = "Raises the 36-char single-line and 4-line / 200-char multi-line Moment caption limits. [Toggle in Settings: Restart]",
+    description = "Raises Moment caption line/character caps and displays full multi-line captions in History without 4-line truncation. [Toggle in Settings: Restart]",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_LOCKET)
@@ -74,6 +75,14 @@ val unlimitedCaptionsPatch = patch(
         required = true,
     ) { value -> value != null && value in 36..1000 }
 
+    val uncapHistoryLines by booleanOption(
+        key = "uncapHistoryLines",
+        default = true,
+        title = "Show full captions in History",
+        description = "Uncaps the 4-line ellipsis truncation on History moment cards so long captions render in full.",
+        required = false,
+    )
+
     execute {
         markFeatureAppliedInMainApplication(PatchFeatureId.UNLIMITED_CAPTIONS)
 
@@ -97,6 +106,7 @@ val unlimitedCaptionsPatch = patch(
                 maxLines = lines,
                 maxMultilineChars = multi,
                 maxSingleLineChars = single,
+                uncapHistoryLines = uncapHistoryLines ?: true,
             ),
         )
     }
