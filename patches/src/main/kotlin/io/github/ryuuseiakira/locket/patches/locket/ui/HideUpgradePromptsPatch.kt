@@ -6,6 +6,7 @@ package io.github.ryuuseiakira.locket.patches.locket.ui
 import app.morphe.patcher.patch.patch
 import app.morphe.patches.all.misc.fix.spoofsignature.spoofSignaturePatch
 import io.github.ryuuseiakira.locket.patches.locket.settings.locketSettingsMenuPatch
+import io.github.ryuuseiakira.locket.patches.shared.Constants.CATEGORY_FEED_PRIVACY
 import io.github.ryuuseiakira.locket.patches.shared.Constants.COMPATIBILITY_LOCKET
 import io.github.ryuuseiakira.locket.patches.shared.HermesHbc96
 import io.github.ryuuseiakira.locket.patches.shared.markPatchAppliedInMainApplication
@@ -31,6 +32,7 @@ val hideUpgradePromptsPatch = patch(
     default = false,
 ) {
     compatibleWith(COMPATIBILITY_LOCKET)
+    category(CATEGORY_FEED_PRIVACY)
 
     dependsOn(spoofSignaturePatch, locketSettingsMenuPatch)
 
@@ -43,54 +45,34 @@ val hideUpgradePromptsPatch = patch(
                 configKey = "android_subscribe_gold_button_enabled",
                 stubReturnOpcode = HermesHbc96.OP_LOAD_CONST_FALSE,
             ),
-            HermesHbc96.Mutation.FunctionEarlyReturn(
+            HermesHbc96.Mutation.GuardWithRNFBConfig(
                 functionName = "getFeatureDiscoveryPopupConfig",
-                replacement = byteArrayOf(
-                    HermesHbc96.OP_LOAD_CONST_NULL,
-                    0x00,
-                    HermesHbc96.OP_RET,
-                    0x00,
-                ),
+                configKey = "android_subscribe_gold_button_enabled",
+                stubReturnOpcode = HermesHbc96.OP_LOAD_CONST_NULL,
                 requiredStrings = listOf("feature_discovery_popup_config"),
             ),
-            HermesHbc96.Mutation.FunctionEarlyReturn(
+            HermesHbc96.Mutation.GuardWithRNFBConfig(
                 functionName = "settingsUpsellFeatures",
-                replacement = byteArrayOf(
-                    HermesHbc96.OP_NEW_OBJECT,
-                    0x00,
-                    HermesHbc96.OP_RET,
-                    0x00,
-                ),
+                configKey = "android_subscribe_gold_button_enabled",
+                stubReturnOpcode = HermesHbc96.OP_NEW_OBJECT,
                 requiredStrings = listOf("android_upsell_features"),
             ),
-            HermesHbc96.Mutation.FunctionEarlyReturn(
+            HermesHbc96.Mutation.GuardWithRNFBConfig(
                 functionName = "rewardedReferralsConfig",
-                replacement = byteArrayOf(
-                    HermesHbc96.OP_LOAD_CONST_NULL,
-                    0x00,
-                    HermesHbc96.OP_RET,
-                    0x00,
-                ),
+                configKey = "android_subscribe_gold_button_enabled",
+                stubReturnOpcode = HermesHbc96.OP_LOAD_CONST_NULL,
                 requiredStrings = listOf("rewarded_referrals_popup_config"),
             ),
-            HermesHbc96.Mutation.FunctionEarlyReturn(
+            HermesHbc96.Mutation.GuardWithRNFBConfig(
                 functionName = "linkReferralsEnabled",
-                replacement = byteArrayOf(
-                    HermesHbc96.OP_LOAD_CONST_FALSE,
-                    0x00,
-                    HermesHbc96.OP_RET,
-                    0x00,
-                ),
+                configKey = "android_subscribe_gold_button_enabled",
+                stubReturnOpcode = HermesHbc96.OP_LOAD_CONST_FALSE,
                 requiredStrings = listOf("rewardedReferralsConfig", "gold"),
             ),
-            HermesHbc96.Mutation.FunctionEarlyReturn(
+            HermesHbc96.Mutation.GuardWithRNFBConfig(
                 functionName = "isEligibleForRewardedReferralsPopup",
-                replacement = byteArrayOf(
-                    HermesHbc96.OP_LOAD_CONST_FALSE,
-                    0x00,
-                    HermesHbc96.OP_RET,
-                    0x00,
-                ),
+                configKey = "android_subscribe_gold_button_enabled",
+                stubReturnOpcode = HermesHbc96.OP_LOAD_CONST_FALSE,
                 requiredStrings = listOf("linkReferralsEnabled", "isPaidGoldSubscriber"),
             ),
         )

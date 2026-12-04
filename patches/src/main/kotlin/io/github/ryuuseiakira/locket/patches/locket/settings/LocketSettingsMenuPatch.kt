@@ -10,11 +10,13 @@ import app.morphe.patcher.patch.patch
 import app.morphe.patches.all.misc.fix.spoofsignature.spoofSignaturePatch
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
+import io.github.ryuuseiakira.locket.patches.shared.Constants.CATEGORY_SETTINGS
 import io.github.ryuuseiakira.locket.patches.shared.Constants.COMPATIBILITY_LOCKET
 import io.github.ryuuseiakira.locket.patches.shared.HermesHbc96
 import io.github.ryuuseiakira.locket.patches.shared.LOCKET_PATCHES_ENTRY_CLASS
 import io.github.ryuuseiakira.locket.patches.shared.LOCKET_PATCHES_RUNTIME_CLASS
 import io.github.ryuuseiakira.locket.patches.shared.LOCKET_PATCHES_SETTINGS_CLASS
+import io.github.ryuuseiakira.locket.patches.shared.indexAfterSuperCall
 import io.github.ryuuseiakira.locket.patches.shared.mainActivityOnNewIntentFingerprint
 import io.github.ryuuseiakira.locket.patches.shared.mainActivityOnResumeFingerprint
 import io.github.ryuuseiakira.locket.patches.shared.mainApplicationOnCreateFingerprint
@@ -39,19 +41,22 @@ val locketSettingsMenuPatch = patch(
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_LOCKET)
+    category(CATEGORY_SETTINGS)
 
     dependsOn(spoofSignaturePatch)
 
     extendWith("extensions/extension.mpe")
 
     execute {
-        mainApplicationOnCreateFingerprint.method.addInstructions(
-            1,
+        val onCreateMethod = mainApplicationOnCreateFingerprint.method
+        onCreateMethod.addInstructions(
+            onCreateMethod.indexAfterSuperCall("onCreate"),
             "invoke-static {p0}, $LOCKET_PATCHES_SETTINGS_CLASS->init(Landroid/content/Context;)V",
         )
 
-        mainActivityOnResumeFingerprint.method.addInstructions(
-            1,
+        val onResumeMethod = mainActivityOnResumeFingerprint.method
+        onResumeMethod.addInstructions(
+            onResumeMethod.indexAfterSuperCall("onResume"),
             "invoke-static {p0}, $LOCKET_PATCHES_ENTRY_CLASS->install(Landroid/app/Activity;)V",
         )
 

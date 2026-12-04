@@ -5,6 +5,8 @@ package io.github.ryuuseiakira.locket.extension;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.content.pm.PackageInfo;
+import android.os.Build;
 
 /**
  * Persists runtime toggle states for Locket Patches in app-private {@link SharedPreferences}.
@@ -29,10 +31,10 @@ public final class LocketPatchesSettings {
     private static final String KEY_BYPASS_UPDATES = "lp_bypass_updates";
     private static final String KEY_HIDE_UPSELLS = "lp_hide_upsells";
     private static final String KEY_DISABLE_TRACKING = "lp_disable_tracking";
-    private static final String KEY_DEFAULT_BACK_CAMERA = "lp_default_back_camera";
     private static final String KEY_REMOVE_WATERMARKS = "lp_remove_watermarks";
 
     private static volatile Context appContext;
+    private static volatile boolean pendingRestart;
 
     private static volatile boolean unlockGoldApplied;
     private static volatile boolean goldRingApplied;
@@ -60,6 +62,10 @@ public final class LocketPatchesSettings {
         Context application = context.getApplicationContext();
         appContext = application != null ? application : context;
     }
+
+    public static boolean isPendingRestart() { return pendingRestart; }
+    public static void markPendingRestart() { pendingRestart = true; }
+    public static void clearPendingRestart() { pendingRestart = false; }
 
     public static void markUnlockGoldApplied() { unlockGoldApplied = true; }
     public static boolean isUnlockGoldApplied() { return unlockGoldApplied; }
@@ -148,9 +154,6 @@ public final class LocketPatchesSettings {
     public static boolean isDisableTracking() { return getToggle(KEY_DISABLE_TRACKING, true); }
     public static void setDisableTracking(Context context, boolean enabled) { setBoolean(context, KEY_DISABLE_TRACKING, enabled); }
 
-    public static boolean isDefaultBackCamera() { return getToggle(KEY_DEFAULT_BACK_CAMERA, true); }
-    public static void setDefaultBackCamera(Context context, boolean enabled) { setBoolean(context, KEY_DEFAULT_BACK_CAMERA, enabled); }
-
     public static boolean isRemoveWatermarks() { return getToggle(KEY_REMOVE_WATERMARKS, true); }
     public static void setRemoveWatermarks(Context context, boolean enabled) { setBoolean(context, KEY_REMOVE_WATERMARKS, enabled); }
 
@@ -160,12 +163,78 @@ public final class LocketPatchesSettings {
     public static boolean shouldBypassUpdates() { return !isPaused() && isBypassUpdates(); }
     public static boolean shouldDisableTracking() { return !isPaused() && isDisableTracking(); }
 
+    public static int getAppliedPatchCount() {
+        int count = 1; // Settings menu itself
+        if (unlockGoldApplied) count++;
+        if (goldRingApplied || goldBadgeApplied) count++;
+        if (fastCameraApplied) count++;
+        if (ghostModeApplied) count++;
+        if (backgroundBlurApplied) count++;
+        if (disableHapticsApplied) count++;
+        if (removeAdsApplied) count++;
+        if (bypassUpdatesApplied) count++;
+        if (hideUpsellsApplied) count++;
+        if (disableTrackingApplied) count++;
+        if (defaultBackCameraApplied) count++;
+        if (removeWatermarksApplied) count++;
+        if (videoUploadApplied) count++;
+        if (fixHistoryReactionsApplied) count++;
+        return count;
+    }
+
+    public static String getLocketVersion(Context context) {
+        if (context == null) {
+            return "unknown";
+        }
+        try {
+            PackageInfo info = context.getPackageManager()
+                    .getPackageInfo(context.getPackageName(), 0);
+            return info != null && info.versionName != null ? info.versionName : "unknown";
+        } catch (Exception ignored) {
+            return "unknown";
+        }
+    }
+
+    public static String buildDebugSummary(Context context) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("Locket Patches v").append(BuildConfig.BUNDLE_VERSION).append('\n');
+        sb.append("Locket version: ").append(getLocketVersion(context)).append('\n');
+        sb.append("Android: ").append(Build.VERSION.RELEASE)
+                .append(" (API ").append(Build.VERSION.SDK_INT).append(")\n");
+        sb.append("Paused: ").append(isPaused()).append('\n');
+        sb.append("Applied patches (").append(getAppliedPatchCount()).append("):\n");
+        sb.append("- Settings menu: ON\n");
+        appendPatchState(sb, "Unlock Gold", unlockGoldApplied, isUnlockGold());
+        appendPatchState(sb, "Gold avatar ring", goldRingApplied, isGoldRing());
+        appendPatchState(sb, "Gold heart badge", goldBadgeApplied, isGoldBadge());
+        appendPatchState(sb, "Frosted background blur", backgroundBlurApplied, isBackgroundBlur());
+        appendPatchState(sb, "Disable haptic feedback", disableHapticsApplied, isDisableHaptics());
+        appendPatchState(sb, "Faster camera shutter", fastCameraApplied, isFastCamera());
+        appendPatchState(sb, "Remove share watermarks", removeWatermarksApplied, isRemoveWatermarks());
+        appendPatchState(sb, "Upload videos from camera roll", videoUploadApplied, true);
+        appendPatchState(sb, "Default back camera", defaultBackCameraApplied, true);
+        appendPatchState(sb, "Ghost mode", ghostModeApplied, isGhostMode());
+        appendPatchState(sb, "Remove ads", removeAdsApplied, isRemoveAds());
+        appendPatchState(sb, "Hide upgrade & invite prompts", hideUpsellsApplied, isHideUpsells());
+        appendPatchState(sb, "Bypass forced updates", bypassUpdatesApplied, isBypassUpdates());
+        appendPatchState(sb, "Disable tracking & analytics", disableTrackingApplied, isDisableTracking());
+        appendPatchState(sb, "Fix reactions in History", fixHistoryReactionsApplied, true);
+        return sb.toString().trim();
+    }
+
+    private static void appendPatchState(StringBuilder sb, String name, boolean applied, boolean enabled) {
+        if (applied) {
+            sb.append("- ").append(name).append(": ").append(enabled ? "ON" : "OFF").append('\n');
+        }
+    }
+
     public static void resetToDefaults(Context context) {
         init(context);
         SharedPreferences prefs = preferences();
         if (prefs != null) {
             prefs.edit().clear().apply();
         }
+        markPendingRestart();
     }
 
     private static boolean getToggle(String key, boolean defaultValue) {

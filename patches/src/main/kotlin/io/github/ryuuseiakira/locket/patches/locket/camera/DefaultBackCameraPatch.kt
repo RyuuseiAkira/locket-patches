@@ -1,10 +1,12 @@
 // patches/src/main/kotlin/io/github/ryuuseiakira/locket/patches/locket/camera/DefaultBackCameraPatch.kt
-// kotlin / DefaultBackCameraPatch / morphe-patcher 2.6.0 / com.locket.Locket (API 26)
+// Kotlin / Morphe Patcher (JVM 11, Android API 26) / Locket Widget Default back camera patch
 
 package io.github.ryuuseiakira.locket.patches.locket.camera
 
 import app.morphe.patcher.patch.patch
+import app.morphe.patches.all.misc.fix.spoofsignature.spoofSignaturePatch
 import io.github.ryuuseiakira.locket.patches.locket.settings.locketSettingsMenuPatch
+import io.github.ryuuseiakira.locket.patches.shared.Constants.CATEGORY_CAMERA_MEDIA
 import io.github.ryuuseiakira.locket.patches.shared.Constants.COMPATIBILITY_LOCKET
 import io.github.ryuuseiakira.locket.patches.shared.HermesHbc96
 import io.github.ryuuseiakira.locket.patches.shared.markPatchAppliedInMainApplication
@@ -21,8 +23,9 @@ val defaultBackCameraPatch = patch(
     default = false,
 ) {
     compatibleWith(COMPATIBILITY_LOCKET)
+    category(CATEGORY_CAMERA_MEDIA)
 
-    dependsOn(locketSettingsMenuPatch)
+    dependsOn(spoofSignaturePatch, locketSettingsMenuPatch)
 
     execute {
         markPatchAppliedInMainApplication("markDefaultBackCameraApplied")

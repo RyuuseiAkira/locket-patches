@@ -17,6 +17,7 @@ import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 import io.github.ryuuseiakira.locket.patches.locket.settings.locketSettingsMenuPatch
+import io.github.ryuuseiakira.locket.patches.shared.Constants.CATEGORY_FEED_PRIVACY
 import io.github.ryuuseiakira.locket.patches.shared.Constants.COMPATIBILITY_LOCKET
 import io.github.ryuuseiakira.locket.patches.shared.HermesHbc96
 import io.github.ryuuseiakira.locket.patches.shared.guardVoidEarly
@@ -222,6 +223,7 @@ val disableTrackingPatch = patch(
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_LOCKET)
+    category(CATEGORY_FEED_PRIVACY)
 
     dependsOn(spoofSignaturePatch, locketSettingsMenuPatch)
 

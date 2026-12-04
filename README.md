@@ -29,7 +29,7 @@ Provide an unmodified APK / APKM (such as `com.locket.Locket` `1.247.3`).
 
 ## ⚙️ In-App Settings Toggles
 
-Open **Locket → Profile / Settings → Locket Patches** (Support section) to control installed patches without repatching. Every row displays its toggle mode:
+Open **Locket → Profile / Settings → Locket Patches** (Support section) — or long-press the Locket launcher icon → **Locket Patches** — to control installed patches without repatching. Every row displays its toggle mode, and **Actions** includes **Restart Locket**, **Copy debug info**, and **Reset to defaults**:
 
 | Patch | Default | In-App Settings Toggle | Notes |
 |---|---|---|---|
@@ -39,15 +39,15 @@ Open **Locket → Profile / Settings → Locket Patches** (Support section) to c
 | **Remove share watermarks** | OFF | **Toggleable (`Live`)** | Takes effect immediately without restarting |
 | **Bypass forced updates** | ON | **Toggleable (`Live`)** | Live-toggles native Play in-app update flow |
 | **Disable tracking and analytics** | ON | **Toggleable (`Live`)** | Live-toggles native SDK dispatchers (manifest startup flags stay disabled) |
-| **Remove ads** | ON | **Toggleable (`Restart`)** | Toggles History feed ads, ad eligibility, and Nimbus SDK init |
-| **Hide upgrade and invite prompts** | OFF | **Toggleable (`Restart`)** | Toggles Gold subscribe button visibility |
+| **Remove ads** | ON | **Toggleable (`Restart`)** | Toggles History feed ads, ad reporting, eligibility gates, and Nimbus SDK init |
+| **Hide upgrade and invite prompts** | OFF | **Toggleable (`Restart`)** | Toggles Gold subscribe buttons, discovery popups, upsells, and referral prompts |
 | **Faster camera shutter** | OFF | **Toggleable (`Restart`)** | Restores fast `takeSnapshot` on Android 14+ (trades HDR/low-light quality) |
 | **Ghost mode** | OFF | **Toggleable (`Restart`)** | Stops marking viewed History moments as seen |
 | **Frosted background blur** | OFF | **Toggleable (`Restart`)** | Enables frosted glass blur across 55+ Android screens |
 | **Disable haptic feedback** | OFF | **Toggleable (`Restart`)** | Turns off vibration feedback across camera, tabs, and buttons |
-| **Upload videos from camera roll** | ON | **Patch-time only** | Baked into APK (shown as status indicator; requires Unlock Gold) |
+| **Upload videos from camera roll** | ON | **Patch-time only** | Baked into APK with configurable MiB size option (requires Unlock Gold) |
 | **Default back camera** | OFF | **Patch-time only** | Baked into APK (shown as status indicator) |
-| **Fix reactions in History** | ON | **Patch-time only** | Always-on server bugfix (`from_memory: true`) |
+| **Fix reactions in History** | ON | **Patch-time only** | Always-on server bugfix (`from_memory: true`, shown as status indicator) |
 
 ## 📚 Documentation
 

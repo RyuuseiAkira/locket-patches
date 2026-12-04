@@ -10,6 +10,7 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.RectF;
 import android.util.TypedValue;
+import android.view.HapticFeedbackConstants;
 import android.view.View;
 import android.view.animation.DecelerateInterpolator;
 
@@ -64,6 +65,9 @@ final class LocketToggleView extends View {
     void toggle() {
         if (!isEnabled()) {
             return;
+        }
+        if (!LocketPatchesSettings.isDisableHaptics() || LocketPatchesSettings.isPaused()) {
+            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
         }
         setChecked(!checked, true);
         if (listener != null) {

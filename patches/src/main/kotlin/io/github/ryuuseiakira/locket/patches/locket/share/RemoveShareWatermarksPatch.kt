@@ -13,6 +13,7 @@ import app.morphe.patches.all.misc.fix.spoofsignature.spoofSignaturePatch
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 import io.github.ryuuseiakira.locket.patches.locket.settings.locketSettingsMenuPatch
+import io.github.ryuuseiakira.locket.patches.shared.Constants.CATEGORY_CAMERA_MEDIA
 import io.github.ryuuseiakira.locket.patches.shared.Constants.COMPATIBILITY_LOCKET
 import io.github.ryuuseiakira.locket.patches.shared.LOCKET_PATCHES_SETTINGS_CLASS
 import io.github.ryuuseiakira.locket.patches.shared.localRegisterCount
@@ -43,6 +44,7 @@ val removeShareWatermarksPatch = patch(
     default = false,
 ) {
     compatibleWith(COMPATIBILITY_LOCKET)
+    category(CATEGORY_CAMERA_MEDIA)
 
     dependsOn(spoofSignaturePatch, locketSettingsMenuPatch)
 

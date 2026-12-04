@@ -5,16 +5,22 @@ package io.github.ryuuseiakira.locket.extension;
 
 import android.app.Activity;
 import android.app.Dialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
 import android.content.Intent;
+import android.content.res.ColorStateList;
 import android.graphics.PorterDuff;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.os.Build;
 import android.os.Process;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
@@ -27,6 +33,10 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
+
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Bottom-sheet modal styled after Locket's {@code AccountManagementSheet} using Locket's bundled
@@ -76,8 +86,12 @@ final class LocketPatchesDialog extends Dialog {
     private final Typeface fontBold;
     private final Typeface fontSemibold;
     private final Typeface fontMedium;
+    private final List<View> pauseAffectedRows = new ArrayList<>();
     private View sheetContainer;
     private View restartBanner;
+    private TextView headerPausedPill;
+    private float dragStartRawY;
+    private boolean isDraggingSheet;
 
     LocketPatchesDialog(Activity activity) {
         super(activity, android.R.style.Theme_Translucent_NoTitleBar);
@@ -97,8 +111,6 @@ final class LocketPatchesDialog extends Dialog {
         if (window != null) {
             window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
             window.setBackgroundDrawable(new ColorDrawable(COLOR_BACKDROP));
-            window.setStatusBarColor(0x00000000);
-            window.setNavigationBarColor(COLOR_SHEET_BG);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 WindowManager.LayoutParams lp = window.getAttributes();
                 lp.layoutInDisplayCutoutMode =
@@ -115,6 +127,8 @@ final class LocketPatchesDialog extends Dialog {
                                     | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
                     );
                 }
+            } else {
+                applyLegacySystemBarColors(window);
             }
         }
         if (sheetContainer != null) {
@@ -127,6 +141,22 @@ final class LocketPatchesDialog extends Dialog {
                     .setInterpolator(new DecelerateInterpolator())
                     .start();
         }
+    }
+
+    @SuppressWarnings("deprecation")
+    private static void applyLegacySystemBarColors(Window window) {
+        window.setStatusBarColor(0x00000000);
+        window.setNavigationBarColor(COLOR_SHEET_BG);
+    }
+
+    @SuppressWarnings("deprecation")
+    private static int legacyTopInset(WindowInsets insets) {
+        return insets.getSystemWindowInsetTop();
+    }
+
+    @SuppressWarnings("deprecation")
+    private static int legacyBottomInset(WindowInsets insets) {
+        return insets.getSystemWindowInsetBottom();
     }
 
     private void buildUi() {
@@ -153,8 +183,8 @@ final class LocketPatchesDialog extends Dialog {
                 topInset = sys.top;
                 bottomInset = sys.bottom;
             } else {
-                topInset = insets.getSystemWindowInsetTop();
-                bottomInset = insets.getSystemWindowInsetBottom();
+                topInset = legacyTopInset(insets);
+                bottomInset = legacyBottomInset(insets);
             }
             FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) sheet.getLayoutParams();
             lp.topMargin = topInset + dp(28);
@@ -163,11 +193,15 @@ final class LocketPatchesDialog extends Dialog {
             return insets;
         });
 
-        sheet.addView(buildGrabber());
-        sheet.addView(buildHeader());
+        LinearLayout dragHandle = new LinearLayout(hostActivity);
+        dragHandle.setOrientation(LinearLayout.VERTICAL);
+        dragHandle.addView(buildGrabber());
+        dragHandle.addView(buildHeader());
+        attachSwipeToDismiss(dragHandle);
+        sheet.addView(dragHandle);
 
         restartBanner = buildRestartBanner();
-        restartBanner.setVisibility(View.GONE);
+        restartBanner.setVisibility(LocketPatchesSettings.isPendingRestart() ? View.VISIBLE : View.GONE);
         sheet.addView(restartBanner);
 
         ScrollView scrollView = new ScrollView(hostActivity);
@@ -191,7 +225,11 @@ final class LocketPatchesDialog extends Dialog {
                 "Temporarily restore stock Locket behavior across toggleable patches",
                 ToggleMode.RESTART,
                 LocketPatchesSettings.isPaused(),
-                checked -> LocketPatchesSettings.setPaused(hostActivity, checked)
+                false,
+                checked -> {
+                    LocketPatchesSettings.setPaused(hostActivity, checked);
+                    applyPausedVisualState(checked);
+                }
         );
         addSection(content, "MASTER", masterCard);
 
@@ -207,6 +245,7 @@ final class LocketPatchesDialog extends Dialog {
                     "Client-side Gold features, custom icon/frame persistence & Year of the Horse icon",
                     ToggleMode.RESTART,
                     LocketPatchesSettings.isUnlockGold(),
+                    true,
                     checked -> LocketPatchesSettings.setUnlockGold(hostActivity, checked)
             );
         }
@@ -220,6 +259,7 @@ final class LocketPatchesDialog extends Dialog {
                     "Draws Locket's gold #FFB800 ring around avatars locally (preserves custom ring colors)",
                     ToggleMode.RESTART,
                     LocketPatchesSettings.isGoldRing(),
+                    true,
                     checked -> LocketPatchesSettings.setGoldRing(hostActivity, checked)
             );
         }
@@ -233,6 +273,7 @@ final class LocketPatchesDialog extends Dialog {
                     "Shows the client-side Gold heart badge on avatars and History moments",
                     ToggleMode.RESTART,
                     LocketPatchesSettings.isGoldBadge(),
+                    true,
                     checked -> LocketPatchesSettings.setGoldBadge(hostActivity, checked)
             );
         }
@@ -246,6 +287,7 @@ final class LocketPatchesDialog extends Dialog {
                     "Enables frosted glass blur across navigation bars, reply bars, and sheets",
                     ToggleMode.RESTART,
                     LocketPatchesSettings.isBackgroundBlur(),
+                    true,
                     checked -> LocketPatchesSettings.setBackgroundBlur(hostActivity, checked)
             );
         }
@@ -259,6 +301,7 @@ final class LocketPatchesDialog extends Dialog {
                     "Turns off vibration feedback on camera, tabs, and UI buttons",
                     ToggleMode.RESTART,
                     LocketPatchesSettings.isDisableHaptics(),
+                    true,
                     checked -> LocketPatchesSettings.setDisableHaptics(hostActivity, checked)
             );
         }
@@ -278,6 +321,7 @@ final class LocketPatchesDialog extends Dialog {
                     "Uses quick preview snapshot on Android 14+ (trades HDR/low-light quality for speed)",
                     ToggleMode.RESTART,
                     LocketPatchesSettings.isFastCamera(),
+                    true,
                     checked -> LocketPatchesSettings.setFastCamera(hostActivity, checked)
             );
         }
@@ -291,6 +335,7 @@ final class LocketPatchesDialog extends Dialog {
                     "Strips Locket overlays when sharing images — takes effect immediately",
                     ToggleMode.LIVE,
                     LocketPatchesSettings.isRemoveWatermarks(),
+                    true,
                     checked -> LocketPatchesSettings.setRemoveWatermarks(hostActivity, checked)
             );
         }
@@ -301,9 +346,10 @@ final class LocketPatchesDialog extends Dialog {
                     COLOR_WHITE_60,
                     COLOR_WHITE_08,
                     "Upload videos from camera roll",
-                    "Gallery video picker (512 MiB limit) — baked at patch time",
+                    "Gallery video picker — size limit configured at patch time",
                     ToggleMode.PATCH_TIME,
                     true,
+                    false,
                     null
             );
         }
@@ -317,6 +363,7 @@ final class LocketPatchesDialog extends Dialog {
                     "Starts main camera on the rear lens — baked at patch time",
                     ToggleMode.PATCH_TIME,
                     true,
+                    false,
                     null
             );
         }
@@ -336,6 +383,7 @@ final class LocketPatchesDialog extends Dialog {
                     "Prevents Locket from marking viewed History moments as seen",
                     ToggleMode.RESTART,
                     LocketPatchesSettings.isGhostMode(),
+                    true,
                     checked -> LocketPatchesSettings.setGhostMode(hostActivity, checked)
             );
         }
@@ -346,9 +394,10 @@ final class LocketPatchesDialog extends Dialog {
                     COLOR_WHITE,
                     COLOR_WHITE_08,
                     "Remove ads",
-                    "Disables History feed ads, ad eligibility gates, and Nimbus SDK startup",
+                    "Disables History feed ads, ad reporting, eligibility gates, and Nimbus SDK startup",
                     ToggleMode.RESTART,
                     LocketPatchesSettings.isRemoveAds(),
+                    true,
                     checked -> LocketPatchesSettings.setRemoveAds(hostActivity, checked)
             );
         }
@@ -359,9 +408,10 @@ final class LocketPatchesDialog extends Dialog {
                     COLOR_WHITE,
                     COLOR_WHITE_08,
                     "Hide upgrade & invite prompts",
-                    "Hides Gold subscribe buttons, discovery popups, and referral prompts",
+                    "Hides Gold subscribe buttons, discovery popups, upsells, and referral prompts",
                     ToggleMode.RESTART,
                     LocketPatchesSettings.isHideUpsells(),
+                    true,
                     checked -> LocketPatchesSettings.setHideUpsells(hostActivity, checked)
             );
         }
@@ -375,6 +425,7 @@ final class LocketPatchesDialog extends Dialog {
                     "Skips Play in-app update flows — native guard toggles live",
                     ToggleMode.LIVE,
                     LocketPatchesSettings.isBypassUpdates(),
+                    true,
                     checked -> LocketPatchesSettings.setBypassUpdates(hostActivity, checked)
             );
         }
@@ -388,6 +439,7 @@ final class LocketPatchesDialog extends Dialog {
                     "Blocks native telemetry dispatchers live (manifest startup flags stay disabled)",
                     ToggleMode.LIVE,
                     LocketPatchesSettings.isDisableTracking(),
+                    true,
                     checked -> LocketPatchesSettings.setDisableTracking(hostActivity, checked)
             );
         }
@@ -401,6 +453,7 @@ final class LocketPatchesDialog extends Dialog {
                     "Adds from_memory: true to History reactions — baked at patch time",
                     ToggleMode.PATCH_TIME,
                     true,
+                    false,
                     null
             );
         }
@@ -422,6 +475,16 @@ final class LocketPatchesDialog extends Dialog {
         );
         addActionRow(
                 actionsCard,
+                "ic_copy",
+                COLOR_WHITE,
+                COLOR_WHITE_08,
+                "Copy debug info",
+                "Copy Locket version, patch version, and toggle states for issue reports",
+                COLOR_WHITE,
+                this::copyDebugInfo
+        );
+        addActionRow(
+                actionsCard,
                 "ic_close_v2",
                 COLOR_DANGER,
                 0x1AFF453A,
@@ -436,6 +499,8 @@ final class LocketPatchesDialog extends Dialog {
         );
         addSection(content, "ACTIONS", actionsCard);
 
+        applyPausedVisualState(LocketPatchesSettings.isPaused());
+
         TextView legend = new TextView(hostActivity);
         legend.setText("LIVE = instant  •  RESTART = tap Restart  •  PATCH-TIME = baked into APK");
         legend.setTextColor(COLOR_WHITE_50);
@@ -449,7 +514,11 @@ final class LocketPatchesDialog extends Dialog {
         content.addView(legend);
 
         TextView footer = new TextView(hostActivity);
-        footer.setText("Locket Patches v" + BuildConfig.BUNDLE_VERSION);
+        footer.setText(
+                "Locket Patches v" + BuildConfig.BUNDLE_VERSION
+                        + "  •  Locket " + LocketPatchesSettings.getLocketVersion(hostActivity)
+                        + "  •  " + LocketPatchesSettings.getAppliedPatchCount() + " patches"
+        );
         footer.setTextColor(COLOR_WHITE_50);
         footer.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         footer.setTypeface(fontSemibold);
@@ -464,6 +533,67 @@ final class LocketPatchesDialog extends Dialog {
         sheet.addView(scrollView);
         backdrop.addView(sheet);
         setContentView(backdrop);
+    }
+
+    private void attachSwipeToDismiss(View handle) {
+        final int dismissThreshold = dp(110);
+        handle.setOnTouchListener((v, event) -> {
+            if (sheetContainer == null) {
+                return false;
+            }
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    dragStartRawY = event.getRawY();
+                    isDraggingSheet = false;
+                    return true;
+                case MotionEvent.ACTION_MOVE: {
+                    float dy = event.getRawY() - dragStartRawY;
+                    if (dy > dp(6)) {
+                        isDraggingSheet = true;
+                    }
+                    if (isDraggingSheet) {
+                        sheetContainer.setTranslationY(Math.max(0f, dy));
+                    }
+                    return true;
+                }
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL: {
+                    if (!isDraggingSheet) {
+                        return false;
+                    }
+                    float dy = Math.max(0f, event.getRawY() - dragStartRawY);
+                    isDraggingSheet = false;
+                    if (dy >= dismissThreshold) {
+                        sheetContainer.animate()
+                                .translationY(sheetContainer.getHeight())
+                                .alpha(0f)
+                                .setDuration(180L)
+                                .setInterpolator(new DecelerateInterpolator())
+                                .withEndAction(this::dismiss)
+                                .start();
+                    } else {
+                        sheetContainer.animate()
+                                .translationY(0f)
+                                .setDuration(180L)
+                                .setInterpolator(new DecelerateInterpolator())
+                                .start();
+                    }
+                    return true;
+                }
+                default:
+                    return false;
+            }
+        });
+    }
+
+    private void applyPausedVisualState(boolean paused) {
+        if (headerPausedPill != null) {
+            headerPausedPill.setVisibility(paused ? View.VISIBLE : View.GONE);
+        }
+        float targetAlpha = paused ? 0.45f : 1.0f;
+        for (View row : pauseAffectedRows) {
+            row.setAlpha(targetAlpha);
+        }
     }
 
     private GradientDrawable buildSheetBackground() {
@@ -510,6 +640,14 @@ final class LocketPatchesDialog extends Dialog {
         title.setLayoutParams(new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         header.addView(title);
+
+        headerPausedPill = buildPill("PAUSED", COLOR_GOLD_TINT, COLOR_GOLD);
+        LinearLayout.LayoutParams pausedLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        pausedLp.rightMargin = dp(10);
+        headerPausedPill.setLayoutParams(pausedLp);
+        headerPausedPill.setVisibility(LocketPatchesSettings.isPaused() ? View.VISIBLE : View.GONE);
+        header.addView(headerPausedPill);
 
         View closeBtn = buildIconBadge("ic_close_v2", COLOR_WHITE, COLOR_WHITE_08, dp(34), dp(16));
         closeBtn.setOnClickListener(v -> dismiss());
@@ -571,6 +709,13 @@ final class LocketPatchesDialog extends Dialog {
         bg.setStroke(dp(1), COLOR_WHITE_06);
         card.setBackground(bg);
         return card;
+    }
+
+    private Drawable buildRowRipple() {
+        GradientDrawable mask = new GradientDrawable();
+        mask.setColor(0xFFFFFFFF);
+        mask.setCornerRadius(dp(16));
+        return new RippleDrawable(ColorStateList.valueOf(COLOR_WHITE_08), null, mask);
     }
 
     private void addSection(LinearLayout parent, String titleText, LinearLayout card) {
@@ -637,18 +782,23 @@ final class LocketPatchesDialog extends Dialog {
         return badge;
     }
 
-    private TextView buildModePill(ToggleMode mode) {
+    private TextView buildPill(String text, int bgColor, int textColor) {
         TextView pill = new TextView(hostActivity);
-        pill.setText(mode.label);
-        pill.setTextColor(mode.textColor);
+        pill.setText(text);
+        pill.setTextColor(textColor);
         pill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9);
         pill.setTypeface(fontBold);
         pill.setLetterSpacing(0.05f);
         pill.setPadding(dp(7), dp(2), dp(7), dp(2));
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(mode.bgColor);
+        bg.setColor(bgColor);
         bg.setCornerRadius(dp(8));
         pill.setBackground(bg);
+        return pill;
+    }
+
+    private TextView buildModePill(ToggleMode mode) {
+        TextView pill = buildPill(mode.label, mode.bgColor, mode.textColor);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.leftMargin = dp(8);
@@ -669,6 +819,7 @@ final class LocketPatchesDialog extends Dialog {
             String subtitleText,
             ToggleMode mode,
             boolean initialChecked,
+            boolean affectedByPause,
             ToggleListener listener
     ) {
         addDivider(card);
@@ -677,6 +828,9 @@ final class LocketPatchesDialog extends Dialog {
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(14), dp(13), dp(14), dp(13));
+        if (listener != null) {
+            row.setBackground(buildRowRipple());
+        }
 
         View badge = buildIconBadge(iconName, iconTint, iconBg, dp(36), dp(18));
         LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(dp(36), dp(36));
@@ -693,12 +847,16 @@ final class LocketPatchesDialog extends Dialog {
         LinearLayout titleRow = new LinearLayout(hostActivity);
         titleRow.setOrientation(LinearLayout.HORIZONTAL);
         titleRow.setGravity(Gravity.CENTER_VERTICAL);
+        titleRow.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         TextView title = new TextView(hostActivity);
         title.setText(titleText);
         title.setTextColor(listener == null ? COLOR_WHITE_60 : COLOR_WHITE);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         title.setTypeface(fontSemibold);
+        title.setLayoutParams(new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         titleRow.addView(title);
         titleRow.addView(buildModePill(mode));
         textCol.addView(titleRow);
@@ -720,13 +878,19 @@ final class LocketPatchesDialog extends Dialog {
         } else {
             toggle.setOnToggleListener(isChecked -> {
                 listener.onChanged(isChecked);
-                if (mode.needsRestart && restartBanner != null) {
-                    restartBanner.setVisibility(View.VISIBLE);
+                if (mode.needsRestart) {
+                    LocketPatchesSettings.markPendingRestart();
+                    if (restartBanner != null) {
+                        restartBanner.setVisibility(View.VISIBLE);
+                    }
                 }
             });
             row.setOnClickListener(v -> toggle.toggle());
         }
         row.addView(toggle);
+        if (affectedByPause) {
+            pauseAffectedRows.add(row);
+        }
         card.addView(row);
     }
 
@@ -746,6 +910,7 @@ final class LocketPatchesDialog extends Dialog {
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(14), dp(13), dp(14), dp(13));
+        row.setBackground(buildRowRipple());
         row.setOnClickListener(v -> action.run());
 
         View badge = buildIconBadge(iconName, iconTint, iconBg, dp(36), dp(18));
@@ -778,6 +943,22 @@ final class LocketPatchesDialog extends Dialog {
         card.addView(row);
     }
 
+    private void copyDebugInfo() {
+        try {
+            ClipboardManager clipboard = (ClipboardManager) hostActivity
+                    .getSystemService(Context.CLIPBOARD_SERVICE);
+            if (clipboard != null) {
+                clipboard.setPrimaryClip(ClipData.newPlainText(
+                        "Locket Patches Debug Info",
+                        LocketPatchesSettings.buildDebugSummary(hostActivity)
+                ));
+                Toast.makeText(hostActivity, "Copied debug info", Toast.LENGTH_SHORT).show();
+            }
+        } catch (RuntimeException ignored) {
+            // Clipboard unavailable in restricted context.
+        }
+    }
+
     private Typeface loadAssetFont(String assetPath, Typeface fallback) {
         try {
             return Typeface.createFromAsset(hostActivity.getAssets(), assetPath);
@@ -800,6 +981,7 @@ final class LocketPatchesDialog extends Dialog {
     }
 
     private void restartApp() {
+        LocketPatchesSettings.clearPendingRestart();
         dismiss();
         Intent launch = hostActivity.getPackageManager()
                 .getLaunchIntentForPackage(hostActivity.getPackageName());

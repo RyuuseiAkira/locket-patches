@@ -6,6 +6,7 @@ package io.github.ryuuseiakira.locket.patches.locket.ui
 import app.morphe.patcher.patch.patch
 import app.morphe.patches.all.misc.fix.spoofsignature.spoofSignaturePatch
 import io.github.ryuuseiakira.locket.patches.locket.settings.locketSettingsMenuPatch
+import io.github.ryuuseiakira.locket.patches.shared.Constants.CATEGORY_GOLD_APPEARANCE
 import io.github.ryuuseiakira.locket.patches.shared.Constants.COMPATIBILITY_LOCKET
 import io.github.ryuuseiakira.locket.patches.shared.HermesHbc96
 import io.github.ryuuseiakira.locket.patches.shared.markPatchAppliedInMainApplication
@@ -27,6 +28,7 @@ val backgroundBlurPatch = patch(
     default = false,
 ) {
     compatibleWith(COMPATIBILITY_LOCKET)
+    category(CATEGORY_GOLD_APPEARANCE)
 
     dependsOn(spoofSignaturePatch, locketSettingsMenuPatch)
 

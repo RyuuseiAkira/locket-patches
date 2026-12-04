@@ -5,9 +5,13 @@ package io.github.ryuuseiakira.locket.patches.shared
 
 import app.morphe.patcher.Fingerprint
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
+import app.morphe.patcher.extensions.InstructionExtensions.instructions
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
 import app.morphe.patcher.util.returnEarly
 import com.android.tools.smali.dexlib2.AccessFlags
+import com.android.tools.smali.dexlib2.Opcode
+import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
+import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 
 internal const val LOCKET_PATCHES_SETTINGS_CLASS =
     "Lio/github/ryuuseiakira/locket/extension/LocketPatchesSettings;"
@@ -54,9 +58,22 @@ internal fun MutableMethod.localRegisterCount(): Int {
     return (impl.registerCount - thisSlot - paramWords).coerceAtLeast(0)
 }
 
+/**
+ * Finds the instruction index immediately after `invoke-super ... -> <superMethodName>`,
+ * falling back to `1` if the method body is minimal or already normalized.
+ */
+internal fun MutableMethod.indexAfterSuperCall(superMethodName: String): Int {
+    val superIdx = instructions.indexOfFirst { insn ->
+        insn.opcode == Opcode.INVOKE_SUPER &&
+            ((insn as? ReferenceInstruction)?.reference as? MethodReference)?.name == superMethodName
+    }
+    return if (superIdx >= 0) superIdx + 1 else 1.coerceAtMost(instructions.size)
+}
+
 internal fun markPatchAppliedInMainApplication(markMethodName: String) {
-    mainApplicationOnCreateFingerprint.method.addInstructions(
-        1,
+    val method = mainApplicationOnCreateFingerprint.method
+    method.addInstructions(
+        method.indexAfterSuperCall("onCreate"),
         "invoke-static {}, $LOCKET_PATCHES_SETTINGS_CLASS->$markMethodName()V",
     )
 }

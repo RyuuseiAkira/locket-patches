@@ -7,6 +7,7 @@ import app.morphe.patcher.Fingerprint
 import app.morphe.patcher.patch.patch
 import app.morphe.patches.all.misc.fix.spoofsignature.spoofSignaturePatch
 import io.github.ryuuseiakira.locket.patches.locket.settings.locketSettingsMenuPatch
+import io.github.ryuuseiakira.locket.patches.shared.Constants.CATEGORY_FEED_PRIVACY
 import io.github.ryuuseiakira.locket.patches.shared.Constants.COMPATIBILITY_LOCKET
 import io.github.ryuuseiakira.locket.patches.shared.HermesHbc96
 import io.github.ryuuseiakira.locket.patches.shared.guardVoidEarly
@@ -39,6 +40,7 @@ val removeAdsPatch = patch(
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_LOCKET)
+    category(CATEGORY_FEED_PRIVACY)
 
     dependsOn(spoofSignaturePatch, locketSettingsMenuPatch)
 
@@ -51,11 +53,10 @@ val removeAdsPatch = patch(
                 configKey = "android_history_ads_enabled",
                 stubReturnOpcode = HermesHbc96.OP_LOAD_CONST_FALSE,
             ),
-            HermesHbc96.Mutation.RemoteConfigReturnConst(
+            HermesHbc96.Mutation.GuardWithRNFBConfig(
                 functionName = "androidHistoryAdsReportingEnabled",
-                getterMethodName = "getBoolean",
-                configKey = "android_history_ads_reporting_enabled",
-                returnOpcode = HermesHbc96.OP_LOAD_CONST_FALSE,
+                configKey = "android_history_ads_enabled",
+                stubReturnOpcode = HermesHbc96.OP_LOAD_CONST_FALSE,
             ),
             HermesHbc96.Mutation.GuardWithRNFBConfig(
                 functionName = "isUserEligibleForAds",

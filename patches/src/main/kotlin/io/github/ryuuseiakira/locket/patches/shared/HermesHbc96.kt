@@ -2438,11 +2438,12 @@ object HermesHbc96 {
         newSize: Int,
         newFrameSize: Int,
         newHighestReadCacheIndex: Int,
+        newInfoOffset: Int = orig.infoOffset,
     ) {
         val hOff = HEADER_SIZE + funcIdx * SMALL_FUNC_HEADER_SIZE
         val w0 = (newOffset and 0x1ffffff) or ((orig.paramCount and 0x7f) shl 25)
         val w1 = (newSize and 0x7fff) or ((orig.nameId and 0x1ffff) shl 15)
-        val w2 = (orig.infoOffset and 0x1ffffff) or ((newFrameSize and 0x7f) shl 25)
+        val w2 = (newInfoOffset and 0x1ffffff) or ((newFrameSize and 0x7f) shl 25)
         val w3 = (orig.environmentSize and 0xff) or
             ((newHighestReadCacheIndex and 0xff) shl 8) or
             ((orig.highestWriteCacheIndex and 0xff) shl 16) or
@@ -3075,9 +3076,6 @@ object HermesHbc96 {
         require(!orig.overflowed) {
             "'${mutation.functionName}' fn#${orig.index} unexpectedly uses overflowed header."
         }
-        require((orig.flags and FLAG_HAS_EXCEPTION_HANDLER) == 0) {
-            "'${mutation.functionName}' fn#${orig.index} unexpectedly carries exception handlers."
-        }
         require((orig.flags and FLAG_HAS_DEBUG_INFO) == 0) {
             "'${mutation.functionName}' fn#${orig.index} unexpectedly carries debug info."
         }
@@ -3115,6 +3113,7 @@ object HermesHbc96 {
         buf.addByte(rA)
 
         // Original bytecode falls through when toggle is false/paused.
+        val prefixLen = buf.size
         buf.addBytes(bundle, orig.codeOffset, orig.codeSize)
 
         val stubOff = buf.size
@@ -3135,6 +3134,7 @@ object HermesHbc96 {
             newFrameSize = newFrameSize,
             newHighestReadCacheIndex = c2,
             siteLabel = mutation.label,
+            exceptionHandlerDelta = prefixLen,
         )
     }
 
@@ -3651,6 +3651,7 @@ object HermesHbc96 {
         newFrameSize: Int,
         newHighestReadCacheIndex: Int,
         siteLabel: String,
+        exceptionHandlerDelta: Int = 0,
     ): VideoUploadOutcome {
         require(newFrameSize <= MAX_SMALL_FRAME_SIZE) {
             "Relocated fn#${orig.index} frameSize ($newFrameSize) exceeds SmallFuncHeader max ($MAX_SMALL_FRAME_SIZE)."
@@ -3664,17 +3665,74 @@ object HermesHbc96 {
             functionCount = functionCount,
         )
 
+        val hasExc = (orig.flags and FLAG_HAS_EXCEPTION_HANDLER) != 0
+        var shiftedExcEntries: IntArray? = null
+        if (hasExc) {
+            require((orig.flags and FLAG_HAS_DEBUG_INFO) == 0) {
+                "Relocated fn#${orig.index} cannot relocate exception handlers together with debug info."
+            }
+            val origInfoOff = orig.infoOffset
+            require(origInfoOff in 0..(contentEnd - 4)) {
+                "Relocated fn#${orig.index} has out-of-range exception table offset $origInfoOff."
+            }
+            val excCount = u32Le(bundle, origInfoOff).toInt()
+            require(excCount in 1..64 && origInfoOff + 4 + excCount * 12 <= contentEnd) {
+                "Relocated fn#${orig.index} has invalid exception handler count $excCount."
+            }
+            val entries = IntArray(excCount * 3)
+            for (i in 0 until excCount) {
+                val base = origInfoOff + 4 + i * 12
+                val start = u32Le(bundle, base).toInt()
+                val end = u32Le(bundle, base + 4).toInt()
+                val target = u32Le(bundle, base + 8).toInt()
+                require(start in 0..orig.codeSize && end in start..orig.codeSize && target in 0..orig.codeSize) {
+                    "Relocated fn#${orig.index} exception entry #$i ($start,$end,$target) out of range 0..${orig.codeSize}."
+                }
+                val newStart = start + exceptionHandlerDelta
+                val newEnd = end + exceptionHandlerDelta
+                val newTarget = target + exceptionHandlerDelta
+                require(newStart in 0..newCode.size && newEnd in newStart..newCode.size && newTarget in 0..newCode.size) {
+                    "Relocated fn#${orig.index} shifted exception entry #$i ($newStart,$newEnd,$newTarget) out of range."
+                }
+                entries[i * 3] = newStart
+                entries[i * 3 + 1] = newEnd
+                entries[i * 3 + 2] = newTarget
+            }
+            shiftedExcEntries = entries
+        }
+
         val relocOffLong = align4(contentEnd.toLong())
         require(relocOffLong <= MAX_SMALL_OFFSET.toLong()) {
             "Relocated fn#${orig.index} offset ($relocOffLong) exceeds SmallFuncHeader max ($MAX_SMALL_OFFSET)."
         }
         val relocOff = relocOffLong.toInt()
-        val newContentEnd = relocOff + newCode.size
-        val newBundleSize = newContentEnd + SHA1_SIZE
+        val afterCodeEnd = relocOff + newCode.size
 
+        val newInfoOff: Int
+        val newContentEnd: Int
+        if (shiftedExcEntries != null) {
+            val infoOffLong = align4(afterCodeEnd.toLong())
+            require(infoOffLong <= MAX_SMALL_OFFSET.toLong()) {
+                "Relocated fn#${orig.index} exception table offset ($infoOffLong) exceeds SmallFuncHeader max."
+            }
+            newInfoOff = infoOffLong.toInt()
+            newContentEnd = newInfoOff + 4 + shiftedExcEntries.size * 4
+        } else {
+            newInfoOff = orig.infoOffset
+            newContentEnd = afterCodeEnd
+        }
+
+        val newBundleSize = newContentEnd + SHA1_SIZE
         val out = ByteArray(newBundleSize)
         System.arraycopy(bundle, 0, out, 0, contentEnd)
         System.arraycopy(newCode, 0, out, relocOff, newCode.size)
+        if (shiftedExcEntries != null) {
+            val excCount = shiftedExcEntries.size / 3
+            writeU32Le(out, newInfoOff, excCount.toLong())
+            for (i in shiftedExcEntries.indices) {
+                writeU32Le(out, newInfoOff + 4 + i * 4, shiftedExcEntries[i].toLong())
+            }
+        }
 
         writeU32Le(out, OFF_FILE_LENGTH, newBundleSize.toLong())
         writeSmallFuncRelocationHeader(
@@ -3685,6 +3743,7 @@ object HermesHbc96 {
             newSize = newCode.size,
             newFrameSize = newFrameSize,
             newHighestReadCacheIndex = newHighestReadCacheIndex,
+            newInfoOffset = newInfoOff,
         )
 
         val updatedMeta = readFunctionMeta(out, orig.index, newContentEnd)

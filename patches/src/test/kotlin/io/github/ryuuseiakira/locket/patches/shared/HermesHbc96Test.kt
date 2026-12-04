@@ -500,6 +500,11 @@ class HermesHbc96Test {
                 HermesHbc96.OP_LOAD_CONST_FALSE,
             ),
             HermesHbc96.Mutation.GuardWithRNFBConfig(
+                "androidHistoryAdsReportingEnabled",
+                "android_history_ads_enabled",
+                HermesHbc96.OP_LOAD_CONST_FALSE,
+            ),
+            HermesHbc96.Mutation.GuardWithRNFBConfig(
                 "isUserEligibleForAds",
                 "android_history_ads_enabled",
                 HermesHbc96.OP_LOAD_CONST_FALSE,
@@ -509,6 +514,36 @@ class HermesHbc96Test {
                 "androidSubscribeGoldButtonEnabled",
                 "android_subscribe_gold_button_enabled",
                 HermesHbc96.OP_LOAD_CONST_FALSE,
+            ),
+            HermesHbc96.Mutation.GuardWithRNFBConfig(
+                "getFeatureDiscoveryPopupConfig",
+                "android_subscribe_gold_button_enabled",
+                HermesHbc96.OP_LOAD_CONST_NULL,
+                listOf("feature_discovery_popup_config"),
+            ),
+            HermesHbc96.Mutation.GuardWithRNFBConfig(
+                "settingsUpsellFeatures",
+                "android_subscribe_gold_button_enabled",
+                HermesHbc96.OP_NEW_OBJECT,
+                listOf("android_upsell_features"),
+            ),
+            HermesHbc96.Mutation.GuardWithRNFBConfig(
+                "rewardedReferralsConfig",
+                "android_subscribe_gold_button_enabled",
+                HermesHbc96.OP_LOAD_CONST_NULL,
+                listOf("rewarded_referrals_popup_config"),
+            ),
+            HermesHbc96.Mutation.GuardWithRNFBConfig(
+                "linkReferralsEnabled",
+                "android_subscribe_gold_button_enabled",
+                HermesHbc96.OP_LOAD_CONST_FALSE,
+                listOf("rewardedReferralsConfig", "gold"),
+            ),
+            HermesHbc96.Mutation.GuardWithRNFBConfig(
+                "isEligibleForRewardedReferralsPopup",
+                "android_subscribe_gold_button_enabled",
+                HermesHbc96.OP_LOAD_CONST_FALSE,
+                listOf("linkReferralsEnabled", "isPaidGoldSubscriber"),
             ),
             HermesHbc96.Mutation.RemoteConfigReturnConst(
                 "betaFeaturesEnabled",
