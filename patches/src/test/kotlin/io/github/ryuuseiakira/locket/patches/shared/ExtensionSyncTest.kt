@@ -18,6 +18,7 @@ import io.github.ryuuseiakira.locket.patches.locket.privacy.chatGhostModePatch
 import io.github.ryuuseiakira.locket.patches.locket.privacy.disableTrackingPatch
 import io.github.ryuuseiakira.locket.patches.locket.privacy.ghostModePatch
 import io.github.ryuuseiakira.locket.patches.locket.privacy.screenshotPrivacyPatch
+import io.github.ryuuseiakira.locket.patches.locket.privacy.unsendDeletePatch
 import io.github.ryuuseiakira.locket.patches.locket.settings.locketSettingsMenuPatch
 import io.github.ryuuseiakira.locket.patches.locket.share.removeShareWatermarksPatch
 import io.github.ryuuseiakira.locket.patches.locket.share.saveMomentsPatch
@@ -50,6 +51,7 @@ class ExtensionSyncTest {
         unmirrorSelfiePatch,
         ghostModePatch,
         chatGhostModePatch,
+        unsendDeletePatch,
         screenshotPrivacyPatch,
         removeAdsPatch,
         hideUpgradePromptsPatch,
@@ -66,7 +68,7 @@ class ExtensionSyncTest {
             Constants.CATEGORY_CAMERA_MEDIA,
             Constants.CATEGORY_FEED_PRIVACY,
         )
-        assertEquals(22, allPatches.size)
+        assertEquals(23, allPatches.size)
         for (patch in allPatches) {
             assertFalse(patch.name.isNullOrBlank(), "Patch name must not be blank.")
             assertFalse(patch.description.isNullOrBlank(), "Patch ${patch.name} missing description.")
@@ -97,7 +99,7 @@ class ExtensionSyncTest {
             .filter { it.isFile && it.extension == "kt" }
             .map { it.name to it.readText() }
             .toList()
-        assertEquals(22, patchSources.size, "Expected 22 Kotlin patch files.")
+        assertEquals(23, patchSources.size, "Expected 23 Kotlin patch files.")
 
         // 1. Parse all enum feature IDs and runtimeConfigKeys from LocketPatchFeature.java.
         val enumEntryRegex = Regex(
@@ -107,7 +109,7 @@ class ExtensionSyncTest {
         val javaFeatureEntries = enumEntryRegex.findAll(featureJava).toList()
         val javaFeatureIds = javaFeatureEntries.map { it.groupValues[1] }.toSet()
         val javaConfigKeys = javaFeatureEntries.mapNotNull { it.groupValues[4].takeIf(String::isNotEmpty) }.toSet()
-        assertEquals(22, javaFeatureIds.size, "Expected 22 feature entries in LocketPatchFeature.java.")
+        assertEquals(23, javaFeatureIds.size, "Expected 23 feature entries in LocketPatchFeature.java.")
 
         // 2. Every PatchFeatureId.* constant matches a LocketPatchFeature.id 1-to-1.
         val kotlinFeatureIds = setOf(
@@ -127,6 +129,7 @@ class ExtensionSyncTest {
             PatchFeatureId.UNMIRROR_SELFIE,
             PatchFeatureId.GHOST_MODE,
             PatchFeatureId.CHAT_GHOST_MODE,
+            PatchFeatureId.UNSEND_DELETE,
             PatchFeatureId.SCREENSHOT_PRIVACY,
             PatchFeatureId.REMOVE_ADS,
             PatchFeatureId.HIDE_UPSELLS,
@@ -141,11 +144,11 @@ class ExtensionSyncTest {
             .findAll(patchSources.joinToString("\n") { it.second })
             .map { it.groupValues[1] }
             .toSet()
-        assertEquals(22, markedConsts.size, "All 22 PatchFeatureId constants must be marked applied by patches.")
+        assertEquals(23, markedConsts.size, "All 23 PatchFeatureId constants must be marked applied by patches.")
 
         // 4. Every configKey used in runtime-guarded Hermes mutations is declared in LocketPatchFeature.
         val guardKeyRegex = Regex(
-            """(?:GuardWithRNFBConfig|GuardIntWithRNFBConfig|GuardDoubleWithRNFBConfig|UpgradeCameraQualityAndVideoConfig|UnlockAllCaptionOverlays|UnlockMomentSavingAndSharing|GuardChatReadReceipts|UnlockUnlimitedCaptions|UnmirrorFrontCameraSelfie|ForceGoldAvatarRing|ForceSelfGoldBadge)\([^)]*configKey\s*=\s*"([^"]+)"""",
+            """(?:GuardWithRNFBConfig|GuardIntWithRNFBConfig|GuardDoubleWithRNFBConfig|UpgradeCameraQualityAndVideoConfig|UnlockAllCaptionOverlays|UnlockMomentSavingAndSharing|GuardChatReadReceipts|UnlockUnsendAndDelete|UnlockUnlimitedCaptions|UnmirrorFrontCameraSelfie|ForceGoldAvatarRing|ForceSelfGoldBadge)\([^)]*configKey\s*=\s*"([^"]+)"""",
             RegexOption.DOT_MATCHES_ALL,
         )
         val usedConfigKeys = patchSources.flatMap { (_, text) ->
@@ -171,6 +174,7 @@ class ExtensionSyncTest {
         assertEquals(true, defaultsById["unlock_overlays"], "Unlock overlays must default ON in Settings.")
         assertEquals(true, defaultsById["save_moments"], "Save & share any moment must default ON in Settings.")
         assertEquals(true, defaultsById["unlimited_captions"], "Unlimited captions must default ON in Settings.")
+        assertEquals(true, defaultsById["unsend_delete"], "Unsend & delete must default ON in Settings.")
         assertEquals(true, defaultsById["screenshot_privacy"], "Screenshot privacy must default ON in Settings.")
     }
 

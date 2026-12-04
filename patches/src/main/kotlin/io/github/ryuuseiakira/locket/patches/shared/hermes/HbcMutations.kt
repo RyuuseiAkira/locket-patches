@@ -142,6 +142,14 @@ sealed interface HermesMutation {
             get() = "GuardChatReadReceipts($configKey)"
     }
 
+    data class UnlockUnsendAndDelete(
+        val configKey: String = "android_unsend_message_enabled",
+        val skipConfirmation: Boolean = false,
+    ) : HermesMutation {
+        override val label: String
+            get() = "UnlockUnsendAndDelete($configKey,skipConfirm=$skipConfirmation)"
+    }
+
     data class UnlockUnlimitedCaptions(
         val configKey: String = "MULTILINE_MAX_CHARS",
         val maxLines: Int = 12,
@@ -302,6 +310,17 @@ object HermesPatcher {
                         add(stringIds.getValue("t7"))
                         add(stringIds.getValue("?anon_0_"))
                     }
+                    is HermesMutation.UnlockUnsendAndDelete -> {
+                        add(stringIds.getValue("t25"))
+                        add(stringIds.getValue("GroupConversation"))
+                        add(stringIds.getValue("t18"))
+                        add(stringIds.getValue("?anon_0_"))
+                        add(stringIds.getValue("useCurrentHistoryMoment"))
+                        if (m.skipConfirmation) {
+                            add(stringIds.getValue("t16"))
+                            add(stringIds.getValue(""))
+                        }
+                    }
                     is HermesMutation.UnlockUnlimitedCaptions -> add(stringIds.getValue(""))
                     is HermesMutation.UnmirrorFrontCameraSelfie -> {
                         add(stringIds.getValue("?anon_0_"))
@@ -352,6 +371,8 @@ object HermesPatcher {
                         appliedSites.addAll(MomentSaveShareRewriter.applyUnlockMomentSavingAndSharing(doc, stringIds, m).sites)
                     is HermesMutation.GuardChatReadReceipts ->
                         appliedSites.addAll(ChatGhostRewriter.applyGuardChatReadReceipts(doc, stringIds, m).sites)
+                    is HermesMutation.UnlockUnsendAndDelete ->
+                        appliedSites.addAll(UnsendDeleteRewriter.applyUnlockUnsendAndDelete(doc, stringIds, m).sites)
                     is HermesMutation.UnlockUnlimitedCaptions ->
                         appliedSites.addAll(CaptionAndMirrorRewriter.applyUnlockUnlimitedCaptions(doc, stringIds, m).sites)
                     is HermesMutation.UnmirrorFrontCameraSelfie ->
@@ -433,6 +454,25 @@ object HermesPatcher {
                 is HermesMutation.GuardChatReadReceipts -> {
                     add("t7"); add("active"); add("markAsRead"); add("conversation_uid")
                     add("?anon_0_"); add("groupChatOp"); add("group_id"); add("setLastRead")
+                    add("__turboModuleProxy"); add("nativeModuleProxy"); add("RNFBConfigModule")
+                    add("getConstants"); add(m.configKey)
+                }
+                is HermesMutation.UnlockUnsendAndDelete -> {
+                    add("t25"); add("androidUnsendMessageEnabled"); add("unsend"); add("report_message")
+                    add("createdAt"); add("GroupConversation"); add("useGroupsActions"); add("authUserId")
+                    add("draftId"); add("report_message_in_process"); add("t18"); add("group_leave_title")
+                    add("deleteMessages"); add("t"); add("id"); add("senderId"); add("deleteMessage")
+                    add("bind"); add("title"); add("message"); add("text"); add("type"); add("buttons")
+                    add("onPress"); add("unsend_message_confirmation_title"); add("unsend_message_confirmation_body")
+                    add("cancel"); add("destructive"); add("?anon_0_"); add("groupChatOp"); add("group_id")
+                    add("message_id"); add("validateFunctionResponseWithNestedData")
+                    add("applyOptimisticReactionAdded"); add("Failed to add group reaction")
+                    add("useCurrentHistoryMoment"); add("celebrity"); add("canShare"); add("isOwnMoment")
+                    add("canDelete")
+                    if (m.skipConfirmation) {
+                        add("t16"); add(""); add("hasDeletedFirstPhoto"); add("user")
+                        add("delete_first_photo_alert_title"); add("delete_photo_globally_confirmation")
+                    }
                     add("__turboModuleProxy"); add("nativeModuleProxy"); add("RNFBConfigModule")
                     add("getConstants"); add(m.configKey)
                 }

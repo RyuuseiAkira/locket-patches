@@ -9,4 +9,4 @@
 ## Mechanism
 
 - Wraps `androidMarkMomentAsViewed` (`android_mark_moment_as_viewed`) via `GuardWithRNFBConfig(..., OP_LOAD_CONST_FALSE)` so `historyStateReducerV2` skips marking viewed History moments as seen.
-- Opt-in (`default: false`), toggleable in **Locket Patches** (`Restart` required to apply).
+- Enabled by default in Morphe (`default: true`); **defaults OFF in Locket Patches Settings** (`Restart` required to apply).

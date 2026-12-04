@@ -734,6 +734,8 @@ class HermesHbc96Test {
             HermesMutation.UnlockAllCaptionOverlays("android_overlay_items_enabled"),
             HermesMutation.UnlockMomentSavingAndSharing("android_history_share_config"),
             HermesMutation.GuardChatReadReceipts("read_receipts"),
+            HermesMutation.GuardWithRNFBConfig("androidUnsendMessageEnabled", "android_unsend_message_enabled", HbcOpcodes.OP_LOAD_CONST_TRUE),
+            HermesMutation.UnlockUnsendAndDelete("android_unsend_message_enabled", skipConfirmation = false),
             HermesMutation.FunctionEarlyReturn("captureScreenshot", byteArrayOf(HbcOpcodes.OP_LOAD_CONST_NULL, 0x00, HbcOpcodes.OP_RET, 0x00)),
             HermesMutation.UnlockUnlimitedCaptions("MULTILINE_MAX_CHARS", 12, 1000, 240),
             HermesMutation.UnmirrorFrontCameraSelfie("is_mirrored"),
@@ -743,9 +745,20 @@ class HermesHbc96Test {
         val fullResult = HermesPatcher.patch(rawBundle, productionMutations)
         assertValidSha1Footer(fullResult.bytes)
         // Multi-site mutations: EnableCameraRollVideoUpload (+3), UpgradeCameraQualityAndVideoConfig (+1),
-        // UnlockMomentSavingAndSharing (+2), GuardChatReadReceipts (+1), UnlockUnlimitedCaptions (+2),
-        // UnmirrorFrontCameraSelfie (+3) = +12 extra sites over productionMutations.size.
-        assertEquals(productionMutations.size + 12, fullResult.appliedSites.size)
+        // UnlockMomentSavingAndSharing (+2), GuardChatReadReceipts (+1), UnlockUnsendAndDelete (+4),
+        // UnlockUnlimitedCaptions (+2), UnmirrorFrontCameraSelfie (+3) = +16 extra sites over productionMutations.size.
+        assertEquals(productionMutations.size + 16, fullResult.appliedSites.size)
+
+        // Also verify skipConfirmation = true mode (adds dmSkipConfirm + historySkipConfirm = 7 sites total).
+        val skipConfirmResult = HermesPatcher.patch(
+            rawBundle,
+            listOf(
+                HermesMutation.UnlockMomentSavingAndSharing("android_history_share_config"),
+                HermesMutation.UnlockUnsendAndDelete("android_unsend_message_enabled", skipConfirmation = true),
+            ),
+        )
+        assertValidSha1Footer(skipConfirmResult.bytes)
+        assertEquals(3 + 7, skipConfirmResult.appliedSites.size)
     }
 
     @Test

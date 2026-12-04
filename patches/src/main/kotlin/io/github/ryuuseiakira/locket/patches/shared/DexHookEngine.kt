@@ -41,6 +41,7 @@ internal object PatchFeatureId {
     const val UNMIRROR_SELFIE = "unmirror_selfie"
     const val GHOST_MODE = "ghost_mode"
     const val CHAT_GHOST_MODE = "chat_ghost_mode"
+    const val UNSEND_DELETE = "unsend_delete"
     const val SCREENSHOT_PRIVACY = "screenshot_privacy"
     const val REMOVE_ADS = "remove_ads"
     const val HIDE_UPSELLS = "hide_upsells"

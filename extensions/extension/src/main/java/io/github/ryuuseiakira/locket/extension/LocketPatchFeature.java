@@ -221,6 +221,19 @@ public enum LocketPatchFeature {
             "Chat ghost mode",
             "Suppresses DM & group read receipts while still clearing your local unread badge"
     ),
+    UNSEND_DELETE(
+            "unsend_delete",
+            "unsend_delete",
+            "lp_unsend_delete",
+            "android_unsend_message_enabled",
+            true,
+            Section.FEED_PRIVACY,
+            ToggleMode.RESTART,
+            "ic_delete",
+            true,
+            "Unsend & delete",
+            "Unlocks Group Chat unsend, removes the 24h DM unsend limit, and enables deleting any moment"
+    ),
     SCREENSHOT_PRIVACY(
             "screenshot_privacy",
             "screenshot_privacy",

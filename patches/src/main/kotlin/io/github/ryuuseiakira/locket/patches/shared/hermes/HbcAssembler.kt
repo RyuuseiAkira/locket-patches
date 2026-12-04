@@ -6,6 +6,7 @@ package io.github.ryuuseiakira.locket.patches.shared.hermes
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_CALL1
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_CALL2
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_CALL3
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_CALL4
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_CREATE_CLOSURE
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_CREATE_CLOSURE_LONG_INDEX
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_DEFINE_OWN_BY_INDEX
@@ -350,6 +351,18 @@ internal class HbcAssembler(
         buf.addByte(thisArg)
         buf.addByte(arg0)
         buf.addByte(arg1)
+    }
+
+    fun call4(dst: Int, callee: Int, thisArg: Int, arg0: Int, arg1: Int, arg2: Int) {
+        checkReg8(dst, "dst"); checkReg8(callee, "callee"); checkReg8(thisArg, "thisArg")
+        checkReg8(arg0, "arg0"); checkReg8(arg1, "arg1"); checkReg8(arg2, "arg2")
+        buf.addByte(OP_CALL4)
+        buf.addByte(dst)
+        buf.addByte(callee)
+        buf.addByte(thisArg)
+        buf.addByte(arg0)
+        buf.addByte(arg1)
+        buf.addByte(arg2)
     }
 
     fun ret(reg: Int) {
