@@ -1,3 +1,25 @@
+## [1.2.0](https://github.com/RyuuseiAkira/locket-patches/compare/v1.1.1...v1.2.0) (2026-12-04)
+
+### ✨ New Features
+
+* Add 7 new Locket patches (HQ media, overlays, save moments, captions, unmirror, chat ghost, screenshot privacy) ([44b9a08](https://github.com/RyuuseiAkira/locket-patches/commit/44b9a08f9362f1b494c27d22d352b1d603b7db83))
+* Add in-app Settings menu, faster camera shutter, and History reactions fix ([c87f025](https://github.com/RyuuseiAkira/locket-patches/commit/c87f0253c78f52f2f05f132db5d9f74543f790e4))
+* Add Locket Gold ring & cosmetic/UX patches, Locket-native Settings UI, and toggleability docs ([4c770fc](https://github.com/RyuuseiAkira/locket-patches/commit/4c770fcf1140fa44aaf1051632054b78c41971d7))
+* add persistent diagnostic logging, crash recorder, and Export log in Settings ([c2b6400](https://github.com/RyuuseiAkira/locket-patches/commit/c2b640030127a4dd5b5f3ef979261180baa7ae47))
+* Add Unsend & delete patch (Group Chat, >24h DM, History) and update docs for all 23 patches ([2480c16](https://github.com/RyuuseiAkira/locket-patches/commit/2480c16ad0a649eb3647c68c97bfa51acddec39b))
+* Modularize Hermes engine, single-pass bundle pipeline, declarative feature registry, cached JS guards, and async logger ([a778d12](https://github.com/RyuuseiAkira/locket-patches/commit/a778d1231d94ad2bd192ba32f6989be54cc60cb4))
+* polish Settings UI, add patch categories & options, fix runtime toggle gaps ([a62cbbe](https://github.com/RyuuseiAkira/locket-patches/commit/a62cbbe71aa1cb683e50f60f9971c3c2801e80ad))
+* Scope Gold heart badge to self, enable all patches by default, default badge/ghost/haptics OFF in settings ([8c861eb](https://github.com/RyuuseiAkira/locket-patches/commit/8c861eb2a5d105053eb2bf4aed52db98a15b1471))
+
+### 🐛 Bug Fixes
+
+* Harden Hermes assembler/relocator/validator, optimize string spans, and fix Android logger & delete icon ([e3a83e6](https://github.com/RyuuseiAkira/locket-patches/commit/e3a83e6c523604ca094c7b5546422f2b3b230910))
+* **high-quality-media:** Add configurable upload quality (default 92%) so 2160px uploads stay within storage limits ([42bbee3](https://github.com/RyuuseiAkira/locket-patches/commit/42bbee376cdabb11f42156be1af7ef5998ec0146))
+* reserve 8 Call2 outgoing StackFrameLayout slots in GuardWithRNFBConfig ([4fcddeb](https://github.com/RyuuseiAkira/locket-patches/commit/4fcddeba79708555327e05f5a468bb232dcd6aa3))
+* resolve RNFBConfigModule via Bridgeless __turboModuleProxy and preserve stack-top frameSize ([0c509fa](https://github.com/RyuuseiAkira/locket-patches/commit/0c509fa476bc68086625cb746a7701c6aff31f24))
+* **test:** Handle nullable Patch.description in FasterCameraShutterPatchTest ([2a7ceda](https://github.com/RyuuseiAkira/locket-patches/commit/2a7ceda92db43e5ae243056d5cd2793e247d3db0))
+* use GetByVal for non-identifier config keys and call getConstants() first on JavaInteropTurboModule ([6b00327](https://github.com/RyuuseiAkira/locket-patches/commit/6b00327804ddfdf37eb0fc9bc82a83bcea2a51be))
+
 ## [1.2.0-dev.11](https://github.com/RyuuseiAkira/locket-patches/compare/v1.2.0-dev.10...v1.2.0-dev.11) (2026-12-04)
 
 ### ✨ New Features
