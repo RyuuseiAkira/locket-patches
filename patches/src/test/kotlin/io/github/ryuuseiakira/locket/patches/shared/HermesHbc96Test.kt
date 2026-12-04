@@ -596,7 +596,7 @@ class HermesHbc96Test {
         assertValidSha1Footer(res.bytes)
         assertTrue(res.bytes.size > bundle.size)
         assertEquals(1, res.appliedSites.size)
-        assertEquals(3, res.appliedSites[0].register) // frameSize bumped from 2 -> 3 (r0..r2)
+        assertEquals(11, res.appliedSites[0].register) // frameSize bumped 2 -> 11 (r0..r2 + 8 Call2 frame slots)
 
         // Verify GuardWithRNFBConfig keeps frameSize unchanged on functions >= 3 (preserving Construct/CallBuiltin).
         val constructBody = byteArrayOf(

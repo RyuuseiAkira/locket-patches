@@ -2264,6 +2264,17 @@ object HermesHbc96 {
                     "Closure target fn#${closure.funcIdx} at +$pos exceeds functionCount $functionCount."
                 }
             }
+            val minCallFrame = when (code[pos]) {
+                OP_CALL1 -> CALLER_OUTGOING_REGS_RESERVE - 1 // 6 header + this = 7
+                OP_CALL2 -> CALLER_OUTGOING_REGS_RESERVE     // 6 header + this + arg0 = 8
+                OP_CALL3 -> CALLER_OUTGOING_REGS_RESERVE + 1 // 6 header + this + arg0 + arg1 = 9
+                else -> 0
+            }
+            if (minCallFrame > 0) {
+                require(frameSize >= minCallFrame) {
+                    "Call opcode 0x${opId.toString(16)} at +$pos requires frameSize >= $minCallFrame (got $frameSize)."
+                }
+            }
             pos += len
         }
     }
@@ -3326,9 +3337,11 @@ object HermesHbc96 {
         val getConstantsStrId = stringIds["getConstants"]
         val keyStrId = stringIds.getValue(mutation.configKey)
 
-        // At function entry (+0), r0..r2 are dead; keep orig.frameSize intact whenever >= 3 so
-        // stack-top call opcodes (Construct, Call, CallBuiltin) never shift their argument slots.
-        val newFrameSize = maxOf(orig.frameSize, 3)
+        // At function entry (+0), r0..r2 are dead. Call2 inside emitRNFBConfigCheck writes 8
+        // outgoing StackFrameLayout slots at the top of the frame (frameSize-8 .. frameSize-1),
+        // so frameSize must be >= 3 + 8 = 11 to avoid overwriting r0..r2 or the caller's frame.
+        // Functions with orig.frameSize >= 11 keep their exact frameSize (preserving Construct/CallBuiltin).
+        val newFrameSize = maxOf(orig.frameSize, 3 + CALLER_OUTGOING_REGS_RESERVE)
         require(newFrameSize <= MAX_SMALL_FRAME_SIZE) {
             "Guarded '${mutation.functionName}' frameSize ($newFrameSize) exceeds SmallFuncHeader max."
         }
