@@ -1,3 +1,13 @@
+## [1.2.0-dev.6](https://github.com/RyuuseiAkira/locket-patches/compare/v1.2.0-dev.5...v1.2.0-dev.6) (2026-12-04)
+
+### ✨ New Features
+
+* add persistent diagnostic logging, crash recorder, and Export log in Settings ([c2b6400](https://github.com/RyuuseiAkira/locket-patches/commit/c2b640030127a4dd5b5f3ef979261180baa7ae47))
+
+### 🐛 Bug Fixes
+
+* reserve 8 Call2 outgoing StackFrameLayout slots in GuardWithRNFBConfig ([4fcddeb](https://github.com/RyuuseiAkira/locket-patches/commit/4fcddeba79708555327e05f5a468bb232dcd6aa3))
+
 ## [1.2.0-dev.5](https://github.com/RyuuseiAkira/locket-patches/compare/v1.2.0-dev.4...v1.2.0-dev.5) (2026-12-04)
 
 ### 🐛 Bug Fixes
