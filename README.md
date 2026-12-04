@@ -20,11 +20,11 @@ Provide an unmodified APK / APKM (such as `com.locket.Locket` `1.247.3`).
 ## 🩹 Patches
 
 <!-- PATCHES_START EXPANDED -->
-> **[v1.2.0-dev.8](https://github.com/RyuuseiAkira/locket-patches/releases/tag/v1.2.0-dev.8)**&nbsp;&nbsp;&middot;&nbsp;&nbsp;`dev`&nbsp;&nbsp;&middot;&nbsp;&nbsp;**15 patches** across **1 app**&nbsp;&nbsp;&middot;&nbsp;&nbsp;[Full details](PATCHES.md)
+> **[v1.2.0-dev.9](https://github.com/RyuuseiAkira/locket-patches/releases/tag/v1.2.0-dev.9)**&nbsp;&nbsp;&middot;&nbsp;&nbsp;`dev`&nbsp;&nbsp;&middot;&nbsp;&nbsp;**22 patches** across **1 app**&nbsp;&nbsp;&middot;&nbsp;&nbsp;[Full details](PATCHES.md)
 
 | # | App | Patches | Version | Package |
 |---|---|---|---|---|
-| 1 | [**Locket Widget**](PATCHES.md#locket-widget-comlocketlocket) | 15 | `1.247.3`, `1.247.1` | [`com.locket.Locket`](https://play.google.com/store/apps/details?id=com.locket.Locket) |
+| 1 | [**Locket Widget**](PATCHES.md#locket-widget-comlocketlocket) | 22 | `1.247.3`, `1.247.1` | [`com.locket.Locket`](https://play.google.com/store/apps/details?id=com.locket.Locket) |
 <!-- PATCHES_END -->
 
 ## ⚙️ In-App Settings Toggles

@@ -1,3 +1,9 @@
+## [1.2.0-dev.9](https://github.com/RyuuseiAkira/locket-patches/compare/v1.2.0-dev.8...v1.2.0-dev.9) (2026-12-04)
+
+### ✨ New Features
+
+* Add 7 new Locket patches (HQ media, overlays, save moments, captions, unmirror, chat ghost, screenshot privacy) ([44b9a08](https://github.com/RyuuseiAkira/locket-patches/commit/44b9a08f9362f1b494c27d22d352b1d603b7db83))
+
 ## [1.2.0-dev.8](https://github.com/RyuuseiAkira/locket-patches/compare/v1.2.0-dev.7...v1.2.0-dev.8) (2026-12-04)
 
 ### 🐛 Bug Fixes
