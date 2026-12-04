@@ -120,15 +120,15 @@ public enum LocketPatchFeature {
     DEFAULT_BACK_CAMERA(
             "default_back_camera",
             "default_back_camera",
-            null,
-            null,
+            "lp_default_back_camera",
+            "cameraPosition",
             true,
             Section.CAMERA_MEDIA,
-            ToggleMode.PATCH_TIME,
+            ToggleMode.RESTART,
             "ic_camera_flip",
             false,
             "Default back camera",
-            "Starts main camera on the rear lens — baked at patch time"
+            "Starts main camera on the rear lens instead of the front selfie camera"
     ),
     HIGH_QUALITY_MEDIA(
             "high_quality_media",
@@ -207,6 +207,45 @@ public enum LocketPatchFeature {
             true,
             "Unlock QR code & scanner",
             "Enables the 3D gyroscope QR profile card and in-app camera QR friend scanner"
+    ),
+    VIDEO_PASSTHROUGH(
+            "video_passthrough",
+            "video_passthrough",
+            "lp_video_passthrough",
+            null,
+            true,
+            Section.CAMERA_MEDIA,
+            ToggleMode.LIVE,
+            "ic_videocam",
+            false,
+            "Lossless square video passthrough",
+            "Skips Media3 re-encoding when a video already matches target square dimensions & size limit"
+    ),
+    SMOOTH_CAMERA_RENDER(
+            "smooth_camera_render",
+            "smooth_camera_render",
+            null,
+            null,
+            true,
+            Section.CAMERA_MEDIA,
+            ToggleMode.PATCH_TIME,
+            "ic_photo_camera",
+            false,
+            "Smooth camera UI render",
+            "Moves CameraConfig capture overrides off the synchronous JS render thread"
+    ),
+    PREVENT_DOUBLE_SHUTTER(
+            "prevent_double_shutter",
+            "prevent_double_shutter",
+            "lp_prevent_double_shutter",
+            "Camera is not ready for a snapshot",
+            true,
+            Section.CAMERA_MEDIA,
+            ToggleMode.RESTART,
+            "ic_photo_camera",
+            false,
+            "Prevent double shutter firing",
+            "Only triggers full-photo fallback when preview snapshot had no camera frame"
     ),
     GHOST_MODE(
             "ghost_mode",

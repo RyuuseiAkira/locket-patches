@@ -7,10 +7,13 @@ import io.github.ryuuseiakira.locket.patches.locket.ads.removeAdsPatch
 import io.github.ryuuseiakira.locket.patches.locket.camera.defaultBackCameraPatch
 import io.github.ryuuseiakira.locket.patches.locket.camera.fasterCameraShutterPatch
 import io.github.ryuuseiakira.locket.patches.locket.camera.highQualityMediaPatch
+import io.github.ryuuseiakira.locket.patches.locket.camera.preventDoubleShutterPatch
+import io.github.ryuuseiakira.locket.patches.locket.camera.smoothCameraRenderPatch
 import io.github.ryuuseiakira.locket.patches.locket.camera.unlimitedCaptionsPatch
 import io.github.ryuuseiakira.locket.patches.locket.camera.unlockOverlaysPatch
 import io.github.ryuuseiakira.locket.patches.locket.camera.unlockQrCodePatch
 import io.github.ryuuseiakira.locket.patches.locket.camera.unmirrorSelfiePatch
+import io.github.ryuuseiakira.locket.patches.locket.camera.videoPassthroughPatch
 import io.github.ryuuseiakira.locket.patches.locket.camera.videoUploadPatch
 import io.github.ryuuseiakira.locket.patches.locket.gold.locketGoldRingPatch
 import io.github.ryuuseiakira.locket.patches.locket.gold.unlockGoldPatch
@@ -51,6 +54,9 @@ class ExtensionSyncTest {
         highQualityMediaPatch,
         unlockOverlaysPatch,
         unlockQrCodePatch,
+        videoPassthroughPatch,
+        smoothCameraRenderPatch,
+        preventDoubleShutterPatch,
         saveMomentsPatch,
         unlimitedCaptionsPatch,
         unmirrorSelfiePatch,
@@ -76,7 +82,7 @@ class ExtensionSyncTest {
             Constants.CATEGORY_CAMERA_MEDIA,
             Constants.CATEGORY_FEED_PRIVACY,
         )
-        assertEquals(27, allPatches.size)
+        assertEquals(30, allPatches.size)
         for (patch in allPatches) {
             assertFalse(patch.name.isNullOrBlank(), "Patch name must not be blank.")
             assertFalse(patch.description.isNullOrBlank(), "Patch ${patch.name} missing description.")
@@ -107,7 +113,7 @@ class ExtensionSyncTest {
             .filter { it.isFile && it.extension == "kt" }
             .map { it.name to it.readText() }
             .toList()
-        assertEquals(27, patchSources.size, "Expected 27 Kotlin patch files.")
+        assertEquals(30, patchSources.size, "Expected 30 Kotlin patch files.")
 
         // 1. Parse all enum feature IDs and runtimeConfigKeys from LocketPatchFeature.java.
         val enumEntryRegex = Regex(
@@ -117,7 +123,7 @@ class ExtensionSyncTest {
         val javaFeatureEntries = enumEntryRegex.findAll(featureJava).toList()
         val javaFeatureIds = javaFeatureEntries.map { it.groupValues[1] }.toSet()
         val javaConfigKeys = javaFeatureEntries.mapNotNull { it.groupValues[4].takeIf(String::isNotEmpty) }.toSet()
-        assertEquals(27, javaFeatureIds.size, "Expected 27 feature entries in LocketPatchFeature.java.")
+        assertEquals(30, javaFeatureIds.size, "Expected 30 feature entries in LocketPatchFeature.java.")
 
         // 2. Every PatchFeatureId.* constant matches a LocketPatchFeature.id 1-to-1.
         val kotlinFeatureIds = setOf(
@@ -133,6 +139,9 @@ class ExtensionSyncTest {
             PatchFeatureId.HIGH_QUALITY_MEDIA,
             PatchFeatureId.UNLOCK_OVERLAYS,
             PatchFeatureId.UNLOCK_QR_CODE,
+            PatchFeatureId.VIDEO_PASSTHROUGH,
+            PatchFeatureId.SMOOTH_CAMERA_RENDER,
+            PatchFeatureId.PREVENT_DOUBLE_SHUTTER,
             PatchFeatureId.SAVE_MOMENTS,
             PatchFeatureId.UNLIMITED_CAPTIONS,
             PatchFeatureId.UNMIRROR_SELFIE,
@@ -156,11 +165,11 @@ class ExtensionSyncTest {
             .findAll(patchSources.joinToString("\n") { it.second })
             .map { it.groupValues[1] }
             .toSet()
-        assertEquals(27, markedConsts.size, "All 27 PatchFeatureId constants must be marked applied by patches.")
+        assertEquals(30, markedConsts.size, "All 30 PatchFeatureId constants must be marked applied by patches.")
 
         // 4. Every configKey used in runtime-guarded Hermes mutations is declared in LocketPatchFeature.
         val guardKeyRegex = Regex(
-            """(?:GuardWithRNFBConfig|GuardIntWithRNFBConfig|GuardDoubleWithRNFBConfig|UpgradeCameraQualityAndVideoConfig|UnlockAllCaptionOverlays|UnlockQrCode|UnlockMomentSavingAndSharing|CustomQuickReactions|GuardChatReadReceipts|UnlockUnsendAndDelete|UnlockUnlimitedCaptions|UnmirrorFrontCameraSelfie|ForceGoldAvatarRing|ForceSelfGoldBadge)\([^)]*configKey\s*=\s*"([^"]+)"""",
+            """(?:GuardWithRNFBConfig|GuardIntWithRNFBConfig|GuardDoubleWithRNFBConfig|UpgradeCameraQualityAndVideoConfig|UnlockAllCaptionOverlays|UnlockQrCode|UnlockMomentSavingAndSharing|CustomQuickReactions|GuardChatReadReceipts|UnlockUnsendAndDelete|UnlockUnlimitedCaptions|UnmirrorFrontCameraSelfie|ForceGoldAvatarRing|ForceSelfGoldBadge|BypassCaptureMethodTakePhoto|GuardInitialCameraFacing|FilterSnapshotFallbackCatch)\([^)]*configKey\s*=\s*"([^"]+)"""",
             RegexOption.DOT_MATCHES_ALL,
         )
         val usedConfigKeys = patchSources.flatMap { (_, text) ->
@@ -186,6 +195,10 @@ class ExtensionSyncTest {
         assertEquals(true, defaultsById["high_quality_media"], "High-quality media must default ON in Settings.")
         assertEquals(true, defaultsById["unlock_overlays"], "Unlock overlays must default ON in Settings.")
         assertEquals(true, defaultsById["unlock_qr_code"], "Unlock QR code must default ON in Settings.")
+        assertEquals(true, defaultsById["default_back_camera"], "Default back camera must default ON in Settings.")
+        assertEquals(true, defaultsById["video_passthrough"], "Lossless square video passthrough must default ON in Settings.")
+        assertEquals(true, defaultsById["smooth_camera_render"], "Smooth camera UI render must default ON in Settings.")
+        assertEquals(true, defaultsById["prevent_double_shutter"], "Prevent double shutter firing must default ON in Settings.")
         assertEquals(true, defaultsById["save_moments"], "Save & share any moment must default ON in Settings.")
         assertEquals(true, defaultsById["unlimited_captions"], "Unlimited captions must default ON in Settings.")
         assertEquals(true, defaultsById["unlock_catch_up"], "Unlock Catch Up must default ON in Settings.")

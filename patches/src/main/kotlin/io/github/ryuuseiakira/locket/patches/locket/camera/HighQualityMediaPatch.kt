@@ -13,6 +13,7 @@ import io.github.ryuuseiakira.locket.patches.shared.Constants.COMPATIBILITY_LOCK
 import io.github.ryuuseiakira.locket.patches.shared.PatchFeatureId
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HermesMutation
+import io.github.ryuuseiakira.locket.patches.shared.installVideoTransformerAndEncoderHooks
 import io.github.ryuuseiakira.locket.patches.shared.markFeatureAppliedInMainApplication
 import io.github.ryuuseiakira.locket.patches.shared.queueBundleMutations
 
@@ -94,6 +95,7 @@ val highQualityMediaPatch = patch(
 
     execute {
         markFeatureAppliedInMainApplication(PatchFeatureId.HIGH_QUALITY_MEDIA)
+        installVideoTransformerAndEncoderHooks()
 
         val imgPx = imageUploadSizePx ?: 1440
         val qualityPct = imageUploadQualityPercent ?: 92

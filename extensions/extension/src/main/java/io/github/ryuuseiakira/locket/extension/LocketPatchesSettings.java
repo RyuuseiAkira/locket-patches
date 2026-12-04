@@ -3,6 +3,7 @@
 
 package io.github.ryuuseiakira.locket.extension;
 
+import android.content.ContentProvider;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
@@ -42,6 +43,21 @@ public final class LocketPatchesSettings {
         Context application = context.getApplicationContext();
         appContext = application != null ? application : context;
         LocketPatchesLogger.init(appContext);
+    }
+
+    /**
+     * Initializes settings from an early {@link ContentProvider#onCreate()} (such as
+     * {@code ReactNativeFirebaseCrashlyticsInitProvider}) that runs before
+     * {@code MainApplication.onCreate()}.
+     */
+    public static void initFromProvider(ContentProvider provider) {
+        if (provider == null) {
+            return;
+        }
+        Context ctx = provider.getContext();
+        if (ctx != null) {
+            init(ctx);
+        }
     }
 
     public static boolean isPendingRestart() {

@@ -768,10 +768,14 @@ class HermesHbc96Test {
             HermesMutation.FunctionEarlyReturn("logEventToFirebase", earlyReturnUndefined, listOf("logEvent", "Failed to log event \"")),
             HermesMutation.FunctionEarlyReturn("trackEvent", earlyReturnUndefined, listOf("Skipping event tracking, the EventsTracker is silent", "eventsQueue")),
             HermesMutation.FunctionEarlyReturn("setNativeTelemetryEnabled", earlyReturnUndefined, listOf("CameraDebug", "setTelemetryEnabled")),
-            // History reactions + camera roll video upload + default back camera
+            // History reactions + camera roll video upload + default back camera (runtime-guarded)
             HermesMutation.FixHistoryReactionPayload(),
             HermesMutation.EnableCameraRollVideoUpload(),
-            HermesMutation.ReplaceCallStringConst("Home", "useState", "front", "back", listOf("useCameraDevice", "cameraPosition", "front", "back")),
+            HermesMutation.GuardInitialCameraFacing("cameraPosition"),
+            // Wave-3 camera enhancements (captureMethod bypass, async capture overrides, snapshot fallback catch filter)
+            HermesMutation.BypassCaptureMethodTakePhoto("take_photo_api_levels"),
+            HermesMutation.ReturnTrueFromAsyncCaptureOverrides,
+            HermesMutation.FilterSnapshotFallbackCatch("Camera is not ready for a snapshot"),
             // 7 next-wave patches (High-quality media, Overlays, Save moments, Chat ghost, Screenshot privacy, Captions, Unmirror)
             HermesMutation.GuardDoubleWithRNFBConfig("androidUploadThumbnailImageQuality", "android_use_thumbnails_in_timeline", 0.92),
             HermesMutation.GuardIntWithRNFBConfig("androidUploadThumbnailImageSize", "android_use_thumbnails_in_timeline", 1440),
@@ -824,6 +828,18 @@ class HermesHbc96Test {
         )
         assertValidSha1Footer(skipConfirmResult.bytes)
         assertEquals(3 + 7 + 4 + 1, skipConfirmResult.appliedSites.size)
+
+        // Verify 3-way composition on captureButtonOnPress (fn#52297) in reverse order too!
+        val reverseComposition = HermesPatcher.patch(
+            rawBundle,
+            listOf(
+                HermesMutation.FilterSnapshotFallbackCatch("Camera is not ready for a snapshot"),
+                HermesMutation.BypassCaptureMethodTakePhoto("take_photo_api_levels"),
+                HermesMutation.UnmirrorFrontCameraSelfie("is_mirrored"),
+            ),
+        )
+        assertValidSha1Footer(reverseComposition.bytes)
+        assertEquals(1 + 1 + 4, reverseComposition.appliedSites.size)
     }
 
     @Test

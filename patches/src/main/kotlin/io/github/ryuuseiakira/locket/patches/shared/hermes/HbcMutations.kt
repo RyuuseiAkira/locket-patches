@@ -214,6 +214,32 @@ sealed interface HermesMutation {
             get() = "ForceSelfGoldBadge($configKey:$badgeValue)"
     }
 
+    data class BypassCaptureMethodTakePhoto(
+        val configKey: String = "take_photo_api_levels",
+    ) : HermesMutation {
+        override val label: String
+            get() = "BypassCaptureMethodTakePhoto($configKey)"
+    }
+
+    data class GuardInitialCameraFacing(
+        val configKey: String = "cameraPosition",
+    ) : HermesMutation {
+        override val label: String
+            get() = "GuardInitialCameraFacing($configKey)"
+    }
+
+    data object ReturnTrueFromAsyncCaptureOverrides : HermesMutation {
+        override val label: String
+            get() = "ReturnTrueFromAsyncCaptureOverrides"
+    }
+
+    data class FilterSnapshotFallbackCatch(
+        val configKey: String = "Camera is not ready for a snapshot",
+    ) : HermesMutation {
+        override val label: String
+            get() = "FilterSnapshotFallbackCatch($configKey)"
+    }
+
     companion object {
         const val DEFAULT_VIDEO_PICKER_MAX_FILE_BYTES: Int = 536_870_912 // 512 MiB
     }
@@ -369,6 +395,10 @@ object HermesPatcher {
                     }
                     is HermesMutation.ForceGoldAvatarRing -> add(stringIds.getValue("getDynamicStyles"))
                     is HermesMutation.ForceSelfGoldBadge -> add(stringIds.getValue(""))
+                    is HermesMutation.BypassCaptureMethodTakePhoto -> add(stringIds.getValue("?anon_0_"))
+                    is HermesMutation.GuardInitialCameraFacing -> add(stringIds.getValue("Home"))
+                    is HermesMutation.ReturnTrueFromAsyncCaptureOverrides -> add(stringIds.getValue("applyCaptureOverrides"))
+                    is HermesMutation.FilterSnapshotFallbackCatch -> add(stringIds.getValue("?anon_0_"))
                 }
             }
         }
@@ -423,6 +453,14 @@ object HermesPatcher {
                         appliedSites.addAll(GoldCosmeticsRewriter.applyForceGoldAvatarRing(doc, stringIds, m).sites)
                     is HermesMutation.ForceSelfGoldBadge ->
                         appliedSites.addAll(GoldCosmeticsRewriter.applyForceSelfGoldBadge(doc, stringIds, m).sites)
+                    is HermesMutation.BypassCaptureMethodTakePhoto ->
+                        appliedSites.addAll(CameraEnhancementsRewriter.applyBypassCaptureMethodTakePhoto(doc, stringIds, m).sites)
+                    is HermesMutation.GuardInitialCameraFacing ->
+                        appliedSites.addAll(CameraEnhancementsRewriter.applyGuardInitialCameraFacing(doc, stringIds, m).sites)
+                    is HermesMutation.ReturnTrueFromAsyncCaptureOverrides ->
+                        appliedSites.addAll(CameraEnhancementsRewriter.applyReturnTrueFromAsyncCaptureOverrides(doc, stringIds, m).sites)
+                    is HermesMutation.FilterSnapshotFallbackCatch ->
+                        appliedSites.addAll(CameraEnhancementsRewriter.applyFilterSnapshotFallbackCatch(doc, stringIds, m).sites)
                 }
             } catch (ex: RuntimeException) {
                 // Keep going so one patch run reports every incompatible patch at once; the partially
@@ -601,6 +639,27 @@ object HermesPatcher {
                     add("__turboModuleProxy"); add("nativeModuleProxy"); add("RNFBConfigModule")
                     add("getConstants"); add(m.configKey); add("Object"); add("assign")
                     add("badge"); add(m.badgeValue)
+                }
+                is HermesMutation.BypassCaptureMethodTakePhoto -> {
+                    add("?anon_0_"); add("Camera ref is null in captureButtonOnPress")
+                    add("isApiLevelInRange"); add("captureMethod"); add("takePhoto")
+                    add("__turboModuleProxy"); add("nativeModuleProxy"); add("RNFBConfigModule")
+                    add("getConstants"); add(m.configKey)
+                }
+                is HermesMutation.GuardInitialCameraFacing -> {
+                    add("Home"); add("useCameraDevice"); add("cameraPosition")
+                    add("useState"); add("front"); add("back")
+                    add("__turboModuleProxy"); add("nativeModuleProxy"); add("RNFBConfigModule")
+                    add("getConstants"); add(m.configKey)
+                }
+                is HermesMutation.ReturnTrueFromAsyncCaptureOverrides -> {
+                    add("applyCaptureOverrides"); add("CameraConfig"); add("setCaptureOverrides")
+                }
+                is HermesMutation.FilterSnapshotFallbackCatch -> {
+                    add("?anon_0_"); add("Camera ref is null in captureButtonOnPress")
+                    add("takeSnapshotFallback"); add("message"); add("Camera is not ready for a snapshot")
+                    add("__turboModuleProxy"); add("nativeModuleProxy"); add("RNFBConfigModule")
+                    add("getConstants"); add(m.configKey)
                 }
             }
         }

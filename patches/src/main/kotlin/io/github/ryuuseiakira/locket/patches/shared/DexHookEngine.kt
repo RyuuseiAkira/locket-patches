@@ -20,6 +20,8 @@ internal const val LOCKET_PATCHES_ENTRY_CLASS =
     "Lio/github/ryuuseiakira/locket/extension/LocketPatchesEntry;"
 internal const val LOCKET_PATCHES_RUNTIME_CLASS =
     "Lio/github/ryuuseiakira/locket/extension/LocketPatchesRuntime;"
+internal const val LOCKET_VIDEO_HELPER_CLASS =
+    "Lio/github/ryuuseiakira/locket/extension/LocketVideoHelper;"
 
 private const val REACT_PROMISE_TYPE = "Lcom/facebook/react/bridge/Promise;"
 
@@ -40,6 +42,9 @@ internal object PatchFeatureId {
     const val UNLIMITED_CAPTIONS = "unlimited_captions"
     const val UNMIRROR_SELFIE = "unmirror_selfie"
     const val UNLOCK_QR_CODE = "unlock_qr_code"
+    const val VIDEO_PASSTHROUGH = "video_passthrough"
+    const val SMOOTH_CAMERA_RENDER = "smooth_camera_render"
+    const val PREVENT_DOUBLE_SHUTTER = "prevent_double_shutter"
     const val GHOST_MODE = "ghost_mode"
     const val CHAT_GHOST_MODE = "chat_ghost_mode"
     const val UNSEND_DELETE = "unsend_delete"
