@@ -11,11 +11,12 @@ import kotlin.test.assertTrue
 
 class UnlockCatchUpPatchTest {
     @Test
-    fun `patch metadata, defaults, and dependencies are configured properly`() {
+    fun `patch metadata, defaults, options, and dependencies are configured properly`() {
         assertEquals("Unlock Catch Up deck", unlockCatchUpPatch.name)
         assertTrue(unlockCatchUpPatch.default)
         assertEquals("com.locket.Locket", unlockCatchUpPatch.compatibility?.single()?.packageName)
         assertTrue(spoofSignaturePatch in unlockCatchUpPatch.dependencies)
         assertTrue(locketSettingsMenuPatch in unlockCatchUpPatch.dependencies)
+        assertEquals(false, unlockCatchUpPatch.options["alwaysOpenFromWidget"]?.default)
     }
 }

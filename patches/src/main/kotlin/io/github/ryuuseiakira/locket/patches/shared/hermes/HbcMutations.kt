@@ -177,6 +177,13 @@ sealed interface HermesMutation {
             get() = "CustomQuickReactions($configKey,count=${emojiCodePoints.size},pinOrder=$pinOrder)"
     }
 
+    data class UnlockCatchUpPreview(
+        val configKey: String = "android_catch_up_enabled",
+    ) : HermesMutation {
+        override val label: String
+            get() = "UnlockCatchUpPreview($configKey)"
+    }
+
     data class UnmirrorFrontCameraSelfie(
         val configKey: String = "is_mirrored",
     ) : HermesMutation {
@@ -382,6 +389,10 @@ object HermesPatcher {
                     }
                     is HermesMutation.UnlockQrCode -> add(stringIds.getValue("androidQrCodeConfig"))
                     is HermesMutation.CustomQuickReactions -> add(stringIds.getValue("quickReactionParams"))
+                    is HermesMutation.UnlockCatchUpPreview -> {
+                        add(stringIds.getValue("AccountManagementSheet"))
+                        add(stringIds.getValue("t2"))
+                    }
                     is HermesMutation.UnmirrorFrontCameraSelfie -> {
                         add(stringIds.getValue("?anon_0_"))
                         add(stringIds.getValue(""))
@@ -443,6 +454,8 @@ object HermesPatcher {
                         appliedSites.addAll(Wave2FeaturesRewriter.applyUnlockQrCode(doc, stringIds, m).sites)
                     is HermesMutation.CustomQuickReactions ->
                         appliedSites.addAll(Wave2FeaturesRewriter.applyCustomQuickReactions(doc, stringIds, m).sites)
+                    is HermesMutation.UnlockCatchUpPreview ->
+                        appliedSites.addAll(Wave2FeaturesRewriter.applyUnlockCatchUpPreview(doc, stringIds, m).sites)
                     is HermesMutation.UnmirrorFrontCameraSelfie ->
                         appliedSites.addAll(CaptionAndMirrorRewriter.applyUnmirrorFrontCameraSelfie(doc, stringIds, m).sites)
                     is HermesMutation.FixHistoryReactionPayload ->
@@ -604,6 +617,17 @@ object HermesPatcher {
                     add("Invalid JSON in quick_reaction_params"); add("String"); add("fromCodePoint")
                     add("concat"); add("suggestions_enabled"); add("default_reactions")
                     add("default_bonus_count"); add("frequency_weight"); add("time_weight")
+                    add("__turboModuleProxy"); add("nativeModuleProxy"); add("RNFBConfigModule")
+                    add("getConstants"); add(m.configKey)
+                }
+                is HermesMutation.UnlockCatchUpPreview -> {
+                    add("AccountManagementSheet"); add("debugMenuEnabled"); add("Debug")
+                    add("androidCatchUpEnabled"); add("Catch-Up Preview"); add("jsx")
+                    add("Section"); add("Cell"); add("LocketVectorDrawable"); add("ic_photo_library")
+                    add("catchUpPreviewIcon"); add("resourceName"); add("style"); add("icon")
+                    add("title"); add("onPress"); add("children")
+                    add("t2"); add("expoConfig"); add("extra"); add("isBeta"); add("flatMap")
+                    add("momentTimestampMillis"); add("lastSeenMs"); add("latestMomentTimestampMs")
                     add("__turboModuleProxy"); add("nativeModuleProxy"); add("RNFBConfigModule")
                     add("getConstants"); add(m.configKey)
                 }

@@ -795,6 +795,7 @@ class HermesHbc96Test {
             HermesMutation.GuardWithRNFBConfig("androidQrCodeDiscoveryTooltipsEnabled", "android_qr_code_config", HbcOpcodes.OP_LOAD_CONST_TRUE),
             HermesMutation.GuardWithRNFBConfig("androidCatchUpEnabled", "android_catch_up_enabled", HbcOpcodes.OP_LOAD_CONST_TRUE),
             HermesMutation.GuardWithRNFBConfig("androidCatchUpSkeletonDismissEnabled", "android_catch_up_enabled", HbcOpcodes.OP_LOAD_CONST_TRUE),
+            HermesMutation.UnlockCatchUpPreview("android_catch_up_enabled"),
             HermesMutation.CustomQuickReactions(
                 configKey = "quick_reaction_params",
                 emojiCodePoints = Wave2FeaturesRewriter.parseEmojiCodePoints("❤️ 🔥 😂 😭 💀"),
@@ -809,13 +810,18 @@ class HermesHbc96Test {
         assertValidSha1Footer(fullResult.bytes)
         // Multi-site mutations: EnableCameraRollVideoUpload (+3), UpgradeCameraQualityAndVideoConfig (+1),
         // UnlockMomentSavingAndSharing (+2), GuardChatReadReceipts (+1), UnlockUnsendAndDelete (+4),
-        // UnlockUnlimitedCaptions (+3), UnmirrorFrontCameraSelfie (+3) = +17 extra sites over productionMutations.size.
-        assertEquals(productionMutations.size + 17, fullResult.appliedSites.size)
+        // UnlockUnlimitedCaptions (+3), UnmirrorFrontCameraSelfie (+3), UnlockCatchUpPreview (+1)
+        // = +18 extra sites over productionMutations.size.
+        assertEquals(productionMutations.size + 18, fullResult.appliedSites.size)
 
-        // Also verify alternate option modes (skipConfirmation = true, uncapHistoryLines = false, pinOrder = false).
+        // Also verify alternate option modes (skipConfirmation = true, uncapHistoryLines = false,
+        // pinOrder = false, alwaysOpenFromWidget = true) and reverse AccountManagementSheet composition.
         val skipConfirmResult = HermesPatcher.patch(
             rawBundle,
             listOf(
+                HermesMutation.UnlockCatchUpPreview("android_catch_up_enabled"),
+                HermesMutation.InjectSettingsRowInAccountManagementSheet(),
+                HermesMutation.GuardWithRNFBConfig("isCatchUpAlwaysOpenDebugActive", "android_catch_up_enabled", HbcOpcodes.OP_LOAD_CONST_TRUE),
                 HermesMutation.UnlockMomentSavingAndSharing("android_history_share_config"),
                 HermesMutation.UnlockUnsendAndDelete("android_unsend_message_enabled", skipConfirmation = true),
                 HermesMutation.UnlockUnlimitedCaptions("MULTILINE_MAX_CHARS", 12, 1000, 240, uncapHistoryLines = false),
@@ -827,7 +833,7 @@ class HermesHbc96Test {
             ),
         )
         assertValidSha1Footer(skipConfirmResult.bytes)
-        assertEquals(3 + 7 + 4 + 1, skipConfirmResult.appliedSites.size)
+        assertEquals(2 + 1 + 1 + 3 + 7 + 4 + 1, skipConfirmResult.appliedSites.size)
 
         // Verify 3-way composition on captureButtonOnPress (fn#52297) in reverse order too!
         val reverseComposition = HermesPatcher.patch(
