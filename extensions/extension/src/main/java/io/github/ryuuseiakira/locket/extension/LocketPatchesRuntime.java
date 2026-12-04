@@ -25,8 +25,11 @@ public final class LocketPatchesRuntime {
             return;
         }
         boolean paused = LocketPatchesSettings.isPaused();
+        boolean detailed = LocketPatchesLogger.isDetailed();
+        int initialStockKeys = values.size();
         StringBuilder snapshot = new StringBuilder(256);
         snapshot.append("paused=").append(paused);
+        StringBuilder detailBuf = detailed ? new StringBuilder(384) : null;
 
         for (LocketPatchFeature feature : LocketPatchFeature.values()) {
             boolean active = feature.isToggleable()
@@ -47,6 +50,17 @@ public final class LocketPatchesRuntime {
                 if (wire != null) {
                     values.put(option.valueKey, wire);
                     snapshot.append(", ").append(option.id).append('=').append(wire);
+                    if (detailBuf != null) {
+                        if (detailBuf.length() > 0) {
+                            detailBuf.append(", ");
+                        }
+                        detailBuf.append(option.valueKey)
+                                .append('=')
+                                .append(wire)
+                                .append('(')
+                                .append(wire.getClass().getSimpleName())
+                                .append(')');
+                    }
                 }
             }
         }
@@ -55,6 +69,11 @@ public final class LocketPatchesRuntime {
         if (!summary.equals(lastLoggedSnapshot)) {
             lastLoggedSnapshot = summary;
             LocketPatchesLogger.info("Runtime", "Published RNFBConfigModule constants (" + summary + ")");
+        }
+        if (detailBuf != null) {
+            LocketPatchesLogger.debug("Runtime", "RNFBConfigModule map: stockKeys=" + initialStockKeys
+                    + ", totalKeys=" + values.size()
+                    + ", wireOptions=[" + detailBuf + "]");
         }
     }
 

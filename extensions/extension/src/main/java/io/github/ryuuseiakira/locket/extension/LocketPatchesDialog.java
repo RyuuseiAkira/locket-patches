@@ -51,6 +51,9 @@ final class LocketPatchesDialog extends Dialog {
     private View sheetContainer;
     private View restartBanner;
     private TextView headerPausedPill;
+    private TextView logModeChip;
+    private TextView exportLogSubtitle;
+    private View exportLogRow;
     private TextView clearLogsSubtitle;
     private float dragStartRawY;
     private boolean isDraggingSheet;
@@ -284,7 +287,58 @@ final class LocketPatchesDialog extends Dialog {
             }
         }
 
-        // 3. Actions
+        // 3. Diagnostics
+        LinearLayout diagCard = ui.buildCard();
+        logModeChip = ui.addModeChoiceRow(
+                diagCard,
+                "ic_text",
+                LocketTheme.COLOR_GOLD,
+                LocketTheme.COLOR_GOLD_TINT,
+                "Diagnostic logging",
+                "Turn off bug logs completely or enable detailed runtime traces",
+                LocketPatchFeature.ToggleMode.LIVE,
+                LocketPatchesSettings.getLogMode().label,
+                () -> LocketOptionPickerDialog.forLogMode(
+                        hostActivity,
+                        theme,
+                        this::refreshLoggingUi
+                ).show()
+        );
+        exportLogSubtitle = ui.addActionRow(
+                diagCard,
+                "ic_nav_share",
+                LocketTheme.COLOR_WHITE,
+                LocketTheme.COLOR_WHITE_08,
+                "Export log",
+                buildExportLogSubtitle(),
+                LocketTheme.COLOR_WHITE,
+                () -> LocketPatchesLogger.exportLog(hostActivity)
+        );
+        exportLogRow = (View) exportLogSubtitle.getParent().getParent();
+        clearLogsSubtitle = ui.addActionRow(
+                diagCard,
+                "ic_delete",
+                LocketTheme.COLOR_WHITE,
+                LocketTheme.COLOR_WHITE_08,
+                "Clear saved logs",
+                buildClearLogsSubtitle(),
+                LocketTheme.COLOR_WHITE,
+                this::clearSavedLogs
+        );
+        ui.addActionRow(
+                diagCard,
+                "ic_copy",
+                LocketTheme.COLOR_WHITE,
+                LocketTheme.COLOR_WHITE_08,
+                "Copy debug info",
+                "Copy Locket version, patch version, and toggle states for issue reports",
+                LocketTheme.COLOR_WHITE,
+                this::copyDebugInfo
+        );
+        ui.addSection(content, "DIAGNOSTICS", diagCard);
+        refreshLoggingUi();
+
+        // 4. Actions
         LinearLayout actionsCard = ui.buildCard();
         ui.addActionRow(
                 actionsCard,
@@ -298,41 +352,11 @@ final class LocketPatchesDialog extends Dialog {
         );
         ui.addActionRow(
                 actionsCard,
-                "ic_nav_share",
-                LocketTheme.COLOR_WHITE,
-                LocketTheme.COLOR_WHITE_08,
-                "Export log",
-                "Save & share diagnostic log, toggle states, crash history, and recent logcat",
-                LocketTheme.COLOR_WHITE,
-                () -> LocketPatchesLogger.exportLog(hostActivity)
-        );
-        clearLogsSubtitle = ui.addActionRow(
-                actionsCard,
-                "ic_delete",
-                LocketTheme.COLOR_WHITE,
-                LocketTheme.COLOR_WHITE_08,
-                "Clear saved logs",
-                buildClearLogsSubtitle(),
-                LocketTheme.COLOR_WHITE,
-                this::clearSavedLogs
-        );
-        ui.addActionRow(
-                actionsCard,
-                "ic_copy",
-                LocketTheme.COLOR_WHITE,
-                LocketTheme.COLOR_WHITE_08,
-                "Copy debug info",
-                "Copy Locket version, patch version, and toggle states for issue reports",
-                LocketTheme.COLOR_WHITE,
-                this::copyDebugInfo
-        );
-        ui.addActionRow(
-                actionsCard,
                 "ic_close_v2",
                 LocketTheme.COLOR_DANGER,
                 LocketTheme.COLOR_DANGER_TINT,
                 "Reset to defaults",
-                "Restore all switches back to their default state",
+                "Restore all switches and options back to their default state",
                 LocketTheme.COLOR_DANGER,
                 () -> {
                     LocketPatchesSettings.resetToDefaults(hostActivity);
@@ -493,8 +517,38 @@ final class LocketPatchesDialog extends Dialog {
         }
     }
 
+    private String buildExportLogSubtitle() {
+        LocketPatchesLogger.LogMode mode = LocketPatchesSettings.getLogMode();
+        if (mode == LocketPatchesLogger.LogMode.OFF) {
+            return "Enable diagnostic logging above to record & export logs";
+        }
+        if (mode == LocketPatchesLogger.LogMode.DETAILED) {
+            return "Save & share verbose hook, bridge, video & crash traces";
+        }
+        return "Save & share diagnostic log, toggle states, crash history, and recent logcat";
+    }
+
     private String buildClearLogsSubtitle() {
+        if (LocketPatchesSettings.getLogMode() == LocketPatchesLogger.LogMode.OFF) {
+            return "Logging disabled — no bug logs stored";
+        }
         return LocketPatchesLogger.formatSavedLogSize() + " — erase local diagnostic history";
+    }
+
+    private void refreshLoggingUi() {
+        LocketPatchesLogger.LogMode mode = LocketPatchesSettings.getLogMode();
+        if (logModeChip != null) {
+            logModeChip.setText(mode.label);
+        }
+        if (exportLogSubtitle != null) {
+            exportLogSubtitle.setText(buildExportLogSubtitle());
+        }
+        if (exportLogRow != null) {
+            exportLogRow.setAlpha(mode == LocketPatchesLogger.LogMode.OFF ? 0.45f : 1.0f);
+        }
+        if (clearLogsSubtitle != null) {
+            clearLogsSubtitle.setText(buildClearLogsSubtitle());
+        }
     }
 
     private void clearSavedLogs() {

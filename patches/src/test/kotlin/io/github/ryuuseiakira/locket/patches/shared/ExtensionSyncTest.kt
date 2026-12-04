@@ -221,6 +221,7 @@ class ExtensionSyncTest {
         // 5. Verify unified DEX bridge methods exist on LocketPatchesSettings and LocketPatchesRuntime.
         assertTrue(settingsJava.contains("public static void markApplied(String featureId)"))
         assertTrue(settingsJava.contains("public static void applyPatchDefault(String idEqValue)"))
+        assertTrue(settingsJava.contains("public static void setDefaultLogMode(String modeId)"))
         assertTrue(settingsJava.contains("public static boolean isActive(String featureId)"))
         assertTrue(runtimeJava.contains("public static void addConfigConstants(Map values)"))
 

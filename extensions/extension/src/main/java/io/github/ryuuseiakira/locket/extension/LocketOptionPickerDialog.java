@@ -33,6 +33,7 @@ final class LocketOptionPickerDialog extends Dialog {
     private final LocketTheme theme;
     private final LocketSheetComponents ui;
     private final LocketPatchOption option;
+    private final boolean logModePicker;
     private final Runnable onValueSaved;
 
     private View sheetContainer;
@@ -48,10 +49,36 @@ final class LocketOptionPickerDialog extends Dialog {
         this.theme = theme;
         this.ui = new LocketSheetComponents(theme);
         this.option = option;
+        this.logModePicker = false;
         this.onValueSaved = onValueSaved;
         requestWindowFeature(Window.FEATURE_NO_TITLE);
         setCanceledOnTouchOutside(true);
         buildUi();
+    }
+
+    private LocketOptionPickerDialog(
+            Activity activity,
+            LocketTheme theme,
+            Runnable onValueSaved
+    ) {
+        super(activity, android.R.style.Theme_Translucent_NoTitleBar);
+        this.hostActivity = activity;
+        this.theme = theme;
+        this.ui = new LocketSheetComponents(theme);
+        this.option = null;
+        this.logModePicker = true;
+        this.onValueSaved = onValueSaved;
+        requestWindowFeature(Window.FEATURE_NO_TITLE);
+        setCanceledOnTouchOutside(true);
+        buildUi();
+    }
+
+    static LocketOptionPickerDialog forLogMode(
+            Activity activity,
+            LocketTheme theme,
+            Runnable onValueSaved
+    ) {
+        return new LocketOptionPickerDialog(activity, theme, onValueSaved);
     }
 
     @Override
@@ -104,34 +131,43 @@ final class LocketOptionPickerDialog extends Dialog {
         body.setOrientation(LinearLayout.VERTICAL);
         body.setPadding(theme.dp(16), theme.dp(4), theme.dp(16), theme.dp(24));
 
-        // 1. Presets card
-        if (option.presets.length > 0) {
-            LinearLayout presetCard = ui.buildCard();
-            String currentRaw = option.isNumeric()
-                    ? Integer.toString(LocketPatchesSettings.getOptionInt(option))
-                    : LocketPatchesSettings.getOptionString(option);
-
-            for (LocketPatchOption.Preset preset : option.presets) {
-                boolean selected = preset.value.equals(currentRaw);
-                addPresetRow(presetCard, preset, selected);
+        if (logModePicker) {
+            LinearLayout modeCard = ui.buildCard();
+            LocketPatchesLogger.LogMode current = LocketPatchesSettings.getLogMode();
+            for (LocketPatchesLogger.LogMode mode : LocketPatchesLogger.LogMode.values()) {
+                addLogModeRow(modeCard, mode, mode == current);
             }
-            ui.addSection(body, "PRESETS", presetCard);
-        }
+            ui.addSection(body, "LOGGING LEVEL", modeCard);
+        } else {
+            // 1. Presets card
+            if (option.presets.length > 0) {
+                LinearLayout presetCard = ui.buildCard();
+                String currentRaw = option.isNumeric()
+                        ? Integer.toString(LocketPatchesSettings.getOptionInt(option))
+                        : LocketPatchesSettings.getOptionString(option);
 
-        // 2. Custom input card (numeric range or custom emoji text)
-        LinearLayout customCard = ui.buildCard();
-        customCard.setPadding(theme.dp(14), theme.dp(14), theme.dp(14), theme.dp(14));
-        if (option.isNumeric()) {
-            buildCustomNumberSection(customCard);
-            ui.addSection(
-                    body,
-                    "CUSTOM (" + option.minValue + "–" + option.maxValue
-                            + (option.unit.isEmpty() ? "" : " " + option.unit) + ")",
-                    customCard
-            );
-        } else if (option.type == LocketPatchOption.Type.EMOJI_TEXT) {
-            buildCustomEmojiSection(customCard);
-            ui.addSection(body, "CUSTOM EMOJIS (1–9)", customCard);
+                for (LocketPatchOption.Preset preset : option.presets) {
+                    boolean selected = preset.value.equals(currentRaw);
+                    addPresetRow(presetCard, preset, selected);
+                }
+                ui.addSection(body, "PRESETS", presetCard);
+            }
+
+            // 2. Custom input card (numeric range or custom emoji text)
+            LinearLayout customCard = ui.buildCard();
+            customCard.setPadding(theme.dp(14), theme.dp(14), theme.dp(14), theme.dp(14));
+            if (option.isNumeric()) {
+                buildCustomNumberSection(customCard);
+                ui.addSection(
+                        body,
+                        "CUSTOM (" + option.minValue + "–" + option.maxValue
+                                + (option.unit.isEmpty() ? "" : " " + option.unit) + ")",
+                        customCard
+                );
+            } else if (option.type == LocketPatchOption.Type.EMOJI_TEXT) {
+                buildCustomEmojiSection(customCard);
+                ui.addSection(body, "CUSTOM EMOJIS (1–9)", customCard);
+            }
         }
 
         scroll.addView(body);
@@ -152,14 +188,16 @@ final class LocketOptionPickerDialog extends Dialog {
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         TextView title = new TextView(hostActivity);
-        title.setText(option.title);
+        title.setText(logModePicker ? "Diagnostic logging" : option.title);
         title.setTextColor(LocketTheme.COLOR_WHITE);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
         title.setTypeface(theme.fontBold);
         titles.addView(title);
 
         TextView subtitle = new TextView(hostActivity);
-        subtitle.setText(option.subtitle);
+        subtitle.setText(logModePicker
+                ? "Choose how much local bug & crash info to record — takes effect immediately"
+                : option.subtitle);
         subtitle.setTextColor(LocketTheme.COLOR_WHITE_60);
         subtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         subtitle.setTypeface(theme.fontMedium);
@@ -174,6 +212,59 @@ final class LocketOptionPickerDialog extends Dialog {
         header.addView(closeBtn);
 
         return header;
+    }
+
+    private void addLogModeRow(LinearLayout card, final LocketPatchesLogger.LogMode mode, boolean selected) {
+        if (card.getChildCount() > 0) {
+            View divider = new View(hostActivity);
+            divider.setBackgroundColor(LocketTheme.COLOR_WHITE_08);
+            LinearLayout.LayoutParams divLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, 1);
+            divLp.leftMargin = theme.dp(16);
+            divLp.rightMargin = theme.dp(16);
+            divider.setLayoutParams(divLp);
+            card.addView(divider);
+        }
+
+        LinearLayout row = new LinearLayout(hostActivity);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(theme.dp(16), theme.dp(13), theme.dp(16), theme.dp(13));
+        row.setBackground(theme.buildRowRipple());
+        row.setOnClickListener(v -> {
+            LocketPatchesSettings.setLogMode(hostActivity, mode);
+            notifySavedAndDismiss();
+        });
+
+        LinearLayout textCol = new LinearLayout(hostActivity);
+        textCol.setOrientation(LinearLayout.VERTICAL);
+        textCol.setLayoutParams(new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        textCol.setPadding(0, 0, theme.dp(10), 0);
+
+        TextView label = new TextView(hostActivity);
+        label.setText(mode.label);
+        label.setTextColor(selected ? LocketTheme.COLOR_GOLD : LocketTheme.COLOR_WHITE);
+        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        label.setTypeface(selected ? theme.fontBold : theme.fontSemibold);
+        textCol.addView(label);
+
+        TextView desc = new TextView(hostActivity);
+        desc.setText(mode.description);
+        desc.setTextColor(LocketTheme.COLOR_WHITE_60);
+        desc.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        desc.setTypeface(theme.fontMedium);
+        desc.setPadding(0, theme.dp(2), 0, 0);
+        textCol.addView(desc);
+
+        row.addView(textCol);
+
+        if (selected) {
+            TextView check = ui.buildPill("ACTIVE", LocketTheme.COLOR_GOLD_TINT, LocketTheme.COLOR_GOLD);
+            row.addView(check);
+        }
+
+        card.addView(row);
     }
 
     private void addPresetRow(LinearLayout card, LocketPatchOption.Preset preset, boolean selected) {

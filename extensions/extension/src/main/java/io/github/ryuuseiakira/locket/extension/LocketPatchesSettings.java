@@ -15,6 +15,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicIntegerArray;
 
 /**
  * Persists runtime toggle states for Locket Patches in app-private {@link SharedPreferences},
@@ -28,15 +29,30 @@ public final class LocketPatchesSettings {
 
     private static final String PREFS_NAME = "locket_patches_prefs";
     private static final String KEY_PAUSED = "lp_paused";
+    private static final String KEY_LOG_MODE = "lp_log_mode";
 
     private static final EnumSet<LocketPatchFeature> APPLIED =
             EnumSet.noneOf(LocketPatchFeature.class);
     private static final Map<LocketPatchOption, String> PATCH_DEFAULTS =
             new EnumMap<>(LocketPatchOption.class);
+    private static final AtomicIntegerArray HOOK_HIT_COUNTS =
+            new AtomicIntegerArray(LocketPatchFeature.values().length);
+    /** Tracks last logged state per feature ordinal (-1 = unseen, 0 = false, 1 = true) for detailed mode. */
+    private static final AtomicIntegerArray LAST_HOOK_STATES =
+            initLastHookStates(LocketPatchFeature.values().length);
 
     private static volatile Context appContext;
     private static volatile SharedPreferences cachedPrefs;
     private static volatile boolean pendingRestart;
+    private static volatile LocketPatchesLogger.LogMode defaultLogMode = LocketPatchesLogger.LogMode.STANDARD;
+
+    private static AtomicIntegerArray initLastHookStates(int size) {
+        AtomicIntegerArray arr = new AtomicIntegerArray(size);
+        for (int i = 0; i < size; i++) {
+            arr.set(i, -1);
+        }
+        return arr;
+    }
 
     private LocketPatchesSettings() {
     }
@@ -78,6 +94,29 @@ public final class LocketPatchesSettings {
     }
 
     /** Called from {@code MainApplication.onCreate} by each applied Morphe patch. */
+    /** Called from {@code MainApplication.onCreate} before {@link #init(Context)} to set the Morphe default log mode. */
+    public static void setDefaultLogMode(String modeId) {
+        defaultLogMode = LocketPatchesLogger.LogMode.fromId(modeId);
+    }
+
+    public static LocketPatchesLogger.LogMode getLogMode() {
+        SharedPreferences prefs = preferences();
+        if (prefs != null && prefs.contains(KEY_LOG_MODE)) {
+            return LocketPatchesLogger.LogMode.fromId(prefs.getString(KEY_LOG_MODE, defaultLogMode.id));
+        }
+        return defaultLogMode;
+    }
+
+    public static void setLogMode(Context context, LocketPatchesLogger.LogMode mode) {
+        LocketPatchesLogger.LogMode target = mode != null ? mode : LocketPatchesLogger.LogMode.STANDARD;
+        init(context);
+        SharedPreferences prefs = preferences();
+        if (prefs != null && !prefs.edit().putString(KEY_LOG_MODE, target.id).commit()) {
+            LocketPatchesLogger.warn("Settings", "Failed to persist " + KEY_LOG_MODE + " = " + target.id);
+        }
+        LocketPatchesLogger.applyMode(target);
+    }
+
     public static void markApplied(String featureId) {
         LocketPatchFeature feature = LocketPatchFeature.fromId(featureId);
         if (feature == null) {
@@ -87,6 +126,7 @@ public final class LocketPatchesSettings {
         synchronized (APPLIED) {
             APPLIED.add(feature);
         }
+        LocketPatchesLogger.debug("Init", "Registered applied patch feature: " + feature.id);
     }
 
     public static boolean isApplied(LocketPatchFeature feature) {
@@ -127,7 +167,35 @@ public final class LocketPatchesSettings {
 
     /** Effective runtime state for a feature (`false` when master Pause is enabled). */
     public static boolean isActive(LocketPatchFeature feature) {
-        return feature != null && !isPaused() && isEnabled(feature);
+        if (feature == null) {
+            return false;
+        }
+        boolean active = !isPaused() && isEnabled(feature);
+        if (LocketPatchesLogger.isDetailed()) {
+            int ord = feature.ordinal();
+            int hits = HOOK_HIT_COUNTS.incrementAndGet(ord);
+            int stateInt = active ? 1 : 0;
+            int prev = LAST_HOOK_STATES.getAndSet(ord, stateInt);
+            if (prev == -1) {
+                LocketPatchesLogger.debug("Hook", "First live check: " + feature.id + " -> " + active);
+            } else if (prev != stateInt) {
+                LocketPatchesLogger.debug("Hook", "Live state changed: " + feature.id + " -> " + active + " (hits=" + hits + ")");
+            }
+        }
+        return active;
+    }
+
+    /** Formats per-feature live hook invocation counts collected during {@link LocketPatchesLogger.LogMode#DETAILED}. */
+    static String buildHookStatsSummary() {
+        LocketPatchFeature[] all = LocketPatchFeature.values();
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < all.length; i++) {
+            int hits = HOOK_HIT_COUNTS.get(i);
+            if (hits > 0) {
+                sb.append("- ").append(all[i].id).append(": ").append(hits).append(" checks\n");
+            }
+        }
+        return sb.toString().trim();
     }
 
     /** Called from {@code MainApplication.onCreate} by patches to record Morphe patch-time option defaults. */
@@ -150,6 +218,7 @@ public final class LocketPatchesSettings {
         synchronized (PATCH_DEFAULTS) {
             PATCH_DEFAULTS.put(option, rawValue);
         }
+        LocketPatchesLogger.debug("Init", "Registered patch default: " + option.id + "=" + rawValue);
     }
 
     private static String effectiveDefault(LocketPatchOption option) {
@@ -308,6 +377,7 @@ public final class LocketPatchesSettings {
         sb.append("Android: ").append(Build.VERSION.RELEASE)
                 .append(" (API ").append(Build.VERSION.SDK_INT).append(")\n");
         sb.append("Paused: ").append(paused).append('\n');
+        sb.append("Log mode: ").append(getLogMode().id).append('\n');
         sb.append("Applied patches (").append(getAppliedPatchCount()).append("):\n");
         sb.append("- Settings menu: ON\n");
         for (LocketPatchFeature feature : LocketPatchFeature.values()) {
@@ -334,6 +404,7 @@ public final class LocketPatchesSettings {
         if (prefs != null && !prefs.edit().clear().commit()) {
             LocketPatchesLogger.warn("Settings", "Failed to persist reset to defaults");
         }
+        LocketPatchesLogger.applyMode(getLogMode());
         markPendingRestart();
         LocketPatchesLogger.info("Settings", "Reset all toggles to defaults");
     }

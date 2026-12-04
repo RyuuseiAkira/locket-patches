@@ -99,6 +99,14 @@ public final class LocketVideoHelper {
                 displayedW = rawW;
                 displayedH = rawH;
             }
+            if (LocketPatchesLogger.isDetailed()) {
+                LocketPatchesLogger.debug("Video", "Probed " + sourceFile.getName()
+                        + ": raw=" + rawW + "x" + rawH + " rot=" + rotation
+                        + " displayed=" + displayedW + "x" + displayedH
+                        + " target=" + targetW + "x" + targetH
+                        + " duration=" + durationMs + "ms size=" + (sourceBytes / 1024L) + "KB"
+                        + " passthrough=" + passthroughActive + " adaptive=" + adaptiveActive);
+            }
         } catch (RuntimeException ex) {
             LocketPatchesLogger.warn("Video", "Metadata probe failed for " + sourceFile.getName() + ": " + ex.getMessage());
             return false;
@@ -127,6 +135,16 @@ public final class LocketVideoHelper {
                 deleteQuietly(outputFile);
                 LocketPatchesLogger.warn("Video", "Passthrough failed, falling back to Media3: " + ex.getMessage());
             }
+        } else if (passthroughActive && LocketPatchesLogger.isDetailed()) {
+            String reason;
+            if (displayedW != targetW || displayedH != targetH) {
+                reason = "dimension mismatch (" + displayedW + "x" + displayedH + " != " + targetW + "x" + targetH + ")";
+            } else if (sourceBytes > PASSTHROUGH_MAX_BYTES) {
+                reason = "file exceeds 5.8 MB ceiling (" + (sourceBytes / 1024L) + " KB)";
+            } else {
+                reason = "missing output/promise or invalid bounds";
+            }
+            LocketPatchesLogger.debug("Video", "Skipped lossless passthrough (" + reason + "); using Media3");
         }
 
         if (adaptiveActive && (durationMs > SHORT_CLIP_MAX_MS || sourceBytes > PASSTHROUGH_MAX_BYTES)) {
@@ -158,7 +176,11 @@ public final class LocketVideoHelper {
     public static int consumeTargetVideoBitrateBps() {
         Integer pending = PENDING_BITRATE_BPS.get();
         PENDING_BITRATE_BPS.remove();
-        return (pending != null && pending > 0) ? pending : 0;
+        int bps = (pending != null && pending > 0) ? pending : 0;
+        if (bps > 0 && LocketPatchesLogger.isDetailed()) {
+            LocketPatchesLogger.debug("Video", "Applied staged Media3 encoder target bitrate: " + (bps / 1000) + " kbps");
+        }
+        return bps;
     }
 
     /** Clears any staged adaptive bitrate on exit from {@code VideoTransformer.cropVideo}. */

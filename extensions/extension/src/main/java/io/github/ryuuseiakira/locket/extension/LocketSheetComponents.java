@@ -253,6 +253,92 @@ final class LocketSheetComponents {
     }
 
     /**
+     * Adds a top-level mode-choice row (icon badge + title + mode pill + subtitle + gold value chip),
+     * returning the value chip so callers can update its text in place when the picker closes.
+     */
+    TextView addModeChoiceRow(
+            LinearLayout card,
+            String iconName,
+            int iconTint,
+            int iconBg,
+            String titleText,
+            String subtitleText,
+            LocketPatchFeature.ToggleMode mode,
+            String initialValueText,
+            Runnable onClick
+    ) {
+        addDivider(card);
+
+        LinearLayout row = new LinearLayout(theme.context);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(theme.dp(14), theme.dp(13), theme.dp(14), theme.dp(13));
+        row.setBackground(theme.buildRowRipple());
+        row.setOnClickListener(v -> onClick.run());
+
+        View badge = buildIconBadge(iconName, iconTint, iconBg, theme.dp(36), theme.dp(18));
+        LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(theme.dp(36), theme.dp(36));
+        badgeLp.rightMargin = theme.dp(14);
+        badge.setLayoutParams(badgeLp);
+        row.addView(badge);
+
+        LinearLayout textCol = new LinearLayout(theme.context);
+        textCol.setOrientation(LinearLayout.VERTICAL);
+        textCol.setLayoutParams(new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        textCol.setPadding(0, 0, theme.dp(10), 0);
+
+        LinearLayout titleRow = new LinearLayout(theme.context);
+        titleRow.setOrientation(LinearLayout.HORIZONTAL);
+        titleRow.setGravity(Gravity.CENTER_VERTICAL);
+        titleRow.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        TextView title = new TextView(theme.context);
+        title.setText(titleText);
+        title.setTextColor(LocketTheme.COLOR_WHITE);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        title.setTypeface(theme.fontSemibold);
+        title.setLayoutParams(new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        titleRow.addView(title);
+
+        TextView modePill = buildPill(mode.label, mode.bgColor, mode.textColor);
+        LinearLayout.LayoutParams pillLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        pillLp.leftMargin = theme.dp(8);
+        modePill.setLayoutParams(pillLp);
+        titleRow.addView(modePill);
+        textCol.addView(titleRow);
+
+        TextView subtitle = new TextView(theme.context);
+        subtitle.setText(subtitleText);
+        subtitle.setTextColor(LocketTheme.COLOR_WHITE_60);
+        subtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        subtitle.setTypeface(theme.fontMedium);
+        subtitle.setPadding(0, theme.dp(3), 0, 0);
+        textCol.addView(subtitle);
+
+        row.addView(textCol);
+
+        TextView valueChip = new TextView(theme.context);
+        valueChip.setText(initialValueText);
+        valueChip.setTextColor(LocketTheme.COLOR_GOLD_LIGHT);
+        valueChip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        valueChip.setTypeface(theme.fontBold);
+        valueChip.setPadding(theme.dp(10), theme.dp(5), theme.dp(10), theme.dp(5));
+        GradientDrawable chipBg = new GradientDrawable();
+        chipBg.setColor(LocketTheme.COLOR_GOLD_TINT);
+        chipBg.setCornerRadius(theme.dp(10));
+        chipBg.setStroke(theme.dp(1), LocketTheme.COLOR_GOLD_STROKE);
+        valueChip.setBackground(chipBg);
+        row.addView(valueChip);
+
+        card.addView(row);
+        return valueChip;
+    }
+
+    /**
      * Adds an indented sub-option choice row beneath its parent feature, showing a gold-tinted
      * value chip on the right. Returns the value chip {@link TextView} so callers can refresh it
      * in place after the picker saves a new value.
