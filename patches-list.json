@@ -1,6 +1,6 @@
 {
   "NOTE": "Do NOT manually edit this file. This file is automatically updated when semantic release (release.yml) runs. Manually editing this file can break your releases and break third party tools that use this file.",
-  "version": "1.3.0-dev.5",
+  "version": "1.3.0-dev.6",
   "patches": [
     {
       "name": "Account export & copy link",
@@ -942,7 +942,21 @@
           ]
         }
       ],
-      "options": []
+      "options": [
+        {
+          "key": "defaultLogMode",
+          "title": "Default diagnostic logging mode",
+          "description": "Initial logging level on first launch (can also be changed live anytime in Locket Patches settings).",
+          "required": true,
+          "type": "kotlin.String",
+          "default": "standard",
+          "values": {
+            "Off (No bug logs or crash recording)": "off",
+            "Standard (Default)": "standard",
+            "Detailed (Verbose hook, bridge & video traces)": "detailed"
+          }
+        }
+      ]
     },
     {
       "name": "Smooth camera UI render",

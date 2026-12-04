@@ -1,3 +1,9 @@
+## [1.3.0-dev.6](https://github.com/RyuuseiAkira/locket-patches/compare/v1.3.0-dev.5...v1.3.0-dev.6) (2026-12-04)
+
+### ✨ New Features
+
+* **logging:** add live Off/Standard/Detailed diagnostic logging modes and Morphe default ([7e53a55](https://github.com/RyuuseiAkira/locket-patches/commit/7e53a554d0caded2e92184cf9cec1a5eb78ea1aa))
+
 ## [1.3.0-dev.5](https://github.com/RyuuseiAkira/locket-patches/compare/v1.3.0-dev.4...v1.3.0-dev.5) (2026-12-04)
 
 ### ✨ New Features
