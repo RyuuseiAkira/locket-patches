@@ -1,3 +1,9 @@
+## [1.3.0-dev.7](https://github.com/RyuuseiAkira/locket-patches/compare/v1.3.0-dev.6...v1.3.0-dev.7) (2026-12-04)
+
+### ✨ New Features
+
+* **ui:** collapse settings sub-options into recessed trays and polish option picker ([9a12744](https://github.com/RyuuseiAkira/locket-patches/commit/9a12744c195e0f1cc9f16cc144eb18e42a1277c9))
+
 ## [1.3.0-dev.6](https://github.com/RyuuseiAkira/locket-patches/compare/v1.3.0-dev.5...v1.3.0-dev.6) (2026-12-04)
 
 ### ✨ New Features
