@@ -1,3 +1,9 @@
+## [1.2.0-dev.11](https://github.com/RyuuseiAkira/locket-patches/compare/v1.2.0-dev.10...v1.2.0-dev.11) (2026-12-04)
+
+### ✨ New Features
+
+* Add Unsend & delete patch (Group Chat, >24h DM, History) and update docs for all 23 patches ([2480c16](https://github.com/RyuuseiAkira/locket-patches/commit/2480c16ad0a649eb3647c68c97bfa51acddec39b))
+
 ## [1.2.0-dev.10](https://github.com/RyuuseiAkira/locket-patches/compare/v1.2.0-dev.9...v1.2.0-dev.10) (2026-12-04)
 
 ### 🐛 Bug Fixes
