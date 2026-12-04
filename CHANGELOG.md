@@ -1,3 +1,9 @@
+## [1.2.0-dev.2](https://github.com/RyuuseiAkira/locket-patches/compare/v1.2.0-dev.1...v1.2.0-dev.2) (2026-12-04)
+
+### ✨ New Features
+
+* Add Locket Gold ring & cosmetic/UX patches, Locket-native Settings UI, and toggleability docs ([4c770fc](https://github.com/RyuuseiAkira/locket-patches/commit/4c770fcf1140fa44aaf1051632054b78c41971d7))
+
 ## [1.2.0-dev.1](https://github.com/RyuuseiAkira/locket-patches/compare/v1.1.1...v1.2.0-dev.1) (2026-12-03)
 
 ### ✨ New Features
