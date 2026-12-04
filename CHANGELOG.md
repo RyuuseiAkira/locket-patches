@@ -1,3 +1,9 @@
+## [1.2.0-dev.10](https://github.com/RyuuseiAkira/locket-patches/compare/v1.2.0-dev.9...v1.2.0-dev.10) (2026-12-04)
+
+### 🐛 Bug Fixes
+
+* **high-quality-media:** Add configurable upload quality (default 92%) so 2160px uploads stay within storage limits ([42bbee3](https://github.com/RyuuseiAkira/locket-patches/commit/42bbee376cdabb11f42156be1af7ef5998ec0146))
+
 ## [1.2.0-dev.9](https://github.com/RyuuseiAkira/locket-patches/compare/v1.2.0-dev.8...v1.2.0-dev.9) (2026-12-04)
 
 ### ✨ New Features
