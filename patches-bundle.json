@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-04T13:39:54",
-  "description": "## [1.3.0-dev.3](https://github.com/RyuuseiAkira/locket-patches/compare/v1.3.0-dev.2...v1.3.0-dev.3) (2026-12-04)\n\n### ✨ New Features\n\n* Wave-3 camera/media patches (video passthrough, smooth render, double-shutter guard) & upgrades (Crashlytics/Sessions, adaptive bitrate, toggleable back camera) ([eef55f8](https://github.com/RyuuseiAkira/locket-patches/commit/eef55f8a4bceafe0d8c64187a379a7284b219456))",
-  "download_url": "https://github.com/RyuuseiAkira/locket-patches/releases/download/v1.3.0-dev.3/patches-1.3.0-dev.3.mpp",
+  "created_at": "2026-12-04T14:39:08",
+  "description": "## [1.3.0-dev.4](https://github.com/RyuuseiAkira/locket-patches/compare/v1.3.0-dev.3...v1.3.0-dev.4) (2026-12-04)\n\n### 🐛 Bug Fixes\n\n* **catch-up:** hook native widget gate, expose Settings preview, bypass isBeta ([a4f4323](https://github.com/RyuuseiAkira/locket-patches/commit/a4f43239f8311a2e9aad629a30f5bf766742d4e6))",
+  "download_url": "https://github.com/RyuuseiAkira/locket-patches/releases/download/v1.3.0-dev.4/patches-1.3.0-dev.4.mpp",
   "signature_download_url": "",
-  "version": "1.3.0-dev.3"
+  "version": "1.3.0-dev.4"
 }
