@@ -117,33 +117,99 @@ internal object RNFBConfigGuardRewriter {
         stringIds: Map<String, Int>,
         mutation: HermesMutation.GuardWithRNFBConfig,
     ): RelocationResult {
-        val fnNameId = stringIds.getValue(mutation.functionName)
-        val requiredIds = mutation.requiredStrings.map(stringIds::getValue)
+        val orig = findUniqueTarget(doc, stringIds, mutation.functionName, mutation.requiredStrings)
+        return guardFunctionBody(
+            doc = doc,
+            stringIds = stringIds,
+            orig = orig,
+            configKey = mutation.configKey,
+            siteLabel = mutation.label,
+        ) { asm ->
+            asm.loadConstOp(mutation.stubReturnOpcode, 0)
+            asm.ret(0)
+        }
+    }
+
+    fun applyGuardIntWithRNFBConfig(
+        doc: HbcDocument,
+        stringIds: Map<String, Int>,
+        mutation: HermesMutation.GuardIntWithRNFBConfig,
+    ): RelocationResult {
+        val orig = findUniqueTarget(doc, stringIds, mutation.functionName, mutation.requiredStrings)
+        return guardFunctionBody(
+            doc = doc,
+            stringIds = stringIds,
+            orig = orig,
+            configKey = mutation.configKey,
+            siteLabel = mutation.label,
+        ) { asm ->
+            asm.loadConstInt(0, mutation.intValue)
+            asm.ret(0)
+        }
+    }
+
+    fun applyGuardDoubleWithRNFBConfig(
+        doc: HbcDocument,
+        stringIds: Map<String, Int>,
+        mutation: HermesMutation.GuardDoubleWithRNFBConfig,
+    ): RelocationResult {
+        val orig = findUniqueTarget(doc, stringIds, mutation.functionName, mutation.requiredStrings)
+        return guardFunctionBody(
+            doc = doc,
+            stringIds = stringIds,
+            orig = orig,
+            configKey = mutation.configKey,
+            siteLabel = mutation.label,
+        ) { asm ->
+            asm.loadConstDouble(0, mutation.doubleValue)
+            asm.ret(0)
+        }
+    }
+
+    internal fun findUniqueTarget(
+        doc: HbcDocument,
+        stringIds: Map<String, Int>,
+        functionName: String,
+        requiredStrings: List<String>,
+    ): FunctionMeta {
+        val fnNameId = stringIds.getValue(functionName)
+        val requiredIds = requiredStrings.map(stringIds::getValue)
         val candidates = doc.functionsNamed(fnNameId)
             .filter { HbcDecoder.containsAllStringRefs(doc, it, requiredIds) }
         require(candidates.size == 1) {
-            "Expected 1 '${mutation.functionName}' function matching ${mutation.requiredStrings}, found ${candidates.size}."
+            "Expected 1 '$functionName' function matching $requiredStrings, found ${candidates.size}."
         }
-        val orig = candidates.single()
+        return candidates.single()
+    }
+
+    internal fun guardFunctionBody(
+        doc: HbcDocument,
+        stringIds: Map<String, Int>,
+        orig: FunctionMeta,
+        configKey: String,
+        siteLabel: String,
+        minFrameSize: Int = 3 + CALL2_OUTGOING_SLOTS,
+        emitStub: (HbcAssembler) -> Unit,
+    ): RelocationResult {
         require(!orig.overflowed) {
-            "'${mutation.functionName}' fn#${orig.index} unexpectedly uses overflowed header."
+            "fn#${orig.index} ($siteLabel) unexpectedly uses overflowed header."
         }
         require((orig.flags and FLAG_HAS_DEBUG_INFO) == 0) {
-            "'${mutation.functionName}' fn#${orig.index} unexpectedly carries debug info."
+            "fn#${orig.index} ($siteLabel) unexpectedly carries debug info."
         }
 
         val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
-        val keyStrId = stringIds.getValue(mutation.configKey)
+        val keyStrId = stringIds.getValue(configKey)
 
         // r0..r2 (3 locals) + Call2 (8 outgoing slots) = frameSize >= 11.
-        // Functions with orig.frameSize >= 11 keep their exact frameSize (preserving stack-top ops).
-        val newFrameSize = maxOf(orig.frameSize, 3 + CALL2_OUTGOING_SLOTS)
+        // Functions with orig.frameSize >= minFrameSize keep their exact frameSize (preserving stack-top ops).
+        val newFrameSize = maxOf(orig.frameSize, minFrameSize)
         require(newFrameSize <= MAX_SMALL_FRAME_SIZE) {
-            "Guarded '${mutation.functionName}' frameSize ($newFrameSize) exceeds SmallFuncHeader max."
+            "Guarded fn#${orig.index} ($siteLabel) frameSize ($newFrameSize) exceeds SmallFuncHeader max."
         }
 
         val baseCache = maxOf(orig.highestReadCacheIndex, HbcDecoder.maxUsedReadCacheIndex(origCode)) + 1
-        val asm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = origCode.size + 144)
+        val asm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = origCode.size + 160)
         val lblStub = asm.createLabel("stub")
         val lblOrig = asm.createLabel("orig")
 
@@ -164,8 +230,7 @@ internal object RNFBConfigGuardRewriter {
         asm.emitRaw(origCode)
 
         asm.bind(lblStub)
-        asm.loadConstOp(mutation.stubReturnOpcode, 0)
-        asm.ret(0)
+        emitStub(asm)
 
         return HbcRelocator.relocateSmallFunction(
             doc = doc,
@@ -173,7 +238,7 @@ internal object RNFBConfigGuardRewriter {
             newCode = asm.finish(),
             newFrameSize = newFrameSize,
             newHighestReadCacheIndex = maxOf(orig.highestReadCacheIndex, asm.highestReadCacheIndex),
-            siteLabel = mutation.label,
+            siteLabel = siteLabel,
             exceptionHandlerDelta = prefixLen,
         )
     }

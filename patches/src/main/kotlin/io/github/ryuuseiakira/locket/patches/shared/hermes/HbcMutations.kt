@@ -92,6 +92,73 @@ sealed interface HermesMutation {
             get() = "GuardWithRNFBConfig($functionName:$configKey)"
     }
 
+    data class GuardIntWithRNFBConfig(
+        val functionName: String,
+        val configKey: String,
+        val intValue: Int,
+        val requiredStrings: List<String> = emptyList(),
+    ) : HermesMutation {
+        override val label: String
+            get() = "GuardIntWithRNFBConfig($functionName:$configKey=$intValue)"
+    }
+
+    data class GuardDoubleWithRNFBConfig(
+        val functionName: String,
+        val configKey: String,
+        val doubleValue: Double,
+        val requiredStrings: List<String> = emptyList(),
+    ) : HermesMutation {
+        override val label: String
+            get() = "GuardDoubleWithRNFBConfig($functionName:$configKey=$doubleValue)"
+    }
+
+    data class UpgradeCameraQualityAndVideoConfig(
+        val configKey: String = "android_use_thumbnails_in_timeline",
+        val videoResolutionPx: Int = 1080,
+        val maxDurationMs: Int = 15_000,
+    ) : HermesMutation {
+        override val label: String
+            get() = "UpgradeCameraQualityAndVideoConfig(${videoResolutionPx}p,${maxDurationMs}ms)"
+    }
+
+    data class UnlockAllCaptionOverlays(
+        val configKey: String = "android_overlay_items_enabled",
+    ) : HermesMutation {
+        override val label: String
+            get() = "UnlockAllCaptionOverlays($configKey)"
+    }
+
+    data class UnlockMomentSavingAndSharing(
+        val configKey: String = "android_history_share_config",
+    ) : HermesMutation {
+        override val label: String
+            get() = "UnlockMomentSavingAndSharing($configKey)"
+    }
+
+    data class GuardChatReadReceipts(
+        val configKey: String = "read_receipts",
+    ) : HermesMutation {
+        override val label: String
+            get() = "GuardChatReadReceipts($configKey)"
+    }
+
+    data class UnlockUnlimitedCaptions(
+        val configKey: String = "MULTILINE_MAX_CHARS",
+        val maxLines: Int = 12,
+        val maxMultilineChars: Int = 1000,
+        val maxSingleLineChars: Int = 240,
+    ) : HermesMutation {
+        override val label: String
+            get() = "UnlockUnlimitedCaptions(lines=$maxLines,multi=$maxMultilineChars,single=$maxSingleLineChars)"
+    }
+
+    data class UnmirrorFrontCameraSelfie(
+        val configKey: String = "is_mirrored",
+    ) : HermesMutation {
+        override val label: String
+            get() = "UnmirrorFrontCameraSelfie($configKey)"
+    }
+
     data class FixHistoryReactionPayload(
         val propertyName: String = "from_memory",
     ) : HermesMutation {
@@ -219,6 +286,27 @@ object HermesPatcher {
                         add(stringIds.getValue("Home"))
                     }
                     is HermesMutation.GuardWithRNFBConfig -> add(stringIds.getValue(m.functionName))
+                    is HermesMutation.GuardIntWithRNFBConfig -> add(stringIds.getValue(m.functionName))
+                    is HermesMutation.GuardDoubleWithRNFBConfig -> add(stringIds.getValue(m.functionName))
+                    is HermesMutation.UpgradeCameraQualityAndVideoConfig -> {
+                        add(stringIds.getValue("?anon_0_"))
+                        add(stringIds.getValue("getAndroidCameraVideoRecordingConfig"))
+                    }
+                    is HermesMutation.UnlockAllCaptionOverlays -> add(stringIds.getValue("isItemEnabled"))
+                    is HermesMutation.UnlockMomentSavingAndSharing -> {
+                        add(stringIds.getValue("useCurrentHistoryMoment"))
+                        add(stringIds.getValue(""))
+                        add(stringIds.getValue("?anon_0_"))
+                    }
+                    is HermesMutation.GuardChatReadReceipts -> {
+                        add(stringIds.getValue("t7"))
+                        add(stringIds.getValue("?anon_0_"))
+                    }
+                    is HermesMutation.UnlockUnlimitedCaptions -> add(stringIds.getValue(""))
+                    is HermesMutation.UnmirrorFrontCameraSelfie -> {
+                        add(stringIds.getValue("?anon_0_"))
+                        add(stringIds.getValue(""))
+                    }
                     is HermesMutation.FixHistoryReactionPayload -> {
                         add(stringIds.getValue("?anon_0_"))
                         add(stringIds.getValue(""))
@@ -252,6 +340,22 @@ object HermesPatcher {
                         appliedSites.addAll(VideoUploadRewriter.applyEnableCameraRollVideoUpload(doc, stringIds, m).sites)
                     is HermesMutation.GuardWithRNFBConfig ->
                         appliedSites.addAll(RNFBConfigGuardRewriter.applyGuardWithRNFBConfig(doc, stringIds, m).sites)
+                    is HermesMutation.GuardIntWithRNFBConfig ->
+                        appliedSites.addAll(RNFBConfigGuardRewriter.applyGuardIntWithRNFBConfig(doc, stringIds, m).sites)
+                    is HermesMutation.GuardDoubleWithRNFBConfig ->
+                        appliedSites.addAll(RNFBConfigGuardRewriter.applyGuardDoubleWithRNFBConfig(doc, stringIds, m).sites)
+                    is HermesMutation.UpgradeCameraQualityAndVideoConfig ->
+                        appliedSites.addAll(MediaQualityRewriter.applyUpgradeCameraQualityAndVideoConfig(doc, stringIds, m).sites)
+                    is HermesMutation.UnlockAllCaptionOverlays ->
+                        appliedSites.addAll(OverlaysRewriter.applyUnlockAllCaptionOverlays(doc, stringIds, m).sites)
+                    is HermesMutation.UnlockMomentSavingAndSharing ->
+                        appliedSites.addAll(MomentSaveShareRewriter.applyUnlockMomentSavingAndSharing(doc, stringIds, m).sites)
+                    is HermesMutation.GuardChatReadReceipts ->
+                        appliedSites.addAll(ChatGhostRewriter.applyGuardChatReadReceipts(doc, stringIds, m).sites)
+                    is HermesMutation.UnlockUnlimitedCaptions ->
+                        appliedSites.addAll(CaptionAndMirrorRewriter.applyUnlockUnlimitedCaptions(doc, stringIds, m).sites)
+                    is HermesMutation.UnmirrorFrontCameraSelfie ->
+                        appliedSites.addAll(CaptionAndMirrorRewriter.applyUnmirrorFrontCameraSelfie(doc, stringIds, m).sites)
                     is HermesMutation.FixHistoryReactionPayload ->
                         appliedSites.add(HistoryReactionRewriter.applyFixHistoryReactionPayload(doc, stringIds, m))
                     is HermesMutation.InjectSettingsRowInAccountManagementSheet ->
@@ -294,6 +398,60 @@ object HermesPatcher {
                 is HermesMutation.GuardWithRNFBConfig -> {
                     add(m.functionName); add(m.configKey); addAll(m.requiredStrings)
                     add("__turboModuleProxy"); add("nativeModuleProxy"); add("RNFBConfigModule"); add("getConstants")
+                }
+                is HermesMutation.GuardIntWithRNFBConfig -> {
+                    add(m.functionName); add(m.configKey); addAll(m.requiredStrings)
+                    add("__turboModuleProxy"); add("nativeModuleProxy"); add("RNFBConfigModule"); add("getConstants")
+                }
+                is HermesMutation.GuardDoubleWithRNFBConfig -> {
+                    add(m.functionName); add(m.configKey); addAll(m.requiredStrings)
+                    add("__turboModuleProxy"); add("nativeModuleProxy"); add("RNFBConfigModule"); add("getConstants")
+                }
+                is HermesMutation.UpgradeCameraQualityAndVideoConfig -> {
+                    add("?anon_0_"); add("takeSnapshot"); add("saveToTemporaryFileAsync")
+                    add("Camera is not ready for a snapshot"); add("jpg")
+                    add("getAndroidCameraVideoRecordingConfig"); add("android_camera_video_recording")
+                    add("default"); add("gold"); add("maximumDuration"); add("size"); add("fileType"); add("mp4")
+                    add("__turboModuleProxy"); add("nativeModuleProxy"); add("RNFBConfigModule")
+                    add("getConstants"); add(m.configKey)
+                }
+                is HermesMutation.UnlockAllCaptionOverlays -> {
+                    add("isItemEnabled"); add("parseAndroidOverlayItemsEnabled"); add("dailyStartHour")
+                    add("source"); add("local"); add("caption"); add("type"); add("has")
+                    add("__turboModuleProxy"); add("nativeModuleProxy"); add("RNFBConfigModule")
+                    add("getConstants"); add(m.configKey)
+                }
+                is HermesMutation.UnlockMomentSavingAndSharing -> {
+                    add("useCurrentHistoryMoment"); add("celebrity"); add("canShare"); add("isOwnMoment")
+                    add(""); add("tiktok_watermark"); add("tikTokWatermark"); add("moment_uids")
+                    add("?anon_0_"); add("Error watermarking memory image"); add("useShareMoment")
+                    add("getCdnDownloadUrl"); add("thumbnail_url"); add("video_url"); add("jpg"); add("mp4")
+                    add("markImage"); add("open")
+                    add("__turboModuleProxy"); add("nativeModuleProxy"); add("RNFBConfigModule")
+                    add("getConstants"); add(m.configKey)
+                }
+                is HermesMutation.GuardChatReadReceipts -> {
+                    add("t7"); add("active"); add("markAsRead"); add("conversation_uid")
+                    add("?anon_0_"); add("groupChatOp"); add("group_id"); add("setLastRead")
+                    add("__turboModuleProxy"); add("nativeModuleProxy"); add("RNFBConfigModule")
+                    add("getConstants"); add(m.configKey)
+                }
+                is HermesMutation.UnlockUnlimitedCaptions -> {
+                    add(""); add("MULTILINE_MAX_LINES"); add("MULTILINE_MAX_CHARS"); add("MAX_CHARS")
+                    add("__turboModuleProxy"); add("nativeModuleProxy"); add("RNFBConfigModule")
+                    add("getConstants"); add(m.configKey)
+                }
+                is HermesMutation.UnmirrorFrontCameraSelfie -> {
+                    add("?anon_0_"); add(""); add("Camera ref is null in captureButtonOnPress")
+                    add("capturedImage"); add("back"); add("front"); add("type"); add("isMirrored")
+                    add("HomeImageCrop"); add("HomeCapturedVideo"); add("style"); add("uri")
+                    add("transform"); add("scaleX")
+                    add("isPortrait"); add("originX"); add("originY"); add("Invalid image dimensions: ")
+                    add("format"); add("size"); add("quality")
+                    add("ImageManipulator"); add("renderAsync"); add("saveAsync"); add("crop")
+                    add("flip"); add("horizontal")
+                    add("__turboModuleProxy"); add("nativeModuleProxy"); add("RNFBConfigModule")
+                    add("getConstants"); add(m.configKey)
                 }
                 is HermesMutation.FixHistoryReactionPayload -> {
                     add("?anon_0_"); add(""); add("owner_uid"); add("reaction"); add("intensity")

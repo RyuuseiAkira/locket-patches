@@ -58,6 +58,7 @@ object HbcOpcodes {
     const val OP_LOAD_PARAM: Byte = 0x6c
     const val OP_LOAD_CONST_UINT8: Byte = 0x6e
     const val OP_LOAD_CONST_INT: Byte = 0x6f
+    const val OP_LOAD_CONST_DOUBLE: Byte = 0x70
     const val OP_LOAD_CONST_STRING: Byte = 0x73
     const val OP_LOAD_CONST_STRING_LONG_INDEX: Byte = 0x74
     const val OP_LOAD_CONST_UNDEFINED: Byte = 0x76
@@ -80,6 +81,8 @@ object HbcOpcodes {
     const val OP_JGREATER_LONG: Byte = 0xa9.toByte()
     const val OP_JEQUAL: Byte = 0xb8.toByte()
     const val OP_JEQUAL_LONG: Byte = 0xb9.toByte()
+    const val OP_JNOT_EQUAL_LONG: Byte = 0xbb.toByte()
+    const val OP_JSTRICT_EQUAL_LONG: Byte = 0xbd.toByte()
     const val OP_JSTRICT_NOT_EQUAL: Byte = 0xbe.toByte()
     const val OP_JSTRICT_NOT_EQUAL_LONG: Byte = 0xbf.toByte()
 
@@ -157,8 +160,8 @@ object HbcOpcodes {
         fun r(off: Int): Int = bytes[pos + off].toInt() and 0xff
 
         return when (op) {
-            // No register operands
-            0x00, 0x34, 0x35, 0x61, 0x62, 0x63, 0x86, 0x88, 0x8e, 0x8f, 0x94, 0x95 ->
+            // No register operands (includes Jmp[Long] 0x8e/0x8f and SaveGenerator[Long] 0x96/0x97)
+            0x00, 0x34, 0x35, 0x61, 0x62, 0x63, 0x86, 0x88, 0x8e, 0x8f, 0x96, 0x97 ->
                 RegAccess(IntArray(0), IntArray(0))
             // Writes r(1) only
             0x01, 0x02, 0x03, 0x05, 0x06, 0x07, 0x29, 0x30, 0x31, 0x32,
@@ -200,9 +203,9 @@ object HbcOpcodes {
             0x5c, 0x5f, 0x85, 0x8d -> RegAccess(IntArray(0), intArrayOf(r(1)))
             // ResumeGenerator: writes r(1), r(2)
             0x87 -> RegAccess(intArrayOf(r(1), r(2)), IntArray(0))
-            // Conditional 1-reg jumps
-            0x90, 0x92, 0x96 -> RegAccess(IntArray(0), intArrayOf(r(2)))
-            0x91, 0x93, 0x97 -> RegAccess(IntArray(0), intArrayOf(r(5)))
+            // Conditional 1-reg jumps (JmpTrue, JmpFalse, JmpUndefined)
+            0x90, 0x92, 0x94 -> RegAccess(IntArray(0), intArrayOf(r(2)))
+            0x91, 0x93, 0x95 -> RegAccess(IntArray(0), intArrayOf(r(5)))
             // Conditional 2-reg jumps
             in 0x98..0xbf -> if ((op and 1) == 0) {
                 RegAccess(IntArray(0), intArrayOf(r(2), r(3)))

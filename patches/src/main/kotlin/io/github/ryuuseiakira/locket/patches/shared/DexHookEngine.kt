@@ -34,7 +34,14 @@ internal object PatchFeatureId {
     const val REMOVE_WATERMARKS = "remove_watermarks"
     const val VIDEO_UPLOAD = "video_upload"
     const val DEFAULT_BACK_CAMERA = "default_back_camera"
+    const val HIGH_QUALITY_MEDIA = "high_quality_media"
+    const val UNLOCK_OVERLAYS = "unlock_overlays"
+    const val SAVE_MOMENTS = "save_moments"
+    const val UNLIMITED_CAPTIONS = "unlimited_captions"
+    const val UNMIRROR_SELFIE = "unmirror_selfie"
     const val GHOST_MODE = "ghost_mode"
+    const val CHAT_GHOST_MODE = "chat_ghost_mode"
+    const val SCREENSHOT_PRIVACY = "screenshot_privacy"
     const val REMOVE_ADS = "remove_ads"
     const val HIDE_UPSELLS = "hide_upsells"
     const val BYPASS_UPDATES = "bypass_updates"
@@ -240,4 +247,48 @@ internal fun MutableMethod.guardPromiseBooleanEarly(
         )
     }
     addInstructions(0, smali)
+}
+
+/** Guards an object-returning Dalvik method to return `null` when [featureId] is active. */
+internal fun MutableMethod.guardNullReturnEarly(featureId: String) {
+    if (localRegisterCount() < 1) {
+        returnEarly(null)
+        return
+    }
+    addInstructions(
+        0,
+        """
+            const-string v0, "$featureId"
+            invoke-static {v0}, $LOCKET_PATCHES_SETTINGS_CLASS->isActive(Ljava/lang/String;)Z
+            move-result v0
+            if-eqz v0, :cond_stock
+            const/4 v0, 0x0
+            return-object v0
+            :cond_stock
+        """.trimIndent(),
+    )
+}
+
+/**
+ * Guards an object-transforming Dalvik method (such as `EventProcessor.process(event, hint)`) to
+ * return its first parameter (`p1` on instance methods, `p0` on static methods) untouched when
+ * [featureId] is active.
+ */
+internal fun MutableMethod.guardReturnFirstObjectArgEarly(featureId: String) {
+    val argReg = if (AccessFlags.STATIC.isSet(accessFlags)) "p0" else "p1"
+    if (localRegisterCount() < 1) {
+        addInstructions(0, "return-object $argReg")
+        return
+    }
+    addInstructions(
+        0,
+        """
+            const-string v0, "$featureId"
+            invoke-static {v0}, $LOCKET_PATCHES_SETTINGS_CLASS->isActive(Ljava/lang/String;)Z
+            move-result v0
+            if-eqz v0, :cond_stock
+            return-object $argReg
+            :cond_stock
+        """.trimIndent(),
+    )
 }

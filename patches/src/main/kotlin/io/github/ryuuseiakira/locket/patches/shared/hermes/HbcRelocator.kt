@@ -142,6 +142,31 @@ internal object HbcRelocator {
         )
     }
 
+    /** Reads `(start, end, target)` exception-handler triples for [orig], or empty if none exist. */
+    fun readExceptionHandlers(doc: HbcDocument, orig: FunctionMeta): List<Triple<Int, Int, Int>> {
+        if ((orig.flags and FLAG_HAS_EXCEPTION_HANDLER) == 0) return emptyList()
+        val origInfoOff = orig.infoOffset
+        require(origInfoOff in 0..(doc.contentEnd - 4)) {
+            "fn#${orig.index} has out-of-range exception table offset $origInfoOff."
+        }
+        val excCount = doc.u32Le(origInfoOff).toInt()
+        require(excCount in 1..64 && origInfoOff + 4 + excCount * 12 <= doc.contentEnd) {
+            "fn#${orig.index} has invalid exception handler count $excCount."
+        }
+        val result = ArrayList<Triple<Int, Int, Int>>(excCount)
+        for (i in 0 until excCount) {
+            val base = origInfoOff + 4 + i * 12
+            val start = doc.u32Le(base).toInt()
+            val end = doc.u32Le(base + 4).toInt()
+            val target = doc.u32Le(base + 8).toInt()
+            require(start in 0..orig.codeSize && end in start..orig.codeSize && target in 0..orig.codeSize) {
+                "fn#${orig.index} exception entry #$i ($start,$end,$target) out of range 0..${orig.codeSize}."
+            }
+            result.add(Triple(start, end, target))
+        }
+        return result
+    }
+
     /**
      * Validates [newCode] (and any shifted exception handlers), appends them into [doc]'s growable
      * tail without copying the whole bundle, updates the `SmallFuncHeader` in-place, and refreshes
@@ -155,6 +180,7 @@ internal object HbcRelocator {
         newHighestReadCacheIndex: Int,
         siteLabel: String,
         exceptionHandlerDelta: Int = 0,
+        exceptionHandlerMap: Map<Int, Int>? = null,
     ): RelocationResult {
         require(!orig.overflowed) {
             "Relocated fn#${orig.index} ($siteLabel) unexpectedly uses LargeFuncHeader."
@@ -179,27 +205,14 @@ internal object HbcRelocator {
             require((orig.flags and FLAG_HAS_DEBUG_INFO) == 0) {
                 "Relocated fn#${orig.index} cannot relocate exception handlers together with debug info."
             }
-            val origInfoOff = orig.infoOffset
-            require(origInfoOff in 0..(doc.contentEnd - 4)) {
-                "Relocated fn#${orig.index} has out-of-range exception table offset $origInfoOff."
-            }
-            val excCount = doc.u32Le(origInfoOff).toInt()
-            require(excCount in 1..64 && origInfoOff + 4 + excCount * 12 <= doc.contentEnd) {
-                "Relocated fn#${orig.index} has invalid exception handler count $excCount."
-            }
-            val words = IntArray(1 + excCount * 3)
-            words[0] = excCount
-            for (i in 0 until excCount) {
-                val base = origInfoOff + 4 + i * 12
-                val start = doc.u32Le(base).toInt()
-                val end = doc.u32Le(base + 4).toInt()
-                val target = doc.u32Le(base + 8).toInt()
-                require(start in 0..orig.codeSize && end in start..orig.codeSize && target in 0..orig.codeSize) {
-                    "Relocated fn#${orig.index} exception entry #$i ($start,$end,$target) out of range 0..${orig.codeSize}."
-                }
-                val newStart = start + exceptionHandlerDelta
-                val newEnd = end + exceptionHandlerDelta
-                val newTarget = target + exceptionHandlerDelta
+            val origHandlers = readExceptionHandlers(doc, orig)
+            val words = IntArray(1 + origHandlers.size * 3)
+            words[0] = origHandlers.size
+            for ((i, handler) in origHandlers.withIndex()) {
+                val (start, end, target) = handler
+                val newStart = exceptionHandlerMap?.getValue(start) ?: (start + exceptionHandlerDelta)
+                val newEnd = exceptionHandlerMap?.getValue(end) ?: (end + exceptionHandlerDelta)
+                val newTarget = exceptionHandlerMap?.getValue(target) ?: (target + exceptionHandlerDelta)
                 words[1 + i * 3] = newStart
                 words[1 + i * 3 + 1] = newEnd
                 words[1 + i * 3 + 2] = newTarget

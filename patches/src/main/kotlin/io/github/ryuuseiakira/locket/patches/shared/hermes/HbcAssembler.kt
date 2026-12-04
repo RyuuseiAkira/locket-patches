@@ -8,20 +8,30 @@ import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_CALL2
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_CALL3
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_CREATE_CLOSURE
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_CREATE_CLOSURE_LONG_INDEX
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_DEFINE_OWN_BY_INDEX
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_GET_BY_ID
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_GET_BY_ID_LONG
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_GET_BY_ID_SHORT
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_GET_BY_VAL
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_GET_ENVIRONMENT
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_GET_GLOBAL_OBJECT
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_JMP_FALSE_LONG
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_JMP_LONG
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_JMP_TRUE_LONG
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_JNOT_EQUAL_LONG
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_JSTRICT_EQUAL_LONG
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_JSTRICT_NOT_EQUAL_LONG
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_DOUBLE
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_INT
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_STRING
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_STRING_LONG_INDEX
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_UINT8
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_ZERO
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_FROM_ENVIRONMENT
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_FROM_ENVIRONMENT_L
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_PARAM
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_MOV
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_NEW_ARRAY
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_NEW_OBJECT
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_PUT_BY_VAL
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_PUT_NEW_OWN_BY_ID
@@ -97,6 +107,32 @@ internal class HbcAssembler(
         buf.addByte(dst)
     }
 
+    fun newArray(dst: Int, sizeHint: Int) {
+        checkReg8(dst, "dst")
+        require(sizeHint in 0..0xffff) { "NewArray sizeHint $sizeHint out of 16-bit range." }
+        buf.addByte(OP_NEW_ARRAY)
+        buf.addByte(dst)
+        buf.addU16Le(sizeHint)
+    }
+
+    fun putOwnByIndex(arrReg: Int, valReg: Int, index: Int) {
+        checkReg8(arrReg, "arrReg")
+        checkReg8(valReg, "valReg")
+        require(index in 0..0xff) { "PutOwnByIndex index $index out of 8-bit range." }
+        buf.addByte(OP_DEFINE_OWN_BY_INDEX)
+        buf.addByte(arrReg)
+        buf.addByte(valReg)
+        buf.addByte(index)
+    }
+
+    fun getEnvironment(dst: Int, level: Int) {
+        checkReg8(dst, "dst")
+        require(level in 0..0xff) { "GetEnvironment level $level out of 8-bit range." }
+        buf.addByte(OP_GET_ENVIRONMENT)
+        buf.addByte(dst)
+        buf.addByte(level)
+    }
+
     fun loadParam(dst: Int, paramIdx: Int) {
         checkReg8(dst, "dst")
         require(paramIdx in 0..0xff) { "LoadParam index $paramIdx out of 8-bit range." }
@@ -109,6 +145,40 @@ internal class HbcAssembler(
         checkReg8(dst, "dst")
         buf.addByte(opcode)
         buf.addByte(dst)
+    }
+
+    fun loadConstInt(dst: Int, value: Int) {
+        checkReg8(dst, "dst")
+        when {
+            value == 0 -> {
+                buf.addByte(OP_LOAD_CONST_ZERO)
+                buf.addByte(dst)
+            }
+            value in 0..0xff -> {
+                buf.addByte(OP_LOAD_CONST_UINT8)
+                buf.addByte(dst)
+                buf.addByte(value)
+            }
+            else -> {
+                buf.addByte(OP_LOAD_CONST_INT)
+                buf.addByte(dst)
+                buf.addI32Le(value)
+            }
+        }
+    }
+
+    fun loadConstDouble(dst: Int, value: Double) {
+        checkReg8(dst, "dst")
+        if (value == 0.0 && java.lang.Double.doubleToRawLongBits(value) == 0L) {
+            buf.addByte(OP_LOAD_CONST_ZERO)
+            buf.addByte(dst)
+        } else {
+            val bits = java.lang.Double.doubleToRawLongBits(value)
+            buf.addByte(OP_LOAD_CONST_DOUBLE)
+            buf.addByte(dst)
+            buf.addI32Le(bits.toInt())
+            buf.addI32Le((bits ushr 32).toInt())
+        }
     }
 
     fun loadConstString(dst: Int, stringId: Int) {
@@ -308,6 +378,36 @@ internal class HbcAssembler(
         buf.addByte(OP_JMP_FALSE_LONG)
         buf.addI32Le(resolveOrDefer(target, instrOff))
         buf.addByte(reg)
+    }
+
+    fun jStrictEqual(lhs: Int, rhs: Int, target: Label) {
+        checkReg8(lhs, "lhs")
+        checkReg8(rhs, "rhs")
+        val instrOff = buf.size
+        buf.addByte(OP_JSTRICT_EQUAL_LONG)
+        buf.addI32Le(resolveOrDefer(target, instrOff))
+        buf.addByte(lhs)
+        buf.addByte(rhs)
+    }
+
+    fun jStrictNotEqual(lhs: Int, rhs: Int, target: Label) {
+        checkReg8(lhs, "lhs")
+        checkReg8(rhs, "rhs")
+        val instrOff = buf.size
+        buf.addByte(OP_JSTRICT_NOT_EQUAL_LONG)
+        buf.addI32Le(resolveOrDefer(target, instrOff))
+        buf.addByte(lhs)
+        buf.addByte(rhs)
+    }
+
+    fun jNotEqual(lhs: Int, rhs: Int, target: Label) {
+        checkReg8(lhs, "lhs")
+        checkReg8(rhs, "rhs")
+        val instrOff = buf.size
+        buf.addByte(OP_JNOT_EQUAL_LONG)
+        buf.addI32Le(resolveOrDefer(target, instrOff))
+        buf.addByte(lhs)
+        buf.addByte(rhs)
     }
 
     fun finish(): ByteArray {

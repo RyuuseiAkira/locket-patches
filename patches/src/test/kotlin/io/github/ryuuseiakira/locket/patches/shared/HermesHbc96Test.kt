@@ -13,6 +13,7 @@ import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcRelocator
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcValidator
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HermesMutation
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HermesPatcher
+import io.github.ryuuseiakira.locket.patches.shared.hermes.MomentSaveShareRewriter
 import java.io.File
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
@@ -724,12 +725,94 @@ class HermesHbc96Test {
             HermesMutation.FixHistoryReactionPayload(),
             HermesMutation.EnableCameraRollVideoUpload(),
             HermesMutation.ReplaceCallStringConst("Home", "useState", "front", "back", listOf("useCameraDevice", "cameraPosition", "front", "back")),
+            // 7 next-wave patches (High-quality media, Overlays, Save moments, Chat ghost, Screenshot privacy, Captions, Unmirror)
+            HermesMutation.GuardDoubleWithRNFBConfig("androidUploadThumbnailImageQuality", "android_use_thumbnails_in_timeline", 1.0),
+            HermesMutation.GuardIntWithRNFBConfig("androidUploadThumbnailImageSize", "android_use_thumbnails_in_timeline", 1440),
+            HermesMutation.GuardWithRNFBConfig("androidUseThumbnailsInTimeline", "android_use_thumbnails_in_timeline", HbcOpcodes.OP_LOAD_CONST_FALSE),
+            HermesMutation.UpgradeCameraQualityAndVideoConfig("android_use_thumbnails_in_timeline", 1080, 15_000),
+            HermesMutation.GuardWithRNFBConfig("androidMusicCaptionSendEnabled", "android_overlay_items_enabled", HbcOpcodes.OP_LOAD_CONST_TRUE),
+            HermesMutation.UnlockAllCaptionOverlays("android_overlay_items_enabled"),
+            HermesMutation.UnlockMomentSavingAndSharing("android_history_share_config"),
+            HermesMutation.GuardChatReadReceipts("read_receipts"),
+            HermesMutation.FunctionEarlyReturn("captureScreenshot", byteArrayOf(HbcOpcodes.OP_LOAD_CONST_NULL, 0x00, HbcOpcodes.OP_RET, 0x00)),
+            HermesMutation.UnlockUnlimitedCaptions("MULTILINE_MAX_CHARS", 12, 1000, 240),
+            HermesMutation.UnmirrorFrontCameraSelfie("is_mirrored"),
         )
 
         // Single-pass patch matching real Morphe finalize execution!
         val fullResult = HermesPatcher.patch(rawBundle, productionMutations)
         assertValidSha1Footer(fullResult.bytes)
-        // EnableCameraRollVideoUpload reports 4 sites; all other 45 mutations report 1 site each = 49 total.
-        assertEquals(productionMutations.size + 3, fullResult.appliedSites.size)
+        // Multi-site mutations: EnableCameraRollVideoUpload (+3), UpgradeCameraQualityAndVideoConfig (+1),
+        // UnlockMomentSavingAndSharing (+2), GuardChatReadReceipts (+1), UnlockUnlimitedCaptions (+2),
+        // UnmirrorFrontCameraSelfie (+3) = +12 extra sites over productionMutations.size.
+        assertEquals(productionMutations.size + 12, fullResult.appliedSites.size)
+    }
+
+    @Test
+    fun `GuardIntWithRNFBConfig and GuardDoubleWithRNFBConfig relocate and pass HbcValidator`() {
+        val strings = listOf(
+            "androidUploadThumbnailImageSize",
+            "androidUploadThumbnailImageQuality",
+            "android_use_thumbnails_in_timeline",
+            "__turboModuleProxy",
+            "RNFBConfigModule",
+            "getConstants",
+            "__lp_cfg",
+        )
+        val stockBody = byteArrayOf(
+            HbcOpcodes.OP_LOAD_CONST_UINT8, 0x00, 0x2a,
+            HbcOpcodes.OP_RET, 0x00,
+        )
+        val bundle = buildBundle(
+            strings = strings,
+            functions = listOf(
+                SyntheticFunction(nameId = 0, code = stockBody, frameSize = 4),
+                SyntheticFunction(nameId = 1, code = stockBody, frameSize = 4),
+            ),
+        )
+        val result = HermesPatcher.patch(
+            bundle,
+            listOf(
+                HermesMutation.GuardIntWithRNFBConfig("androidUploadThumbnailImageSize", "android_use_thumbnails_in_timeline", 1440),
+                HermesMutation.GuardDoubleWithRNFBConfig("androidUploadThumbnailImageQuality", "android_use_thumbnails_in_timeline", 1.0),
+            ),
+        )
+        assertEquals(2, result.appliedSites.size)
+        assertValidSha1Footer(result.bytes)
+
+        val doc = HbcDocument.parse(result.bytes)
+        val sizeMeta = doc.readFunctionMeta(0)
+        val qualMeta = doc.readFunctionMeta(1)
+        val sizeCode = doc.copySlice(sizeMeta.codeOffset, sizeMeta.codeSize)
+        val qualCode = doc.copySlice(qualMeta.codeOffset, qualMeta.codeSize)
+        assertTrue(sizeCode.contains(HbcOpcodes.OP_LOAD_CONST_INT), "Expected LoadConstInt for 1440.")
+        assertTrue(qualCode.contains(HbcOpcodes.OP_LOAD_CONST_DOUBLE), "Expected LoadConstDouble for 1.0.")
+    }
+
+    @Test
+    fun `findDeadLowRegisters treats registers read in Catch handlers as live`() {
+        // +0: LoadConstZero r0 (2B)
+        // +2: Ret r0 (2B)          <-- atPc = 2; inside try [0..4) -> catch at +4
+        // +4: Catch r5 (2B)
+        // +6: Mov r1, r2 (3B)      <-- reads r2 only inside Catch handler!
+        // +9: Ret r1 (2B)
+        val code = byteArrayOf(
+            HbcOpcodes.OP_LOAD_CONST_ZERO, 0,
+            HbcOpcodes.OP_RET, 0,
+            0x5d, 5, // Catch r5
+            HbcOpcodes.OP_MOV, 1, 2,
+            HbcOpcodes.OP_RET, 1,
+        )
+        val dead = MomentSaveShareRewriter.findDeadLowRegisters(
+            code = code,
+            atPc = 2,
+            frameSize = 14, // maxReg = 14 - 8 - 1 = 5
+            exclude = emptySet(),
+            count = 3,
+            exceptionHandlers = listOf(Triple(0, 4, 4)),
+        )
+        assertTrue(0 !in dead, "r0 is read by Ret r0 at +2.")
+        assertTrue(2 !in dead, "r2 is read in Catch handler at +6 and must not be reused as scratch.")
+        assertEquals(3, dead.size)
     }
 }

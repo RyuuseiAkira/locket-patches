@@ -9,6 +9,8 @@ import android.content.pm.ShortcutInfo;
 import android.content.pm.ShortcutManager;
 import android.graphics.drawable.Icon;
 import android.net.Uri;
+import android.view.Window;
+import android.view.WindowManager;
 
 import java.lang.ref.WeakReference;
 import java.util.Collections;
@@ -36,8 +38,25 @@ public final class LocketPatchesEntry {
             return;
         }
         LocketPatchesSettings.init(activity);
+        enforceScreenshotPrivacy(activity);
         registerLauncherShortcut(activity);
         handleIntent(activity, activity.getIntent());
+    }
+
+    /** Strips {@code FLAG_SECURE} from the Activity window when Screenshot Privacy is active. */
+    private static void enforceScreenshotPrivacy(Activity activity) {
+        if (!LocketPatchesSettings.isApplied(LocketPatchFeature.SCREENSHOT_PRIVACY)
+                || !LocketPatchesSettings.isActive(LocketPatchFeature.SCREENSHOT_PRIVACY)) {
+            return;
+        }
+        try {
+            Window window = activity.getWindow();
+            if (window != null) {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            }
+        } catch (RuntimeException ex) {
+            LocketPatchesLogger.warn("Entry", "Failed to clear FLAG_SECURE: " + ex.getMessage());
+        }
     }
 
     /** Called from {@code MainActivity.onNewIntent} before {@code super.onNewIntent(Intent)}. */
