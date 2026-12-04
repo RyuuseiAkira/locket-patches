@@ -594,8 +594,10 @@ object HermesHbc96 {
                 }
                 is Mutation.GuardWithRNFBConfig -> {
                     out.add(mutation.functionName)
+                    out.add("__turboModuleProxy")
                     out.add("nativeModuleProxy")
                     out.add("RNFBConfigModule")
+                    out.add("getConstants")
                     out.add(mutation.configKey)
                     out.addAll(mutation.requiredStrings)
                 }
@@ -634,8 +636,10 @@ object HermesHbc96 {
                     out.add("withBorderInGold")
                     out.add("DEFAULT_BORDER_COLOR")
                     out.add("YELLOW")
+                    out.add("__turboModuleProxy")
                     out.add("nativeModuleProxy")
                     out.add("RNFBConfigModule")
+                    out.add("getConstants")
                     out.add(mutation.configKey)
                 }
             }
@@ -2837,6 +2841,13 @@ object HermesHbc96 {
             size += 4
         }
 
+        fun patchI32Le(offset: Int, value: Int) {
+            require(offset >= 0 && offset + 4 <= size) {
+                "patchI32Le offset $offset out of range (size=$size)."
+            }
+            writeU32Le(data, offset, value.toLong() and 0xffffffffL)
+        }
+
         fun addBytes(src: ByteArray, offset: Int, length: Int) {
             ensureCapacity(length)
             System.arraycopy(src, offset, data, size, length)
@@ -3057,6 +3068,204 @@ object HermesHbc96 {
         )
     }
 
+    private data class ConfigCheckPatches(
+        val trueJumpOffsets: List<Int>,
+        val falseJumpOffsets: List<Int>,
+        val highestReadCacheIndex: Int,
+    )
+
+    private val STACK_TOP_CALL_OPCODES: Set<Int> = setOf(
+        0x4f, // Call
+        0x50, // Construct
+        0x52, // CallDirect
+        0x56, // CallLong
+        0x57, // ConstructLong
+        0x58, // CallDirectLongIndex
+        0x59, // CallBuiltin
+        0x5a, // CallBuiltinLong
+    )
+
+    private fun containsStackTopCallOp(bundle: ByteArray, codeOffset: Int, codeSize: Int): Boolean {
+        val codeEnd = codeOffset + codeSize
+        var pos = codeOffset
+        while (pos < codeEnd) {
+            val opId = bundle[pos].toInt() and 0xff
+            if (opId in STACK_TOP_CALL_OPCODES) {
+                return true
+            }
+            pos += stepInstruction(bundle, pos, codeEnd)
+        }
+        return false
+    }
+
+    private fun findUnusedRegistersInRange(
+        bundle: ByteArray,
+        start: Int,
+        end: Int,
+        limitExclusive: Int,
+        count: Int,
+    ): List<Int> {
+        val used = BooleanArray(limitExclusive.coerceAtLeast(0))
+        var pos = start
+        while (pos < end) {
+            val access = instructionRegAccess(bundle, pos, end)
+            for (r in access.reads) {
+                if (r in used.indices) used[r] = true
+            }
+            for (r in access.writes) {
+                if (r in used.indices) used[r] = true
+            }
+            pos += stepInstruction(bundle, pos, end)
+        }
+        val free = ArrayList<Int>(count)
+        for (r in used.indices) {
+            if (!used[r]) {
+                free.add(r)
+                if (free.size == count) break
+            }
+        }
+        return free
+    }
+
+    /**
+     * Emits a null-safe, React Native Bridgeless + Old Architecture compatible runtime check for
+     * `RNFBConfigModule[configKey]` (falling back to `RNFBConfigModule.getConstants()[configKey]`).
+     *
+     * Uses only scratch registers [r0], [r1], [r2]. Callers must patch [ConfigCheckPatches.trueJumpOffsets]
+     * to the enabled branch and [ConfigCheckPatches.falseJumpOffsets] to the fallthrough branch.
+     */
+    private fun emitRNFBConfigCheck(
+        buf: ByteArrayList,
+        r0: Int,
+        r1: Int,
+        r2: Int,
+        baseCache: Int,
+        turboProxyStrId: Int?,
+        legacyProxyStrId: Int?,
+        moduleStrId: Int,
+        getConstantsStrId: Int?,
+        configKeyId: Int,
+    ): ConfigCheckPatches {
+        require(turboProxyStrId != null || legacyProxyStrId != null) {
+            "Bundle lacks both '__turboModuleProxy' and 'nativeModuleProxy' strings."
+        }
+
+        val trueJumps = ArrayList<Int>(2)
+        val falseJumps = ArrayList<Int>(5)
+        var nextCache = baseCache
+
+        buf.addByte(OP_GET_GLOBAL_OBJECT)
+        buf.addByte(r0)
+
+        var jmpToHaveModule = -1
+        var jmpToTryLegacy = -1
+
+        // 1. New Architecture / Bridgeless: global.__turboModuleProxy("RNFBConfigModule")
+        if (turboProxyStrId != null) {
+            emitGetById(buf, dst = r1, obj = r0, cacheIdx = nextCache++, stringId = turboProxyStrId)
+            val jmpNoTurbo = buf.size
+            buf.addByte(OP_JMP_FALSE_LONG)
+            buf.addI32Le(0)
+            buf.addByte(r1)
+            if (legacyProxyStrId != null) {
+                jmpToTryLegacy = jmpNoTurbo
+            } else {
+                falseJumps.add(jmpNoTurbo)
+            }
+
+            emitLoadConstString(buf, dst = r2, stringId = moduleStrId)
+            buf.addByte(OP_CALL2)
+            buf.addByte(r1)
+            buf.addByte(r1)
+            buf.addByte(r0)
+            buf.addByte(r2)
+
+            if (legacyProxyStrId != null) {
+                jmpToHaveModule = buf.size
+                buf.addByte(OP_JMP_TRUE_LONG)
+                buf.addI32Le(0)
+                buf.addByte(r1)
+            } else {
+                val jmpNullMod = buf.size
+                buf.addByte(OP_JMP_FALSE_LONG)
+                buf.addI32Le(0)
+                buf.addByte(r1)
+                falseJumps.add(jmpNullMod)
+            }
+        }
+
+        // 2. Old Architecture fallback: global.nativeModuleProxy?.RNFBConfigModule
+        if (legacyProxyStrId != null) {
+            val tryLegacyOff = buf.size
+            if (jmpToTryLegacy >= 0) {
+                buf.patchI32Le(jmpToTryLegacy + 1, tryLegacyOff - jmpToTryLegacy)
+            }
+            emitGetById(buf, dst = r1, obj = r0, cacheIdx = nextCache++, stringId = legacyProxyStrId)
+            val jmpNoLegacy = buf.size
+            buf.addByte(OP_JMP_FALSE_LONG)
+            buf.addI32Le(0)
+            buf.addByte(r1)
+            falseJumps.add(jmpNoLegacy)
+
+            emitGetById(buf, dst = r1, obj = r1, cacheIdx = nextCache++, stringId = moduleStrId)
+            val jmpNoMod = buf.size
+            buf.addByte(OP_JMP_FALSE_LONG)
+            buf.addI32Le(0)
+            buf.addByte(r1)
+            falseJumps.add(jmpNoMod)
+        }
+
+        // 3a. Direct constant property on module (Old Arch / spread interop)
+        val haveModuleOff = buf.size
+        if (jmpToHaveModule >= 0) {
+            buf.patchI32Le(jmpToHaveModule + 1, haveModuleOff - jmpToHaveModule)
+        }
+        emitGetById(buf, dst = r2, obj = r1, cacheIdx = nextCache++, stringId = configKeyId)
+        val jmpDirectTrue = buf.size
+        buf.addByte(OP_JMP_TRUE_LONG)
+        buf.addI32Le(0)
+        buf.addByte(r2)
+        trueJumps.add(jmpDirectTrue)
+
+        // 3b. Bridgeless / TurboModule: mod.getConstants()?.[configKey]
+        if (getConstantsStrId != null) {
+            emitGetById(buf, dst = r2, obj = r1, cacheIdx = nextCache++, stringId = getConstantsStrId)
+            val jmpNoGetter = buf.size
+            buf.addByte(OP_JMP_FALSE_LONG)
+            buf.addI32Le(0)
+            buf.addByte(r2)
+            falseJumps.add(jmpNoGetter)
+
+            buf.addByte(OP_CALL1)
+            buf.addByte(r1)
+            buf.addByte(r2)
+            buf.addByte(r1)
+
+            val jmpNoConstants = buf.size
+            buf.addByte(OP_JMP_FALSE_LONG)
+            buf.addI32Le(0)
+            buf.addByte(r1)
+            falseJumps.add(jmpNoConstants)
+
+            emitGetById(buf, dst = r2, obj = r1, cacheIdx = nextCache++, stringId = configKeyId)
+            val jmpGetterTrue = buf.size
+            buf.addByte(OP_JMP_TRUE_LONG)
+            buf.addI32Le(0)
+            buf.addByte(r2)
+            trueJumps.add(jmpGetterTrue)
+        }
+
+        val highestCache = nextCache - 1
+        require(highestCache <= 0xff) {
+            "RNFBConfigModule guard read cache index ($highestCache) exceeded 8-bit limit."
+        }
+        return ConfigCheckPatches(
+            trueJumpOffsets = trueJumps,
+            falseJumpOffsets = falseJumps,
+            highestReadCacheIndex = highestCache,
+        )
+    }
+
     private fun applyGuardWithRNFBConfig(
         bundle: ByteArray,
         contentEnd: Int,
@@ -3080,50 +3289,51 @@ object HermesHbc96 {
             "'${mutation.functionName}' fn#${orig.index} unexpectedly carries debug info."
         }
 
-        val proxyStrId = stringIds.getValue("nativeModuleProxy")
+        val turboProxyStrId = stringIds["__turboModuleProxy"]
+        val legacyProxyStrId = stringIds["nativeModuleProxy"]
         val moduleStrId = stringIds.getValue("RNFBConfigModule")
+        val getConstantsStrId = stringIds["getConstants"]
         val keyStrId = stringIds.getValue(mutation.configKey)
 
-        val rA = orig.frameSize
-        val rB = orig.frameSize + 1
-        val rC = orig.frameSize + 2
-        val newFrameSize = maxOf(orig.frameSize + 3, 4)
+        // At function entry (+0), r0..r2 are dead; keep orig.frameSize intact whenever >= 3 so
+        // stack-top call opcodes (Construct, Call, CallBuiltin) never shift their argument slots.
+        val newFrameSize = maxOf(orig.frameSize, 3)
         require(newFrameSize <= MAX_SMALL_FRAME_SIZE) {
             "Guarded '${mutation.functionName}' frameSize ($newFrameSize) exceeds SmallFuncHeader max."
         }
 
         val baseCache = maxOf(orig.highestReadCacheIndex, maxUsedReadCacheIndex(bundle, orig)) + 1
-        val c0 = baseCache
-        val c1 = baseCache + 1
-        val c2 = baseCache + 2
-        require(c2 <= 0xff) {
-            "Guarded '${mutation.functionName}' read cache index ($c2) exceeded 8-bit limit."
-        }
+        val buf = ByteArrayList(orig.codeSize + 96)
+        val patches = emitRNFBConfigCheck(
+            buf = buf,
+            r0 = 0,
+            r1 = 1,
+            r2 = 2,
+            baseCache = baseCache,
+            turboProxyStrId = turboProxyStrId,
+            legacyProxyStrId = legacyProxyStrId,
+            moduleStrId = moduleStrId,
+            getConstantsStrId = getConstantsStrId,
+            configKeyId = keyStrId,
+        )
 
-        val buf = ByteArrayList(orig.codeSize + 48)
-        buf.addByte(OP_GET_GLOBAL_OBJECT)
-        buf.addByte(rA)
-        emitGetById(buf, dst = rB, obj = rA, cacheIdx = c0, stringId = proxyStrId)
-        emitGetById(buf, dst = rC, obj = rB, cacheIdx = c1, stringId = moduleStrId)
-        emitGetById(buf, dst = rA, obj = rC, cacheIdx = c2, stringId = keyStrId)
-
-        val jmpStubPos = buf.size
-        buf.addByte(OP_JMP_TRUE_LONG)
-        buf.addI32Le(0)
-        buf.addByte(rA)
-
-        // Original bytecode falls through when toggle is false/paused.
+        // Original bytecode falls through when toggle is false/paused or native proxies are unavailable.
         val prefixLen = buf.size
         buf.addBytes(bundle, orig.codeOffset, orig.codeSize)
 
         val stubOff = buf.size
         buf.addByte(mutation.stubReturnOpcode)
-        buf.addByte(rA)
+        buf.addByte(0)
         buf.addByte(OP_RET)
-        buf.addByte(rA)
+        buf.addByte(0)
 
         val newCode = buf.toByteArray()
-        writeU32Le(newCode, jmpStubPos + 1, (stubOff - jmpStubPos).toLong())
+        for (jmpOff in patches.falseJumpOffsets) {
+            writeU32Le(newCode, jmpOff + 1, (prefixLen - jmpOff).toLong() and 0xffffffffL)
+        }
+        for (jmpOff in patches.trueJumpOffsets) {
+            writeU32Le(newCode, jmpOff + 1, (stubOff - jmpOff).toLong() and 0xffffffffL)
+        }
 
         return relocateSmallFunction(
             bundle = bundle,
@@ -3132,7 +3342,7 @@ object HermesHbc96 {
             orig = orig,
             newCode = newCode,
             newFrameSize = newFrameSize,
-            newHighestReadCacheIndex = c2,
+            newHighestReadCacheIndex = patches.highestReadCacheIndex,
             siteLabel = mutation.label,
             exceptionHandlerDelta = prefixLen,
         )
@@ -3513,8 +3723,10 @@ object HermesHbc96 {
 
         val defaultBorderId = stringIds.getValue("DEFAULT_BORDER_COLOR")
         val yellowId = stringIds.getValue("YELLOW")
-        val proxyStrId = stringIds.getValue("nativeModuleProxy")
+        val turboProxyStrId = stringIds["__turboModuleProxy"]
+        val legacyProxyStrId = stringIds["nativeModuleProxy"]
         val moduleStrId = stringIds.getValue("RNFBConfigModule")
+        val getConstantsStrId = stringIds["getConstants"]
         val configKeyId = stringIds.getValue(mutation.configKey)
 
         val base = fn.codeOffset
@@ -3550,44 +3762,59 @@ object HermesHbc96 {
             "Expected 1 withBorderInGold -> YELLOW branch in getDynamicStyles, found $matchCount."
         }
 
-        val rA = fn.frameSize
-        val rB = fn.frameSize + 1
-        val rC = fn.frameSize + 2
-        val newFrameSize = maxOf(fn.frameSize + 3, 4)
-        require(newFrameSize <= MAX_SMALL_FRAME_SIZE) {
-            "Relocated getDynamicStyles frameSize ($newFrameSize) exceeds SmallFuncHeader max."
+        // Keep frameSize unchanged on getDynamicStyles (it contains stack-top CallBuiltin) by
+        // reusing 3 registers proven untouched from insertOff through function return.
+        val safeLimit = (fn.frameSize - CALLER_OUTGOING_REGS_RESERVE).coerceAtLeast(0)
+        val freeRegs = findUnusedRegistersInRange(bundle, base + insertOff, codeEnd, safeLimit, 3)
+        require(freeRegs.size == 3) {
+            "Unable to find 3 dead scratch registers in getDynamicStyles (frameSize=${fn.frameSize}, found=$freeRegs)."
         }
+        val (r0, r1, r2) = freeRegs
 
-        val baseCache = maxOf(fn.highestReadCacheIndex, maxUsedReadCacheIndex(bundle, fn)) + 1
-        val c0 = baseCache
-        val c1 = baseCache + 1
-        val c2 = baseCache + 2
-        require(c2 <= 0xff) {
-            "Relocated getDynamicStyles read cache index ($c2) exceeded 8-bit limit."
-        }
-
-        val guardBuf = ByteArrayList(40)
-        guardBuf.addByte(OP_GET_GLOBAL_OBJECT)
-        guardBuf.addByte(rA)
-        emitGetById(guardBuf, dst = rB, obj = rA, cacheIdx = c0, stringId = proxyStrId)
-        emitGetById(guardBuf, dst = rC, obj = rB, cacheIdx = c1, stringId = moduleStrId)
-        emitGetById(guardBuf, dst = rA, obj = rC, cacheIdx = c2, stringId = configKeyId)
-        val jmpGuardOff = guardBuf.size
-        guardBuf.addByte(OP_JMP_TRUE_LONG)
-        guardBuf.addI32Le(0)
-        guardBuf.addByte(rA)
-
-        val guardBlock = guardBuf.toByteArray()
-        val relToYellow = (origYellowTarget + guardBlock.size) - (insertOff + jmpGuardOff)
-        writeU32Le(guardBlock, jmpGuardOff + 1, relToYellow.toLong() and 0xffffffffL)
-
-        val newCode = insertAndAdjustJumps(
+        // Insert only a 5-byte JmpLong trampoline at insertOff so surrounding short jumps
+        // (e.g. JNotEqual at +116) never overflow 8-bit signed displacement, and append the
+        // full Bridgeless+Legacy guard block after the original function body.
+        val jumpStub = byteArrayOf(OP_JMP_LONG, 0, 0, 0, 0)
+        val bodyWithStub = insertAndAdjustJumps(
             bundle = bundle,
             orig = fn,
             insertOff = insertOff,
-            insertedBlock = guardBlock,
+            insertedBlock = jumpStub,
             label = "getDynamicStyles",
         )
+
+        val trampolineOff = bodyWithStub.size
+        writeU32Le(bodyWithStub, insertOff + 1, (trampolineOff - insertOff).toLong() and 0xffffffffL)
+
+        val baseCache = maxOf(fn.highestReadCacheIndex, maxUsedReadCacheIndex(bundle, fn)) + 1
+        val outBuf = ByteArrayList(bodyWithStub.size + 112)
+        outBuf.addBytes(bodyWithStub, 0, bodyWithStub.size)
+        val patches = emitRNFBConfigCheck(
+            buf = outBuf,
+            r0 = r0,
+            r1 = r1,
+            r2 = r2,
+            baseCache = baseCache,
+            turboProxyStrId = turboProxyStrId,
+            legacyProxyStrId = legacyProxyStrId,
+            moduleStrId = moduleStrId,
+            getConstantsStrId = getConstantsStrId,
+            configKeyId = configKeyId,
+        )
+        // Fallthrough back to original JmpTrue (shifted by +5 bytes) when disabled/unavailable.
+        val fallthroughOff = outBuf.size
+        val shiftedOrigJmp = insertOff + jumpStub.size
+        val shiftedYellowTarget = origYellowTarget + jumpStub.size
+        outBuf.addByte(OP_JMP_LONG)
+        outBuf.addI32Le(shiftedOrigJmp - fallthroughOff)
+
+        val newCode = outBuf.toByteArray()
+        for (jmpOff in patches.falseJumpOffsets) {
+            writeU32Le(newCode, jmpOff + 1, (shiftedOrigJmp - jmpOff).toLong() and 0xffffffffL)
+        }
+        for (jmpOff in patches.trueJumpOffsets) {
+            writeU32Le(newCode, jmpOff + 1, (shiftedYellowTarget - jmpOff).toLong() and 0xffffffffL)
+        }
 
         return relocateSmallFunction(
             bundle = bundle,
@@ -3595,8 +3822,8 @@ object HermesHbc96 {
             functionCount = functionCount,
             orig = fn,
             newCode = newCode,
-            newFrameSize = newFrameSize,
-            newHighestReadCacheIndex = c2,
+            newFrameSize = fn.frameSize,
+            newHighestReadCacheIndex = patches.highestReadCacheIndex,
             siteLabel = mutation.label,
         )
     }
@@ -3655,6 +3882,11 @@ object HermesHbc96 {
     ): VideoUploadOutcome {
         require(newFrameSize <= MAX_SMALL_FRAME_SIZE) {
             "Relocated fn#${orig.index} frameSize ($newFrameSize) exceeds SmallFuncHeader max ($MAX_SMALL_FRAME_SIZE)."
+        }
+        if (newFrameSize != orig.frameSize) {
+            require(!containsStackTopCallOp(bundle, orig.codeOffset, orig.codeSize)) {
+                "Cannot change frameSize (${orig.frameSize} -> $newFrameSize) on fn#${orig.index} containing stack-top Call/Construct/CallBuiltin opcodes."
+            }
         }
         require(newCode.size <= MAX_SMALL_BYTECODE_SIZE) {
             "Relocated fn#${orig.index} code size (${newCode.size}) exceeds SmallFuncHeader max ($MAX_SMALL_BYTECODE_SIZE)."

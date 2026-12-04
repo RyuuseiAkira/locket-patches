@@ -575,8 +575,10 @@ class HermesHbc96Test {
         )
         val strings = listOf(
             "isApiLevelInRange",
+            "__turboModuleProxy",
             "nativeModuleProxy",
             "RNFBConfigModule",
+            "getConstants",
             "take_photo_api_levels",
         )
         val bundle = buildSyntheticBundle(
@@ -594,7 +596,27 @@ class HermesHbc96Test {
         assertValidSha1Footer(res.bytes)
         assertTrue(res.bytes.size > bundle.size)
         assertEquals(1, res.appliedSites.size)
-        assertEquals(5, res.appliedSites[0].register) // frameSize bumped from 2 -> 5
+        assertEquals(3, res.appliedSites[0].register) // frameSize bumped from 2 -> 3 (r0..r2)
+
+        // Verify GuardWithRNFBConfig keeps frameSize unchanged on functions >= 3 (preserving Construct/CallBuiltin).
+        val constructBody = byteArrayOf(
+            0x50.toByte(), 0x00, 0x00, 0x02, // Construct r0, r0, 2
+            HermesHbc96.OP_RET, 0x00,
+        )
+        val constructBundle = buildSyntheticBundle(
+            strings = strings,
+            functions = listOf(SyntheticFunction(nameId = 0, code = constructBody, frameSize = 11)),
+        )
+        val constructRes = HermesHbc96.patch(
+            constructBundle,
+            HermesHbc96.Mutation.GuardWithRNFBConfig(
+                functionName = "isApiLevelInRange",
+                configKey = "take_photo_api_levels",
+                stubReturnOpcode = HermesHbc96.OP_LOAD_CONST_FALSE,
+            ),
+        )
+        assertValidSha1Footer(constructRes.bytes)
+        assertEquals(11, constructRes.appliedSites[0].register)
 
         // Verify FixHistoryReactionPayload rejects overlapping packed string when no exclusive candidate matches.
         val sharedStorage = "propeller-3".toByteArray(StandardCharsets.ISO_8859_1)
