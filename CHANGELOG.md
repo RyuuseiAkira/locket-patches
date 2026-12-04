@@ -1,3 +1,9 @@
+## [1.2.0-dev.5](https://github.com/RyuuseiAkira/locket-patches/compare/v1.2.0-dev.4...v1.2.0-dev.5) (2026-12-04)
+
+### 🐛 Bug Fixes
+
+* use GetByVal for non-identifier config keys and call getConstants() first on JavaInteropTurboModule ([6b00327](https://github.com/RyuuseiAkira/locket-patches/commit/6b00327804ddfdf37eb0fc9bc82a83bcea2a51be))
+
 ## [1.2.0-dev.4](https://github.com/RyuuseiAkira/locket-patches/compare/v1.2.0-dev.3...v1.2.0-dev.4) (2026-12-04)
 
 ### 🐛 Bug Fixes
