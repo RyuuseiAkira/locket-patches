@@ -35,7 +35,7 @@ import io.github.ryuuseiakira.locket.patches.shared.rnfbConfigGetConstantsFinger
 @Suppress("unused")
 val locketSettingsMenuPatch = patch(
     name = "Settings menu",
-    description = "Adds an in-app Locket Patches settings menu inside Locket's Settings screen to toggle patches.",
+    description = "Adds a Locket-styled 'Locket Patches' bottom sheet inside Locket's Support settings to toggle patches live or on restart, plus a master Pause all patches switch.",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_LOCKET)

@@ -35,7 +35,7 @@ private val appUpdateStartUpdateFingerprint = Fingerprint(
 @Suppress("unused")
 val bypassForcedUpdatesPatch = patch(
     name = "Bypass forced updates",
-    description = "Prevents forced update dialogs, Google Play in-app update flows, and automatic review prompts.",
+    description = "Prevents forced update dialogs, Google Play in-app update flows, and automatic review prompts. [Toggle in Settings: Live (native Play update flow)]",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_LOCKET)

@@ -283,6 +283,19 @@ object HermesHbc96 {
             override val label: String
                 get() = "InjectSettingsRowInAccountManagementSheet($rowTitle)"
         }
+
+        /**
+         * Structurally locates `AvatarV2`'s `getDynamicStyles` (`withBorderInGold ? Colors.YELLOW :
+         * DEFAULT_BORDER_COLOR`), injects a runtime check against
+         * `global.nativeModuleProxy.RNFBConfigModule[configKey]` right before the gold-ring branch
+         * while preserving explicit `borderCustomColor` overrides, and relocates the function to EOF.
+         */
+        data class ForceGoldAvatarRing(
+            val configKey: String = "withBorderInGold",
+        ) : Mutation {
+            override val label: String
+                get() = "ForceGoldAvatarRing($configKey)"
+        }
     }
 
     data class AppliedSite(
@@ -419,6 +432,9 @@ object HermesHbc96 {
                     is Mutation.InjectSettingsRowInAccountManagementSheet -> {
                         add(stringIds.getValue("AccountManagementSheet"))
                     }
+                    is Mutation.ForceGoldAvatarRing -> {
+                        add(stringIds.getValue("getDynamicStyles"))
+                    }
                 }
             }
         }
@@ -518,6 +534,20 @@ object HermesHbc96 {
                     refreshFunctionBuckets(functionsByName, result.relocatedFunctions)
                     appliedSites.addAll(result.sites)
                 }
+                is Mutation.ForceGoldAvatarRing -> {
+                    val result = applyForceGoldAvatarRing(
+                        bundle = output,
+                        contentEnd = currentContentEnd,
+                        functionCount = functionCount,
+                        stringIds = stringIds,
+                        functionsByName = functionsByName,
+                        mutation = mutation,
+                    )
+                    output = result.bytes
+                    currentContentEnd = result.contentEnd
+                    refreshFunctionBuckets(functionsByName, result.relocatedFunctions)
+                    appliedSites.addAll(result.sites)
+                }
             }
         }
 
@@ -597,6 +627,16 @@ object HermesHbc96 {
                     out.add("bind")
                     out.add(mutation.rowTitle)
                     out.add(mutation.deepLinkUrl)
+                }
+                is Mutation.ForceGoldAvatarRing -> {
+                    out.add("getDynamicStyles")
+                    out.add("OUTER_CIRCLE_SIZE_VARIANTS")
+                    out.add("withBorderInGold")
+                    out.add("DEFAULT_BORDER_COLOR")
+                    out.add("YELLOW")
+                    out.add("nativeModuleProxy")
+                    out.add("RNFBConfigModule")
+                    out.add(mutation.configKey)
                 }
             }
         }
@@ -3423,15 +3463,161 @@ object HermesHbc96 {
         rowBuf.addByte(OP_MOV); rowBuf.addByte(rMemoTarget); rowBuf.addByte(rProps)
 
         val rowBlock = rowBuf.toByteArray()
-        val delta = rowBlock.size
-        val newCode = ByteArray(fn.codeSize + delta)
-        System.arraycopy(bundle, base, newCode, 0, insertOff)
-        System.arraycopy(rowBlock, 0, newCode, insertOff, delta)
-        System.arraycopy(bundle, base + insertOff, newCode, insertOff + delta, fn.codeSize - insertOff)
+        val newCode = insertAndAdjustJumps(
+            bundle = bundle,
+            orig = fn,
+            insertOff = insertOff,
+            insertedBlock = rowBlock,
+            label = "AccountManagementSheet",
+        )
 
-        // Adjust all relative jumps in original bytecode whose source and target span insertOff.
+        return relocateSmallFunction(
+            bundle = bundle,
+            contentEnd = contentEnd,
+            functionCount = functionCount,
+            orig = fn,
+            newCode = newCode,
+            newFrameSize = fn.frameSize,
+            newHighestReadCacheIndex = cCell,
+            siteLabel = mutation.label,
+        )
+    }
+
+    private fun applyForceGoldAvatarRing(
+        bundle: ByteArray,
+        contentEnd: Int,
+        functionCount: Int,
+        stringIds: Map<String, Int>,
+        functionsByName: Map<Int, List<FunctionMeta>>,
+        mutation: Mutation.ForceGoldAvatarRing,
+    ): VideoUploadOutcome {
+        val requiredIds = listOf(
+            stringIds.getValue("OUTER_CIRCLE_SIZE_VARIANTS"),
+            stringIds.getValue("withBorderInGold"),
+            stringIds.getValue("DEFAULT_BORDER_COLOR"),
+            stringIds.getValue("YELLOW"),
+        )
+        val candidates = functionsByName.getValue(stringIds.getValue("getDynamicStyles"))
+            .filter { containsAllStringRefs(bundle, it.codeOffset, it.codeSize, requiredIds) }
+        require(candidates.size == 1) {
+            "Expected 1 AvatarV2 getDynamicStyles function, found ${candidates.size}."
+        }
+        val fn = candidates.single()
+        require(!fn.overflowed) { "AvatarV2 getDynamicStyles unexpectedly uses overflowed header." }
+        require((fn.flags and FLAG_HAS_EXCEPTION_HANDLER) == 0) {
+            "AvatarV2 getDynamicStyles unexpectedly carries exception handlers."
+        }
+        require((fn.flags and FLAG_HAS_DEBUG_INFO) == 0) {
+            "AvatarV2 getDynamicStyles unexpectedly carries debug info."
+        }
+
+        val defaultBorderId = stringIds.getValue("DEFAULT_BORDER_COLOR")
+        val yellowId = stringIds.getValue("YELLOW")
+        val proxyStrId = stringIds.getValue("nativeModuleProxy")
+        val moduleStrId = stringIds.getValue("RNFBConfigModule")
+        val configKeyId = stringIds.getValue(mutation.configKey)
+
+        val base = fn.codeOffset
+        val codeEnd = base + fn.codeSize
+
+        var insertOff = -1
+        var origYellowTarget = -1
+        var matchCount = 0
+
+        var pos = base
+        while (pos < codeEnd) {
+            val insLen = stepInstruction(bundle, pos, codeEnd)
+            val op = bundle[pos]
+            if (op == OP_JMP_TRUE || op == OP_JMP_TRUE_LONG) {
+                val jmp = decodeJump(bundle, base, pos, codeEnd)
+                if (jmp != null && jmp.targetRelPc > (pos - base) && jmp.targetRelPc < fn.codeSize) {
+                    val fallthroughStart = pos + jmp.len
+                    val fallthroughEnd = base + jmp.targetRelPc
+                    val yellowWindowEnd = minOf(codeEnd, fallthroughEnd + 32)
+                    if (containsAllStringRefs(bundle, fallthroughStart, fallthroughEnd - fallthroughStart, listOf(defaultBorderId)) &&
+                        containsAllStringRefs(bundle, fallthroughEnd, yellowWindowEnd - fallthroughEnd, listOf(yellowId))
+                    ) {
+                        matchCount++
+                        insertOff = pos - base
+                        origYellowTarget = jmp.targetRelPc
+                    }
+                }
+            }
+            pos += insLen
+        }
+
+        require(matchCount == 1 && insertOff >= 0 && origYellowTarget > insertOff) {
+            "Expected 1 withBorderInGold -> YELLOW branch in getDynamicStyles, found $matchCount."
+        }
+
+        val rA = fn.frameSize
+        val rB = fn.frameSize + 1
+        val rC = fn.frameSize + 2
+        val newFrameSize = maxOf(fn.frameSize + 3, 4)
+        require(newFrameSize <= MAX_SMALL_FRAME_SIZE) {
+            "Relocated getDynamicStyles frameSize ($newFrameSize) exceeds SmallFuncHeader max."
+        }
+
+        val baseCache = maxOf(fn.highestReadCacheIndex, maxUsedReadCacheIndex(bundle, fn)) + 1
+        val c0 = baseCache
+        val c1 = baseCache + 1
+        val c2 = baseCache + 2
+        require(c2 <= 0xff) {
+            "Relocated getDynamicStyles read cache index ($c2) exceeded 8-bit limit."
+        }
+
+        val guardBuf = ByteArrayList(40)
+        guardBuf.addByte(OP_GET_GLOBAL_OBJECT)
+        guardBuf.addByte(rA)
+        emitGetById(guardBuf, dst = rB, obj = rA, cacheIdx = c0, stringId = proxyStrId)
+        emitGetById(guardBuf, dst = rC, obj = rB, cacheIdx = c1, stringId = moduleStrId)
+        emitGetById(guardBuf, dst = rA, obj = rC, cacheIdx = c2, stringId = configKeyId)
+        val jmpGuardOff = guardBuf.size
+        guardBuf.addByte(OP_JMP_TRUE_LONG)
+        guardBuf.addI32Le(0)
+        guardBuf.addByte(rA)
+
+        val guardBlock = guardBuf.toByteArray()
+        val relToYellow = (origYellowTarget + guardBlock.size) - (insertOff + jmpGuardOff)
+        writeU32Le(guardBlock, jmpGuardOff + 1, relToYellow.toLong() and 0xffffffffL)
+
+        val newCode = insertAndAdjustJumps(
+            bundle = bundle,
+            orig = fn,
+            insertOff = insertOff,
+            insertedBlock = guardBlock,
+            label = "getDynamicStyles",
+        )
+
+        return relocateSmallFunction(
+            bundle = bundle,
+            contentEnd = contentEnd,
+            functionCount = functionCount,
+            orig = fn,
+            newCode = newCode,
+            newFrameSize = newFrameSize,
+            newHighestReadCacheIndex = c2,
+            siteLabel = mutation.label,
+        )
+    }
+
+    private fun insertAndAdjustJumps(
+        bundle: ByteArray,
+        orig: FunctionMeta,
+        insertOff: Int,
+        insertedBlock: ByteArray,
+        label: String,
+    ): ByteArray {
+        val base = orig.codeOffset
+        val codeEnd = base + orig.codeSize
+        val delta = insertedBlock.size
+        val newCode = ByteArray(orig.codeSize + delta)
+        System.arraycopy(bundle, base, newCode, 0, insertOff)
+        System.arraycopy(insertedBlock, 0, newCode, insertOff, delta)
+        System.arraycopy(bundle, base + insertOff, newCode, insertOff + delta, orig.codeSize - insertOff)
+
         var relPos = 0
-        while (relPos < fn.codeSize) {
+        while (relPos < orig.codeSize) {
             val insLen = stepInstruction(bundle, base + relPos, codeEnd)
             val jmp = decodeJump(bundle, base, base + relPos, codeEnd)
             if (jmp != null) {
@@ -3445,7 +3631,7 @@ object HermesHbc96 {
                         writeU32Le(newCode, newSrc + 1, newRel.toLong() and 0xffffffffL)
                     } else {
                         require(newRel in Byte.MIN_VALUE..Byte.MAX_VALUE) {
-                            "Short jump at +$origSrc in AccountManagementSheet overflows after row insertion ($newRel)."
+                            "Short jump at +$origSrc in $label overflows after insertion ($newRel)."
                         }
                         newCode[newSrc + 1] = newRel.toByte()
                     }
@@ -3453,17 +3639,7 @@ object HermesHbc96 {
             }
             relPos += insLen
         }
-
-        return relocateSmallFunction(
-            bundle = bundle,
-            contentEnd = contentEnd,
-            functionCount = functionCount,
-            orig = fn,
-            newCode = newCode,
-            newFrameSize = fn.frameSize,
-            newHighestReadCacheIndex = cCell,
-            siteLabel = mutation.label,
-        )
+        return newCode
     }
 
     private fun relocateSmallFunction(

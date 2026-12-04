@@ -8,6 +8,7 @@ import app.morphe.patches.all.misc.fix.spoofsignature.spoofSignaturePatch
 import io.github.ryuuseiakira.locket.patches.locket.gold.unlockGoldPatch
 import io.github.ryuuseiakira.locket.patches.shared.Constants.COMPATIBILITY_LOCKET
 import io.github.ryuuseiakira.locket.patches.shared.HermesHbc96
+import io.github.ryuuseiakira.locket.patches.shared.markPatchAppliedInMainApplication
 import io.github.ryuuseiakira.locket.patches.shared.patchLocketBundle
 
 /**
@@ -26,7 +27,7 @@ import io.github.ryuuseiakira.locket.patches.shared.patchLocketBundle
 @Suppress("unused")
 val videoUploadPatch = patch(
     name = "Upload videos from camera roll",
-    description = "Allows selecting and uploading videos from the device gallery alongside photos.",
+    description = "Allows selecting and uploading videos from the device gallery alongside photos. [Patch-time only; requires Unlock Gold]",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_LOCKET)
@@ -37,6 +38,8 @@ val videoUploadPatch = patch(
     )
 
     execute {
+        markPatchAppliedInMainApplication("markVideoUploadApplied")
+
         patchLocketBundle(
             HermesHbc96.Mutation.EnableCameraRollVideoUpload(),
         )

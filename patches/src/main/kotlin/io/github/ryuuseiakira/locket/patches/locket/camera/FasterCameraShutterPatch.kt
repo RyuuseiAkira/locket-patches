@@ -24,7 +24,7 @@ import io.github.ryuuseiakira.locket.patches.shared.patchLocketBundle
 @Suppress("unused")
 val fasterCameraShutterPatch = patch(
     name = "Faster camera shutter",
-    description = "Uses fast preview snapshots on Android 14+ (API 34+) instead of full-capture takePhoto. Trades HDR/low-light quality for shutter speed.",
+    description = "Uses fast preview snapshots on Android 14+ (API 34+) instead of full-capture takePhoto. Trades HDR/low-light quality for shutter speed. [Toggle in Settings: Restart]",
     default = false,
 ) {
     compatibleWith(COMPATIBILITY_LOCKET)

@@ -39,7 +39,7 @@ private val imageMarkerDrawFingerprint = Fingerprint(
 @Suppress("unused")
 val removeShareWatermarksPatch = patch(
     name = "Remove share watermarks",
-    description = "Strips Locket overlay watermarks from shared History and Moment images while preserving normal saving and scaling.",
+    description = "Strips Locket overlay watermarks from shared History and Moment images while preserving normal saving and scaling. [Toggle in Settings: Live]",
     default = false,
 ) {
     compatibleWith(COMPATIBILITY_LOCKET)

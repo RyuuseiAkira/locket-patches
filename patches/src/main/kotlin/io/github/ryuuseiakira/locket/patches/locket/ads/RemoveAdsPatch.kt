@@ -35,7 +35,7 @@ private val nimbusAdsInitializeFingerprint = Fingerprint(
 @Suppress("unused")
 val removeAdsPatch = patch(
     name = "Remove ads",
-    description = "Disables history feed ads, ad reporting, client-side ad eligibility gates, and Nimbus ad SDK startup.",
+    description = "Disables history feed ads, ad reporting, client-side ad eligibility gates, and Nimbus ad SDK startup. [Toggle in Settings: Restart]",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_LOCKET)

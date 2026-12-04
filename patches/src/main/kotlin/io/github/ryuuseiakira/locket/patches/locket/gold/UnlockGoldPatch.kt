@@ -25,7 +25,7 @@ import io.github.ryuuseiakira.locket.patches.shared.patchLocketBundle
 @Suppress("unused")
 val unlockGoldPatch = patch(
     name = "Unlock Gold",
-    description = "Unlocks client-side Locket Gold features by overriding the remote config subscription check.",
+    description = "Unlocks client-side Locket Gold features, preserves custom Gold app icons/widget frames/camera themes across launches, and unlocks the seasonal Year of the Horse app icon. [Toggle in Settings: Restart]",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_LOCKET)
@@ -38,6 +38,16 @@ val unlockGoldPatch = patch(
         patchLocketBundle(
             HermesHbc96.Mutation.GuardWithRNFBConfig(
                 functionName = "androidGoldSubscriptionOverride",
+                configKey = "android_gold_subscription_override",
+                stubReturnOpcode = HermesHbc96.OP_LOAD_CONST_TRUE,
+            ),
+            HermesHbc96.Mutation.GuardWithRNFBConfig(
+                functionName = "GoldSubscriptionWatcher",
+                configKey = "android_gold_subscription_override",
+                stubReturnOpcode = HermesHbc96.OP_LOAD_CONST_NULL,
+            ),
+            HermesHbc96.Mutation.GuardWithRNFBConfig(
+                functionName = "androidYearOfTheHorseIconEnabled",
                 configKey = "android_gold_subscription_override",
                 stubReturnOpcode = HermesHbc96.OP_LOAD_CONST_TRUE,
             ),

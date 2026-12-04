@@ -22,7 +22,7 @@ import io.github.ryuuseiakira.locket.patches.shared.patchLocketBundle
 @Suppress("unused")
 val fixHistoryReactionsPatch = patch(
     name = "Fix reactions in History",
-    description = "Includes from_memory: true in History reaction requests so reactions register on the server.",
+    description = "Includes from_memory: true in History reaction requests so reactions register on the server. [Patch-time only]",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_LOCKET)

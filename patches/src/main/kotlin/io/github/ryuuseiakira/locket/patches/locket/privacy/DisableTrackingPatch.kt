@@ -218,7 +218,7 @@ private fun MutableMethod.resolveBooleanPromiseEarly(
 @Suppress("unused")
 val disableTrackingPatch = patch(
     name = "Disable tracking and analytics",
-    description = "Disables AppsFlyer, Amplitude, Sentry crash/tracing, Firebase Analytics/Performance, and native telemetry.",
+    description = "Disables AppsFlyer, Amplitude, Sentry crash/tracing, Firebase Analytics/Performance, and native telemetry. [Toggle in Settings: Live (native dispatchers; manifest flags stay disabled)]",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_LOCKET)

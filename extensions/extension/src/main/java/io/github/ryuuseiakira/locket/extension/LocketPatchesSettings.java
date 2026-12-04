@@ -19,7 +19,12 @@ public final class LocketPatchesSettings {
 
     private static final String KEY_PAUSED = "lp_paused";
     private static final String KEY_UNLOCK_GOLD = "lp_unlock_gold";
+    private static final String KEY_GOLD_RING = "lp_gold_ring";
+    private static final String KEY_GOLD_BADGE = "lp_gold_badge";
     private static final String KEY_FAST_CAMERA = "lp_fast_camera";
+    private static final String KEY_GHOST_MODE = "lp_ghost_mode";
+    private static final String KEY_BACKGROUND_BLUR = "lp_background_blur";
+    private static final String KEY_DISABLE_HAPTICS = "lp_disable_haptics";
     private static final String KEY_REMOVE_ADS = "lp_remove_ads";
     private static final String KEY_BYPASS_UPDATES = "lp_bypass_updates";
     private static final String KEY_HIDE_UPSELLS = "lp_hide_upsells";
@@ -30,13 +35,20 @@ public final class LocketPatchesSettings {
     private static volatile Context appContext;
 
     private static volatile boolean unlockGoldApplied;
+    private static volatile boolean goldRingApplied;
+    private static volatile boolean goldBadgeApplied;
     private static volatile boolean fastCameraApplied;
+    private static volatile boolean ghostModeApplied;
+    private static volatile boolean backgroundBlurApplied;
+    private static volatile boolean disableHapticsApplied;
     private static volatile boolean removeAdsApplied;
     private static volatile boolean bypassUpdatesApplied;
     private static volatile boolean hideUpsellsApplied;
     private static volatile boolean disableTrackingApplied;
     private static volatile boolean defaultBackCameraApplied;
     private static volatile boolean removeWatermarksApplied;
+    private static volatile boolean videoUploadApplied;
+    private static volatile boolean fixHistoryReactionsApplied;
 
     private LocketPatchesSettings() {
     }
@@ -49,69 +61,50 @@ public final class LocketPatchesSettings {
         appContext = application != null ? application : context;
     }
 
-    public static void markUnlockGoldApplied() {
-        unlockGoldApplied = true;
-    }
+    public static void markUnlockGoldApplied() { unlockGoldApplied = true; }
+    public static boolean isUnlockGoldApplied() { return unlockGoldApplied; }
 
-    public static boolean isUnlockGoldApplied() {
-        return unlockGoldApplied;
-    }
+    public static void markGoldRingApplied() { goldRingApplied = true; }
+    public static boolean isGoldRingApplied() { return goldRingApplied; }
 
-    public static void markFastCameraApplied() {
-        fastCameraApplied = true;
-    }
+    public static void markGoldBadgeApplied() { goldBadgeApplied = true; }
+    public static boolean isGoldBadgeApplied() { return goldBadgeApplied; }
 
-    public static boolean isFastCameraApplied() {
-        return fastCameraApplied;
-    }
+    public static void markFastCameraApplied() { fastCameraApplied = true; }
+    public static boolean isFastCameraApplied() { return fastCameraApplied; }
 
-    public static void markRemoveAdsApplied() {
-        removeAdsApplied = true;
-    }
+    public static void markGhostModeApplied() { ghostModeApplied = true; }
+    public static boolean isGhostModeApplied() { return ghostModeApplied; }
 
-    public static boolean isRemoveAdsApplied() {
-        return removeAdsApplied;
-    }
+    public static void markBackgroundBlurApplied() { backgroundBlurApplied = true; }
+    public static boolean isBackgroundBlurApplied() { return backgroundBlurApplied; }
 
-    public static void markBypassUpdatesApplied() {
-        bypassUpdatesApplied = true;
-    }
+    public static void markDisableHapticsApplied() { disableHapticsApplied = true; }
+    public static boolean isDisableHapticsApplied() { return disableHapticsApplied; }
 
-    public static boolean isBypassUpdatesApplied() {
-        return bypassUpdatesApplied;
-    }
+    public static void markRemoveAdsApplied() { removeAdsApplied = true; }
+    public static boolean isRemoveAdsApplied() { return removeAdsApplied; }
 
-    public static void markHideUpsellsApplied() {
-        hideUpsellsApplied = true;
-    }
+    public static void markBypassUpdatesApplied() { bypassUpdatesApplied = true; }
+    public static boolean isBypassUpdatesApplied() { return bypassUpdatesApplied; }
 
-    public static boolean isHideUpsellsApplied() {
-        return hideUpsellsApplied;
-    }
+    public static void markHideUpsellsApplied() { hideUpsellsApplied = true; }
+    public static boolean isHideUpsellsApplied() { return hideUpsellsApplied; }
 
-    public static void markDisableTrackingApplied() {
-        disableTrackingApplied = true;
-    }
+    public static void markDisableTrackingApplied() { disableTrackingApplied = true; }
+    public static boolean isDisableTrackingApplied() { return disableTrackingApplied; }
 
-    public static boolean isDisableTrackingApplied() {
-        return disableTrackingApplied;
-    }
+    public static void markDefaultBackCameraApplied() { defaultBackCameraApplied = true; }
+    public static boolean isDefaultBackCameraApplied() { return defaultBackCameraApplied; }
 
-    public static void markDefaultBackCameraApplied() {
-        defaultBackCameraApplied = true;
-    }
+    public static void markRemoveWatermarksApplied() { removeWatermarksApplied = true; }
+    public static boolean isRemoveWatermarksApplied() { return removeWatermarksApplied; }
 
-    public static boolean isDefaultBackCameraApplied() {
-        return defaultBackCameraApplied;
-    }
+    public static void markVideoUploadApplied() { videoUploadApplied = true; }
+    public static boolean isVideoUploadApplied() { return videoUploadApplied; }
 
-    public static void markRemoveWatermarksApplied() {
-        removeWatermarksApplied = true;
-    }
-
-    public static boolean isRemoveWatermarksApplied() {
-        return removeWatermarksApplied;
-    }
+    public static void markFixHistoryReactionsApplied() { fixHistoryReactionsApplied = true; }
+    public static boolean isFixHistoryReactionsApplied() { return fixHistoryReactionsApplied; }
 
     public static boolean isPaused() {
         SharedPreferences prefs = preferences();
@@ -122,86 +115,50 @@ public final class LocketPatchesSettings {
         setBoolean(context, KEY_PAUSED, paused);
     }
 
-    public static boolean isUnlockGold() {
-        return getToggle(KEY_UNLOCK_GOLD, true);
-    }
+    public static boolean isUnlockGold() { return getToggle(KEY_UNLOCK_GOLD, true); }
+    public static void setUnlockGold(Context context, boolean enabled) { setBoolean(context, KEY_UNLOCK_GOLD, enabled); }
 
-    public static void setUnlockGold(Context context, boolean enabled) {
-        setBoolean(context, KEY_UNLOCK_GOLD, enabled);
-    }
+    public static boolean isGoldRing() { return getToggle(KEY_GOLD_RING, true); }
+    public static void setGoldRing(Context context, boolean enabled) { setBoolean(context, KEY_GOLD_RING, enabled); }
 
-    public static boolean isFastCamera() {
-        return getToggle(KEY_FAST_CAMERA, true);
-    }
+    public static boolean isGoldBadge() { return getToggle(KEY_GOLD_BADGE, true); }
+    public static void setGoldBadge(Context context, boolean enabled) { setBoolean(context, KEY_GOLD_BADGE, enabled); }
 
-    public static void setFastCamera(Context context, boolean enabled) {
-        setBoolean(context, KEY_FAST_CAMERA, enabled);
-    }
+    public static boolean isFastCamera() { return getToggle(KEY_FAST_CAMERA, true); }
+    public static void setFastCamera(Context context, boolean enabled) { setBoolean(context, KEY_FAST_CAMERA, enabled); }
 
-    public static boolean isRemoveAds() {
-        return getToggle(KEY_REMOVE_ADS, true);
-    }
+    public static boolean isGhostMode() { return getToggle(KEY_GHOST_MODE, true); }
+    public static void setGhostMode(Context context, boolean enabled) { setBoolean(context, KEY_GHOST_MODE, enabled); }
 
-    public static void setRemoveAds(Context context, boolean enabled) {
-        setBoolean(context, KEY_REMOVE_ADS, enabled);
-    }
+    public static boolean isBackgroundBlur() { return getToggle(KEY_BACKGROUND_BLUR, true); }
+    public static void setBackgroundBlur(Context context, boolean enabled) { setBoolean(context, KEY_BACKGROUND_BLUR, enabled); }
 
-    public static boolean isBypassUpdates() {
-        return getToggle(KEY_BYPASS_UPDATES, true);
-    }
+    public static boolean isDisableHaptics() { return getToggle(KEY_DISABLE_HAPTICS, true); }
+    public static void setDisableHaptics(Context context, boolean enabled) { setBoolean(context, KEY_DISABLE_HAPTICS, enabled); }
 
-    public static void setBypassUpdates(Context context, boolean enabled) {
-        setBoolean(context, KEY_BYPASS_UPDATES, enabled);
-    }
+    public static boolean isRemoveAds() { return getToggle(KEY_REMOVE_ADS, true); }
+    public static void setRemoveAds(Context context, boolean enabled) { setBoolean(context, KEY_REMOVE_ADS, enabled); }
 
-    public static boolean isHideUpsells() {
-        return getToggle(KEY_HIDE_UPSELLS, true);
-    }
+    public static boolean isBypassUpdates() { return getToggle(KEY_BYPASS_UPDATES, true); }
+    public static void setBypassUpdates(Context context, boolean enabled) { setBoolean(context, KEY_BYPASS_UPDATES, enabled); }
 
-    public static void setHideUpsells(Context context, boolean enabled) {
-        setBoolean(context, KEY_HIDE_UPSELLS, enabled);
-    }
+    public static boolean isHideUpsells() { return getToggle(KEY_HIDE_UPSELLS, true); }
+    public static void setHideUpsells(Context context, boolean enabled) { setBoolean(context, KEY_HIDE_UPSELLS, enabled); }
 
-    public static boolean isDisableTracking() {
-        return getToggle(KEY_DISABLE_TRACKING, true);
-    }
+    public static boolean isDisableTracking() { return getToggle(KEY_DISABLE_TRACKING, true); }
+    public static void setDisableTracking(Context context, boolean enabled) { setBoolean(context, KEY_DISABLE_TRACKING, enabled); }
 
-    public static void setDisableTracking(Context context, boolean enabled) {
-        setBoolean(context, KEY_DISABLE_TRACKING, enabled);
-    }
+    public static boolean isDefaultBackCamera() { return getToggle(KEY_DEFAULT_BACK_CAMERA, true); }
+    public static void setDefaultBackCamera(Context context, boolean enabled) { setBoolean(context, KEY_DEFAULT_BACK_CAMERA, enabled); }
 
-    public static boolean isDefaultBackCamera() {
-        return getToggle(KEY_DEFAULT_BACK_CAMERA, true);
-    }
+    public static boolean isRemoveWatermarks() { return getToggle(KEY_REMOVE_WATERMARKS, true); }
+    public static void setRemoveWatermarks(Context context, boolean enabled) { setBoolean(context, KEY_REMOVE_WATERMARKS, enabled); }
 
-    public static void setDefaultBackCamera(Context context, boolean enabled) {
-        setBoolean(context, KEY_DEFAULT_BACK_CAMERA, enabled);
-    }
-
-    public static boolean isRemoveWatermarks() {
-        return getToggle(KEY_REMOVE_WATERMARKS, true);
-    }
-
-    public static void setRemoveWatermarks(Context context, boolean enabled) {
-        setBoolean(context, KEY_REMOVE_WATERMARKS, enabled);
-    }
-
-    /** Active effective state for Dalvik hooks (returns false when paused). */
-    public static boolean shouldStripWatermarks() {
-        return !isPaused() && isRemoveWatermarks();
-    }
-
-    public static boolean shouldBlockAds() {
-        return !isPaused() && isRemoveAds();
-    }
-
-    public static boolean shouldBypassUpdates() {
-        return !isPaused() && isBypassUpdates();
-    }
-
-    public static boolean shouldDisableTracking() {
-        return !isPaused() && isDisableTracking();
-    }
+    /** Effective live state for Dalvik hooks (false when master pause is enabled). */
+    public static boolean shouldStripWatermarks() { return !isPaused() && isRemoveWatermarks(); }
+    public static boolean shouldBlockAds() { return !isPaused() && isRemoveAds(); }
+    public static boolean shouldBypassUpdates() { return !isPaused() && isBypassUpdates(); }
+    public static boolean shouldDisableTracking() { return !isPaused() && isDisableTracking(); }
 
     public static void resetToDefaults(Context context) {
         init(context);

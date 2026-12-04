@@ -27,7 +27,7 @@ import io.github.ryuuseiakira.locket.patches.shared.patchLocketBundle
 @Suppress("unused")
 val hideUpgradePromptsPatch = patch(
     name = "Hide upgrade and invite prompts",
-    description = "Hides Gold subscription banners, feature discovery popups, settings upsells, and rewarded referral prompts.",
+    description = "Hides Gold subscription banners, feature discovery popups, settings upsells, and rewarded referral prompts. [Toggle in Settings: Restart]",
     default = false,
 ) {
     compatibleWith(COMPATIBILITY_LOCKET)

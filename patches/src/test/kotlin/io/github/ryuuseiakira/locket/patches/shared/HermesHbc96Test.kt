@@ -459,6 +459,37 @@ class HermesHbc96Test {
                 HermesHbc96.OP_LOAD_CONST_TRUE,
             ),
             HermesHbc96.Mutation.GuardWithRNFBConfig(
+                "GoldSubscriptionWatcher",
+                "android_gold_subscription_override",
+                HermesHbc96.OP_LOAD_CONST_NULL,
+            ),
+            HermesHbc96.Mutation.GuardWithRNFBConfig(
+                "androidYearOfTheHorseIconEnabled",
+                "android_gold_subscription_override",
+                HermesHbc96.OP_LOAD_CONST_TRUE,
+            ),
+            HermesHbc96.Mutation.ForceGoldAvatarRing("withBorderInGold"),
+            HermesHbc96.Mutation.GuardWithRNFBConfig(
+                "doesUserHaveGoldBadge",
+                "gold_badge_enabled",
+                HermesHbc96.OP_LOAD_CONST_TRUE,
+            ),
+            HermesHbc96.Mutation.GuardWithRNFBConfig(
+                "androidMarkMomentAsViewed",
+                "android_mark_moment_as_viewed",
+                HermesHbc96.OP_LOAD_CONST_FALSE,
+            ),
+            HermesHbc96.Mutation.GuardWithRNFBConfig(
+                "androidBackgroundBlurEnabled",
+                "android_background_blur_enabled",
+                HermesHbc96.OP_LOAD_CONST_TRUE,
+            ),
+            HermesHbc96.Mutation.GuardWithRNFBConfig(
+                "androidHapticsEnabled",
+                "android_haptics_enabled",
+                HermesHbc96.OP_LOAD_CONST_FALSE,
+            ),
+            HermesHbc96.Mutation.GuardWithRNFBConfig(
                 "isApiLevelInRange",
                 "take_photo_api_levels",
                 HermesHbc96.OP_LOAD_CONST_FALSE,

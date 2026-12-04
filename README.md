@@ -27,17 +27,43 @@ Provide an unmodified APK / APKM (such as `com.locket.Locket` `1.247.3`).
 | 1 | [**Locket Widget**](PATCHES.md#locket-widget-comlocketlocket) | 11 | `1.247.3`, `1.247.1` | [`com.locket.Locket`](https://play.google.com/store/apps/details?id=com.locket.Locket) |
 <!-- PATCHES_END -->
 
+## ⚙️ In-App Settings Toggles
+
+Open **Locket → Profile / Settings → Locket Patches** (Support section) to control installed patches without repatching. Every row displays its toggle mode:
+
+| Patch | Default | In-App Settings Toggle | Notes |
+|---|---|---|---|
+| **Settings menu** | ON | Master **Pause all patches** (`Restart`) | Temporarily restores stock behavior across all toggleable patches |
+| **Unlock Gold** | ON | **Toggleable (`Restart`)** | Also preserves custom Gold icon/frame/theme & unlocks Year of the Horse icon |
+| **Locket Gold ring & badge** | OFF | **Toggleable (`Restart`)** | Separate switches for **Gold avatar ring** and **Gold heart badge** (client-side) |
+| **Remove share watermarks** | OFF | **Toggleable (`Live`)** | Takes effect immediately without restarting |
+| **Bypass forced updates** | ON | **Toggleable (`Live`)** | Live-toggles native Play in-app update flow |
+| **Disable tracking and analytics** | ON | **Toggleable (`Live`)** | Live-toggles native SDK dispatchers (manifest startup flags stay disabled) |
+| **Remove ads** | ON | **Toggleable (`Restart`)** | Toggles History feed ads, ad eligibility, and Nimbus SDK init |
+| **Hide upgrade and invite prompts** | OFF | **Toggleable (`Restart`)** | Toggles Gold subscribe button visibility |
+| **Faster camera shutter** | OFF | **Toggleable (`Restart`)** | Restores fast `takeSnapshot` on Android 14+ (trades HDR/low-light quality) |
+| **Ghost mode** | OFF | **Toggleable (`Restart`)** | Stops marking viewed History moments as seen |
+| **Frosted background blur** | OFF | **Toggleable (`Restart`)** | Enables frosted glass blur across 55+ Android screens |
+| **Disable haptic feedback** | OFF | **Toggleable (`Restart`)** | Turns off vibration feedback across camera, tabs, and buttons |
+| **Upload videos from camera roll** | ON | **Patch-time only** | Baked into APK (shown as status indicator; requires Unlock Gold) |
+| **Default back camera** | OFF | **Patch-time only** | Baked into APK (shown as status indicator) |
+| **Fix reactions in History** | ON | **Patch-time only** | Always-on server bugfix (`from_memory: true`) |
+
 ## 📚 Documentation
 
 Technical notes, Hermes HBC v96 / DEX patching layout, defaults, and client/server scope live in [`docs/`](docs/):
 
-- [Unlock Gold & Hermes HBC v96 patching](docs/unlock-gold.md) — client-side Gold subscription override (`default: true`)
-- [Settings menu](docs/settings-menu.md) — in-app Locket Patches settings dialog for toggling patches at runtime (`default: true`)
+- [Unlock Gold & Hermes HBC v96 patching](docs/unlock-gold.md) — client-side Gold subscription override, customization preservation & seasonal icon (`default: true`)
+- [Locket Gold ring & badge](docs/locket-gold-ring.md) — client-side `#FFB800` Gold avatar ring and Gold heart badge (`default: false`)
+- [Settings menu](docs/settings-menu.md) — Locket-styled bottom sheet inside Support settings to toggle patches (`default: true`)
 - [Fix reactions in History](docs/fix-history-reactions.md) — sends `from_memory: true` so History reactions register on the server (`default: true`)
 - [Upload videos from camera roll](docs/video-upload.md) — gallery video picker, 512 MiB limit, and Media3 transcode routing (`default: true`)
 - [Remove ads](docs/remove-ads.md) — history feed ads, reporting, ad eligibility gates, and Nimbus SDK startup (`default: true`)
 - [Bypass forced updates](docs/bypass-forced-updates.md) — force-update dialogs, Play in-app updates, and review prompts (`default: true`)
 - [Disable tracking and analytics](docs/disable-tracking.md) — AppsFlyer, Amplitude, Sentry, Firebase Analytics/Performance, and native telemetry (`default: true`)
+- [Ghost mode](docs/ghost-mode.md) — prevents marking viewed History moments as seen (`default: false`)
+- [Frosted background blur](docs/background-blur.md) — enables frosted glass blur across Android navigation and sheets (`default: false`)
+- [Disable haptic feedback](docs/disable-haptics.md) — disables vibration feedback across camera and UI (`default: false`)
 - [Hide upgrade and invite prompts](docs/hide-upgrade-prompts.md) — Gold banners, discovery popups, settings upsells, and referrals (`default: false`)
 - [Remove share watermarks](docs/remove-share-watermarks.md) — strips share overlays while keeping scaling and saving (`default: false`)
 - [Default back camera](docs/default-back-camera.md) — starts main camera on the rear lens (`default: false`)
