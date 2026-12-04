@@ -1,3 +1,10 @@
+## [1.2.0-dev.7](https://github.com/RyuuseiAkira/locket-patches/compare/v1.2.0-dev.6...v1.2.0-dev.7) (2026-12-04)
+
+### ✨ New Features
+
+* Modularize Hermes engine, single-pass bundle pipeline, declarative feature registry, cached JS guards, and async logger ([a778d12](https://github.com/RyuuseiAkira/locket-patches/commit/a778d1231d94ad2bd192ba32f6989be54cc60cb4))
+* Scope Gold heart badge to self, enable all patches by default, default badge/ghost/haptics OFF in settings ([8c861eb](https://github.com/RyuuseiAkira/locket-patches/commit/8c861eb2a5d105053eb2bf4aed52db98a15b1471))
+
 ## [1.2.0-dev.6](https://github.com/RyuuseiAkira/locket-patches/compare/v1.2.0-dev.5...v1.2.0-dev.6) (2026-12-04)
 
 ### ✨ New Features
