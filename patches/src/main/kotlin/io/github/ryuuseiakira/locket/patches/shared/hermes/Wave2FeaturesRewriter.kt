@@ -3,6 +3,7 @@
 
 package io.github.ryuuseiakira.locket.patches.shared.hermes
 
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.CALL2_OUTGOING_SLOTS
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_FALSE
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_TRUE
 import java.text.BreakIterator
@@ -20,6 +21,9 @@ import java.util.Locale
  *    `orig.frameSize` (`17`) and exception handler tables remain 100% valid.
  */
 internal object Wave2FeaturesRewriter {
+
+    /** Locals `r0..r7` used by the quick-reaction stub (array, String ctor, fromCodePoint, temps). */
+    private const val QUICK_REACTION_STUB_LOCALS = 8
 
     private val DELIMITER_REGEX = Regex("[\\s,]+")
 
@@ -139,14 +143,16 @@ internal object Wave2FeaturesRewriter {
         val timeWeightId = stringIds.getValue("time_weight")
 
         // Note: fn#16956 has frameSize = 17 and a stack-top `Construct` in its Catch handler.
-        // Using strictly `Call2` (8 outgoing slots) with locals r0..r7 (max reg 7 -> 8 + 8 = 16 <= 17)
-        // preserves `orig.frameSize` (`17`) with zero stack-top register displacement.
+        // Using strictly `Call2` (8 outgoing slots) with locals r0..r7 needs frameSize >= 16, so
+        // `orig.frameSize` (`17`) is preserved with zero stack-top register displacement; smaller
+        // frames without stack-top ops are bumped to 16 instead of failing validation.
         return RNFBConfigGuardRewriter.guardFunctionBody(
             doc = doc,
             stringIds = stringIds,
             orig = fn,
             configKey = mutation.configKey,
             siteLabel = mutation.label,
+            minFrameSize = QUICK_REACTION_STUB_LOCALS + CALL2_OUTGOING_SLOTS,
         ) { asm ->
             // r2 = global.String, r3 = String.fromCodePoint
             asm.getGlobalObject(2)

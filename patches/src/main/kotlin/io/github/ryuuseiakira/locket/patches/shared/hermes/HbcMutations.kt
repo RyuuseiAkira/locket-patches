@@ -258,6 +258,7 @@ object HermesPatcher {
 
         val doc = HbcDocument.parse(bundle)
         val mutations = entries.map { it.mutation }
+        val failures = ArrayList<MutationFailure>()
 
         // 1. Pre-pass: repurpose exclusive non-overlapping string slots before resolving string IDs.
         for (entry in entries) {
@@ -282,19 +283,30 @@ object HermesPatcher {
                     }
                     else -> Unit
                 }
-            } catch (ex: IllegalArgumentException) {
-                throw IllegalArgumentException("[${entry.ownerPatch}] ${entry.mutation.label}: ${ex.message}", ex)
+            } catch (ex: RuntimeException) {
+                failures.add(MutationFailure(entry, ex))
             }
         }
+        throwIfFailed(failures)
 
-        // 2. Resolve all required string IDs in one pass.
-        val requiredStrings = collectRequiredStrings(mutations)
+        // 2. Resolve all required string IDs in one pass, attributing any missing strings to their owning patch.
+        val requiredByEntry = entries.map { collectRequiredStrings(listOf(it.mutation)) }
+        val requiredStrings = requiredByEntry.flatMapTo(LinkedHashSet()) { it }
         val stringIds = doc.resolveStringIds(requiredStrings)
-        val optionalStrings = setOf("__turboModuleProxy", "nativeModuleProxy", "getConstants")
-        val missing = requiredStrings.filter { it !in stringIds && it !in optionalStrings }
-        require(missing.isEmpty()) {
-            "Target Hermes bundle is missing required string(s): ${missing.joinToString(", ")}."
+        for ((i, entry) in entries.withIndex()) {
+            val missing = requiredByEntry[i].filter { it !in stringIds && it !in OPTIONAL_STRINGS }
+            if (missing.isNotEmpty()) {
+                failures.add(
+                    MutationFailure(
+                        entry,
+                        IllegalArgumentException(
+                            "Target Hermes bundle is missing required string(s): ${missing.joinToString(", ")}.",
+                        ),
+                    ),
+                )
+            }
         }
+        throwIfFailed(failures)
 
         // 3. Index target function headers once.
         val wantedNameIds = buildSet {
@@ -412,15 +424,49 @@ object HermesPatcher {
                     is HermesMutation.ForceSelfGoldBadge ->
                         appliedSites.addAll(GoldCosmeticsRewriter.applyForceSelfGoldBadge(doc, stringIds, m).sites)
                 }
-            } catch (ex: IllegalArgumentException) {
-                throw IllegalArgumentException("[${entry.ownerPatch}] ${entry.mutation.label}: ${ex.message}", ex)
+            } catch (ex: RuntimeException) {
+                // Keep going so one patch run reports every incompatible patch at once; the partially
+                // mutated document is discarded because throwIfFailed aborts before toFinalBytes().
+                failures.add(MutationFailure(entry, ex))
             }
         }
+        throwIfFailed(failures)
 
         return BatchPatchResult(bytes = doc.toFinalBytes(), appliedSites = appliedSites)
     }
 
     internal fun hermesIdentifierHash(value: String): Int = HbcDocument.hermesIdentifierHash(value)
+
+    /** Strings resolved opportunistically by the RNFBConfigModule guard (absent on some RN architectures). */
+    private val OPTIONAL_STRINGS = setOf("__turboModuleProxy", "nativeModuleProxy", "getConstants")
+
+    private class MutationFailure(val entry: TaggedMutation, val cause: RuntimeException) {
+        val line: String
+            get() = "[${entry.ownerPatch}] ${entry.mutation.label}: ${cause.message ?: cause.javaClass.simpleName}"
+    }
+
+    /**
+     * Throws one [IllegalArgumentException] describing every recorded failure, tagged by owning patch.
+     * A single failure keeps the legacy `[Patch] label: reason` message; multiple failures list each
+     * line plus the distinct patch names to deselect, with remaining causes attached as suppressed.
+     */
+    private fun throwIfFailed(failures: List<MutationFailure>) {
+        if (failures.isEmpty()) return
+        if (failures.size == 1) {
+            val only = failures.single()
+            throw IllegalArgumentException(only.line, only.cause)
+        }
+        val owners = failures.map { it.entry.ownerPatch }.distinct()
+        val message = buildString {
+            append(failures.size).append(" Hermes bundle mutations failed across ")
+            append(owners.size).append(" patch(es): ").append(owners.joinToString(", "))
+            append(". Deselect these patches or use a supported Locket version.")
+            for (f in failures) append("\n- ").append(f.line)
+        }
+        val error = IllegalArgumentException(message, failures.first().cause)
+        for (f in failures.drop(1)) error.addSuppressed(f.cause)
+        throw error
+    }
 
     private fun collectRequiredStrings(mutations: List<HermesMutation>): Set<String> = buildSet {
         for (m in mutations) {

@@ -29,6 +29,7 @@ public final class LocketPatchesSettings {
             EnumSet.noneOf(LocketPatchFeature.class);
 
     private static volatile Context appContext;
+    private static volatile SharedPreferences cachedPrefs;
     private static volatile boolean pendingRestart;
 
     private LocketPatchesSettings() {
@@ -163,26 +164,43 @@ public final class LocketPatchesSettings {
     public static void resetToDefaults(Context context) {
         init(context);
         SharedPreferences prefs = preferences();
-        if (prefs != null) {
-            prefs.edit().clear().apply();
+        if (prefs != null && !prefs.edit().clear().commit()) {
+            LocketPatchesLogger.warn("Settings", "Failed to persist reset to defaults");
         }
         markPendingRestart();
         LocketPatchesLogger.info("Settings", "Reset all toggles to defaults");
     }
 
+    /**
+     * Persists synchronously with {@code commit()} (tiny XML, user-initiated only) so the
+     * "Restart Locket" action, which kills the process right after, never drops the last toggle
+     * still queued by {@code apply()}.
+     */
     private static void setBoolean(Context context, String key, boolean value) {
         init(context);
         SharedPreferences prefs = preferences();
-        if (prefs != null) {
-            prefs.edit().putBoolean(key, value).apply();
+        if (prefs != null && !prefs.edit().putBoolean(key, value).commit()) {
+            LocketPatchesLogger.warn("Settings", "Failed to persist " + key + " = " + value);
         }
         LocketPatchesLogger.info("Settings", "Toggle " + key + " = " + value);
     }
 
+    /**
+     * Returns the cached preferences instance: live Dalvik hooks call {@link #isActive(String)} on
+     * hot paths (analytics dispatch, share export), so this skips {@code ContextImpl}'s locked
+     * name-to-file lookup after the first call.
+     */
     private static SharedPreferences preferences() {
+        SharedPreferences prefs = cachedPrefs;
+        if (prefs != null) {
+            return prefs;
+        }
         Context context = appContext;
-        return context == null
-                ? null
-                : context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        if (context == null) {
+            return null;
+        }
+        prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        cachedPrefs = prefs;
+        return prefs;
     }
 }

@@ -14,6 +14,7 @@ import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcValidator
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HermesMutation
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HermesPatcher
 import io.github.ryuuseiakira.locket.patches.shared.hermes.MomentSaveShareRewriter
+import io.github.ryuuseiakira.locket.patches.shared.hermes.TaggedMutation
 import io.github.ryuuseiakira.locket.patches.shared.hermes.Wave2FeaturesRewriter
 import java.io.File
 import java.nio.charset.StandardCharsets
@@ -300,6 +301,51 @@ class HermesHbc96Test {
         assertFailsWith<IllegalArgumentException> {
             HermesPatcher.patch(bundle, HermesMutation.ForceEntryJumpTrue("badInit"))
         }
+    }
+
+    @Test
+    fun `patchTagged aggregates every failing mutation and attributes missing strings to owning patches`() {
+        val badFn = byteArrayOf(
+            HbcOpcodes.OP_LOAD_CONST_FALSE, 0x00,
+            HbcOpcodes.OP_JMP_TRUE, 0x05, 0x00,
+            HbcOpcodes.OP_RET, 0x00,
+            HbcOpcodes.OP_RET, 0x00,
+        )
+        val bundle = buildBundle(
+            strings = listOf("badA", "badB"),
+            functions = listOf(
+                SyntheticFunction(nameId = 0, code = badFn),
+                SyntheticFunction(nameId = 1, code = badFn),
+            ),
+        )
+
+        // Apply-phase failures from two patches are reported together instead of stopping at the first.
+        val applyError = assertFailsWith<IllegalArgumentException> {
+            HermesPatcher.patchTagged(
+                bundle,
+                listOf(
+                    TaggedMutation("PatchA", HermesMutation.ForceEntryJumpTrue("badA")),
+                    TaggedMutation("PatchB", HermesMutation.ForceEntryJumpTrue("badB")),
+                ),
+            )
+        }
+        val applyMessage = applyError.message.orEmpty()
+        assertTrue(applyMessage.startsWith("2 Hermes bundle mutations failed across 2 patch(es): PatchA, PatchB."), applyMessage)
+        assertTrue(applyMessage.contains("\n- [PatchA] ForceEntryJumpTrue(badA): "), applyMessage)
+        assertTrue(applyMessage.contains("\n- [PatchB] ForceEntryJumpTrue(badB): "), applyMessage)
+        assertEquals(1, applyError.suppressed.size)
+
+        // Missing strings are attributed to the patch that needs them; a single failure keeps the legacy format.
+        val missingError = assertFailsWith<IllegalArgumentException> {
+            HermesPatcher.patchTagged(
+                bundle,
+                listOf(TaggedMutation("PatchC", HermesMutation.ForceEntryJumpTrue("absentFn", listOf("absentKey")))),
+            )
+        }
+        assertEquals(
+            "[PatchC] ForceEntryJumpTrue(absentFn): Target Hermes bundle is missing required string(s): absentFn, absentKey.",
+            missingError.message,
+        )
     }
 
     @Test
