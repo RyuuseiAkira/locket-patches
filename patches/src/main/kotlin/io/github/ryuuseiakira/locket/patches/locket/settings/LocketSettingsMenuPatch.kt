@@ -1,5 +1,5 @@
 // patches/src/main/kotlin/io/github/ryuuseiakira/locket/patches/locket/settings/LocketSettingsMenuPatch.kt
-// Kotlin / Morphe Patcher (JVM 11, Android API 26) / Locket Widget in-app Settings UI patch
+// Kotlin / Morphe Patcher (JVM 11, Android API 26) / Locket Widget in-app Settings UI & single-pass bundle flush
 
 package io.github.ryuuseiakira.locket.patches.locket.settings
 
@@ -12,27 +12,32 @@ import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import io.github.ryuuseiakira.locket.patches.shared.Constants.CATEGORY_SETTINGS
 import io.github.ryuuseiakira.locket.patches.shared.Constants.COMPATIBILITY_LOCKET
-import io.github.ryuuseiakira.locket.patches.shared.HermesHbc96
 import io.github.ryuuseiakira.locket.patches.shared.LOCKET_PATCHES_ENTRY_CLASS
 import io.github.ryuuseiakira.locket.patches.shared.LOCKET_PATCHES_RUNTIME_CLASS
 import io.github.ryuuseiakira.locket.patches.shared.LOCKET_PATCHES_SETTINGS_CLASS
+import io.github.ryuuseiakira.locket.patches.shared.LocketBundleSession
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HermesMutation
 import io.github.ryuuseiakira.locket.patches.shared.indexAfterSuperCall
 import io.github.ryuuseiakira.locket.patches.shared.mainActivityOnNewIntentFingerprint
 import io.github.ryuuseiakira.locket.patches.shared.mainActivityOnResumeFingerprint
 import io.github.ryuuseiakira.locket.patches.shared.mainApplicationOnCreateFingerprint
-import io.github.ryuuseiakira.locket.patches.shared.patchLocketBundle
+import io.github.ryuuseiakira.locket.patches.shared.queueBundleMutations
 import io.github.ryuuseiakira.locket.patches.shared.rnfbConfigGetConstantsFingerprint
+import io.github.ryuuseiakira.locket.patches.shared.smaliRegisterName
 
 /**
  * Adds a "Locket Patches" entry to Locket's Support settings sheet (`AccountManagementSheet`)
- * that opens a native Android settings dialog to toggle runtime patches without repatching.
+ * that opens a native Android settings dialog to toggle runtime patches without repatching, and
+ * flushes all queued Hermes bundle mutations in one pass during `finalize`.
  *
  * Attachment: `MainApplication.onCreate`, `MainActivity.onResume` / `onNewIntent`,
  * `ReactNativeFirebaseConfigModule.getConstants()`, and `AccountManagementSheet` in HBC v96.
  * Mechanism: Exposes the Support beta section, injects a sibling `"Locket Patches"` cell calling
  * `Linking.openURL("com.locket.locket://x/extras")`, intercepts that URI natively before React
- * Native handles it, and publishes live toggle flags into `RNFBConfigModule` constants.
- * Constraint: Shares `extensions/extension.mpe` across toggleable patches; requires `spoofSignaturePatch`.
+ * Native handles it, publishes live toggle flags into `RNFBConfigModule` constants, and applies
+ * all dependent patches' queued Hermes mutations in a single `finalize` bundle write.
+ * Constraint: Base dependency of all toggleable patches; requires `spoofSignaturePatch`.
  */
 @Suppress("unused")
 val locketSettingsMenuPatch = patch(
@@ -48,6 +53,8 @@ val locketSettingsMenuPatch = patch(
     extendWith("extensions/extension.mpe")
 
     execute {
+        LocketBundleSession.reset()
+
         val onCreateMethod = mainApplicationOnCreateFingerprint.method
         onCreateMethod.addInstructions(
             onCreateMethod.indexAfterSuperCall("onCreate"),
@@ -74,24 +81,25 @@ val locketSettingsMenuPatch = patch(
         }
         val returnReg = (getConstantsMethod.instructions[returnIndex] as? OneRegisterInstruction)?.registerA
             ?: throw PatchException("Unable to inspect return register in ReactNativeFirebaseConfigModule.getConstants().")
-        val regName = if (getConstantsMethod.implementation?.registerCount?.let { returnReg == it - 1 } == true) {
-            "p0"
-        } else {
-            "v$returnReg"
-        }
+        val regName = getConstantsMethod.smaliRegisterName(returnReg)
         getConstantsMethod.addInstructions(
             returnIndex,
             "invoke-static {$regName}, $LOCKET_PATCHES_RUNTIME_CLASS->addConfigConstants(Ljava/util/Map;)V",
         )
 
-        patchLocketBundle(
-            HermesHbc96.Mutation.RemoteConfigReturnConst(
+        queueBundleMutations(
+            "Settings menu",
+            HermesMutation.RemoteConfigReturnConst(
                 functionName = "betaFeaturesEnabled",
                 getterMethodName = "getBoolean",
                 configKey = "beta_features_enabled",
-                returnOpcode = HermesHbc96.OP_LOAD_CONST_TRUE,
+                returnOpcode = HbcOpcodes.OP_LOAD_CONST_TRUE,
             ),
-            HermesHbc96.Mutation.InjectSettingsRowInAccountManagementSheet(),
+            HermesMutation.InjectSettingsRowInAccountManagementSheet(),
         )
+    }
+
+    finalize {
+        LocketBundleSession.flush()
     }
 }

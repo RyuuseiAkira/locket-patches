@@ -1,0 +1,297 @@
+// extensions/extension/src/main/java/io/github/ryuuseiakira/locket/extension/LocketPatchFeature.java
+// Java / Android API 26+ / Single-source-of-truth declarative registry for Locket Patches features
+
+package io.github.ryuuseiakira.locket.extension;
+
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.Map;
+
+/**
+ * Single declarative registry for every patchable Locket feature, unifying SharedPreferences keys,
+ * {@code RNFBConfigModule} bridge keys, default toggle states, Settings UI grouping, and metadata.
+ */
+public enum LocketPatchFeature {
+
+    UNLOCK_GOLD(
+            "unlock_gold",
+            "unlock_gold",
+            "lp_unlock_gold",
+            "android_gold_subscription_override",
+            true,
+            Section.GOLD_APPEARANCE,
+            ToggleMode.RESTART,
+            "ic_gold_heart",
+            true,
+            "Unlock Gold",
+            "Client-side Gold features, custom icon/frame persistence & Year of the Horse icon"
+    ),
+    GOLD_RING(
+            "gold_ring",
+            "gold_ring_badge",
+            "lp_gold_ring",
+            "withBorderInGold",
+            true,
+            Section.GOLD_APPEARANCE,
+            ToggleMode.RESTART,
+            "ic_sparkle",
+            true,
+            "Gold avatar ring",
+            "Draws Locket's gold #FFB800 ring around avatars locally (preserves custom ring colors)"
+    ),
+    GOLD_BADGE(
+            "gold_badge",
+            "gold_ring_badge",
+            "lp_gold_badge",
+            "gold_badge_enabled",
+            false,
+            Section.GOLD_APPEARANCE,
+            ToggleMode.RESTART,
+            "ic_heart",
+            true,
+            "Gold heart badge",
+            "Shows the Gold heart badge on your own Lockets & profile only (friends stay stock)"
+    ),
+    BACKGROUND_BLUR(
+            "background_blur",
+            "background_blur",
+            "lp_background_blur",
+            "android_background_blur_enabled",
+            true,
+            Section.GOLD_APPEARANCE,
+            ToggleMode.RESTART,
+            "ic_moon_stars",
+            false,
+            "Frosted background blur",
+            "Enables frosted glass blur across navigation bars, reply bars, and sheets"
+    ),
+    DISABLE_HAPTICS(
+            "disable_haptics",
+            "disable_haptics",
+            "lp_disable_haptics",
+            "android_haptics_enabled",
+            false,
+            Section.GOLD_APPEARANCE,
+            ToggleMode.RESTART,
+            "ic_flash_small",
+            false,
+            "Disable haptic feedback",
+            "Turns off vibration feedback on camera, tabs, and UI buttons"
+    ),
+    FAST_CAMERA(
+            "fast_camera",
+            "fast_camera",
+            "lp_fast_camera",
+            "take_photo_api_levels",
+            true,
+            Section.CAMERA_MEDIA,
+            ToggleMode.RESTART,
+            "ic_photo_camera",
+            true,
+            "Faster camera shutter",
+            "Uses quick preview snapshot on Android 14+ (trades HDR/low-light quality for speed)"
+    ),
+    REMOVE_WATERMARKS(
+            "remove_watermarks",
+            "remove_watermarks",
+            "lp_remove_watermarks",
+            null,
+            true,
+            Section.CAMERA_MEDIA,
+            ToggleMode.LIVE,
+            "ic_locket_watermark",
+            false,
+            "Remove share watermarks",
+            "Strips Locket overlays when sharing images — takes effect immediately"
+    ),
+    VIDEO_UPLOAD(
+            "video_upload",
+            "video_upload",
+            null,
+            null,
+            true,
+            Section.CAMERA_MEDIA,
+            ToggleMode.PATCH_TIME,
+            "ic_videocam",
+            false,
+            "Upload videos from camera roll",
+            "Gallery video picker — size limit configured at patch time"
+    ),
+    DEFAULT_BACK_CAMERA(
+            "default_back_camera",
+            "default_back_camera",
+            null,
+            null,
+            true,
+            Section.CAMERA_MEDIA,
+            ToggleMode.PATCH_TIME,
+            "ic_camera_flip",
+            false,
+            "Default back camera",
+            "Starts main camera on the rear lens — baked at patch time"
+    ),
+    GHOST_MODE(
+            "ghost_mode",
+            "ghost_mode",
+            "lp_ghost_mode",
+            "android_mark_moment_as_viewed",
+            false,
+            Section.FEED_PRIVACY,
+            ToggleMode.RESTART,
+            "ic_eye_slash",
+            true,
+            "Ghost mode",
+            "Prevents Locket from marking viewed History moments as seen"
+    ),
+    REMOVE_ADS(
+            "remove_ads",
+            "remove_ads",
+            "lp_remove_ads",
+            "android_history_ads_enabled",
+            true,
+            Section.FEED_PRIVACY,
+            ToggleMode.RESTART,
+            "ic_block",
+            false,
+            "Remove ads",
+            "Disables History feed ads, ad reporting, eligibility gates, and Nimbus SDK startup"
+    ),
+    HIDE_UPSELLS(
+            "hide_upsells",
+            "hide_upsells",
+            "lp_hide_upsells",
+            "android_subscribe_gold_button_enabled",
+            true,
+            Section.FEED_PRIVACY,
+            ToggleMode.RESTART,
+            "ic_sparkle",
+            false,
+            "Hide upgrade & invite prompts",
+            "Hides Gold subscribe buttons, discovery popups, upsells, and referral prompts"
+    ),
+    BYPASS_UPDATES(
+            "bypass_updates",
+            "bypass_updates",
+            "lp_bypass_updates",
+            null,
+            true,
+            Section.FEED_PRIVACY,
+            ToggleMode.LIVE,
+            "ic_shield_verified",
+            false,
+            "Bypass forced updates",
+            "Toggles native Play in-app update flows live (JS update/review prompts stay bypassed)"
+    ),
+    DISABLE_TRACKING(
+            "disable_tracking",
+            "disable_tracking",
+            "lp_disable_tracking",
+            null,
+            true,
+            Section.FEED_PRIVACY,
+            ToggleMode.LIVE,
+            "ic_shield_locked",
+            false,
+            "Disable tracking & analytics",
+            "Toggles native SDK telemetry & Promise hooks live (manifest & JS flags stay disabled)"
+    ),
+    FIX_HISTORY_REACTIONS(
+            "fix_history_reactions",
+            "fix_history_reactions",
+            null,
+            null,
+            true,
+            Section.FEED_PRIVACY,
+            ToggleMode.PATCH_TIME,
+            "ic_heart",
+            false,
+            "Fix reactions in History",
+            "Adds from_memory: true to History reactions — baked at patch time"
+    );
+
+    public enum Section {
+        GOLD_APPEARANCE("GOLD & APPEARANCE"),
+        CAMERA_MEDIA("CAMERA & MEDIA"),
+        FEED_PRIVACY("FEED & PRIVACY");
+
+        public final String header;
+
+        Section(String header) {
+            this.header = header;
+        }
+    }
+
+    public enum ToggleMode {
+        LIVE("LIVE", LocketTheme.COLOR_LIVE_BG, LocketTheme.COLOR_LIVE_TEXT, false),
+        RESTART("RESTART", LocketTheme.COLOR_GOLD_TINT, LocketTheme.COLOR_GOLD, true),
+        PATCH_TIME("PATCH-TIME", LocketTheme.COLOR_WHITE_08, LocketTheme.COLOR_WHITE_50, false);
+
+        public final String label;
+        public final int bgColor;
+        public final int textColor;
+        public final boolean needsRestart;
+
+        ToggleMode(String label, int bgColor, int textColor, boolean needsRestart) {
+            this.label = label;
+            this.bgColor = bgColor;
+            this.textColor = textColor;
+            this.needsRestart = needsRestart;
+        }
+    }
+
+    private static final Map<String, LocketPatchFeature> BY_ID;
+
+    static {
+        Map<String, LocketPatchFeature> map = new HashMap<>();
+        for (LocketPatchFeature f : values()) {
+            map.put(f.id, f);
+        }
+        BY_ID = Collections.unmodifiableMap(map);
+    }
+
+    public final String id;
+    public final String patchGroup;
+    public final String prefKey;
+    public final String runtimeConfigKey;
+    public final boolean defaultEnabled;
+    public final Section section;
+    public final ToggleMode mode;
+    public final String iconDrawable;
+    public final boolean goldAccent;
+    public final String title;
+    public final String subtitle;
+
+    LocketPatchFeature(
+            String id,
+            String patchGroup,
+            String prefKey,
+            String runtimeConfigKey,
+            boolean defaultEnabled,
+            Section section,
+            ToggleMode mode,
+            String iconDrawable,
+            boolean goldAccent,
+            String title,
+            String subtitle
+    ) {
+        this.id = id;
+        this.patchGroup = patchGroup;
+        this.prefKey = prefKey;
+        this.runtimeConfigKey = runtimeConfigKey;
+        this.defaultEnabled = defaultEnabled;
+        this.section = section;
+        this.mode = mode;
+        this.iconDrawable = iconDrawable;
+        this.goldAccent = goldAccent;
+        this.title = title;
+        this.subtitle = subtitle;
+    }
+
+    public boolean isToggleable() {
+        return prefKey != null && mode != ToggleMode.PATCH_TIME;
+    }
+
+    public static LocketPatchFeature fromId(String id) {
+        return id == null ? null : BY_ID.get(id);
+    }
+}

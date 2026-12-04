@@ -1,5 +1,5 @@
 // patches/src/test/kotlin/io/github/ryuuseiakira/locket/patches/shared/ExtensionSyncTest.kt
-// Kotlin / kotlin.test + JUnit (JVM 11) / Cross-check contract tests between Kotlin patches and Java extension
+// Kotlin / kotlin.test + JUnit (JVM 11) / Cross-check contract tests between Kotlin patches and Java LocketPatchFeature registry
 
 package io.github.ryuuseiakira.locket.patches.shared
 
@@ -45,7 +45,7 @@ class ExtensionSyncTest {
     )
 
     @Test
-    fun `every patch declares a non-blank category and Locket compatibility`() {
+    fun `every patch declares a non-blank category, enabled default, and Locket compatibility`() {
         val allowedCategories = setOf(
             Constants.CATEGORY_SETTINGS,
             Constants.CATEGORY_GOLD_APPEARANCE,
@@ -70,14 +70,14 @@ class ExtensionSyncTest {
     }
 
     @Test
-    fun `patch extension hooks match Java settings, dialog, and runtime bridge`() {
+    fun `patch feature IDs, runtime config keys, and DEX hooks stay 1-to-1 with LocketPatchFeature`() {
         val repoRoot = locateRepoRoot() ?: return
         val patchesRoot = File(repoRoot, "patches/src/main/kotlin/io/github/ryuuseiakira/locket/patches/locket")
         val extRoot = File(repoRoot, "extensions/extension/src/main/java/io/github/ryuuseiakira/locket/extension")
 
+        val featureJava = File(extRoot, "LocketPatchFeature.java").readText()
         val settingsJava = File(extRoot, "LocketPatchesSettings.java").readText()
         val runtimeJava = File(extRoot, "LocketPatchesRuntime.java").readText()
-        val dialogJava = File(extRoot, "LocketPatchesDialog.java").readText()
 
         val patchSources = patchesRoot.walkTopDown()
             .filter { it.isFile && it.extension == "kt" }
@@ -85,32 +85,44 @@ class ExtensionSyncTest {
             .toList()
         assertEquals(15, patchSources.size, "Expected 15 Kotlin patch files.")
 
-        // 1. Every mark*Applied() called by Kotlin patches exists in LocketPatchesSettings.java.
-        val markCallRegex = Regex("""markPatchAppliedInMainApplication\("([A-Za-z0-9_]+)"\)""")
-        val calledMarkMethods = patchSources.flatMap { (_, text) ->
-            markCallRegex.findAll(text).map { it.groupValues[1] }
-        }.toSet()
-        assertTrue(calledMarkMethods.isNotEmpty())
-        for (markMethod in calledMarkMethods) {
-            assertTrue(
-                settingsJava.contains("public static void $markMethod()"),
-                "LocketPatchesSettings.java is missing $markMethod()",
-            )
-        }
+        // 1. Parse all enum feature IDs and runtimeConfigKeys from LocketPatchFeature.java.
+        val enumEntryRegex = Regex(
+            """[A-Z0-9_]+\(\s*"([^"]+)",\s*"([^"]+)",\s*(?:"([^"]+)"|null),\s*(?:"([^"]+)"|null),\s*(true|false)""",
+            RegexOption.DOT_MATCHES_ALL,
+        )
+        val javaFeatureEntries = enumEntryRegex.findAll(featureJava).toList()
+        val javaFeatureIds = javaFeatureEntries.map { it.groupValues[1] }.toSet()
+        val javaConfigKeys = javaFeatureEntries.mapNotNull { it.groupValues[4].takeIf(String::isNotEmpty) }.toSet()
+        assertEquals(15, javaFeatureIds.size, "Expected 15 feature entries in LocketPatchFeature.java.")
 
-        // 2. Every is*Applied() checked by LocketPatchesDialog.java is wired by a Kotlin patch.
-        val dialogAppliedRegex = Regex("""LocketPatchesSettings\.is([A-Za-z0-9_]+)Applied\(\)""")
-        val dialogCheckedNames = dialogAppliedRegex.findAll(dialogJava).map { it.groupValues[1] }.toSet()
-        assertTrue(dialogCheckedNames.isNotEmpty())
-        for (name in dialogCheckedNames) {
-            val expectedMark = "mark${name}Applied"
-            assertTrue(
-                expectedMark in calledMarkMethods,
-                "LocketPatchesDialog checks is${name}Applied() but no patch calls $expectedMark()",
-            )
-        }
+        // 2. Every PatchFeatureId.* constant matches a LocketPatchFeature.id 1-to-1.
+        val kotlinFeatureIds = setOf(
+            PatchFeatureId.UNLOCK_GOLD,
+            PatchFeatureId.GOLD_RING,
+            PatchFeatureId.GOLD_BADGE,
+            PatchFeatureId.BACKGROUND_BLUR,
+            PatchFeatureId.DISABLE_HAPTICS,
+            PatchFeatureId.FAST_CAMERA,
+            PatchFeatureId.REMOVE_WATERMARKS,
+            PatchFeatureId.VIDEO_UPLOAD,
+            PatchFeatureId.DEFAULT_BACK_CAMERA,
+            PatchFeatureId.GHOST_MODE,
+            PatchFeatureId.REMOVE_ADS,
+            PatchFeatureId.HIDE_UPSELLS,
+            PatchFeatureId.BYPASS_UPDATES,
+            PatchFeatureId.DISABLE_TRACKING,
+            PatchFeatureId.FIX_HISTORY_REACTIONS,
+        )
+        assertEquals(javaFeatureIds, kotlinFeatureIds, "Kotlin PatchFeatureId must match Java LocketPatchFeature 1-to-1.")
 
-        // 3. Every configKey used in GuardWithRNFBConfig / ForceGoldAvatarRing / ForceSelfGoldBadge is published in LocketPatchesRuntime.java.
+        // 3. Every feature ID is marked applied in some Kotlin patch.
+        val markedConsts = Regex("""markFeatureAppliedInMainApplication\(PatchFeatureId\.([A-Z0-9_]+)\)""")
+            .findAll(patchSources.joinToString("\n") { it.second })
+            .map { it.groupValues[1] }
+            .toSet()
+        assertEquals(15, markedConsts.size, "All 15 PatchFeatureId constants must be marked applied by patches.")
+
+        // 4. Every configKey used in GuardWithRNFBConfig / ForceGoldAvatarRing / ForceSelfGoldBadge is declared in LocketPatchFeature.
         val guardKeyRegex = Regex(
             """(?:GuardWithRNFBConfig|ForceGoldAvatarRing|ForceSelfGoldBadge)\([^)]*configKey\s*=\s*"([^"]+)"""",
             RegexOption.DOT_MATCHES_ALL,
@@ -118,28 +130,20 @@ class ExtensionSyncTest {
         val usedConfigKeys = patchSources.flatMap { (_, text) ->
             guardKeyRegex.findAll(text).map { it.groupValues[1] }
         }.toSet()
-        assertTrue(usedConfigKeys.isNotEmpty())
-        for (key in usedConfigKeys) {
-            assertTrue(
-                runtimeJava.contains("\"$key\""),
-                "LocketPatchesRuntime.java does not publish configKey \"$key\"",
-            )
-        }
+        assertEquals(javaConfigKeys, usedConfigKeys, "Hermes runtime config keys must match LocketPatchFeature.java 1-to-1.")
 
-        // 4. Every guardVoidEarly("...") and direct LocketPatchesSettings->should*()Z call exists in LocketPatchesSettings.java.
-        val guardVoidRegex = Regex("""guardVoidEarly\("([A-Za-z0-9_]+)"\)""")
-        val directBoolRegex = Regex("""LOCKET_PATCHES_SETTINGS_CLASS->([A-Za-z0-9_]+)\(\)Z""")
-        val usedGuards = patchSources.flatMap { (_, text) ->
-            guardVoidRegex.findAll(text).map { it.groupValues[1] } +
-                directBoolRegex.findAll(text).map { it.groupValues[1] }
-        }.toSet()
-        assertTrue(usedGuards.isNotEmpty())
-        for (guard in usedGuards) {
-            assertTrue(
-                settingsJava.contains("public static boolean $guard()"),
-                "LocketPatchesSettings.java is missing boolean guard $guard()",
-            )
-        }
+        // 5. Verify unified DEX bridge methods exist on LocketPatchesSettings and LocketPatchesRuntime.
+        assertTrue(settingsJava.contains("public static void markApplied(String featureId)"))
+        assertTrue(settingsJava.contains("public static boolean isActive(String featureId)"))
+        assertTrue(runtimeJava.contains("public static void addConfigConstants(Map values)"))
+
+        // 6. Verify default-OFF settings contract for gold_badge, ghost_mode, and disable_haptics.
+        val defaultsById = javaFeatureEntries.associate { it.groupValues[1] to (it.groupValues[5] == "true") }
+        assertEquals(false, defaultsById["gold_badge"], "Gold heart badge must default OFF in Settings.")
+        assertEquals(false, defaultsById["ghost_mode"], "Ghost mode must default OFF in Settings.")
+        assertEquals(false, defaultsById["disable_haptics"], "Disable haptic feedback must default OFF in Settings.")
+        assertEquals(true, defaultsById["gold_ring"], "Gold avatar ring must default ON in Settings.")
+        assertEquals(true, defaultsById["unlock_gold"], "Unlock Gold must default ON in Settings.")
     }
 
     private fun locateRepoRoot(): File? {

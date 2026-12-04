@@ -8,20 +8,16 @@ import app.morphe.patches.all.misc.fix.spoofsignature.spoofSignaturePatch
 import io.github.ryuuseiakira.locket.patches.locket.settings.locketSettingsMenuPatch
 import io.github.ryuuseiakira.locket.patches.shared.Constants.CATEGORY_GOLD_APPEARANCE
 import io.github.ryuuseiakira.locket.patches.shared.Constants.COMPATIBILITY_LOCKET
-import io.github.ryuuseiakira.locket.patches.shared.HermesHbc96
-import io.github.ryuuseiakira.locket.patches.shared.markPatchAppliedInMainApplication
-import io.github.ryuuseiakira.locket.patches.shared.patchLocketBundle
+import io.github.ryuuseiakira.locket.patches.shared.PatchFeatureId
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HermesMutation
+import io.github.ryuuseiakira.locket.patches.shared.markFeatureAppliedInMainApplication
+import io.github.ryuuseiakira.locket.patches.shared.queueBundleMutations
 
 /**
- * Enables client-side Locket Gold gates by rewriting `androidGoldSubscriptionOverride` to read the
- * live toggle published via `LocketPatchesRuntime` (falling through to stock behavior if paused or off).
- *
- * Attachment: `assets/index.android.bundle` (`androidGoldSubscriptionOverride` helper) and
- * `MainApplication.onCreate`.
- * Mechanism: Relocates `androidGoldSubscriptionOverride` with a `GuardWithRNFBConfig` prefix
- * checking `nativeModuleProxy.RNFBConfigModule.android_gold_subscription_override`, plus
- * `spoofSignaturePatch` so Firebase Auth, Remote Config, and App Check accept re-signed APKs.
- * Constraint: Server-side entitlement validation and Play billing receipts remain server-enforced.
+ * Enables client-side Locket Gold gates by rewriting `androidGoldSubscriptionOverride`,
+ * `GoldSubscriptionWatcher`, and `androidYearOfTheHorseIconEnabled` behind the cached
+ * `RNFBConfigModule` runtime toggle.
  */
 @Suppress("unused")
 val unlockGoldPatch = patch(
@@ -35,23 +31,24 @@ val unlockGoldPatch = patch(
     dependsOn(spoofSignaturePatch, locketSettingsMenuPatch)
 
     execute {
-        markPatchAppliedInMainApplication("markUnlockGoldApplied")
+        markFeatureAppliedInMainApplication(PatchFeatureId.UNLOCK_GOLD)
 
-        patchLocketBundle(
-            HermesHbc96.Mutation.GuardWithRNFBConfig(
+        queueBundleMutations(
+            "Unlock Gold",
+            HermesMutation.GuardWithRNFBConfig(
                 functionName = "androidGoldSubscriptionOverride",
                 configKey = "android_gold_subscription_override",
-                stubReturnOpcode = HermesHbc96.OP_LOAD_CONST_TRUE,
+                stubReturnOpcode = HbcOpcodes.OP_LOAD_CONST_TRUE,
             ),
-            HermesHbc96.Mutation.GuardWithRNFBConfig(
+            HermesMutation.GuardWithRNFBConfig(
                 functionName = "GoldSubscriptionWatcher",
                 configKey = "android_gold_subscription_override",
-                stubReturnOpcode = HermesHbc96.OP_LOAD_CONST_NULL,
+                stubReturnOpcode = HbcOpcodes.OP_LOAD_CONST_NULL,
             ),
-            HermesHbc96.Mutation.GuardWithRNFBConfig(
+            HermesMutation.GuardWithRNFBConfig(
                 functionName = "androidYearOfTheHorseIconEnabled",
                 configKey = "android_gold_subscription_override",
-                stubReturnOpcode = HermesHbc96.OP_LOAD_CONST_TRUE,
+                stubReturnOpcode = HbcOpcodes.OP_LOAD_CONST_TRUE,
             ),
         )
     }

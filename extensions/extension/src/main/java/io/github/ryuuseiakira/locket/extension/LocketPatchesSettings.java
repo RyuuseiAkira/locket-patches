@@ -1,5 +1,5 @@
 // extensions/extension/src/main/java/io/github/ryuuseiakira/locket/extension/LocketPatchesSettings.java
-// Java / Android API 26+ / SharedPreferences-backed runtime toggle store for Locket Patches
+// Java / Android API 26+ / Data-driven SharedPreferences-backed runtime toggle store
 
 package io.github.ryuuseiakira.locket.extension;
 
@@ -8,49 +8,28 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.os.Build;
 
+import java.util.EnumSet;
+import java.util.HashSet;
+import java.util.Set;
+
 /**
- * Persists runtime toggle states for Locket Patches in app-private {@link SharedPreferences}.
+ * Persists runtime toggle states for Locket Patches in app-private {@link SharedPreferences},
+ * driven entirely by the {@link LocketPatchFeature} registry.
  *
- * <p>Each applied patch marks itself during {@code MainApplication.onCreate} so
- * {@link LocketPatchesDialog} only displays controls for patches present in this APK.
+ * <p>Applied patches register themselves via {@link #markApplied(String)} during
+ * {@code MainApplication.onCreate}, and live Dalvik hooks query {@link #isActive(String)}.
  */
 @SuppressWarnings("unused")
 public final class LocketPatchesSettings {
 
     private static final String PREFS_NAME = "locket_patches_prefs";
-
     private static final String KEY_PAUSED = "lp_paused";
-    private static final String KEY_UNLOCK_GOLD = "lp_unlock_gold";
-    private static final String KEY_GOLD_RING = "lp_gold_ring";
-    private static final String KEY_GOLD_BADGE = "lp_gold_badge";
-    private static final String KEY_FAST_CAMERA = "lp_fast_camera";
-    private static final String KEY_GHOST_MODE = "lp_ghost_mode";
-    private static final String KEY_BACKGROUND_BLUR = "lp_background_blur";
-    private static final String KEY_DISABLE_HAPTICS = "lp_disable_haptics";
-    private static final String KEY_REMOVE_ADS = "lp_remove_ads";
-    private static final String KEY_BYPASS_UPDATES = "lp_bypass_updates";
-    private static final String KEY_HIDE_UPSELLS = "lp_hide_upsells";
-    private static final String KEY_DISABLE_TRACKING = "lp_disable_tracking";
-    private static final String KEY_REMOVE_WATERMARKS = "lp_remove_watermarks";
+
+    private static final EnumSet<LocketPatchFeature> APPLIED =
+            EnumSet.noneOf(LocketPatchFeature.class);
 
     private static volatile Context appContext;
     private static volatile boolean pendingRestart;
-
-    private static volatile boolean unlockGoldApplied;
-    private static volatile boolean goldRingApplied;
-    private static volatile boolean goldBadgeApplied;
-    private static volatile boolean fastCameraApplied;
-    private static volatile boolean ghostModeApplied;
-    private static volatile boolean backgroundBlurApplied;
-    private static volatile boolean disableHapticsApplied;
-    private static volatile boolean removeAdsApplied;
-    private static volatile boolean bypassUpdatesApplied;
-    private static volatile boolean hideUpsellsApplied;
-    private static volatile boolean disableTrackingApplied;
-    private static volatile boolean defaultBackCameraApplied;
-    private static volatile boolean removeWatermarksApplied;
-    private static volatile boolean videoUploadApplied;
-    private static volatile boolean fixHistoryReactionsApplied;
 
     private LocketPatchesSettings() {
     }
@@ -64,54 +43,38 @@ public final class LocketPatchesSettings {
         LocketPatchesLogger.init(appContext);
     }
 
-    public static boolean isPendingRestart() { return pendingRestart; }
-    public static void markPendingRestart() { pendingRestart = true; }
-    public static void clearPendingRestart() { pendingRestart = false; }
+    public static boolean isPendingRestart() {
+        return pendingRestart;
+    }
 
-    public static void markUnlockGoldApplied() { unlockGoldApplied = true; }
-    public static boolean isUnlockGoldApplied() { return unlockGoldApplied; }
+    public static void markPendingRestart() {
+        pendingRestart = true;
+    }
 
-    public static void markGoldRingApplied() { goldRingApplied = true; }
-    public static boolean isGoldRingApplied() { return goldRingApplied; }
+    public static void clearPendingRestart() {
+        pendingRestart = false;
+    }
 
-    public static void markGoldBadgeApplied() { goldBadgeApplied = true; }
-    public static boolean isGoldBadgeApplied() { return goldBadgeApplied; }
+    /** Called from {@code MainApplication.onCreate} by each applied Morphe patch. */
+    public static void markApplied(String featureId) {
+        LocketPatchFeature feature = LocketPatchFeature.fromId(featureId);
+        if (feature == null) {
+            LocketPatchesLogger.warn("Settings", "Unknown feature id in markApplied: " + featureId);
+            return;
+        }
+        synchronized (APPLIED) {
+            APPLIED.add(feature);
+        }
+    }
 
-    public static void markFastCameraApplied() { fastCameraApplied = true; }
-    public static boolean isFastCameraApplied() { return fastCameraApplied; }
-
-    public static void markGhostModeApplied() { ghostModeApplied = true; }
-    public static boolean isGhostModeApplied() { return ghostModeApplied; }
-
-    public static void markBackgroundBlurApplied() { backgroundBlurApplied = true; }
-    public static boolean isBackgroundBlurApplied() { return backgroundBlurApplied; }
-
-    public static void markDisableHapticsApplied() { disableHapticsApplied = true; }
-    public static boolean isDisableHapticsApplied() { return disableHapticsApplied; }
-
-    public static void markRemoveAdsApplied() { removeAdsApplied = true; }
-    public static boolean isRemoveAdsApplied() { return removeAdsApplied; }
-
-    public static void markBypassUpdatesApplied() { bypassUpdatesApplied = true; }
-    public static boolean isBypassUpdatesApplied() { return bypassUpdatesApplied; }
-
-    public static void markHideUpsellsApplied() { hideUpsellsApplied = true; }
-    public static boolean isHideUpsellsApplied() { return hideUpsellsApplied; }
-
-    public static void markDisableTrackingApplied() { disableTrackingApplied = true; }
-    public static boolean isDisableTrackingApplied() { return disableTrackingApplied; }
-
-    public static void markDefaultBackCameraApplied() { defaultBackCameraApplied = true; }
-    public static boolean isDefaultBackCameraApplied() { return defaultBackCameraApplied; }
-
-    public static void markRemoveWatermarksApplied() { removeWatermarksApplied = true; }
-    public static boolean isRemoveWatermarksApplied() { return removeWatermarksApplied; }
-
-    public static void markVideoUploadApplied() { videoUploadApplied = true; }
-    public static boolean isVideoUploadApplied() { return videoUploadApplied; }
-
-    public static void markFixHistoryReactionsApplied() { fixHistoryReactionsApplied = true; }
-    public static boolean isFixHistoryReactionsApplied() { return fixHistoryReactionsApplied; }
+    public static boolean isApplied(LocketPatchFeature feature) {
+        if (feature == null) {
+            return false;
+        }
+        synchronized (APPLIED) {
+            return APPLIED.contains(feature);
+        }
+    }
 
     public static boolean isPaused() {
         SharedPreferences prefs = preferences();
@@ -122,65 +85,42 @@ public final class LocketPatchesSettings {
         setBoolean(context, KEY_PAUSED, paused);
     }
 
-    public static boolean isUnlockGold() { return getToggle(KEY_UNLOCK_GOLD, true); }
-    public static void setUnlockGold(Context context, boolean enabled) { setBoolean(context, KEY_UNLOCK_GOLD, enabled); }
+    public static boolean isEnabled(LocketPatchFeature feature) {
+        if (feature == null) {
+            return false;
+        }
+        if (!feature.isToggleable()) {
+            return true;
+        }
+        SharedPreferences prefs = preferences();
+        return prefs == null ? feature.defaultEnabled : prefs.getBoolean(feature.prefKey, feature.defaultEnabled);
+    }
 
-    public static boolean isGoldRing() { return getToggle(KEY_GOLD_RING, true); }
-    public static void setGoldRing(Context context, boolean enabled) { setBoolean(context, KEY_GOLD_RING, enabled); }
+    public static void setEnabled(Context context, LocketPatchFeature feature, boolean enabled) {
+        if (feature == null || !feature.isToggleable()) {
+            return;
+        }
+        setBoolean(context, feature.prefKey, enabled);
+    }
 
-    public static boolean isGoldBadge() { return getToggle(KEY_GOLD_BADGE, false); }
-    public static void setGoldBadge(Context context, boolean enabled) { setBoolean(context, KEY_GOLD_BADGE, enabled); }
+    /** Effective runtime state for a feature (`false` when master Pause is enabled). */
+    public static boolean isActive(LocketPatchFeature feature) {
+        return feature != null && !isPaused() && isEnabled(feature);
+    }
 
-    public static boolean isFastCamera() { return getToggle(KEY_FAST_CAMERA, true); }
-    public static void setFastCamera(Context context, boolean enabled) { setBoolean(context, KEY_FAST_CAMERA, enabled); }
-
-    public static boolean isGhostMode() { return getToggle(KEY_GHOST_MODE, false); }
-    public static void setGhostMode(Context context, boolean enabled) { setBoolean(context, KEY_GHOST_MODE, enabled); }
-
-    public static boolean isBackgroundBlur() { return getToggle(KEY_BACKGROUND_BLUR, true); }
-    public static void setBackgroundBlur(Context context, boolean enabled) { setBoolean(context, KEY_BACKGROUND_BLUR, enabled); }
-
-    public static boolean isDisableHaptics() { return getToggle(KEY_DISABLE_HAPTICS, false); }
-    public static void setDisableHaptics(Context context, boolean enabled) { setBoolean(context, KEY_DISABLE_HAPTICS, enabled); }
-
-    public static boolean isRemoveAds() { return getToggle(KEY_REMOVE_ADS, true); }
-    public static void setRemoveAds(Context context, boolean enabled) { setBoolean(context, KEY_REMOVE_ADS, enabled); }
-
-    public static boolean isBypassUpdates() { return getToggle(KEY_BYPASS_UPDATES, true); }
-    public static void setBypassUpdates(Context context, boolean enabled) { setBoolean(context, KEY_BYPASS_UPDATES, enabled); }
-
-    public static boolean isHideUpsells() { return getToggle(KEY_HIDE_UPSELLS, true); }
-    public static void setHideUpsells(Context context, boolean enabled) { setBoolean(context, KEY_HIDE_UPSELLS, enabled); }
-
-    public static boolean isDisableTracking() { return getToggle(KEY_DISABLE_TRACKING, true); }
-    public static void setDisableTracking(Context context, boolean enabled) { setBoolean(context, KEY_DISABLE_TRACKING, enabled); }
-
-    public static boolean isRemoveWatermarks() { return getToggle(KEY_REMOVE_WATERMARKS, true); }
-    public static void setRemoveWatermarks(Context context, boolean enabled) { setBoolean(context, KEY_REMOVE_WATERMARKS, enabled); }
-
-    /** Effective live state for Dalvik hooks (false when master pause is enabled). */
-    public static boolean shouldStripWatermarks() { return !isPaused() && isRemoveWatermarks(); }
-    public static boolean shouldBlockAds() { return !isPaused() && isRemoveAds(); }
-    public static boolean shouldBypassUpdates() { return !isPaused() && isBypassUpdates(); }
-    public static boolean shouldDisableTracking() { return !isPaused() && isDisableTracking(); }
+    /** Called directly by live Dalvik hooks (`invoke-static {v0}, ...->isActive(Ljava/lang/String;)Z`). */
+    public static boolean isActive(String featureId) {
+        return isActive(LocketPatchFeature.fromId(featureId));
+    }
 
     public static int getAppliedPatchCount() {
-        int count = 1; // Settings menu itself
-        if (unlockGoldApplied) count++;
-        if (goldRingApplied || goldBadgeApplied) count++;
-        if (fastCameraApplied) count++;
-        if (ghostModeApplied) count++;
-        if (backgroundBlurApplied) count++;
-        if (disableHapticsApplied) count++;
-        if (removeAdsApplied) count++;
-        if (bypassUpdatesApplied) count++;
-        if (hideUpsellsApplied) count++;
-        if (disableTrackingApplied) count++;
-        if (defaultBackCameraApplied) count++;
-        if (removeWatermarksApplied) count++;
-        if (videoUploadApplied) count++;
-        if (fixHistoryReactionsApplied) count++;
-        return count;
+        Set<String> groups = new HashSet<>();
+        synchronized (APPLIED) {
+            for (LocketPatchFeature f : APPLIED) {
+                groups.add(f.patchGroup);
+            }
+        }
+        return 1 + groups.size(); // Settings menu + distinct applied patches
     }
 
     public static String getLocketVersion(Context context) {
@@ -197,36 +137,27 @@ public final class LocketPatchesSettings {
     }
 
     public static String buildDebugSummary(Context context) {
+        boolean paused = isPaused();
         StringBuilder sb = new StringBuilder();
         sb.append("Locket Patches v").append(BuildConfig.BUNDLE_VERSION).append('\n');
         sb.append("Locket version: ").append(getLocketVersion(context)).append('\n');
         sb.append("Android: ").append(Build.VERSION.RELEASE)
                 .append(" (API ").append(Build.VERSION.SDK_INT).append(")\n");
-        sb.append("Paused: ").append(isPaused()).append('\n');
+        sb.append("Paused: ").append(paused).append('\n');
         sb.append("Applied patches (").append(getAppliedPatchCount()).append("):\n");
         sb.append("- Settings menu: ON\n");
-        appendPatchState(sb, "Unlock Gold", unlockGoldApplied, isUnlockGold());
-        appendPatchState(sb, "Gold avatar ring", goldRingApplied, isGoldRing());
-        appendPatchState(sb, "Gold heart badge", goldBadgeApplied, isGoldBadge());
-        appendPatchState(sb, "Frosted background blur", backgroundBlurApplied, isBackgroundBlur());
-        appendPatchState(sb, "Disable haptic feedback", disableHapticsApplied, isDisableHaptics());
-        appendPatchState(sb, "Faster camera shutter", fastCameraApplied, isFastCamera());
-        appendPatchState(sb, "Remove share watermarks", removeWatermarksApplied, isRemoveWatermarks());
-        appendPatchState(sb, "Upload videos from camera roll", videoUploadApplied, true);
-        appendPatchState(sb, "Default back camera", defaultBackCameraApplied, true);
-        appendPatchState(sb, "Ghost mode", ghostModeApplied, isGhostMode());
-        appendPatchState(sb, "Remove ads", removeAdsApplied, isRemoveAds());
-        appendPatchState(sb, "Hide upgrade & invite prompts", hideUpsellsApplied, isHideUpsells());
-        appendPatchState(sb, "Bypass forced updates", bypassUpdatesApplied, isBypassUpdates());
-        appendPatchState(sb, "Disable tracking & analytics", disableTrackingApplied, isDisableTracking());
-        appendPatchState(sb, "Fix reactions in History", fixHistoryReactionsApplied, true);
-        return sb.toString().trim();
-    }
-
-    private static void appendPatchState(StringBuilder sb, String name, boolean applied, boolean enabled) {
-        if (applied) {
-            sb.append("- ").append(name).append(": ").append(enabled ? "ON" : "OFF").append('\n');
+        for (LocketPatchFeature feature : LocketPatchFeature.values()) {
+            if (!isApplied(feature)) {
+                continue;
+            }
+            boolean enabled = isEnabled(feature);
+            sb.append("- ").append(feature.title).append(": ").append(enabled ? "ON" : "OFF");
+            if (paused && feature.isToggleable() && enabled) {
+                sb.append(" (paused)");
+            }
+            sb.append('\n');
         }
+        return sb.toString().trim();
     }
 
     public static void resetToDefaults(Context context) {
@@ -237,11 +168,6 @@ public final class LocketPatchesSettings {
         }
         markPendingRestart();
         LocketPatchesLogger.info("Settings", "Reset all toggles to defaults");
-    }
-
-    private static boolean getToggle(String key, boolean defaultValue) {
-        SharedPreferences prefs = preferences();
-        return prefs == null ? defaultValue : prefs.getBoolean(key, defaultValue);
     }
 
     private static void setBoolean(Context context, String key, boolean value) {

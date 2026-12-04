@@ -8,20 +8,11 @@ import app.morphe.patches.all.misc.fix.spoofsignature.spoofSignaturePatch
 import io.github.ryuuseiakira.locket.patches.locket.settings.locketSettingsMenuPatch
 import io.github.ryuuseiakira.locket.patches.shared.Constants.CATEGORY_FEED_PRIVACY
 import io.github.ryuuseiakira.locket.patches.shared.Constants.COMPATIBILITY_LOCKET
-import io.github.ryuuseiakira.locket.patches.shared.HermesHbc96
-import io.github.ryuuseiakira.locket.patches.shared.markPatchAppliedInMainApplication
-import io.github.ryuuseiakira.locket.patches.shared.patchLocketBundle
+import io.github.ryuuseiakira.locket.patches.shared.PatchFeatureId
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HermesMutation
+import io.github.ryuuseiakira.locket.patches.shared.markFeatureAppliedInMainApplication
+import io.github.ryuuseiakira.locket.patches.shared.queueBundleMutations
 
-/**
- * Fixes reactions sent from Locket's History screen (`ReactionSelectorWithEmojiPicker`) so they
- * carry `from_memory: true` in the `reactToMoment` payload and register on Locket's servers.
- *
- * Attachment: `assets/index.android.bundle` (`reactToMoment` generator with `LoadParam rX, 3` -> `intensity`).
- * Mechanism: Repurposes a non-overlapping 11-byte identifier slot to `from_memory`, updates the
- * HBC v96 identifier hash table, replaces `LoadParam rX, 3` with `LoadConstTrue rX`, and points
- * `PutNewOwnById` from `intensity` to `from_memory`.
- * Constraint: Leaves live catch-up/poll/chat reactions untouched.
- */
 @Suppress("unused")
 val fixHistoryReactionsPatch = patch(
     name = "Fix reactions in History",
@@ -34,10 +25,11 @@ val fixHistoryReactionsPatch = patch(
     dependsOn(spoofSignaturePatch, locketSettingsMenuPatch)
 
     execute {
-        markPatchAppliedInMainApplication("markFixHistoryReactionsApplied")
+        markFeatureAppliedInMainApplication(PatchFeatureId.FIX_HISTORY_REACTIONS)
 
-        patchLocketBundle(
-            HermesHbc96.Mutation.FixHistoryReactionPayload(),
+        queueBundleMutations(
+            "Fix reactions in History",
+            HermesMutation.FixHistoryReactionPayload(),
         )
     }
 }

@@ -1,5 +1,5 @@
 // extensions/extension/src/main/java/io/github/ryuuseiakira/locket/extension/LocketPatchesLogger.java
-// Java / Android API 26+ / Persistent ring-buffer logger, crash recorder, and log exporter
+// Java / Android API 26+ / Async persistent ring-buffer logger, crash recorder, and non-blocking log exporter
 
 package io.github.ryuuseiakira.locket.extension;
 
@@ -27,18 +27,21 @@ import java.io.OutputStream;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
-import java.text.SimpleDateFormat;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayDeque;
-import java.util.Date;
 import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
- * Lightweight diagnostic logger for Locket Patches.
+ * Non-blocking diagnostic logger for Locket Patches.
  *
  * <p>Records lifecycle, toggle, bridge, and uncaught-exception events to Android {@link Log},
- * an in-memory ring buffer, and an app-private rotating log file ({@code locket_patches.log}),
- * and exports a combined report (debug summary + persistent log + process logcat) to
- * {@code Downloads/LocketPatches/} and the Android Share sheet.
+ * an in-memory ring buffer, and an app-private rotating log file ({@code locket_patches.log}) via
+ * a single-thread background executor. Uncaught exceptions flush synchronously before delegating
+ * to the prior handler so crash traces are never lost.
  */
 @SuppressWarnings("unused")
 public final class LocketPatchesLogger {
@@ -50,9 +53,24 @@ public final class LocketPatchesLogger {
     private static final long MAX_FILE_BYTES = 128L * 1024L;
     private static final int MAX_LOGCAT_CHARS = 48 * 1024;
     private static final int MAX_SHARE_TEXT_CHARS = 32 * 1024;
+    private static final int HEADER_RESERVE_CHARS = 6 * 1024;
 
-    private static final Object LOCK = new Object();
+    private static final DateTimeFormatter TS_FMT =
+            DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS", Locale.US)
+                    .withZone(ZoneId.systemDefault());
+    private static final DateTimeFormatter FILE_TS_FMT =
+            DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss", Locale.US)
+                    .withZone(ZoneId.systemDefault());
+
+    private static final Object RING_LOCK = new Object();
+    private static final Object FILE_LOCK = new Object();
     private static final ArrayDeque<String> RING = new ArrayDeque<>(MAX_MEMORY_LINES);
+
+    private static final ExecutorService IO_EXECUTOR = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "LocketPatches-LogIO");
+        t.setDaemon(true);
+        return t;
+    });
 
     private static volatile Context appContext;
     private static volatile File logFile;
@@ -68,7 +86,7 @@ public final class LocketPatchesLogger {
         Context app = context.getApplicationContext();
         appContext = app != null ? app : context;
 
-        synchronized (LOCK) {
+        synchronized (RING_LOCK) {
             if (initialized) {
                 return;
             }
@@ -80,11 +98,19 @@ public final class LocketPatchesLogger {
                     dir.mkdirs();
                 }
                 logFile = new File(dir, LOG_FILE_NAME);
-                trimFileIfNeededLocked(logFile);
             } catch (RuntimeException ignored) {
                 logFile = null;
             }
             installCrashRecorderLocked();
+        }
+
+        final File initFile = logFile;
+        if (initFile != null) {
+            IO_EXECUTOR.execute(() -> {
+                synchronized (FILE_LOCK) {
+                    trimFileIfNeededLocked(initFile);
+                }
+            });
         }
 
         info("Init", "Session started: Locket Patches v" + BuildConfig.BUNDLE_VERSION
@@ -94,18 +120,24 @@ public final class LocketPatchesLogger {
     }
 
     public static void info(String component, String message) {
-        record("I", component, message, null);
+        record("I", component, message, null, false);
     }
 
     public static void warn(String component, String message) {
-        record("W", component, message, null);
+        record("W", component, message, null, false);
     }
 
     public static void error(String component, String message, Throwable throwable) {
-        record("E", component, message, throwable);
+        record("E", component, message, throwable, false);
     }
 
-    private static void record(String level, String component, String message, Throwable throwable) {
+    private static void record(
+            String level,
+            String component,
+            String message,
+            Throwable throwable,
+            boolean syncDisk
+    ) {
         String ts = formatTimestamp(System.currentTimeMillis());
         StringBuilder entry = new StringBuilder(128);
         entry.append(ts).append(" [").append(level).append('/').append(component).append("] ").append(message);
@@ -114,7 +146,7 @@ public final class LocketPatchesLogger {
             throwable.printStackTrace(new PrintWriter(sw));
             entry.append('\n').append(sw.toString().trim());
         }
-        String line = entry.toString();
+        final String line = entry.toString();
 
         switch (level) {
             case "E":
@@ -128,13 +160,40 @@ public final class LocketPatchesLogger {
                 break;
         }
 
-        synchronized (LOCK) {
+        synchronized (RING_LOCK) {
             if (RING.size() >= MAX_MEMORY_LINES) {
                 RING.removeFirst();
             }
             RING.addLast(line);
-            appendToFileLocked(line);
         }
+
+        if (syncDisk) {
+            synchronized (FILE_LOCK) {
+                appendToFileLocked(line);
+            }
+        } else {
+            IO_EXECUTOR.execute(() -> {
+                synchronized (FILE_LOCK) {
+                    appendToFileLocked(line);
+                }
+            });
+        }
+    }
+
+    public static long getSavedLogBytes() {
+        File target = logFile;
+        return (target != null && target.exists()) ? target.length() : 0L;
+    }
+
+    public static String formatSavedLogSize() {
+        long bytes = getSavedLogBytes();
+        if (bytes <= 0L) {
+            return "Empty";
+        }
+        if (bytes < 1024L) {
+            return bytes + " B saved";
+        }
+        return String.format(Locale.US, "%.1f KB saved", bytes / 1024.0);
     }
 
     public static String buildFullLogReport(Context context) {
@@ -150,7 +209,7 @@ public final class LocketPatchesLogger {
         if (!fileLog.isEmpty()) {
             sb.append(fileLog);
         } else {
-            synchronized (LOCK) {
+            synchronized (RING_LOCK) {
                 for (String line : RING) {
                     sb.append(line).append('\n');
                 }
@@ -174,71 +233,104 @@ public final class LocketPatchesLogger {
     }
 
     /**
-     * Saves the diagnostic report to {@code Downloads/LocketPatches/} (API 29+) or app-external
-     * Download storage (API 26–28) and opens Android's Share sheet. Falls back to clipboard copy
-     * if sharing is unavailable.
+     * Collects diagnostic state + process logcat and saves to {@code Downloads/LocketPatches/} on a
+     * background thread, then opens the Android Share sheet back on the UI thread.
      */
     public static void exportLog(Activity activity) {
-        if (activity == null || activity.isFinishing()) {
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) {
             return;
         }
         info("Export", "Building diagnostic log report");
-        String report = buildFullLogReport(activity);
-        String fileName = "locket-patches-"
-                + new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(new Date())
-                + ".log";
+        final Context app = activity.getApplicationContext();
 
-        Uri savedUri = null;
-        String savedHint = null;
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                savedUri = writeToMediaStoreDownloads(activity, fileName, report);
-                if (savedUri != null) {
-                    savedHint = "Downloads/LocketPatches/" + fileName;
-                }
-            } else {
-                File savedFile = writeToExternalAppDownloads(activity, fileName, report);
-                if (savedFile != null) {
-                    savedHint = savedFile.getAbsolutePath();
-                }
-            }
-        } catch (Exception ex) {
-            error("Export", "Failed to save log file", ex);
-        }
+        IO_EXECUTOR.execute(() -> {
+            final String report = buildFullLogReport(app);
+            final String fileName = "locket-patches-" + FILE_TS_FMT.format(Instant.now()) + ".log";
 
-        try {
-            Intent share = new Intent(Intent.ACTION_SEND);
-            share.setType("text/plain");
-            share.putExtra(Intent.EXTRA_SUBJECT, "Locket Patches Log (" + BuildConfig.BUNDLE_VERSION + ")");
-            if (savedUri != null) {
-                share.putExtra(Intent.EXTRA_STREAM, savedUri);
-                share.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            } else {
-                String body = report.length() > MAX_SHARE_TEXT_CHARS
-                        ? report.substring(report.length() - MAX_SHARE_TEXT_CHARS)
-                        : report;
-                share.putExtra(Intent.EXTRA_TEXT, body);
+            Uri savedUri = null;
+            String savedHint = null;
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    savedUri = writeToMediaStoreDownloads(app, fileName, report);
+                    if (savedUri != null) {
+                        savedHint = "Downloads/LocketPatches/" + fileName;
+                    }
+                } else {
+                    File savedFile = writeToExternalAppDownloads(app, fileName, report);
+                    if (savedFile != null) {
+                        savedHint = savedFile.getAbsolutePath();
+                    }
+                }
+            } catch (Exception ex) {
+                error("Export", "Failed to save log file", ex);
             }
-            activity.startActivity(Intent.createChooser(share, "Export Locket Patches log"));
-            if (savedHint != null) {
-                Toast.makeText(activity, "Saved log to " + savedHint, Toast.LENGTH_LONG).show();
-            }
-            info("Export", "Exported log (" + report.length() + " chars, saved=" + savedHint + ")");
-        } catch (RuntimeException ex) {
-            error("Export", "Share sheet failed; falling back to clipboard", ex);
-            copyFallback(activity, report, savedHint);
-        }
+
+            final Uri finalUri = savedUri;
+            final String finalHint = savedHint;
+            activity.runOnUiThread(() -> {
+                if (activity.isFinishing() || activity.isDestroyed()) {
+                    return;
+                }
+                try {
+                    Intent share = new Intent(Intent.ACTION_SEND);
+                    share.setType("text/plain");
+                    share.putExtra(Intent.EXTRA_SUBJECT, "Locket Patches Log (" + BuildConfig.BUNDLE_VERSION + ")");
+                    if (finalUri != null) {
+                        share.putExtra(Intent.EXTRA_STREAM, finalUri);
+                        share.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    } else {
+                        share.putExtra(Intent.EXTRA_TEXT, truncatePreservingHeader(report, MAX_SHARE_TEXT_CHARS));
+                    }
+                    activity.startActivity(Intent.createChooser(share, "Export Locket Patches log"));
+                    if (finalHint != null) {
+                        Toast.makeText(activity, "Saved log to " + finalHint, Toast.LENGTH_LONG).show();
+                    }
+                    info("Export", "Exported log (" + report.length() + " chars, saved=" + finalHint + ")");
+                } catch (RuntimeException ex) {
+                    error("Export", "Share sheet failed; falling back to clipboard", ex);
+                    copyFallback(activity, report, finalHint);
+                }
+            });
+        });
     }
 
-    public static void clearLogs() {
-        synchronized (LOCK) {
+    public static void clearLogs(Runnable onComplete) {
+        synchronized (RING_LOCK) {
             RING.clear();
-            if (logFile != null && logFile.exists()) {
-                //noinspection ResultOfMethodCallIgnored
-                logFile.delete();
-            }
         }
-        info("Logger", "Cleared saved logs");
+        IO_EXECUTOR.execute(() -> {
+            synchronized (FILE_LOCK) {
+                File target = logFile;
+                if (target != null && target.exists()) {
+                    //noinspection ResultOfMethodCallIgnored
+                    target.delete();
+                }
+            }
+            info("Logger", "Cleared saved logs");
+            if (onComplete != null) {
+                onComplete.run();
+            }
+        });
+    }
+
+    /** Preserves the top diagnostic summary header while trimming the oldest middle log lines. */
+    static String truncatePreservingHeader(String report, int maxChars) {
+        if (report.length() <= maxChars) {
+            return report;
+        }
+        int headLen = Math.min(HEADER_RESERVE_CHARS, maxChars / 3);
+        int headBreak = report.indexOf('\n', headLen);
+        if (headBreak > 0 && headBreak < maxChars / 2) {
+            headLen = headBreak + 1;
+        }
+        String marker = "\n... [middle log lines trimmed to fit share limit] ...\n";
+        int tailLen = Math.max(0, maxChars - headLen - marker.length());
+        int tailStart = Math.max(headLen, report.length() - tailLen);
+        int tailBreak = report.indexOf('\n', tailStart);
+        if (tailBreak > tailStart && tailBreak < report.length() - 1) {
+            tailStart = tailBreak + 1;
+        }
+        return report.substring(0, headLen) + marker + report.substring(tailStart);
     }
 
     private static void copyFallback(Activity activity, String report, String savedHint) {
@@ -246,9 +338,7 @@ public final class LocketPatchesLogger {
             ClipboardManager clipboard = (ClipboardManager) activity
                     .getSystemService(Context.CLIPBOARD_SERVICE);
             if (clipboard != null) {
-                String text = report.length() > MAX_SHARE_TEXT_CHARS
-                        ? report.substring(report.length() - MAX_SHARE_TEXT_CHARS)
-                        : report;
+                String text = truncatePreservingHeader(report, MAX_SHARE_TEXT_CHARS);
                 clipboard.setPrimaryClip(ClipData.newPlainText("Locket Patches Log", text));
                 String msg = savedHint != null
                         ? "Saved to " + savedHint + " & copied to clipboard"
@@ -308,7 +398,7 @@ public final class LocketPatchesLogger {
         final Thread.UncaughtExceptionHandler previous = Thread.getDefaultUncaughtExceptionHandler();
         Thread.setDefaultUncaughtExceptionHandler((thread, throwable) -> {
             try {
-                error("Crash", "Uncaught exception on thread " + thread.getName(), throwable);
+                record("E", "Crash", "Uncaught exception on thread " + thread.getName(), throwable, true);
             } catch (Throwable ignored) {
                 // Never mask the original crash.
             }
@@ -356,14 +446,11 @@ public final class LocketPatchesLogger {
     }
 
     private static String readPersistentLog() {
-        File target;
-        synchronized (LOCK) {
-            target = logFile;
-        }
+        File target = logFile;
         if (target == null || !target.exists()) {
             return "";
         }
-        synchronized (LOCK) {
+        synchronized (FILE_LOCK) {
             try {
                 return new String(readBytes(target), StandardCharsets.UTF_8);
             } catch (IOException | RuntimeException ignored) {
@@ -421,6 +508,6 @@ public final class LocketPatchesLogger {
     }
 
     private static String formatTimestamp(long millis) {
-        return new SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US).format(new Date(millis));
+        return TS_FMT.format(Instant.ofEpochMilli(millis));
     }
 }

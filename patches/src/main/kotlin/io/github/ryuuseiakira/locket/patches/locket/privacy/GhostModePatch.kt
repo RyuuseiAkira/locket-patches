@@ -8,18 +8,12 @@ import app.morphe.patches.all.misc.fix.spoofsignature.spoofSignaturePatch
 import io.github.ryuuseiakira.locket.patches.locket.settings.locketSettingsMenuPatch
 import io.github.ryuuseiakira.locket.patches.shared.Constants.CATEGORY_FEED_PRIVACY
 import io.github.ryuuseiakira.locket.patches.shared.Constants.COMPATIBILITY_LOCKET
-import io.github.ryuuseiakira.locket.patches.shared.HermesHbc96
-import io.github.ryuuseiakira.locket.patches.shared.markPatchAppliedInMainApplication
-import io.github.ryuuseiakira.locket.patches.shared.patchLocketBundle
+import io.github.ryuuseiakira.locket.patches.shared.PatchFeatureId
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HermesMutation
+import io.github.ryuuseiakira.locket.patches.shared.markFeatureAppliedInMainApplication
+import io.github.ryuuseiakira.locket.patches.shared.queueBundleMutations
 
-/**
- * Prevents Locket's History reducer (`historyStateReducerV2`) from marking viewed moments as seen.
- *
- * Attachment: `assets/index.android.bundle` (`androidMarkMomentAsViewed`) and `MainApplication.onCreate`.
- * Mechanism: Guards `androidMarkMomentAsViewed` via `GuardWithRNFBConfig` returning `false` when
- * Ghost mode is enabled, or falling through to stock behavior when off/paused.
- * Constraint: Enabled at patch time (`default = true`); toggle defaults OFF in Locket Patches Settings.
- */
 @Suppress("unused")
 val ghostModePatch = patch(
     name = "Ghost mode",
@@ -32,13 +26,14 @@ val ghostModePatch = patch(
     dependsOn(spoofSignaturePatch, locketSettingsMenuPatch)
 
     execute {
-        markPatchAppliedInMainApplication("markGhostModeApplied")
+        markFeatureAppliedInMainApplication(PatchFeatureId.GHOST_MODE)
 
-        patchLocketBundle(
-            HermesHbc96.Mutation.GuardWithRNFBConfig(
+        queueBundleMutations(
+            "Ghost mode",
+            HermesMutation.GuardWithRNFBConfig(
                 functionName = "androidMarkMomentAsViewed",
                 configKey = "android_mark_moment_as_viewed",
-                stubReturnOpcode = HermesHbc96.OP_LOAD_CONST_FALSE,
+                stubReturnOpcode = HbcOpcodes.OP_LOAD_CONST_FALSE,
             ),
         )
     }

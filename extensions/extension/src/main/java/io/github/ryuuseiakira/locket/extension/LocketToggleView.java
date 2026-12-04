@@ -66,7 +66,7 @@ final class LocketToggleView extends View {
         if (!isEnabled()) {
             return;
         }
-        if (!LocketPatchesSettings.isDisableHaptics() || LocketPatchesSettings.isPaused()) {
+        if (!LocketPatchesSettings.isActive(LocketPatchFeature.DISABLE_HAPTICS)) {
             performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
         }
         setChecked(!checked, true);

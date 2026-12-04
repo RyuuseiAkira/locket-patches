@@ -9,10 +9,12 @@ import app.morphe.patches.all.misc.fix.spoofsignature.spoofSignaturePatch
 import io.github.ryuuseiakira.locket.patches.locket.settings.locketSettingsMenuPatch
 import io.github.ryuuseiakira.locket.patches.shared.Constants.CATEGORY_FEED_PRIVACY
 import io.github.ryuuseiakira.locket.patches.shared.Constants.COMPATIBILITY_LOCKET
-import io.github.ryuuseiakira.locket.patches.shared.HermesHbc96
+import io.github.ryuuseiakira.locket.patches.shared.PatchFeatureId
 import io.github.ryuuseiakira.locket.patches.shared.guardVoidEarly
-import io.github.ryuuseiakira.locket.patches.shared.markPatchAppliedInMainApplication
-import io.github.ryuuseiakira.locket.patches.shared.patchLocketBundle
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HermesMutation
+import io.github.ryuuseiakira.locket.patches.shared.markFeatureAppliedInMainApplication
+import io.github.ryuuseiakira.locket.patches.shared.queueBundleMutations
 
 private val appUpdateStartUpdateFingerprint = Fingerprint(
     definingClass = "Lcom/locket/Locket/AppUpdateModule;",
@@ -21,18 +23,6 @@ private val appUpdateStartUpdateFingerprint = Fingerprint(
     returnType = "V",
 )
 
-/**
- * Bypasses remote-config forced/recommended update checks, Google Play in-app update flows, and
- * automatic Play Store review prompts.
- *
- * Attachment: `assets/index.android.bundle` async generator coroutines (`checkForUpdates`,
- * `_shouldPromptForReview`, auto review prompt) and `AppUpdateModule.startUpdate(I)V` in DEX.
- * Mechanism: Neuters matched async generator bodies right after `ResumeGenerator` + `JmpTrue[Long]`
- * (preserving async Promise completion and avoiding `new RegExp("")` matching every version), and
- * returns early from `AppUpdateModule.startUpdate`.
- * Constraint: Generator rewrite assumes standard `StartGenerator; ResumeGenerator; JmpTrue[Long]`
- * prologue and leaves explicit Settings review buttons untouched.
- */
 @Suppress("unused")
 val bypassForcedUpdatesPatch = patch(
     name = "Bypass forced updates",
@@ -45,35 +35,36 @@ val bypassForcedUpdatesPatch = patch(
     dependsOn(spoofSignaturePatch, locketSettingsMenuPatch)
 
     execute {
-        markPatchAppliedInMainApplication("markBypassUpdatesApplied")
+        markFeatureAppliedInMainApplication(PatchFeatureId.BYPASS_UPDATES)
 
-        patchLocketBundle(
-            HermesHbc96.Mutation.GeneratorEarlyReturn(
+        queueBundleMutations(
+            "Bypass forced updates",
+            HermesMutation.GeneratorEarlyReturn(
                 functionName = "?anon_0_",
                 requiredStrings = listOf(
                     "forceUpgradeVersionPattern",
                     "recommendUpgradeVersionPattern",
                 ),
-                returnOpcode = HermesHbc96.OP_LOAD_CONST_UNDEFINED,
+                returnOpcode = HbcOpcodes.OP_LOAD_CONST_UNDEFINED,
             ),
-            HermesHbc96.Mutation.GeneratorEarlyReturn(
+            HermesMutation.GeneratorEarlyReturn(
                 functionName = "?anon_0_",
                 requiredStrings = listOf(
                     "currentUser",
                     "getNumSentLockets",
                 ),
-                returnOpcode = HermesHbc96.OP_LOAD_CONST_FALSE,
+                returnOpcode = HbcOpcodes.OP_LOAD_CONST_FALSE,
             ),
-            HermesHbc96.Mutation.GeneratorEarlyReturn(
+            HermesMutation.GeneratorEarlyReturn(
                 functionName = "?anon_0_",
                 requiredStrings = listOf(
                     "logPromptedForStoreReview",
                     "requestReview",
                 ),
-                returnOpcode = HermesHbc96.OP_LOAD_CONST_UNDEFINED,
+                returnOpcode = HbcOpcodes.OP_LOAD_CONST_UNDEFINED,
             ),
         )
 
-        appUpdateStartUpdateFingerprint.method.guardVoidEarly("shouldBypassUpdates")
+        appUpdateStartUpdateFingerprint.method.guardVoidEarly(PatchFeatureId.BYPASS_UPDATES)
     }
 }

@@ -8,18 +8,12 @@ import app.morphe.patches.all.misc.fix.spoofsignature.spoofSignaturePatch
 import io.github.ryuuseiakira.locket.patches.locket.settings.locketSettingsMenuPatch
 import io.github.ryuuseiakira.locket.patches.shared.Constants.CATEGORY_GOLD_APPEARANCE
 import io.github.ryuuseiakira.locket.patches.shared.Constants.COMPATIBILITY_LOCKET
-import io.github.ryuuseiakira.locket.patches.shared.HermesHbc96
-import io.github.ryuuseiakira.locket.patches.shared.markPatchAppliedInMainApplication
-import io.github.ryuuseiakira.locket.patches.shared.patchLocketBundle
+import io.github.ryuuseiakira.locket.patches.shared.PatchFeatureId
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HermesMutation
+import io.github.ryuuseiakira.locket.patches.shared.markFeatureAppliedInMainApplication
+import io.github.ryuuseiakira.locket.patches.shared.queueBundleMutations
 
-/**
- * Disables vibration and haptic feedback across Locket's camera, tabs, reactions, and buttons.
- *
- * Attachment: `assets/index.android.bundle` (`androidHapticsEnabled`) and `MainApplication.onCreate`.
- * Mechanism: Guards `androidHapticsEnabled` via `GuardWithRNFBConfig` returning `false` when
- * enabled, or falling through to stock haptic behavior when off/paused.
- * Constraint: Enabled at patch time (`default = true`); toggle defaults OFF in Locket Patches Settings.
- */
 @Suppress("unused")
 val disableHapticsPatch = patch(
     name = "Disable haptic feedback",
@@ -32,13 +26,14 @@ val disableHapticsPatch = patch(
     dependsOn(spoofSignaturePatch, locketSettingsMenuPatch)
 
     execute {
-        markPatchAppliedInMainApplication("markDisableHapticsApplied")
+        markFeatureAppliedInMainApplication(PatchFeatureId.DISABLE_HAPTICS)
 
-        patchLocketBundle(
-            HermesHbc96.Mutation.GuardWithRNFBConfig(
+        queueBundleMutations(
+            "Disable haptic feedback",
+            HermesMutation.GuardWithRNFBConfig(
                 functionName = "androidHapticsEnabled",
                 configKey = "android_haptics_enabled",
-                stubReturnOpcode = HermesHbc96.OP_LOAD_CONST_FALSE,
+                stubReturnOpcode = HbcOpcodes.OP_LOAD_CONST_FALSE,
             ),
         )
     }

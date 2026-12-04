@@ -1,0 +1,301 @@
+// patches/src/main/kotlin/io/github/ryuuseiakira/locket/patches/shared/hermes/HbcAssembler.kt
+// Kotlin / Morphe Patcher (JVM 11, Android API 26) / Symbolic HBC v96 bytecode assembler with label back-patching & identifier enforcement
+
+package io.github.ryuuseiakira.locket.patches.shared.hermes
+
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_CALL1
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_CALL2
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_CALL3
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_CREATE_CLOSURE
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_CREATE_CLOSURE_LONG_INDEX
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_GET_BY_ID
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_GET_BY_ID_LONG
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_GET_BY_ID_SHORT
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_GET_BY_VAL
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_GET_GLOBAL_OBJECT
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_JMP_FALSE_LONG
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_JMP_LONG
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_JMP_TRUE_LONG
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_STRING
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_STRING_LONG_INDEX
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_FROM_ENVIRONMENT
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_FROM_ENVIRONMENT_L
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_PARAM
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_MOV
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_NEW_OBJECT
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_PUT_BY_VAL
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_PUT_NEW_OWN_BY_ID
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_PUT_NEW_OWN_BY_ID_LONG
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_PUT_NEW_OWN_BY_ID_SHORT
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_RET
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_STRICT_EQ
+
+/**
+ * Symbolic bytecode builder for Hermes HBC v96.
+ *
+ * Manages [Label] forward/backward jump fixups, allocates read-cache indices safely, and
+ * enforces `doc.isIdentifier(stringId)` on every `GetById*` / `PutNewOwnById*` emission so
+ * `StringKind::String` IDs can never trigger `libhermes.so` crashes at runtime.
+ */
+internal class HbcAssembler(
+    private val doc: HbcDocument,
+    initialReadCacheIndex: Int = 0,
+    initialCapacity: Int = 256,
+) {
+    class Label(val name: String = "") {
+        internal var boundOffset: Int = -1
+        internal val fixupInstrOffsets = ArrayList<Int>(4)
+    }
+
+    private val buf = ByteArrayList(initialCapacity)
+    private var nextCache: Int = initialReadCacheIndex
+    private var maxCacheUsed: Int = initialReadCacheIndex - 1
+
+    val pc: Int
+        get() = buf.size
+
+    val highestReadCacheIndex: Int
+        get() = maxCacheUsed.coerceAtLeast(0)
+
+    fun createLabel(name: String = ""): Label = Label(name)
+
+    fun bind(label: Label) {
+        require(label.boundOffset < 0) { "Label '${label.name}' already bound at +${label.boundOffset}." }
+        label.boundOffset = buf.size
+        for (instrOff in label.fixupInstrOffsets) {
+            buf.patchI32Le(instrOff + 1, label.boundOffset - instrOff)
+        }
+        label.fixupInstrOffsets.clear()
+    }
+
+    fun emitRaw(bytes: ByteArray, offset: Int = 0, length: Int = bytes.size - offset) {
+        buf.addBytes(bytes, offset, length)
+    }
+
+    fun emitByte(b: Byte) = buf.addByte(b)
+    fun emitByte(v: Int) = buf.addByte(v)
+    fun emitU16Le(v: Int) = buf.addU16Le(v)
+    fun emitI32Le(v: Int) = buf.addI32Le(v)
+
+    fun getGlobalObject(dst: Int) {
+        buf.addByte(OP_GET_GLOBAL_OBJECT)
+        buf.addByte(dst)
+    }
+
+    fun mov(dst: Int, src: Int) {
+        buf.addByte(OP_MOV)
+        buf.addByte(dst)
+        buf.addByte(src)
+    }
+
+    fun newObject(dst: Int) {
+        buf.addByte(OP_NEW_OBJECT)
+        buf.addByte(dst)
+    }
+
+    fun strictEq(dst: Int, lhs: Int, rhs: Int) {
+        buf.addByte(OP_STRICT_EQ)
+        buf.addByte(dst)
+        buf.addByte(lhs)
+        buf.addByte(rhs)
+    }
+
+    fun loadParam(dst: Int, paramIdx: Int) {
+        buf.addByte(OP_LOAD_PARAM)
+        buf.addByte(dst)
+        buf.addByte(paramIdx)
+    }
+
+    fun loadConstOp(opcode: Byte, dst: Int) {
+        buf.addByte(opcode)
+        buf.addByte(dst)
+    }
+
+    fun loadConstString(dst: Int, stringId: Int) {
+        if (stringId <= 0xffff) {
+            buf.addByte(OP_LOAD_CONST_STRING)
+            buf.addByte(dst)
+            buf.addU16Le(stringId)
+        } else {
+            buf.addByte(OP_LOAD_CONST_STRING_LONG_INDEX)
+            buf.addByte(dst)
+            buf.addI32Le(stringId)
+        }
+    }
+
+    fun loadFromEnv(dst: Int, envReg: Int, slot: Int) {
+        if (slot <= 0xff) {
+            buf.addByte(OP_LOAD_FROM_ENVIRONMENT)
+            buf.addByte(dst)
+            buf.addByte(envReg)
+            buf.addByte(slot)
+        } else {
+            buf.addByte(OP_LOAD_FROM_ENVIRONMENT_L)
+            buf.addByte(dst)
+            buf.addByte(envReg)
+            buf.addU16Le(slot)
+        }
+    }
+
+    /**
+     * Emits `GetById[Short|Long]` with automatic read-cache allocation and hard verification that
+     * [stringId] has `StringKind::Identifier`.
+     */
+    fun getById(dst: Int, obj: Int, stringId: Int, explicitCacheIdx: Int? = null) {
+        require(doc.isIdentifier(stringId)) {
+            "Refusing to emit GetById for non-identifier stringId=$stringId; use getByVal/getProp instead."
+        }
+        val cacheIdx = explicitCacheIdx ?: nextCache++
+        require(cacheIdx in 0..0xff) {
+            "Read cache index $cacheIdx exceeded 8-bit HBC limit."
+        }
+        if (cacheIdx > maxCacheUsed) maxCacheUsed = cacheIdx
+
+        when {
+            stringId <= 0xff -> {
+                buf.addByte(OP_GET_BY_ID_SHORT)
+                buf.addByte(dst)
+                buf.addByte(obj)
+                buf.addByte(cacheIdx)
+                buf.addByte(stringId)
+            }
+            stringId <= 0xffff -> {
+                buf.addByte(OP_GET_BY_ID)
+                buf.addByte(dst)
+                buf.addByte(obj)
+                buf.addByte(cacheIdx)
+                buf.addU16Le(stringId)
+            }
+            else -> {
+                buf.addByte(OP_GET_BY_ID_LONG)
+                buf.addByte(dst)
+                buf.addByte(obj)
+                buf.addByte(cacheIdx)
+                buf.addI32Le(stringId)
+            }
+        }
+    }
+
+    fun getByVal(dst: Int, obj: Int, keyReg: Int) {
+        buf.addByte(OP_GET_BY_VAL)
+        buf.addByte(dst)
+        buf.addByte(obj)
+        buf.addByte(keyReg)
+    }
+
+    fun putByVal(obj: Int, keyReg: Int, valReg: Int) {
+        buf.addByte(OP_PUT_BY_VAL)
+        buf.addByte(obj)
+        buf.addByte(keyReg)
+        buf.addByte(valReg)
+    }
+
+    /** Safe property read: uses `GetById` if [stringId] is an identifier, else `LoadConstString + GetByVal`. */
+    fun getProp(dst: Int, obj: Int, keyScratchReg: Int, stringId: Int) {
+        if (doc.isIdentifier(stringId)) {
+            getById(dst, obj, stringId)
+        } else {
+            loadConstString(keyScratchReg, stringId)
+            getByVal(dst, obj, keyScratchReg)
+        }
+    }
+
+    fun putNewOwnById(obj: Int, valReg: Int, stringId: Int) {
+        require(doc.isIdentifier(stringId)) {
+            "Refusing to emit PutNewOwnById for non-identifier stringId=$stringId."
+        }
+        when {
+            stringId <= 0xff -> {
+                buf.addByte(OP_PUT_NEW_OWN_BY_ID_SHORT)
+                buf.addByte(obj)
+                buf.addByte(valReg)
+                buf.addByte(stringId)
+            }
+            stringId <= 0xffff -> {
+                buf.addByte(OP_PUT_NEW_OWN_BY_ID)
+                buf.addByte(obj)
+                buf.addByte(valReg)
+                buf.addU16Le(stringId)
+            }
+            else -> {
+                buf.addByte(OP_PUT_NEW_OWN_BY_ID_LONG)
+                buf.addByte(obj)
+                buf.addByte(valReg)
+                buf.addI32Le(stringId)
+            }
+        }
+    }
+
+    fun createClosure(dst: Int, envReg: Int, funcIdx: Int) {
+        if (funcIdx <= 0xffff) {
+            buf.addByte(OP_CREATE_CLOSURE)
+            buf.addByte(dst)
+            buf.addByte(envReg)
+            buf.addU16Le(funcIdx)
+        } else {
+            buf.addByte(OP_CREATE_CLOSURE_LONG_INDEX)
+            buf.addByte(dst)
+            buf.addByte(envReg)
+            buf.addI32Le(funcIdx)
+        }
+    }
+
+    fun call1(dst: Int, callee: Int, thisArg: Int) {
+        buf.addByte(OP_CALL1)
+        buf.addByte(dst)
+        buf.addByte(callee)
+        buf.addByte(thisArg)
+    }
+
+    fun call2(dst: Int, callee: Int, thisArg: Int, arg0: Int) {
+        buf.addByte(OP_CALL2)
+        buf.addByte(dst)
+        buf.addByte(callee)
+        buf.addByte(thisArg)
+        buf.addByte(arg0)
+    }
+
+    fun call3(dst: Int, callee: Int, thisArg: Int, arg0: Int, arg1: Int) {
+        buf.addByte(OP_CALL3)
+        buf.addByte(dst)
+        buf.addByte(callee)
+        buf.addByte(thisArg)
+        buf.addByte(arg0)
+        buf.addByte(arg1)
+    }
+
+    fun ret(reg: Int) {
+        buf.addByte(OP_RET)
+        buf.addByte(reg)
+    }
+
+    fun jmp(target: Label) {
+        val instrOff = buf.size
+        buf.addByte(OP_JMP_LONG)
+        buf.addI32Le(resolveOrDefer(target, instrOff))
+    }
+
+    fun jmpTrue(reg: Int, target: Label) {
+        val instrOff = buf.size
+        buf.addByte(OP_JMP_TRUE_LONG)
+        buf.addI32Le(resolveOrDefer(target, instrOff))
+        buf.addByte(reg)
+    }
+
+    fun jmpFalse(reg: Int, target: Label) {
+        val instrOff = buf.size
+        buf.addByte(OP_JMP_FALSE_LONG)
+        buf.addI32Le(resolveOrDefer(target, instrOff))
+        buf.addByte(reg)
+    }
+
+    fun finish(): ByteArray = buf.toByteArray()
+
+    private fun resolveOrDefer(label: Label, instrOff: Int): Int {
+        if (label.boundOffset >= 0) {
+            return label.boundOffset - instrOff
+        }
+        label.fixupInstrOffsets.add(instrOff)
+        return 0
+    }
+}

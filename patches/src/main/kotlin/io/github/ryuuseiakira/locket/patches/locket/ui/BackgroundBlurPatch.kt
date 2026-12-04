@@ -8,19 +8,12 @@ import app.morphe.patches.all.misc.fix.spoofsignature.spoofSignaturePatch
 import io.github.ryuuseiakira.locket.patches.locket.settings.locketSettingsMenuPatch
 import io.github.ryuuseiakira.locket.patches.shared.Constants.CATEGORY_GOLD_APPEARANCE
 import io.github.ryuuseiakira.locket.patches.shared.Constants.COMPATIBILITY_LOCKET
-import io.github.ryuuseiakira.locket.patches.shared.HermesHbc96
-import io.github.ryuuseiakira.locket.patches.shared.markPatchAppliedInMainApplication
-import io.github.ryuuseiakira.locket.patches.shared.patchLocketBundle
+import io.github.ryuuseiakira.locket.patches.shared.PatchFeatureId
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HermesMutation
+import io.github.ryuuseiakira.locket.patches.shared.markFeatureAppliedInMainApplication
+import io.github.ryuuseiakira.locket.patches.shared.queueBundleMutations
 
-/**
- * Enables Locket's frosted glass background blur across navigation bars, reply bars, conversations,
- * and modal sheets on Android.
- *
- * Attachment: `assets/index.android.bundle` (`androidBackgroundBlurEnabled`) and `MainApplication.onCreate`.
- * Mechanism: Guards `androidBackgroundBlurEnabled` via `GuardWithRNFBConfig` returning `true` when
- * enabled, or falling through to stock Remote Config when off/paused.
- * Constraint: GPU blur surfaces can add rendering overhead on older devices; toggleable in Settings.
- */
 @Suppress("unused")
 val backgroundBlurPatch = patch(
     name = "Frosted background blur",
@@ -33,13 +26,14 @@ val backgroundBlurPatch = patch(
     dependsOn(spoofSignaturePatch, locketSettingsMenuPatch)
 
     execute {
-        markPatchAppliedInMainApplication("markBackgroundBlurApplied")
+        markFeatureAppliedInMainApplication(PatchFeatureId.BACKGROUND_BLUR)
 
-        patchLocketBundle(
-            HermesHbc96.Mutation.GuardWithRNFBConfig(
+        queueBundleMutations(
+            "Frosted background blur",
+            HermesMutation.GuardWithRNFBConfig(
                 functionName = "androidBackgroundBlurEnabled",
                 configKey = "android_background_blur_enabled",
-                stubReturnOpcode = HermesHbc96.OP_LOAD_CONST_TRUE,
+                stubReturnOpcode = HbcOpcodes.OP_LOAD_CONST_TRUE,
             ),
         )
     }

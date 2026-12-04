@@ -8,14 +8,11 @@ import app.morphe.patches.all.misc.fix.spoofsignature.spoofSignaturePatch
 import io.github.ryuuseiakira.locket.patches.locket.settings.locketSettingsMenuPatch
 import io.github.ryuuseiakira.locket.patches.shared.Constants.CATEGORY_CAMERA_MEDIA
 import io.github.ryuuseiakira.locket.patches.shared.Constants.COMPATIBILITY_LOCKET
-import io.github.ryuuseiakira.locket.patches.shared.HermesHbc96
-import io.github.ryuuseiakira.locket.patches.shared.markPatchAppliedInMainApplication
-import io.github.ryuuseiakira.locket.patches.shared.patchLocketBundle
+import io.github.ryuuseiakira.locket.patches.shared.PatchFeatureId
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HermesMutation
+import io.github.ryuuseiakira.locket.patches.shared.markFeatureAppliedInMainApplication
+import io.github.ryuuseiakira.locket.patches.shared.queueBundleMutations
 
-/**
- * Switches Locket's initial `Home` camera `useState('front')` state to `'back'` while preserving
- * the camera flip toggle, Dual Camera mode, and QR scanner.
- */
 @Suppress("unused")
 val defaultBackCameraPatch = patch(
     name = "Default back camera",
@@ -28,10 +25,11 @@ val defaultBackCameraPatch = patch(
     dependsOn(spoofSignaturePatch, locketSettingsMenuPatch)
 
     execute {
-        markPatchAppliedInMainApplication("markDefaultBackCameraApplied")
+        markFeatureAppliedInMainApplication(PatchFeatureId.DEFAULT_BACK_CAMERA)
 
-        patchLocketBundle(
-            HermesHbc96.Mutation.ReplaceCallStringConst(
+        queueBundleMutations(
+            "Default back camera",
+            HermesMutation.ReplaceCallStringConst(
                 functionName = "Home",
                 calleeName = "useState",
                 fromValue = "front",
