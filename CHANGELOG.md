@@ -1,3 +1,9 @@
+## [1.3.0-dev.2](https://github.com/RyuuseiAkira/locket-patches/compare/v1.3.0-dev.1...v1.3.0-dev.2) (2026-12-04)
+
+### 🐛 Bug Fixes
+
+* Aggregate Hermes mutation failures, commit settings before restart, and enforce quick-reaction frame size ([d78033e](https://github.com/RyuuseiAkira/locket-patches/commit/d78033e02fcf1baa93341f8be903f43477d26bf6))
+
 ## [1.3.0-dev.1](https://github.com/RyuuseiAkira/locket-patches/compare/v1.2.0...v1.3.0-dev.1) (2026-12-04)
 
 ### ✨ New Features
