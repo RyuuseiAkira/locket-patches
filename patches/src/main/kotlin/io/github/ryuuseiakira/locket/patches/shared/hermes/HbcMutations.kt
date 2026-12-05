@@ -828,7 +828,7 @@ object HermesPatcher {
                     add("isAnimated"); add("children"); add("Text"); add("FadeIn"); add("FadeOut")
                     add("type"); add("text"); add("content"); add("moment"); add("caption"); add("")
                     add("string"); add("onLongPress"); add("locket"); add(":"); add("copy")
-                    add("VolumeKeyModule"); add("addListener"); add("bind")
+                    add("VolumeKeyModule"); add("addListener"); add("apply"); add("bind")
                     add("__turboModuleProxy"); add("nativeModuleProxy"); add("RNFBConfigModule")
                     add("getConstants"); add(m.configKey)
                 }
@@ -837,7 +837,7 @@ object HermesPatcher {
                     add("contactOrUser"); add("profile_picture_url"); add("LocketVectorDrawable")
                     add("Image"); add("uri"); add("source"); add("jsx"); add("View")
                     add("onTouchStart"); add("children"); add("string"); add("locket"); add(":"); add("avatar")
-                    add("VolumeKeyModule"); add("addListener"); add("bind")
+                    add("VolumeKeyModule"); add("addListener"); add("apply"); add("bind")
                     add("__turboModuleProxy"); add("nativeModuleProxy")
                 }
                 is HermesMutation.VolumeZoomAndTimer -> {

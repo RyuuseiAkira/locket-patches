@@ -615,6 +615,7 @@ internal object Wave4Phase2Rewriter {
         val colonId = stringIds.getValue(":")
         val avatarTagId = stringIds.getValue("avatar")
         val addListenerId = stringIds.getValue("addListener")
+        val applyId = stringIds.getValue("apply")
         val bindId = stringIds.getValue("bind")
 
         // Discover the `profile_picture_url` FastImage render site and RN / jsx-runtime env slots structurally.
@@ -683,12 +684,23 @@ internal object Wave4Phase2Rewriter {
         asm.add(s2, s2, s3)
         asm.add(s2, s2, s0)
 
-        // s3 = mod.addListener.bind(mod, payload)
-        asm.getById(s4, s1, addListenerId)
+        // s0 = [payload] (1-element args array so Function.prototype.apply drops RN's trailing SyntheticEvent!)
+        asm.newArray(s0, 1)
+        asm.putOwnByIndex(s0, s2, 0)
+
+        // s3 = mod.addListener.apply.bind(mod.addListener, mod).bind(undefined, [payload])
+        // TurboModule addListener(String) rejects >1 arg; apply(thisArg, argsArray) ignores extra event args.
+        asm.getById(s2, s1, addListenerId)
+        asm.jmpFalse(s2, lblBack)
+        asm.getById(s4, s2, applyId)
         asm.jmpFalse(s4, lblBack)
         asm.getById(s5, s4, bindId)
         asm.jmpFalse(s5, lblBack)
-        asm.call3(s3, s5, s4, s1, s2)
+        asm.call3(s1, s5, s4, s2, s1)
+        asm.getById(s5, s1, bindId)
+        asm.jmpFalse(s5, lblBack)
+        asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, s4)
+        asm.call3(s3, s5, s1, s4, s0)
 
         // s4 = env[rnSlot].View (passive container — never steals responder from parent Pressable/Touchable!)
         asm.loadFromEnv(s4, site.envReg, site.rnEnvSlot)
@@ -1400,6 +1412,7 @@ internal object Wave4Phase2Rewriter {
         val locketId = stringIds.getValue("locket")
         val colonId = stringIds.getValue(":")
         val addListenerId = stringIds.getValue("addListener")
+        val applyId = stringIds.getValue("apply")
         val bindId = stringIds.getValue("bind")
 
         // Require typeof payloadReg === "string" && payloadReg.length > 0 (truthy)
@@ -1426,7 +1439,18 @@ internal object Wave4Phase2Rewriter {
         )
 
         asm.bind(lblHaveMod)
-        // s1 = "locket:<tag>:" + payloadReg
+        // Step 1: s0 = mod.addListener.apply.bind(mod.addListener, mod)
+        // Using Function.prototype.apply discards RN's trailing SyntheticEvent so TurboModule addListener(String)
+        // always receives exactly 1 argument instead of crashing with "called with 2 arguments (expected: 1)".
+        asm.getById(s1, s0, addListenerId)
+        asm.jmpFalse(s1, lblBack)
+        asm.getById(s2, s1, applyId)
+        asm.jmpFalse(s2, lblBack)
+        asm.getById(s3, s2, bindId)
+        asm.jmpFalse(s3, lblBack)
+        asm.call3(s0, s3, s2, s1, s0)
+
+        // Step 2: s1 = "locket:<tag>:" + payloadReg; s2 = [s1]
         asm.loadConstString(s1, locketId)
         asm.loadConstString(s2, colonId)
         asm.add(s1, s1, s2)
@@ -1434,15 +1458,16 @@ internal object Wave4Phase2Rewriter {
         asm.add(s1, s1, s3)
         asm.add(s1, s1, s2)
         asm.add(s1, s1, payloadReg)
+        asm.newArray(s2, 1)
+        asm.putOwnByIndex(s2, s1, 0)
 
-        // s2 = mod.addListener; s3 = s2.bind; s1 = s3.call(s2, mod, payload)
-        asm.getById(s2, s0, addListenerId)
-        asm.jmpFalse(s2, lblBack)
-        asm.getById(s3, s2, bindId)
+        // Step 3: s1 = step1.bind(undefined, [payload])
+        asm.getById(s3, s0, bindId)
         asm.jmpFalse(s3, lblBack)
-        asm.call3(s1, s3, s2, s0, s1)
+        asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, s1)
+        asm.call3(s1, s3, s0, s1, s2)
 
-        // props["onLongPress"] = bound
+        // props["onLongPress"] = handler
         asm.loadConstString(s2, onLongPressId)
         asm.putByVal(propsReg, s2, s1)
 
