@@ -1,3 +1,9 @@
+## [1.5.0-dev.3](https://github.com/RyuuseiAkira/locket-patches/compare/v1.5.0-dev.2...v1.5.0-dev.3) (2026-12-05)
+
+### 🐛 Bug Fixes
+
+* **app-lock,camera:** fix lock shield layout width and preserve front-camera register for flash ([33d884d](https://github.com/RyuuseiAkira/locket-patches/commit/33d884d0b927aca06e04efa1486f83fbb585502d))
+
 ## [1.5.0-dev.2](https://github.com/RyuuseiAkira/locket-patches/compare/v1.5.0-dev.1...v1.5.0-dev.2) (2026-12-05)
 
 ### ✨ New Features
