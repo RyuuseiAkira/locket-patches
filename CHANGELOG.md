@@ -1,3 +1,13 @@
+## [1.4.0-dev.3](https://github.com/RyuuseiAkira/locket-patches/compare/v1.4.0-dev.2...v1.4.0-dev.3) (2026-12-05)
+
+### ✨ New Features
+
+* add Wave-4 Phase 2 (anti-unsend, copy captions, avatar save, volume zoom & self-timer) ([809be9c](https://github.com/RyuuseiAkira/locket-patches/commit/809be9c915f803900a09bfc20ce57b736a6a2116))
+
+### 🐛 Bug Fixes
+
+* use Morphe MutableClass in DexHookEngine and align junit-platform to 1.14.5 ([bba903a](https://github.com/RyuuseiAkira/locket-patches/commit/bba903ae87da2b6c30e19633ebe7c72df22940c1))
+
 ## [1.4.0-dev.2](https://github.com/RyuuseiAkira/locket-patches/compare/v1.4.0-dev.1...v1.4.0-dev.2) (2026-12-05)
 
 ### ✨ New Features
