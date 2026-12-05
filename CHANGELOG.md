@@ -1,3 +1,9 @@
+## [1.5.0-dev.1](https://github.com/RyuuseiAkira/locket-patches/compare/v1.4.0...v1.5.0-dev.1) (2026-12-05)
+
+### ✨ New Features
+
+* **settings:** add credits section with GitHub and Discord links ([1da4178](https://github.com/RyuuseiAkira/locket-patches/commit/1da4178e41fe0631b0b703cc6632f3537865e693))
+
 ## [1.4.0](https://github.com/RyuuseiAkira/locket-patches/compare/v1.3.0...v1.4.0) (2026-12-05)
 
 ### ✨ New Features
