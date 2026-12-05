@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-05T13:29:13",
-  "description": "## [1.4.0-dev.10](https://github.com/RyuuseiAkira/locket-patches/compare/v1.4.0-dev.9...v1.4.0-dev.10) (2026-12-05)\n\n### ✨ New Features\n\n* **camera:** support self-timer in video mode with synchronized native countdown ([ee10381](https://github.com/RyuuseiAkira/locket-patches/commit/ee10381ead45e5fc0b82119587f208bab1443f58))",
-  "download_url": "https://github.com/RyuuseiAkira/locket-patches/releases/download/v1.4.0-dev.10/patches-1.4.0-dev.10.mpp",
+  "created_at": "2026-12-05T14:15:08",
+  "description": "## [1.4.0-dev.11](https://github.com/RyuuseiAkira/locket-patches/compare/v1.4.0-dev.10...v1.4.0-dev.11) (2026-12-05)\n\n### ✨ New Features\n\n* **privacy:** add manual mark-as-read and mark-as-viewed eye icons for ghost mode ([8f77bb6](https://github.com/RyuuseiAkira/locket-patches/commit/8f77bb6c90586fc712cd05f550c13e6dd4e9b85e))",
+  "download_url": "https://github.com/RyuuseiAkira/locket-patches/releases/download/v1.4.0-dev.11/patches-1.4.0-dev.11.mpp",
   "signature_download_url": "",
-  "version": "1.4.0-dev.10"
+  "version": "1.4.0-dev.11"
 }
