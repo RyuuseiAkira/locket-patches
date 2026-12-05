@@ -551,8 +551,6 @@ public final class LocketPatchesSettings {
             }
             case TIMER_QUICK_TOGGLE:
                 return getOptionBoolean(option) ? "Timer btn ON" : "Timer btn OFF";
-            case AMOLED_PITCH_BLACK_CARDS:
-                return getOptionBoolean(option) ? "Pitch-black cards" : "Elevated cards";
             case SILENCE_DAILY_STREAK_REMINDERS:
                 return getOptionBoolean(option) ? "Reminders muted" : "Reminders on";
             case SILENCE_ROLLCALL_PROMPTS:

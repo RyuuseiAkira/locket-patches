@@ -812,8 +812,7 @@ class HermesHbc96Test {
             HermesMutation.CopyText("getBodyText"),
             HermesMutation.FullResAvatarSave,
             HermesMutation.VolumeZoomAndTimer(defaultStops = listOf(0.5, 1.0, 2.0, 3.0)),
-            // Wave-4 Phase 3 patches (AMOLED Pure Black, Streak & nudge silencer)
-            HermesMutation.AmoledBlack("BOTTOM_SHEET_SURFACE", pitchBlackCardsDefault = false),
+            // Wave-4 Phase 3 patches (Streak & nudge silencer)
             HermesMutation.StreakNudgeSilencer("streak_count", hideStreakCountersDefault = false),
         )
 
@@ -827,7 +826,7 @@ class HermesHbc96Test {
         // StreakNudgeSilencer (+1) = +30 extra sites over productionMutations.size.
         assertEquals(productionMutations.size + 30, fullResult.appliedSites.size)
 
-        // Verify all 19 Hermes-wired runtime option value keys + quick-reaction split strings resolve in the real bundle.
+        // Verify all 18 Hermes-wired runtime option value keys + quick-reaction split strings resolve in the real bundle.
         val stockDoc = HbcDocument.parse(rawBundle)
         val runtimeValueKeys = setOf(
             "android_upload_thumbnail_image_size",
@@ -847,7 +846,6 @@ class HermesHbc96Test {
             "hour12",
             "showsTimestamp",
             "deletedAt",
-            "DARK_GRAY",
             "enableStreakRecord",
             "split",
             "|",

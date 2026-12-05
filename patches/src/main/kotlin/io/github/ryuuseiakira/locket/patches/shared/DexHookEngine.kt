@@ -36,8 +36,6 @@ internal const val LOCKET_WIDGET_CONTROLLER_CLASS =
     "Lio/github/ryuuseiakira/locket/extension/LocketWidgetController;"
 internal const val LOCKET_BRIDGE_DISPATCHER_CLASS =
     "Lio/github/ryuuseiakira/locket/extension/LocketBridgeDispatcher;"
-internal const val LOCKET_AMOLED_HELPER_CLASS =
-    "Lio/github/ryuuseiakira/locket/extension/LocketAmoledHelper;"
 internal const val LOCKET_NUDGE_SILENCER_CLASS =
     "Lio/github/ryuuseiakira/locket/extension/LocketNudgeSilencer;"
 internal const val VOLUME_BUTTON_MODULE_CLASS =
@@ -56,7 +54,6 @@ internal object PatchFeatureId {
     const val GOLD_BADGE = "gold_badge"
     const val BACKGROUND_BLUR = "background_blur"
     const val DISABLE_HAPTICS = "disable_haptics"
-    const val AMOLED_BLACK = "amoled_black"
     const val FAST_CAMERA = "fast_camera"
     const val REMOVE_WATERMARKS = "remove_watermarks"
     const val VIDEO_UPLOAD = "video_upload"
@@ -121,7 +118,6 @@ internal object PatchOptionId {
     const val VOLUME_KEY_ACTION = "volume_key_action"
     const val CAMERA_SELF_TIMER_SEC = "camera_self_timer_sec"
     const val TIMER_QUICK_TOGGLE = "timer_quick_toggle"
-    const val AMOLED_PITCH_BLACK_CARDS = "amoled_pitch_black_cards"
     const val SILENCE_DAILY_STREAK_REMINDERS = "silence_daily_streak_reminders"
     const val SILENCE_ROLLCALL_PROMPTS = "silence_rollcall_prompts"
     const val HIDE_STREAK_COUNTERS_UI = "hide_streak_counters_ui"

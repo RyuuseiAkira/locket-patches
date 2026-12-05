@@ -307,15 +307,6 @@ sealed interface HermesMutation {
             get() = "VolumeZoomAndTimer(stops=${defaultStops.joinToString(",")})"
     }
 
-    data class AmoledBlack(
-        val configKey: String = "BOTTOM_SHEET_SURFACE",
-        val pitchBlackCardsDefault: Boolean = false,
-        val pitchBlackCardsValueKey: String = "DARK_GRAY",
-    ) : HermesMutation {
-        override val label: String
-            get() = "AmoledBlack($configKey,pitchBlackCards=$pitchBlackCardsDefault)"
-    }
-
     data class StreakNudgeSilencer(
         val configKey: String = "streak_count",
         val hideStreakCountersDefault: Boolean = false,
@@ -508,9 +499,6 @@ object HermesPatcher {
                         add(stringIds.getValue("useVolumeKeys"))
                         add(stringIds.getValue("Home"))
                     }
-                    is HermesMutation.AmoledBlack -> {
-                        add(stringIds.getValue(""))
-                    }
                     is HermesMutation.StreakNudgeSilencer -> {
                         add(stringIds.getValue("getAvailableNotificationSettings"))
                         add(stringIds.getValue("getStreakConfig"))
@@ -591,8 +579,6 @@ object HermesPatcher {
                         appliedSites.addAll(Wave4Phase2Rewriter.applyAvatarSave(doc, stringIds, m).sites)
                     is HermesMutation.VolumeZoomAndTimer ->
                         appliedSites.addAll(Wave4Phase2Rewriter.applyVolumeZoomAndTimer(doc, stringIds, m).sites)
-                    is HermesMutation.AmoledBlack ->
-                        appliedSites.addAll(Wave4Phase3Rewriter.applyAmoledBlack(doc, stringIds, m).sites)
                     is HermesMutation.StreakNudgeSilencer ->
                         appliedSites.addAll(Wave4Phase3Rewriter.applyStreakNudgeSilencer(doc, stringIds, m).sites)
                 }
@@ -881,19 +867,6 @@ object HermesPatcher {
                     add("length"); add("Date"); add("now"); add("id"); add("end")
                     add("setTimeout"); add("clearTimeout"); add("apply"); add("bind")
                     add("locket"); add(":"); add("VolumeKeyModule"); add("addListener")
-                    add("__turboModuleProxy"); add("nativeModuleProxy"); add("RNFBConfigModule")
-                    add("getConstants")
-                }
-                is HermesMutation.AmoledBlack -> {
-                    add(""); add("rgbaToHex"); add("TINTED_CHROME_RAMP_LENGTH_SCALE")
-                    add("getChromeGradientStops"); add("getChromeGradientAlphas"); add("6, 5, 5")
-                    add("0,0,0"); add("rgba(0, 0, 0, 1)"); add("rgba(0, 0, 0, 0.5)")
-                    add("rgba(0, 0, 0, 0.9)"); add("rgb(0, 0, 0)")
-                    add("BACKGROUND"); add("BACKGROUND_50"); add("MODAL_BACKGROUND")
-                    add("BOTTOM_SHEET_BACKGROUND"); add("BOTTOM_SHEET_SURFACE"); add("NAV_BAR_BACKGROUND")
-                    add("DARK_GRAY"); add("DISABLED"); add("JOURNALING_DAY_BG_COLOR")
-                    add("WHITE10_ON_TOP_OF_BLACK")
-                    add(m.configKey); add(m.pitchBlackCardsValueKey)
                     add("__turboModuleProxy"); add("nativeModuleProxy"); add("RNFBConfigModule")
                     add("getConstants")
                 }

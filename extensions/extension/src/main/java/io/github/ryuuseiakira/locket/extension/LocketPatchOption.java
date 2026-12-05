@@ -440,21 +440,6 @@ public enum LocketPatchOption {
             new Preset[0],
             true
     ),
-    AMOLED_PITCH_BLACK_CARDS(
-            "amoled_pitch_black_cards",
-            LocketPatchFeature.AMOLED_BLACK,
-            "lp_opt_amoled_pitch_black_cards",
-            "DARK_GRAY",
-            Type.BOOL,
-            0,
-            1,
-            "false",
-            "",
-            "Pitch-black cards & pills",
-            "Also flatten elevated cards, inputs, and calendar cells to pure #000000 (restart to apply)",
-            new Preset[0],
-            false
-    ),
     SILENCE_DAILY_STREAK_REMINDERS(
             "silence_daily_streak_reminders",
             LocketPatchFeature.STREAK_NUDGE_SILENCER,

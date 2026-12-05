@@ -78,19 +78,6 @@ public enum LocketPatchFeature {
             "Disable haptic feedback",
             "Turns off vibration feedback on camera, tabs, and UI buttons"
     ),
-    AMOLED_BLACK(
-            "amoled_black",
-            "amoled_black",
-            "lp_amoled_black",
-            "BOTTOM_SHEET_SURFACE",
-            false,
-            Section.GOLD_APPEARANCE,
-            ToggleMode.RESTART,
-            "ic_twilight",
-            false,
-            "AMOLED Pure Black",
-            "Replaces Locket's dark-gray surfaces, chrome ramps, and patch sheets with true #000000 black"
-    ),
     FAST_CAMERA(
             "fast_camera",
             "fast_camera",

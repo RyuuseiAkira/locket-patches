@@ -30,12 +30,8 @@ final class LocketTheme {
     static final int COLOR_WHITE_60 = 0x99FFFFFF;          // WHITE60
     static final int COLOR_WHITE_50 = 0x80FFFFFF;          // WHITE50
     static final int COLOR_WHITE_20 = 0x33FFFFFF;          // WHITE20
-    static final int COLOR_WHITE_12 = 0x1FFFFFFF;          // WHITE12
     static final int COLOR_WHITE_08 = 0x14FFFFFF;          // WHITE08
     static final int COLOR_WHITE_06 = 0x0FFFFFFF;          // WHITE06
-    static final int COLOR_AMOLED_BLACK = 0xFF000000;      // TRUE OLED BLACK
-    static final int COLOR_AMOLED_CARD_BG = 0xFF0D0D0F;    // ELEVATED OLED CARD
-    static final int COLOR_AMOLED_SUBCARD_BG = 0xFF070708; // RECESSED OLED TRAY
     static final int COLOR_LIVE_BG = 0x264ADE80;
     static final int COLOR_LIVE_TEXT = 0xFF4ADE80;
     static final int COLOR_DANGER = 0xFFFF453A;            // RED
@@ -62,42 +58,35 @@ final class LocketTheme {
     }
 
     GradientDrawable buildSheetBackground() {
-        boolean amoled = LocketAmoledHelper.isAmoledActive();
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(amoled ? COLOR_AMOLED_BLACK : COLOR_SHEET_BG);
+        bg.setColor(COLOR_SHEET_BG);
         float r = dp(28);
         bg.setCornerRadii(new float[]{r, r, r, r, 0f, 0f, 0f, 0f});
-        bg.setStroke(dp(1), amoled ? COLOR_WHITE_12 : COLOR_WHITE_08);
+        bg.setStroke(dp(1), COLOR_WHITE_08);
         return bg;
     }
 
     GradientDrawable buildCardBackground() {
-        boolean amoled = LocketAmoledHelper.isAmoledActive();
-        boolean pitchBlack = LocketAmoledHelper.isPitchBlackCardsActive();
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(amoled ? (pitchBlack ? COLOR_AMOLED_BLACK : COLOR_AMOLED_CARD_BG) : COLOR_CARD_BG);
+        bg.setColor(COLOR_CARD_BG);
         bg.setCornerRadius(dp(20));
-        bg.setStroke(dp(1), amoled ? COLOR_WHITE_12 : COLOR_WHITE_06);
+        bg.setStroke(dp(1), COLOR_WHITE_06);
         return bg;
     }
 
     GradientDrawable buildSubCardBackground() {
-        boolean amoled = LocketAmoledHelper.isAmoledActive();
-        boolean pitchBlack = LocketAmoledHelper.isPitchBlackCardsActive();
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(amoled ? (pitchBlack ? COLOR_AMOLED_BLACK : COLOR_AMOLED_SUBCARD_BG) : COLOR_SUBCARD_BG);
+        bg.setColor(COLOR_SUBCARD_BG);
         bg.setCornerRadius(dp(14));
-        bg.setStroke(dp(1), amoled ? COLOR_WHITE_12 : COLOR_WHITE_06);
+        bg.setStroke(dp(1), COLOR_WHITE_06);
         return bg;
     }
 
     GradientDrawable buildSummaryStripBackground() {
-        boolean amoled = LocketAmoledHelper.isAmoledActive();
-        boolean pitchBlack = LocketAmoledHelper.isPitchBlackCardsActive();
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(amoled ? (pitchBlack ? COLOR_AMOLED_BLACK : COLOR_AMOLED_SUBCARD_BG) : COLOR_SUBCARD_BG);
+        bg.setColor(COLOR_SUBCARD_BG);
         bg.setCornerRadius(dp(11));
-        bg.setStroke(dp(1), amoled ? COLOR_WHITE_12 : COLOR_WHITE_08);
+        bg.setStroke(dp(1), COLOR_WHITE_08);
         return bg;
     }
 
