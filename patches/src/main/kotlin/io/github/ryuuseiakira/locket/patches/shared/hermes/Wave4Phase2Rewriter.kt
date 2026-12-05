@@ -889,12 +889,15 @@ internal object Wave4Phase2Rewriter {
 
         // Insert a 5-byte JmpLong right before the stock `captureButtonRef.current.tap()` block,
         // AFTER all stock visibility/focus/PRECAPTURE/VIDEO_RECORDING guards have already passed!
+        // CRITICAL: `redirectTargetsAtInsertOff = true` so `PRECAPTURE`'s `JStrictEqual -> tapBlockPc`
+        // lands on our trampoline entry instead of jumping past it onto stock shutter tap!
         val placeholder = byteArrayOf(OP_JMP_LONG, 0, 0, 0, 0)
         val inserted = HbcRelocator.insertAndAdjustJumpsWithMap(
             origCode = origCode,
             insertOff = tapBlockPc,
             insertedBlock = placeholder,
             label = "${mutation.label}:HomeVolumeOnPress",
+            redirectTargetsAtInsertOff = true,
         )
         val newBody = inserted.code
         val jmpSitePc = inserted.insertedAtPc
@@ -1056,8 +1059,8 @@ internal object Wave4Phase2Rewriter {
         asm.inc(14, 14)
         asm.jmp(lblUpLoop)
         asm.bind(lblUpEnd)
-        // Already at or above highest stop -> keep last clamped stop (r11)
-        asm.jmp(lblApplyTarget)
+        // Already at or above highest configured stop -> no-op (never snap backward if user pinched higher).
+        asm.jmp(lblRetUndef)
 
         // Walk DOWN: i = len-1 .. 0, find first clamped stop < currentZoom - 0.05
         asm.bind(lblStopsDown)
@@ -1084,7 +1087,8 @@ internal object Wave4Phase2Rewriter {
         asm.dec(14, 14)
         asm.jmp(lblDownLoop)
         asm.bind(lblDownEnd)
-        // Already at or below lowest stop -> keep first clamped stop (r11)
+        // Already at or below lowest configured stop -> no-op.
+        asm.jmp(lblRetUndef)
 
         // Apply r11 via zoom.set(withTiming(r11, { duration: 150 }))
         asm.bind(lblApplyTarget)

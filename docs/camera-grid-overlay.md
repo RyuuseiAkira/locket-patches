@@ -11,9 +11,9 @@
 Guarded live behind `LocketPatchesSettings.isActive("camera_grid_overlay")`:
 
 1. **PreviewView ViewOverlay Attachment (`HybridPreviewViewManager.createViewInstance`):** Attaches `LocketGridDrawable` directly to `PreviewView.getOverlay()` and keeps bounds synchronized via an `OnLayoutChangeListener`.
-2. **Viewfinder Quick Toggle Button (`MainActivity.dispatchTouchEvent`):** Draws a Locket-styled `34dp × 34dp` circular grid button in the empty bottom-right corner of the square viewfinder (`right: 24dp, bottom: 17dp`, aligned with the Zoom pill above and Photo/Video pill beside it). Intercepts touches before `RNGestureHandlerRootView` (with visibility and higher-z sibling occlusion guards so History and post-capture previews are never intercepted):
-   - **Tap:** toggles grid lines ON/OFF live without triggering tap-to-focus or double-tap camera flip.
-   - **Hold (`450 ms`):** cycles grid style (`3×3 → 4×4 → Golden → Crosshair`) live.
+2. **Collapsible `<` Viewfinder Drawer (`MainActivity.dispatchTouchEvent`):** Renders a compact `34dp × 34dp` `<` drawer pill on the right edge above the Photo/Video bar (`right: 24dp, bottom: 62dp`) with a gold indicator dot when Grid or Timer is active. Tapping `<` expands a frosted horizontal capsule leftward listing every enabled custom viewfinder icon (Timer, Grid, etc.); tapping `>` or anywhere outside collapses it without consuming viewfinder taps:
+   - **Grid tap:** toggles grid lines ON/OFF live without triggering tap-to-focus or double-tap camera flip.
+   - **Grid hold (`450 ms`):** cycles grid style (`3×3 → 4×4 → Golden → Crosshair`) live.
 3. **Safe Lifecycle Reverse (`HybridPreviewViewManager.onDropViewInstance`):** Detaches the overlay drawable and removes the layout listener when React Native drops the camera view.
 4. **Zero Photo Contamination:** Drawing inside `ViewOverlay` survives CameraX `removeAllViews()` re-initialization and is excluded from captured photos, `getBitmap()`, and `PixelCopy`.
 

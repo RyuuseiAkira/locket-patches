@@ -5,7 +5,9 @@ package io.github.ryuuseiakira.locket.patches.locket.camera
 
 import io.github.ryuuseiakira.locket.patches.shared.Constants
 import io.github.ryuuseiakira.locket.patches.shared.HbcTestFixtures
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcDecoder
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcDocument
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HermesMutation
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HermesPatcher
 import kotlin.test.Test
@@ -51,6 +53,28 @@ class VolumeZoomAndTimerPatchTest {
             newMeta.codeOffset,
             "Capture wrapper must be relocated away from its shared bytecode body.",
         )
+        // Verify PRECAPTURE's JStrictEqual jumps directly onto our JmpLong zoom trampoline (not past it!).
+        val onPressSite = sites.single { it.label.endsWith(":HomeVolumeOnPress") }
+        val onPressMeta = patchedDoc.readFunctionMeta(onPressSite.functionIndex)
+        val onPressCode = patchedDoc.copySlice(onPressMeta.codeOffset, onPressMeta.codeSize)
+        var pos = 0
+        var firstJStrictEqTarget = -1
+        while (pos < onPressCode.size) {
+            val op = onPressCode[pos]
+            val len = HbcOpcodes.stepInstruction(onPressCode, pos, onPressCode.size)
+            if (op == 0xbc.toByte() || op == HbcOpcodes.OP_JSTRICT_EQUAL_LONG) {
+                firstJStrictEqTarget = HbcDecoder.decodeJump(onPressCode, pos, onPressCode.size)!!.targetRelPc
+                break
+            }
+            pos += len
+        }
+        assertTrue(firstJStrictEqTarget > 0, "Expected PRECAPTURE JStrictEqual in patched HomeVolumeOnPress.")
+        assertEquals(
+            HbcOpcodes.OP_JMP_LONG,
+            onPressCode[firstJStrictEqTarget],
+            "PRECAPTURE branch must jump directly onto JmpLong zoom trampoline (PC +$firstJStrictEqTarget).",
+        )
+
         // Verify original shared bytes at origMeta.codeOffset were NOT modified in place.
         val origSlice = origDoc.copySlice(origMeta.codeOffset, origMeta.codeSize)
         val untouchedSlice = patchedDoc.copySlice(origMeta.codeOffset, origMeta.codeSize)

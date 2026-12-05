@@ -190,6 +190,7 @@ public final class LocketBridgeDispatcher {
             if (smooth || event.getRepeatCount() == 0) {
                 String dir = (keyCode == KeyEvent.KEYCODE_VOLUME_UP) ? "up" : "down";
                 double step = smooth ? SMOOTH_ZOOM_STEP : 0.0d;
+                LocketPatchesLogger.debug("Volume", "Volume " + dir + " -> zoom (mode=" + mode + ", step=" + step + ")");
                 emitVolumeKeyEvent(volumeModule, "zoom", dir, step);
             }
         }

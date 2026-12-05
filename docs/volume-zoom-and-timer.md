@@ -14,7 +14,7 @@ Repurposes the hardware Volume Up / Down keys on the live camera viewfinder into
 2. **Camera self-timer (`Home` capture wrapper + `LocketGridDrawable`):**
    - Relocates `Home`'s capture wrapper (`fn#52298`) to an isolated tail (leaving the shared bytecode untouched for other callers).
    - Syncs the selected timer duration live via `VolumeKeyEvent` (`{ type: "timer", value: sec }`).
-   - Draws a Locket-styled `34dp × 34dp` bottom-left viewfinder timer button (`left: 24dp, bottom: 17dp`, mirroring the Grid button at bottom-right): tap to cycle `Off → 3s → 5s → 10s → Off` live (with bold gold duration badge when active), hold (`450 ms`) to reset straight to Off. Controlled live by both **Viewfinder timer button** and the master **Viewfinder icons** toggle.
+   - Appears inside the unified collapsible `<` viewfinder drawer on the right edge (`right: 24dp, bottom: 62dp`, expanding leftward above the Photo/Video bar): tap the Timer icon to cycle `Off → 3s → 5s → 10s → Off` live (bold gold duration badge when active), hold (`450 ms`) to reset straight to Off. Controlled live by both **Viewfinder timer button** and the master **Viewfinder icons** toggle.
    - Draws a 60 fps gold countdown ring and bold centered digit on `PreviewView.getOverlay()` (never appears in photos, works even when grid lines are off). Tapping the shutter again mid-countdown cancels the capture cleanly.
 
 ## Options
@@ -23,4 +23,4 @@ Repurposes the hardware Volume Up / Down keys on the live camera viewfinder into
 | :--- | :--- | :--- | :--- | :--- |
 | `volumeKeyAction` / **Volume rocker action** | Preset choice | `zoom_stops` | **Live** | `Zoom stops (custom)`, `Smooth zoom (±0.5×)`, `Stock shutter`, or `System volume` |
 | `selfTimerSec` / **Camera self-timer** | Preset choice | `0` (`Off`) | **Live** | `Off`, `3 seconds`, `5 seconds`, or `10 seconds` |
-| `showTimerQuickToggle` / **Viewfinder timer button** | Boolean | `true` | **Live** | Show or hide the bottom-left viewfinder self-timer icon button |
+| `showTimerQuickToggle` / **Viewfinder timer button** | Boolean | `true` | **Live** | Show or hide the self-timer icon inside the collapsible `<` viewfinder drawer |
