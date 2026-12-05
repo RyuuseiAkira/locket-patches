@@ -46,6 +46,9 @@ public final class LocketPatchesRuntime {
             }
             List<LocketPatchOption> options = LocketPatchOption.forFeature(feature);
             for (LocketPatchOption option : options) {
+                if (option.valueKey == null) {
+                    continue;
+                }
                 Object wire = resolveWireValue(option);
                 if (wire != null) {
                     values.put(option.valueKey, wire);
@@ -89,8 +92,10 @@ public final class LocketPatchesRuntime {
                 return Integer.valueOf((int) ((long) LocketPatchesSettings.getOptionInt(option) * 1024L * 1024L));
             case BOOL: {
                 boolean enabled = LocketPatchesSettings.getOptionBoolean(option);
-                // QUICK_REACTIONS_PIN_ORDER maps onto `suggestions_enabled = !pinOrder`.
-                if (option == LocketPatchOption.QUICK_REACTIONS_PIN_ORDER) {
+                // QUICK_REACTIONS_PIN_ORDER maps onto `suggestions_enabled = !pinOrder`,
+                // and TIMESTAMPS_24_HOUR maps onto `hour12 = !use24Hour`.
+                if (option == LocketPatchOption.QUICK_REACTIONS_PIN_ORDER
+                        || option == LocketPatchOption.TIMESTAMPS_24_HOUR) {
                     return Boolean.valueOf(!enabled);
                 }
                 return Boolean.valueOf(enabled);

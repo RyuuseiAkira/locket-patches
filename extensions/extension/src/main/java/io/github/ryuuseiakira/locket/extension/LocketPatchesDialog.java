@@ -52,6 +52,7 @@ final class LocketPatchesDialog extends Dialog {
     private View restartBanner;
     private TextView headerPausedPill;
     private TextView logModeChip;
+    private TextView rcExplorerSubtitle;
     private TextView exportLogSubtitle;
     private View exportLogRow;
     private TextView clearLogsSubtitle;
@@ -251,6 +252,7 @@ final class LocketPatchesDialog extends Dialog {
                             LocketPatchesSettings.formatFeatureOptionsSummary(currentFeature)
                     );
                     for (final LocketPatchOption option : options) {
+                        Runnable restartHook = option.isLive() ? null : this::showRestartBanner;
                         if (option.type == LocketPatchOption.Type.BOOL) {
                             ui.addOptionToggleRow(
                                     group.trayContainer,
@@ -261,7 +263,7 @@ final class LocketPatchesDialog extends Dialog {
                                         LocketPatchesSettings.setOptionBoolean(hostActivity, option, checked);
                                         group.refreshSummary(LocketPatchesSettings.formatFeatureOptionsSummary(currentFeature));
                                     },
-                                    this::showRestartBanner
+                                    restartHook
                             );
                         } else {
                             final TextView[] chipRef = new TextView[1];
@@ -280,7 +282,9 @@ final class LocketPatchesDialog extends Dialog {
                                                     chipRef[0].setText(LocketPatchesSettings.formatOptionValue(option));
                                                 }
                                                 group.refreshSummary(LocketPatchesSettings.formatFeatureOptionsSummary(currentFeature));
-                                                showRestartBanner();
+                                                if (restartHook != null) {
+                                                    restartHook.run();
+                                                }
                                             }
                                     ).show()
                             );
@@ -288,6 +292,28 @@ final class LocketPatchesDialog extends Dialog {
                         }
                     }
                     featureOptionGroups.put(currentFeature, group);
+                }
+
+                if (feature == LocketPatchFeature.REMOTE_CONFIG_EXPLORER) {
+                    rcExplorerSubtitle = ui.addActionRow(
+                            card,
+                            "ic_admin_panel_settings",
+                            LocketTheme.COLOR_GOLD,
+                            LocketTheme.COLOR_GOLD_TINT,
+                            "Open Remote Config explorer",
+                            buildRcExplorerSubtitle(),
+                            LocketTheme.COLOR_WHITE,
+                            () -> new LocketRemoteConfigDialog(
+                                    hostActivity,
+                                    theme,
+                                    () -> {
+                                        if (rcExplorerSubtitle != null) {
+                                            rcExplorerSubtitle.setText(buildRcExplorerSubtitle());
+                                        }
+                                        showRestartBanner();
+                                    }
+                            ).show()
+                    );
                 }
             }
             if (card.getChildCount() > 0) {
@@ -520,6 +546,15 @@ final class LocketPatchesDialog extends Dialog {
         boolean active = !feature.isToggleable()
                 || (!LocketPatchesSettings.isPaused() && LocketPatchesSettings.isEnabled(feature));
         group.setActive(active);
+    }
+
+    private String buildRcExplorerSubtitle() {
+        int count = LocketRemoteConfigStore.getOverrideCount();
+        if (count == 0) {
+            return "Browse & override live Firebase Remote Config keys";
+        }
+        return count + (count == 1 ? " active override" : " active overrides")
+                + " — tap to browse or edit";
     }
 
     private String buildExportLogSubtitle() {

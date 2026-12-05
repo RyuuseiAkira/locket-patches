@@ -63,6 +63,7 @@ public final class LocketPatchesSettings {
         }
         Context application = context.getApplicationContext();
         appContext = application != null ? application : context;
+        LocketRemoteConfigStore.init(appContext);
         LocketPatchesLogger.init(appContext);
     }
 
@@ -145,6 +146,8 @@ public final class LocketPatchesSettings {
 
     public static void setPaused(Context context, boolean paused) {
         setBoolean(context, KEY_PAUSED, paused);
+        LocketGridDrawable.refreshAll();
+        LocketWidgetController.rescheduleNow(appContext);
     }
 
     public static boolean isEnabled(LocketPatchFeature feature) {
@@ -163,6 +166,11 @@ public final class LocketPatchesSettings {
             return;
         }
         setBoolean(context, feature.prefKey, enabled);
+        if (feature == LocketPatchFeature.CAMERA_GRID_OVERLAY) {
+            LocketGridDrawable.refreshAll();
+        } else if (feature == LocketPatchFeature.WIDGET_CONTROL) {
+            LocketWidgetController.rescheduleNow(appContext);
+        }
     }
 
     /** Effective runtime state for a feature (`false` when master Pause is enabled). */
@@ -283,16 +291,22 @@ public final class LocketPatchesSettings {
         }
         if (option.isNumeric()) {
             int val = getOptionInt(option);
+            if (option == LocketPatchOption.WIDGET_REFRESH_MINUTES && val == 0) {
+                return "Manual";
+            }
             if (option.unit.isEmpty()) {
                 return Integer.toString(val);
             }
-            if ("%".equals(option.unit) || "p".equals(option.unit)) {
+            if ("%".equals(option.unit) || "p".equals(option.unit) || "×".equals(option.unit)) {
                 return val + option.unit;
             }
             return val + " " + option.unit;
         }
         if (option.type == LocketPatchOption.Type.BOOL) {
             return getOptionBoolean(option) ? "ON" : "OFF";
+        }
+        if (option.type == LocketPatchOption.Type.PRESET_CHOICE) {
+            return option.presetLabelFor(getOptionString(option));
         }
         return getOptionString(option);
     }
@@ -308,6 +322,7 @@ public final class LocketPatchesSettings {
             LocketPatchesLogger.warn("Settings", "Failed to persist " + option.prefKey + " = " + clamped);
         }
         LocketPatchesLogger.info("Settings", "Option " + option.id + " = " + clamped);
+        notifyLiveOptionChanged(option);
     }
 
     public static void setOptionBoolean(Context context, LocketPatchOption option, boolean value) {
@@ -315,19 +330,50 @@ public final class LocketPatchesSettings {
             return;
         }
         setBoolean(context, option.prefKey, value);
+        notifyLiveOptionChanged(option);
     }
 
     public static void setOptionString(Context context, LocketPatchOption option, String value) {
-        if (option == null || option.type != LocketPatchOption.Type.EMOJI_TEXT) {
+        if (option == null) {
             return;
         }
-        String normalized = LocketEmojiParser.toDisplayString(value);
+        String normalized;
+        if (option.type == LocketPatchOption.Type.EMOJI_TEXT) {
+            normalized = LocketEmojiParser.toDisplayString(value);
+        } else if (option.type == LocketPatchOption.Type.PRESET_CHOICE) {
+            normalized = resolvePresetValue(option, value);
+        } else {
+            return;
+        }
         init(context);
         SharedPreferences prefs = preferences();
         if (prefs != null && !prefs.edit().putString(option.prefKey, normalized).commit()) {
             LocketPatchesLogger.warn("Settings", "Failed to persist " + option.prefKey);
         }
         LocketPatchesLogger.info("Settings", "Option " + option.id + " = " + normalized);
+        notifyLiveOptionChanged(option);
+    }
+
+    private static String resolvePresetValue(LocketPatchOption option, String candidate) {
+        if (candidate != null) {
+            for (LocketPatchOption.Preset p : option.presets) {
+                if (candidate.equals(p.value)) {
+                    return p.value;
+                }
+            }
+        }
+        return option.defaultValue;
+    }
+
+    private static void notifyLiveOptionChanged(LocketPatchOption option) {
+        if (option == null || !option.isLive()) {
+            return;
+        }
+        if (option.feature == LocketPatchFeature.CAMERA_GRID_OVERLAY) {
+            LocketGridDrawable.refreshAll();
+        } else if (option.feature == LocketPatchFeature.WIDGET_CONTROL) {
+            LocketWidgetController.rescheduleNow(appContext);
+        }
     }
 
     /** Returns {@code true} when the user has overridden [option] away from its effective default. */
@@ -372,6 +418,7 @@ public final class LocketPatchesSettings {
             }
         }
         LocketPatchesLogger.info("Settings", "Reset option " + option.id + " to default");
+        notifyLiveOptionChanged(option);
     }
 
     /** Formats a compact one-line summary of all sub-options belonging to [feature]. */
@@ -403,6 +450,29 @@ public final class LocketPatchesSettings {
                 return "Skip prompts: " + (getOptionBoolean(option) ? "ON" : "OFF");
             case VIDEO_MAX_SIZE_MIB:
                 return "Max " + formatOptionValue(option);
+            case GRID_STYLE: {
+                String style = getOptionString(option);
+                if (LocketGridDrawable.STYLE_GRID4.equals(style)) {
+                    return "4×4";
+                }
+                if (LocketGridDrawable.STYLE_GOLDEN.equals(style)) {
+                    return "Golden";
+                }
+                if (LocketGridDrawable.STYLE_CROSSHAIR.equals(style)) {
+                    return "Crosshair";
+                }
+                return "3×3";
+            }
+            case ZOOM_TAP_MAX:
+                return "Up to " + formatOptionValue(option);
+            case TIMESTAMPS_24_HOUR:
+                return getOptionBoolean(option) ? "24h" : "12h";
+            case TIMESTAMPS_ALWAYS_IN_CHAT:
+                return getOptionBoolean(option) ? "All chat bubbles" : "Grouped chat";
+            case WIDGET_REFRESH_MINUTES: {
+                int min = getOptionInt(option);
+                return min == 0 ? "Manual only" : ("Every " + min + " min");
+            }
             default:
                 return formatOptionValue(option);
         }
@@ -456,6 +526,10 @@ public final class LocketPatchesSettings {
                 .append(" (API ").append(Build.VERSION.SDK_INT).append(")\n");
         sb.append("Paused: ").append(paused).append('\n');
         sb.append("Log mode: ").append(getLogMode().id).append('\n');
+        int rcCount = LocketRemoteConfigStore.getOverrideCount();
+        if (rcCount > 0) {
+            sb.append("RC overrides: ").append(rcCount).append('\n');
+        }
         sb.append("Applied patches (").append(getAppliedPatchCount()).append("):\n");
         sb.append("- Settings menu: ON\n");
         for (LocketPatchFeature feature : LocketPatchFeature.values()) {
@@ -483,6 +557,8 @@ public final class LocketPatchesSettings {
             LocketPatchesLogger.warn("Settings", "Failed to persist reset to defaults");
         }
         LocketPatchesLogger.applyMode(getLogMode());
+        LocketGridDrawable.refreshAll();
+        LocketWidgetController.rescheduleNow(appContext);
         markPendingRestart();
         LocketPatchesLogger.info("Settings", "Reset all toggles to defaults");
     }

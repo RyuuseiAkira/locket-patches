@@ -44,6 +44,8 @@ Open **Locket → Profile / Settings → Locket Patches** (Support section) — 
 | **Lossless square video passthrough** | ON | **Toggleable (`Live`)** | Stream-copies square videos (`<= 5.8 MB`) directly without Media3 re-encoding |
 | **Smooth camera UI render** | ON | **Patch-time only** | Moves `CameraConfig.setCaptureOverrides` off the synchronous JS render thread |
 | **Prevent double shutter firing** | ON | **Toggleable (`Restart`)** | Only triggers slow `capturePhoto` fallback when preview truly had no frame ready |
+| **Camera grid overlay** | ON | **Toggleable (`Live`)** | Draws live Rule of Thirds / 4×4 / Golden / Crosshair guide over camera preview — never appears in photos (**default OFF in Settings**) |
+| **Extended zoom tap stops** | ON | **Toggleable (`Restart`)** | Cycles the zoom pill through `0.5× / 1× / 2× / 3× / 5×` and clamps to each lens's hardware range |
 | **Save & share any moment** | ON | **Toggleable (`Restart`)** | Unlocks History sharing on restricted/celebrity accounts, exports raw `.mp4` video Memories, and removes Rewind watermarks |
 | **Unlimited captions** | ON | **Toggleable (`Restart`)** | Configurable caps (`12` lines, `1,000` multiline chars, `240` single-line chars) + full-length History caption display |
 | **Unmirror front camera** | ON | **Toggleable (`Restart`)** | Zero-lag `scaleX` preview + single-pass `ImageManipulator.flip("horizontal")` (**default OFF in Settings**) |
@@ -63,6 +65,9 @@ Open **Locket → Profile / Settings → Locket Patches** (Support section) — 
 | **Bypass forced updates** | ON | **Toggleable (`Live`)** | Live-toggles native Play in-app update flow |
 | **Disable tracking and analytics** | ON | **Toggleable (`Live`)** | Live-toggles native SDK dispatchers including Firebase Crashlytics & Sessions (manifest startup flags stay disabled) |
 | **Fix reactions in History** | ON | **Patch-time only** | Always-on server bugfix (`from_memory: true`, shown as status indicator) |
+| **Exact timestamps** | ON | **Toggleable (`Restart`)** | Compact exact clock times & dates (`14:32` / `Mon 14:32` / `Dec 4` / `Dec 4, 2025`), 12h/24h, plus optional always-on chat timestamps |
+| **Remote Config explorer** | ON | **Toggleable (`Live`)** | In-app Firebase Remote Config browser & typed override editor under **WIDGETS & TOOLS** (live for native, restart for JS) |
+| **Widget refresh control** | ON | **Toggleable (`Live`)** | Custom widget polling interval (`0` = Manual, `1–14m` AlarmManager, `15–720m` WorkManager) with live rescheduling |
 
 ## 📚 Documentation
 
@@ -79,6 +84,8 @@ Technical notes, Hermes HBC v96 / DEX patching layout, defaults, and client/serv
 - [Lossless square video passthrough](docs/video-passthrough.md) — stream-copies matching square videos (`<= 5.8 MB`) without Media3 re-encoding (`default: true`, Live)
 - [Smooth camera UI render](docs/smooth-camera-render.md) — moves `CameraConfig.setCaptureOverrides` off the synchronous JS render thread (`default: true`)
 - [Prevent double shutter firing](docs/prevent-double-shutter.md) — filters `takeSnapshot` fallback so errors never fire the shutter twice (`default: true`)
+- [Camera grid overlay](docs/camera-grid-overlay.md) — live non-captured ViewOverlay composition grid over camera preview (`default: true`, toggle OFF by default in Settings, Live)
+- [Extended zoom tap stops](docs/zoom-tap-stops.md) — multi-stop zoom pill cycling (`0.5× / 1× / 2× / 3× / 5×`) with DEX lens range clamp (`default: true`)
 - [Save & share any moment](docs/save-moments.md) — celebrity/restricted share unlock, raw MP4 video Memory shares, and watermark-free Rewinds (`default: true`)
 - [Unlimited captions](docs/unlimited-captions.md) — configurable multi-line & single-line caption limits + uncapped History caption display (`default: true`)
 - [Unmirror front camera](docs/unmirror-selfie.md) — horizontal front-camera selfie unmirroring on preview & upload (`default: true`, toggle OFF by default in Settings)
@@ -98,6 +105,9 @@ Technical notes, Hermes HBC v96 / DEX patching layout, defaults, and client/serv
 - [Bypass forced updates](docs/bypass-forced-updates.md) — force-update dialogs, Play in-app updates, and review prompts (`default: true`)
 - [Disable tracking and analytics](docs/disable-tracking.md) — AppsFlyer, Amplitude, Sentry, Firebase Analytics/Performance/Crashlytics/Sessions, and native telemetry (`default: true`)
 - [Fix reactions in History](docs/fix-history-reactions.md) — sends `from_memory: true` so History reactions register on the server (`default: true`)
+- [Exact timestamps](docs/exact-timestamps.md) — compact exact clock times & dates across History, Catch Up, and chat (`default: true`)
+- [Remote Config explorer](docs/remote-config-explorer.md) — in-app Firebase Remote Config browser & typed override editor (`default: true`, Live)
+- [Widget refresh control](docs/widget-control.md) — live customizable widget polling interval & manual-only mode (`default: true`, Live)
 
 ## 🛠️ Building locally
 

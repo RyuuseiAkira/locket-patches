@@ -17,6 +17,10 @@ import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_GET_BY_
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_GET_BY_VAL
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_GET_ENVIRONMENT
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_GET_GLOBAL_OBJECT
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_JGREATER_EQUAL_LONG
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_JGREATER_LONG
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_JLESS_EQUAL_LONG
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_JLESS_LONG
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_JMP_FALSE_LONG
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_JMP_LONG
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_JMP_TRUE_LONG
@@ -425,6 +429,46 @@ internal class HbcAssembler(
         checkReg8(rhs, "rhs")
         val instrOff = buf.size
         buf.addByte(OP_JNOT_EQUAL_LONG)
+        buf.addI32Le(resolveOrDefer(target, instrOff))
+        buf.addByte(lhs)
+        buf.addByte(rhs)
+    }
+
+    fun jLess(lhs: Int, rhs: Int, target: Label) {
+        checkReg8(lhs, "lhs")
+        checkReg8(rhs, "rhs")
+        val instrOff = buf.size
+        buf.addByte(OP_JLESS_LONG)
+        buf.addI32Le(resolveOrDefer(target, instrOff))
+        buf.addByte(lhs)
+        buf.addByte(rhs)
+    }
+
+    fun jLessEqual(lhs: Int, rhs: Int, target: Label) {
+        checkReg8(lhs, "lhs")
+        checkReg8(rhs, "rhs")
+        val instrOff = buf.size
+        buf.addByte(OP_JLESS_EQUAL_LONG)
+        buf.addI32Le(resolveOrDefer(target, instrOff))
+        buf.addByte(lhs)
+        buf.addByte(rhs)
+    }
+
+    fun jGreater(lhs: Int, rhs: Int, target: Label) {
+        checkReg8(lhs, "lhs")
+        checkReg8(rhs, "rhs")
+        val instrOff = buf.size
+        buf.addByte(OP_JGREATER_LONG)
+        buf.addI32Le(resolveOrDefer(target, instrOff))
+        buf.addByte(lhs)
+        buf.addByte(rhs)
+    }
+
+    fun jGreaterEqual(lhs: Int, rhs: Int, target: Label) {
+        checkReg8(lhs, "lhs")
+        checkReg8(rhs, "rhs")
+        val instrOff = buf.size
+        buf.addByte(OP_JGREATER_EQUAL_LONG)
         buf.addI32Le(resolveOrDefer(target, instrOff))
         buf.addByte(lhs)
         buf.addByte(rhs)

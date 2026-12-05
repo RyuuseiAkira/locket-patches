@@ -259,6 +259,26 @@ sealed interface HermesMutation {
             get() = "FilterSnapshotFallbackCatch($configKey)"
     }
 
+    data class ZoomTapStops(
+        val configKey: String = "neutralZoom",
+        val maxZoomStop: Int = 3,
+        val maxZoomValueKey: String = "maxZoom",
+    ) : HermesMutation {
+        override val label: String
+            get() = "ZoomTapStops($configKey,max=${maxZoomStop}x)"
+    }
+
+    data class ExactTimestamps(
+        val configKey: String = "createdAtString",
+        val use24Hour: Boolean = false,
+        val alwaysShowInChat: Boolean = false,
+        val hour12ValueKey: String = "hour12",
+        val alwaysShowInChatValueKey: String = "showsTimestamp",
+    ) : HermesMutation {
+        override val label: String
+            get() = "ExactTimestamps($configKey,24h=$use24Hour,chat=$alwaysShowInChat)"
+    }
+
     companion object {
         const val DEFAULT_VIDEO_PICKER_MAX_FILE_BYTES: Int = 536_870_912 // 512 MiB
     }
@@ -420,6 +440,13 @@ object HermesPatcher {
                     is HermesMutation.GuardInitialCameraFacing -> add(stringIds.getValue("Home"))
                     is HermesMutation.ReturnTrueFromAsyncCaptureOverrides -> add(stringIds.getValue("applyCaptureOverrides"))
                     is HermesMutation.FilterSnapshotFallbackCatch -> add(stringIds.getValue("?anon_0_"))
+                    is HermesMutation.ZoomTapStops -> add(stringIds.getValue("getNextZoomValue"))
+                    is HermesMutation.ExactTimestamps -> {
+                        add(stringIds.getValue("shortDateString"))
+                        add(stringIds.getValue("createdAtString"))
+                        add(stringIds.getValue("getShortDateString"))
+                        add(stringIds.getValue("conversationsStateReducer"))
+                    }
                 }
             }
         }
@@ -484,6 +511,10 @@ object HermesPatcher {
                         appliedSites.addAll(CameraEnhancementsRewriter.applyReturnTrueFromAsyncCaptureOverrides(doc, stringIds, m).sites)
                     is HermesMutation.FilterSnapshotFallbackCatch ->
                         appliedSites.addAll(CameraEnhancementsRewriter.applyFilterSnapshotFallbackCatch(doc, stringIds, m).sites)
+                    is HermesMutation.ZoomTapStops ->
+                        appliedSites.addAll(Wave4HermesRewriter.applyZoomTapStops(doc, stringIds, m).sites)
+                    is HermesMutation.ExactTimestamps ->
+                        appliedSites.addAll(Wave4HermesRewriter.applyExactTimestamps(doc, stringIds, m).sites)
                 }
             } catch (ex: RuntimeException) {
                 // Keep going so one patch run reports every incompatible patch at once; the partially
@@ -704,6 +735,25 @@ object HermesPatcher {
                 is HermesMutation.FilterSnapshotFallbackCatch -> {
                     add("?anon_0_"); add("Camera ref is null in captureButtonOnPress")
                     add("takeSnapshotFallback"); add("message"); add("Camera is not ready for a snapshot")
+                    add("__turboModuleProxy"); add("nativeModuleProxy"); add("RNFBConfigModule")
+                    add("getConstants"); add(m.configKey)
+                }
+                is HermesMutation.ZoomTapStops -> {
+                    add("getNextZoomValue")
+                    add(m.maxZoomValueKey)
+                    add("__turboModuleProxy"); add("nativeModuleProxy"); add("RNFBConfigModule")
+                    add("getConstants"); add(m.configKey)
+                }
+                is HermesMutation.ExactTimestamps -> {
+                    add("shortDateString"); add("createdAtString"); add("getShortDateString")
+                    add("conversationsStateReducer")
+                    add("isValid"); add("DateTime"); add("now"); add("then"); add("diff")
+                    add("a few seconds"); add("minus"); add("minutes"); add("weeks"); add("just_now")
+                    add("hasSame"); add("day"); add("year"); add("as"); add("days")
+                    add("toLocaleString"); add("hour"); add("minute"); add("hour12")
+                    add("weekday"); add("month"); add("2-digit"); add("short"); add("numeric")
+                    add("showsTimestamp"); add("createdAt"); add("conversations"); add("deletedMessageUids")
+                    add(m.hour12ValueKey); add(m.alwaysShowInChatValueKey)
                     add("__turboModuleProxy"); add("nativeModuleProxy"); add("RNFBConfigModule")
                     add("getConstants"); add(m.configKey)
                 }

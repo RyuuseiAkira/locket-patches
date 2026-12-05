@@ -44,6 +44,7 @@ public final class LocketPatchesEntry {
                     + ", paused=" + LocketPatchesSettings.isPaused() + ")");
         }
         enforceScreenshotPrivacy(activity);
+        LocketGridDrawable.refreshAll();
         registerLauncherShortcut(activity);
         handleIntent(activity, activity.getIntent());
     }

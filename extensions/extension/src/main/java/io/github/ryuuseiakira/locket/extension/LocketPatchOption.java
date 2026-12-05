@@ -242,6 +242,116 @@ public enum LocketPatchOption {
             "Skip confirmation prompts",
             "Unsend messages and delete moments immediately without a dialog",
             new Preset[0]
+    ),
+    GRID_STYLE(
+            "grid_style",
+            LocketPatchFeature.CAMERA_GRID_OVERLAY,
+            "lp_opt_grid_style",
+            null,
+            Type.PRESET_CHOICE,
+            0,
+            0,
+            "thirds",
+            "",
+            "Grid layout",
+            "Composition guide drawn over the live camera preview",
+            new Preset[]{
+                    new Preset("Rule of thirds (3×3)", "thirds"),
+                    new Preset("4×4 grid", "grid4"),
+                    new Preset("Golden ratio (phi)", "golden"),
+                    new Preset("Center crosshair", "crosshair"),
+            },
+            true
+    ),
+    GRID_OPACITY_PCT(
+            "grid_opacity_pct",
+            LocketPatchFeature.CAMERA_GRID_OVERLAY,
+            "lp_opt_grid_opacity_pct",
+            null,
+            Type.INT_CHOICE,
+            15,
+            90,
+            "40",
+            "%",
+            "Grid opacity",
+            "Line opacity over the camera preview (15–90%)",
+            new Preset[]{
+                    new Preset("25% (Subtle)", "25"),
+                    new Preset("40% (Default)", "40"),
+                    new Preset("60% (Strong)", "60"),
+            },
+            true
+    ),
+    ZOOM_TAP_MAX(
+            "zoom_tap_max",
+            LocketPatchFeature.ZOOM_TAP_STOPS,
+            "lp_opt_zoom_tap_max",
+            "maxZoom",
+            Type.INT_CHOICE,
+            2,
+            5,
+            "3",
+            "×",
+            "Highest zoom tap stop",
+            "Maximum zoom stop reached when tapping the zoom pill (2–5×)",
+            new Preset[]{
+                    new Preset("2×", "2"),
+                    new Preset("3× (Default)", "3"),
+                    new Preset("5×", "5"),
+            },
+            false
+    ),
+    TIMESTAMPS_24_HOUR(
+            "timestamps_24_hour",
+            LocketPatchFeature.EXACT_TIMESTAMPS,
+            "lp_opt_timestamps_24_hour",
+            "hour12",
+            Type.BOOL,
+            0,
+            1,
+            "false",
+            "",
+            "24-hour clock",
+            "Display 14:32 instead of 2:32 PM on exact timestamps",
+            new Preset[0],
+            false
+    ),
+    TIMESTAMPS_ALWAYS_IN_CHAT(
+            "timestamps_always_in_chat",
+            LocketPatchFeature.EXACT_TIMESTAMPS,
+            "lp_opt_timestamps_always_in_chat",
+            "showsTimestamp",
+            Type.BOOL,
+            0,
+            1,
+            "false",
+            "",
+            "Always show chat timestamps",
+            "Display a timestamp on every DM bubble instead of grouping close messages",
+            new Preset[0],
+            false
+    ),
+    WIDGET_REFRESH_MINUTES(
+            "widget_refresh_minutes",
+            LocketPatchFeature.WIDGET_CONTROL,
+            "lp_opt_widget_refresh_minutes",
+            null,
+            Type.INT_CHOICE,
+            0,
+            720,
+            "15",
+            "min",
+            "Background refresh interval",
+            "0 = Manual only (push updates still work); <15 min uses AlarmManager (Doze may defer)",
+            new Preset[]{
+                    new Preset("Manual only (0 min)", "0"),
+                    new Preset("5 min (Alarm)", "5"),
+                    new Preset("8 min (Stock Alarm)", "8"),
+                    new Preset("15 min (Default)", "15"),
+                    new Preset("30 min", "30"),
+                    new Preset("60 min", "60"),
+            },
+            true
     );
 
     public enum Type {
@@ -250,7 +360,8 @@ public enum LocketPatchOption {
         INT_SECONDS_TO_MS,
         INT_MIB_TO_BYTES,
         BOOL,
-        EMOJI_TEXT
+        EMOJI_TEXT,
+        PRESET_CHOICE
     }
 
     public static final class Preset {
@@ -298,6 +409,7 @@ public enum LocketPatchOption {
     public final String title;
     public final String subtitle;
     public final Preset[] presets;
+    public final boolean live;
 
     LocketPatchOption(
             String id,
@@ -313,6 +425,24 @@ public enum LocketPatchOption {
             String subtitle,
             Preset[] presets
     ) {
+        this(id, feature, prefKey, valueKey, type, minValue, maxValue, defaultValue, unit, title, subtitle, presets, false);
+    }
+
+    LocketPatchOption(
+            String id,
+            LocketPatchFeature feature,
+            String prefKey,
+            String valueKey,
+            Type type,
+            int minValue,
+            int maxValue,
+            String defaultValue,
+            String unit,
+            String title,
+            String subtitle,
+            Preset[] presets,
+            boolean live
+    ) {
         this.id = id;
         this.feature = feature;
         this.prefKey = prefKey;
@@ -325,6 +455,22 @@ public enum LocketPatchOption {
         this.title = title;
         this.subtitle = subtitle;
         this.presets = presets;
+        this.live = live;
+    }
+
+    public boolean isLive() {
+        return live;
+    }
+
+    public String presetLabelFor(String rawValue) {
+        if (rawValue != null) {
+            for (Preset preset : presets) {
+                if (rawValue.equals(preset.value)) {
+                    return preset.label;
+                }
+            }
+        }
+        return rawValue == null ? "" : rawValue;
     }
 
     public boolean isNumeric() {

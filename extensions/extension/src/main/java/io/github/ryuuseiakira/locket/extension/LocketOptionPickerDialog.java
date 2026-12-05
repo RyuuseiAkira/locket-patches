@@ -215,21 +215,23 @@ final class LocketOptionPickerDialog extends Dialog {
                 ui.addSection(body, "PRESETS", presetCard);
             }
 
-            // 2. Custom input card (numeric range or custom emoji text)
-            LinearLayout customCard = ui.buildCard();
-            customCard.setPadding(theme.dp(14), theme.dp(14), theme.dp(14), theme.dp(14));
-            String activeSuffix = matchedPreset ? "" : " · ACTIVE";
-            if (option.isNumeric()) {
-                buildCustomNumberSection(customCard);
-                ui.addSection(
-                        body,
-                        "CUSTOM (" + option.minValue + "–" + option.maxValue
-                                + (option.unit.isEmpty() ? "" : " " + option.unit) + ")" + activeSuffix,
-                        customCard
-                );
-            } else if (option.type == LocketPatchOption.Type.EMOJI_TEXT) {
-                buildCustomEmojiSection(customCard);
-                ui.addSection(body, "CUSTOM EMOJIS (1–9)" + activeSuffix, customCard);
+            // 2. Custom input card (numeric range or custom emoji text; omitted for PRESET_CHOICE)
+            if (option.isNumeric() || option.type == LocketPatchOption.Type.EMOJI_TEXT) {
+                LinearLayout customCard = ui.buildCard();
+                customCard.setPadding(theme.dp(14), theme.dp(14), theme.dp(14), theme.dp(14));
+                String activeSuffix = matchedPreset ? "" : " · ACTIVE";
+                if (option.isNumeric()) {
+                    buildCustomNumberSection(customCard);
+                    ui.addSection(
+                            body,
+                            "CUSTOM (" + option.minValue + "–" + option.maxValue
+                                    + (option.unit.isEmpty() ? "" : " " + option.unit) + ")" + activeSuffix,
+                            customCard
+                    );
+                } else {
+                    buildCustomEmojiSection(customCard);
+                    ui.addSection(body, "CUSTOM EMOJIS (1–9)" + activeSuffix, customCard);
+                }
             }
         }
 
@@ -356,7 +358,8 @@ final class LocketOptionPickerDialog extends Dialog {
                 } catch (NumberFormatException ignored) {
                     return;
                 }
-            } else if (option.type == LocketPatchOption.Type.EMOJI_TEXT) {
+            } else if (option.type == LocketPatchOption.Type.EMOJI_TEXT
+                    || option.type == LocketPatchOption.Type.PRESET_CHOICE) {
                 LocketPatchesSettings.setOptionString(hostActivity, option, preset.value);
             }
             notifySavedAndDismiss();

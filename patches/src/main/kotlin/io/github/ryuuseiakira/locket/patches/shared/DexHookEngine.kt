@@ -22,6 +22,12 @@ internal const val LOCKET_PATCHES_RUNTIME_CLASS =
     "Lio/github/ryuuseiakira/locket/extension/LocketPatchesRuntime;"
 internal const val LOCKET_VIDEO_HELPER_CLASS =
     "Lio/github/ryuuseiakira/locket/extension/LocketVideoHelper;"
+internal const val LOCKET_GRID_DRAWABLE_CLASS =
+    "Lio/github/ryuuseiakira/locket/extension/LocketGridDrawable;"
+internal const val LOCKET_REMOTE_CONFIG_STORE_CLASS =
+    "Lio/github/ryuuseiakira/locket/extension/LocketRemoteConfigStore;"
+internal const val LOCKET_WIDGET_CONTROLLER_CLASS =
+    "Lio/github/ryuuseiakira/locket/extension/LocketWidgetController;"
 
 private const val REACT_PROMISE_TYPE = "Lcom/facebook/react/bridge/Promise;"
 
@@ -45,6 +51,8 @@ internal object PatchFeatureId {
     const val VIDEO_PASSTHROUGH = "video_passthrough"
     const val SMOOTH_CAMERA_RENDER = "smooth_camera_render"
     const val PREVENT_DOUBLE_SHUTTER = "prevent_double_shutter"
+    const val CAMERA_GRID_OVERLAY = "camera_grid_overlay"
+    const val ZOOM_TAP_STOPS = "zoom_tap_stops"
     const val GHOST_MODE = "ghost_mode"
     const val CHAT_GHOST_MODE = "chat_ghost_mode"
     const val UNSEND_DELETE = "unsend_delete"
@@ -57,6 +65,9 @@ internal object PatchFeatureId {
     const val BYPASS_UPDATES = "bypass_updates"
     const val DISABLE_TRACKING = "disable_tracking"
     const val FIX_HISTORY_REACTIONS = "fix_history_reactions"
+    const val EXACT_TIMESTAMPS = "exact_timestamps"
+    const val REMOTE_CONFIG_EXPLORER = "remote_config_explorer"
+    const val WIDGET_CONTROL = "widget_control"
 }
 
 /** Option IDs matching `LocketPatchOption.id` in the Java extension (verified 1:1 by `ExtensionSyncTest`). */
@@ -74,6 +85,12 @@ internal object PatchOptionId {
     const val QUICK_REACTIONS_PIN_ORDER = "quick_reactions_pin_order"
     const val CATCH_UP_ALWAYS_OPEN = "catch_up_always_open"
     const val UNSEND_SKIP_CONFIRMATION = "unsend_skip_confirmation"
+    const val GRID_STYLE = "grid_style"
+    const val GRID_OPACITY_PCT = "grid_opacity_pct"
+    const val ZOOM_TAP_MAX = "zoom_tap_max"
+    const val TIMESTAMPS_24_HOUR = "timestamps_24_hour"
+    const val TIMESTAMPS_ALWAYS_IN_CHAT = "timestamps_always_in_chat"
+    const val WIDGET_REFRESH_MINUTES = "widget_refresh_minutes"
 }
 
 internal val mainApplicationOnCreateFingerprint = Fingerprint(

@@ -247,6 +247,32 @@ public enum LocketPatchFeature {
             "Prevent double shutter firing",
             "Only triggers full-photo fallback when preview snapshot had no camera frame"
     ),
+    CAMERA_GRID_OVERLAY(
+            "camera_grid_overlay",
+            "camera_grid_overlay",
+            "lp_camera_grid",
+            null,
+            false,
+            Section.CAMERA_MEDIA,
+            ToggleMode.LIVE,
+            "ic_add_box",
+            false,
+            "Camera grid overlay",
+            "Draws a composition grid over the camera preview — never appears in captured photos"
+    ),
+    ZOOM_TAP_STOPS(
+            "zoom_tap_stops",
+            "zoom_tap_stops",
+            "lp_zoom_tap_stops",
+            "neutralZoom",
+            true,
+            Section.CAMERA_MEDIA,
+            ToggleMode.RESTART,
+            "ic_expand_content",
+            false,
+            "Extended zoom tap stops",
+            "Cycles the camera zoom pill through 0.5× / 1× / 2× / 3× / 5× (clamped to lens max)"
+    ),
     GHOST_MODE(
             "ghost_mode",
             "ghost_mode",
@@ -402,12 +428,52 @@ public enum LocketPatchFeature {
             false,
             "Fix reactions in History",
             "Adds from_memory: true to History reactions — baked at patch time"
+    ),
+    EXACT_TIMESTAMPS(
+            "exact_timestamps",
+            "exact_timestamps",
+            "lp_exact_timestamps",
+            "createdAtString",
+            true,
+            Section.FEED_PRIVACY,
+            ToggleMode.RESTART,
+            "ic_clock_black_24dp",
+            false,
+            "Exact timestamps",
+            "Shows exact clock times & dates on History, Catch Up, and chat messages"
+    ),
+    REMOTE_CONFIG_EXPLORER(
+            "remote_config_explorer",
+            "remote_config_explorer",
+            "lp_remote_config_explorer",
+            null,
+            true,
+            Section.SYSTEM_TOOLS,
+            ToggleMode.LIVE,
+            "ic_admin_panel_settings",
+            true,
+            "Remote Config overrides",
+            "Apply local Firebase Remote Config overrides (live for native, restart for JS)"
+    ),
+    WIDGET_CONTROL(
+            "widget_control",
+            "widget_control",
+            "lp_widget_control",
+            null,
+            true,
+            Section.SYSTEM_TOOLS,
+            ToggleMode.LIVE,
+            "ic_widget_preview_static",
+            false,
+            "Widget refresh control",
+            "Adjust home-screen widget refresh interval or pause polling (Doze may defer <15 min)"
     );
 
     public enum Section {
         GOLD_APPEARANCE("GOLD & APPEARANCE"),
         CAMERA_MEDIA("CAMERA & MEDIA"),
-        FEED_PRIVACY("FEED & PRIVACY");
+        FEED_PRIVACY("FEED & PRIVACY"),
+        SYSTEM_TOOLS("WIDGETS & TOOLS");
 
         public final String header;
 
