@@ -1,3 +1,9 @@
+## [1.4.0-dev.7](https://github.com/RyuuseiAkira/locket-patches/compare/v1.4.0-dev.6...v1.4.0-dev.7) (2026-12-05)
+
+### 🐛 Bug Fixes
+
+* **camera:** fix volume zoom jump target and unify viewfinder icons into collapsible '<' drawer ([5ab2adf](https://github.com/RyuuseiAkira/locket-patches/commit/5ab2adfc085d80f3747cd8858faa845158c14dee))
+
 ## [1.4.0-dev.6](https://github.com/RyuuseiAkira/locket-patches/compare/v1.4.0-dev.5...v1.4.0-dev.6) (2026-12-05)
 
 ### ✨ New Features
