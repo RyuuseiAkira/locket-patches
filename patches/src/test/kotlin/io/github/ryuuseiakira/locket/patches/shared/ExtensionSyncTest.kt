@@ -316,6 +316,44 @@ class ExtensionSyncTest {
         assertEquals(true, defaultsById["streak_nudge_silencer"], "Streak & nudge silencer must default ON in Settings.")
     }
 
+    @Test
+    fun `settings dialog credits section stays synced with patches build metadata and public Android APIs`() {
+        val repoRoot = checkNotNull(locateRepoRoot()) {
+            "Could not locate repository root from user.dir=${System.getProperty("user.dir")}"
+        }
+        val extRoot = File(repoRoot, "extensions/extension/src/main/java/io/github/ryuuseiakira/locket/extension")
+        val patchesGradle = File(repoRoot, "patches/build.gradle.kts").readText()
+        val dialogJava = File(extRoot, "LocketPatchesDialog.java").readText()
+        val brandIconsJava = File(extRoot, "LocketBrandIcons.java").readText()
+
+        val sourceMatch = Regex("""source\s*=\s*"([^"]+)"""").find(patchesGradle)
+        val expectedRepoUrl = checkNotNull(sourceMatch?.groupValues?.get(1)) {
+            "Could not extract about.source from patches/build.gradle.kts"
+        }
+        assertEquals("https://github.com/RyuuseiAkira/locket-patches", expectedRepoUrl)
+        assertTrue(
+            dialogJava.contains("""GITHUB_REPO_URL = "$expectedRepoUrl""""),
+            "LocketPatchesDialog.GITHUB_REPO_URL must match patches/build.gradle.kts about.source.",
+        )
+        assertTrue(
+            dialogJava.contains("""DISCORD_USERNAME = "_4k1ra1310""""),
+            "LocketPatchesDialog.DISCORD_USERNAME must be _4k1ra1310.",
+        )
+        assertTrue(
+            dialogJava.contains("""ui.addSection(content, "CREDITS", creditsCard)"""),
+            "LocketPatchesDialog must register the CREDITS section.",
+        )
+        assertTrue(
+            dialogJava.contains("LocketBrandIcons.buildGitHubDrawable") &&
+                dialogJava.contains("LocketBrandIcons.buildDiscordDrawable"),
+            "LocketPatchesDialog CREDITS card must wire both GitHub and Discord brand icons.",
+        )
+        assertFalse(
+            brandIconsJava.contains("PathParser"),
+            "LocketBrandIcons must not reference @hide android.util.PathParser.",
+        )
+    }
+
     private fun locateRepoRoot(): File? {
         var dir: File? = File(System.getProperty("user.dir")).canonicalFile
         repeat(4) {

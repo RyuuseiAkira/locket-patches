@@ -29,7 +29,7 @@ Provide an unmodified APK / APKM (such as `com.locket.Locket` `1.247.3`).
 
 ## ⚙️ In-App Settings Toggles
 
-Open **Locket → Profile / Settings → Locket Patches** (Support section) — or long-press the Locket launcher icon → **Locket Patches** — to control installed patches without repatching. Every row displays its toggle mode, and **Actions** includes **Restart Locket**, **Export log**, **Copy debug info**, and **Reset to defaults**:
+Open **Locket → Profile / Settings → Locket Patches** (Support section) — or long-press the Locket launcher icon → **Locket Patches** — to control installed patches without repatching. Every row displays its toggle mode, **Actions** includes **Restart Locket**, **Export log**, **Copy debug info**, and **Reset to defaults**, and **Credits** links directly to the GitHub repository and Discord (`@_4k1ra1310`):
 
 | Patch | Default | In-App Settings Toggle | Notes |
 |---|---|---|---|
@@ -134,4 +134,5 @@ Technical notes, Hermes HBC v96 / DEX patching layout, defaults, and client/serv
 
 ## 🙏 Credits
 
+- **Author:** [RyuuseiAkira](https://github.com/RyuuseiAkira/locket-patches) · Discord: `_4k1ra1310`
 - Built with [MorpheApp/morphe-patches-template](https://github.com/MorpheApp/morphe-patches-template), [MorpheApp/morphe-patcher](https://github.com/MorpheApp/morphe-patcher), and [MorpheApp/morphe-patches-library](https://github.com/MorpheApp/morphe-patches-library) (GPLv3).

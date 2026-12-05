@@ -9,6 +9,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.HapticFeedbackConstants;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.animation.DecelerateInterpolator;
@@ -286,6 +287,26 @@ final class LocketSheetComponents {
         return badge;
     }
 
+    View buildCustomIconBadge(Drawable iconDrawable, int bgColor, int containerSize, int iconSize) {
+        FrameLayout badge = new FrameLayout(theme.context);
+        GradientDrawable circle = new GradientDrawable();
+        circle.setShape(GradientDrawable.OVAL);
+        circle.setColor(bgColor);
+        badge.setBackground(circle);
+        badge.setLayoutParams(new LinearLayout.LayoutParams(containerSize, containerSize));
+
+        if (iconDrawable != null) {
+            ImageView iv = new ImageView(theme.context);
+            iv.setImageDrawable(iconDrawable);
+            iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            FrameLayout.LayoutParams ivLp = new FrameLayout.LayoutParams(iconSize, iconSize);
+            ivLp.gravity = Gravity.CENTER;
+            iv.setLayoutParams(ivLp);
+            badge.addView(iv);
+        }
+        return badge;
+    }
+
     TextView buildPill(String text, int bgColor, int textColor) {
         TextView pill = new TextView(theme.context);
         pill.setText(text);
@@ -434,6 +455,74 @@ final class LocketSheetComponents {
         row.addView(textCol);
         card.addView(row);
         return subtitle;
+    }
+
+    View addCreditRow(
+            LinearLayout card,
+            Drawable badgeDrawable,
+            int iconBg,
+            String titleText,
+            String subtitleText,
+            String trailingIconName,
+            Runnable onClick,
+            Runnable onLongClick
+    ) {
+        addDivider(card);
+
+        LinearLayout row = new LinearLayout(theme.context);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(theme.dp(14), theme.dp(13), theme.dp(14), theme.dp(13));
+        row.setBackground(theme.buildRowRipple());
+        if (onClick != null) {
+            row.setOnClickListener(v -> onClick.run());
+        }
+        if (onLongClick != null) {
+            row.setOnLongClickListener(v -> {
+                v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                onLongClick.run();
+                return true;
+            });
+        }
+
+        View badge = buildCustomIconBadge(badgeDrawable, iconBg, theme.dp(36), theme.dp(18));
+        LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(theme.dp(36), theme.dp(36));
+        badgeLp.rightMargin = theme.dp(14);
+        badge.setLayoutParams(badgeLp);
+        row.addView(badge);
+
+        LinearLayout textCol = new LinearLayout(theme.context);
+        textCol.setOrientation(LinearLayout.VERTICAL);
+        textCol.setLayoutParams(new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        textCol.setPadding(0, 0, theme.dp(10), 0);
+
+        TextView title = new TextView(theme.context);
+        title.setText(titleText);
+        title.setTextColor(LocketTheme.COLOR_WHITE);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        title.setTypeface(theme.fontSemibold);
+        textCol.addView(title);
+
+        TextView subtitle = new TextView(theme.context);
+        subtitle.setText(subtitleText);
+        subtitle.setTextColor(LocketTheme.COLOR_WHITE_60);
+        subtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        subtitle.setTypeface(theme.fontMedium);
+        subtitle.setPadding(0, theme.dp(2), 0, 0);
+        textCol.addView(subtitle);
+
+        row.addView(textCol);
+
+        if (trailingIconName != null && !trailingIconName.isEmpty()) {
+            ImageView trailing = buildTintedIcon(trailingIconName, LocketTheme.COLOR_WHITE_50, theme.dp(16));
+            if (trailing != null) {
+                row.addView(trailing);
+            }
+        }
+
+        card.addView(row);
+        return row;
     }
 
     /**
