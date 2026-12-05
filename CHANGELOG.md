@@ -1,3 +1,9 @@
+## [1.4.0-dev.4](https://github.com/RyuuseiAkira/locket-patches/compare/v1.4.0-dev.3...v1.4.0-dev.4) (2026-12-05)
+
+### 🐛 Bug Fixes
+
+* **avatar:** use passive View onTouchStart so avatar taps open Settings ([03429d0](https://github.com/RyuuseiAkira/locket-patches/commit/03429d065e825fa0938732d7fdaed28fe017850a))
+
 ## [1.4.0-dev.3](https://github.com/RyuuseiAkira/locket-patches/compare/v1.4.0-dev.2...v1.4.0-dev.3) (2026-12-05)
 
 ### ✨ New Features
