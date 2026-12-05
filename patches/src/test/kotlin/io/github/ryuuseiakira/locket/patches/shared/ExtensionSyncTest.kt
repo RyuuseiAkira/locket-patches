@@ -120,7 +120,9 @@ class ExtensionSyncTest {
 
     @Test
     fun `patch feature IDs, runtime config keys, and DEX hooks stay 1-to-1 with LocketPatchFeature`() {
-        val repoRoot = locateRepoRoot() ?: return
+        val repoRoot = checkNotNull(locateRepoRoot()) {
+            "Could not locate repository root from user.dir=${System.getProperty("user.dir")}"
+        }
         val patchesRoot = File(repoRoot, "patches/src/main/kotlin/io/github/ryuuseiakira/locket/patches/locket")
         val extRoot = File(repoRoot, "extensions/extension/src/main/java/io/github/ryuuseiakira/locket/extension")
 
@@ -206,10 +208,10 @@ class ExtensionSyncTest {
         val javaOptionPrefKeys = javaOptionEntries.map { it.groupValues[2] }.toSet()
         val javaOptionValueKeysList = javaOptionEntries.mapNotNull { it.groupValues[3].takeIf(String::isNotEmpty) }
         val javaOptionValueKeys = javaOptionValueKeysList.toSet()
-        assertEquals(23, javaOptionIds.size, "Expected 23 option entries in LocketPatchOption.java.")
-        assertEquals(23, javaOptionPrefKeys.size, "Option SharedPreferences keys must be unique.")
+        assertEquals(24, javaOptionIds.size, "Expected 24 option entries in LocketPatchOption.java.")
+        assertEquals(24, javaOptionPrefKeys.size, "Option SharedPreferences keys must be unique.")
         assertEquals(javaOptionValueKeysList.size, javaOptionValueKeys.size, "Option RNFBConfigModule valueKeys must be unique.")
-        assertEquals(17, javaOptionValueKeys.size, "Expected 17 Hermes-wired option valueKeys (6 native-only options have null valueKey).")
+        assertEquals(17, javaOptionValueKeys.size, "Expected 17 Hermes-wired option valueKeys (7 native-only options have null valueKey).")
         assertTrue(
             (javaConfigKeys intersect javaOptionValueKeys).isEmpty(),
             "Option valueKeys must not collide with LocketPatchFeature runtimeConfigKeys: ${javaConfigKeys intersect javaOptionValueKeys}",
@@ -239,6 +241,7 @@ class ExtensionSyncTest {
             PatchOptionId.ANTI_UNSEND_SHOW_BADGE,
             PatchOptionId.VOLUME_KEY_ACTION,
             PatchOptionId.CAMERA_SELF_TIMER_SEC,
+            PatchOptionId.TIMER_QUICK_TOGGLE,
         )
         assertEquals(javaOptionIds, kotlinOptionIds, "Kotlin PatchOptionId must match Java LocketPatchOption 1-to-1.")
 
@@ -246,7 +249,7 @@ class ExtensionSyncTest {
             .findAll(patchSources.joinToString("\n") { it.second })
             .map { it.groupValues[1] }
             .toSet()
-        assertEquals(23, appliedDefaultConsts.size, "All 23 PatchOptionId constants must register defaults in patches.")
+        assertEquals(24, appliedDefaultConsts.size, "All 24 PatchOptionId constants must register defaults in patches.")
 
         val guardKeyRegex = Regex(
             """(?:GuardWithRNFBConfig|GuardIntWithRNFBConfig|GuardDoubleWithRNFBConfig|UpgradeCameraQualityAndVideoConfig|UnlockAllCaptionOverlays|UnlockQrCode|UnlockMomentSavingAndSharing|CustomQuickReactions|GuardChatReadReceipts|UnlockUnsendAndDelete|UnlockUnlimitedCaptions|UnmirrorFrontCameraSelfie|ForceGoldAvatarRing|ForceSelfGoldBadge|BypassCaptureMethodTakePhoto|GuardInitialCameraFacing|FilterSnapshotFallbackCatch|UnlockCatchUpPreview|ZoomTapStops|ExactTimestamps|AntiUnsend|CopyText)\([^)]*configKey\s*=\s*"([^"]+)"""",
@@ -302,8 +305,14 @@ class ExtensionSyncTest {
     private fun locateRepoRoot(): File? {
         var dir: File? = File(System.getProperty("user.dir")).canonicalFile
         repeat(4) {
-            if (dir != null && File(dir, "extensions/extension/src/main/java").isDirectory) {
-                return dir
+            if (dir != null) {
+                if (File(dir, "extensions/extension/src/main/java").isDirectory) {
+                    return dir
+                }
+                val nested = File(dir, "locket-patches")
+                if (File(nested, "extensions/extension/src/main/java").isDirectory) {
+                    return nested
+                }
             }
             dir = dir?.parentFile
         }
