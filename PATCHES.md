@@ -1,6 +1,6 @@
 # Patches
 
-> Generated from `patches-list.json` — **v1.4.0-dev.9** (`dev`) · **42 patches** across **1 app** · back to [README](README.md)
+> Generated from `patches-list.json` — **v1.4.0-dev.10** (`dev`) · **41 patches** across **1 app** · back to [README](README.md)
 
 ---
 
@@ -10,7 +10,6 @@
 
 | Patch | Details |
 |---|---|
-| **AMOLED Pure Black** | Replaces Locket's dark-gray backgrounds, bottom sheets, chrome gradient ramps, and patch dialogs with true #000000 AMOLED black, with an optional pitch-black cards toggle. [Toggle in Settings: Restart, default OFF]<br><sub>Options: Pitch-black cards &amp; pills</sub> |
 | **Account export &amp; copy link** | Unlocks Account Data Export in Privacy settings and 1-tap Copy Profile Link in the Invite sheet. [Toggle in Settings: Restart] |
 | **Anti-unsend (keep retracted messages)** | Keeps DM and Group Chat messages visible when the other person unsends them (your own deletes stay normal), with an optional [unsent] badge. [Toggle in Settings: Restart]<br><sub>Options: Mark kept messages as [unsent]</sub> |
 | **Bypass forced updates** | Prevents forced update dialogs, Google Play in-app update flows, and automatic review prompts. [Toggle in Settings: Live (native Play update flow)] |
@@ -50,7 +49,7 @@
 | **Unmirror front camera** | Horizontally flips front-camera selfies so preview and uploaded photos match what you see. [Toggle in Settings: Restart (defaults OFF)] |
 | **Unsend &amp; delete** | Unlocks Group Chat message unsend, removes the 24-hour DM unsend limit, and enables deleting any History moment. [Toggle in Settings: Restart]<br><sub>Options: Skip confirmation prompts</sub> |
 | **Upload videos from camera roll** | Allows selecting and uploading videos from the device gallery alongside photos. [Patch-time only; requires Unlock Gold]<br><sub>Options: Max video file size (MiB)</sub> |
-| **Volume zoom &amp; self-timer** | Repurposes volume keys on the camera screen to step zoom stops or zoom smoothly ±0.5x (or restore stock shutter / system volume), and adds a live 3/5/10 s self-timer with viewfinder countdown HUD. [Toggle in Settings: Live]<br><sub>Options: Default volume rocker action, Default camera self-timer, Show viewfinder timer button</sub> |
+| **Volume zoom &amp; self-timer** | Repurposes volume keys on the camera screen to step zoom stops or zoom smoothly ±0.5x (or restore stock shutter / system volume), and adds a live 3/5/10 s photo &amp; video self-timer with viewfinder countdown HUD. [Toggle in Settings: Live]<br><sub>Options: Default volume rocker action, Default camera self-timer, Show viewfinder timer button</sub> |
 | **Widget refresh control** | Customize the home-screen widget background refresh interval (0 = Manual only, 1-14 min AlarmManager, 15-720 min WorkManager) with live rescheduling. [Toggle in Settings: Live]<br><sub>Options: Widget refresh interval (minutes), Stealth widget open</sub> |
 
 ---

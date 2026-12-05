@@ -1,3 +1,9 @@
+## [1.4.0-dev.10](https://github.com/RyuuseiAkira/locket-patches/compare/v1.4.0-dev.9...v1.4.0-dev.10) (2026-12-05)
+
+### ✨ New Features
+
+* **camera:** support self-timer in video mode with synchronized native countdown ([ee10381](https://github.com/RyuuseiAkira/locket-patches/commit/ee10381ead45e5fc0b82119587f208bab1443f58))
+
 ## [1.4.0-dev.9](https://github.com/RyuuseiAkira/locket-patches/compare/v1.4.0-dev.8...v1.4.0-dev.9) (2026-12-05)
 
 ### ✨ New Features
