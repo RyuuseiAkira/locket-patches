@@ -1,6 +1,6 @@
 # Patches
 
-> Generated from `patches-list.json` — **v1.5.0-dev.3** (`dev`) · **45 patches** across **1 app** · back to [README](README.md)
+> Generated from `patches-list.json` — **v1.5.0-dev.4** (`dev`) · **45 patches** across **1 app** · back to [README](README.md)
 
 ---
 
@@ -11,7 +11,7 @@
 | Patch | Details |
 |---|---|
 | **Account export &amp; copy link** | Unlocks Account Data Export in Privacy settings and 1-tap Copy Profile Link in the Invite sheet. [Toggle in Settings: Restart] |
-| **Always-on flash (hold icon)** | Hold the camera flash icon on the back camera to latch continuous hardware LED torch across live preview, photos, and video. [Toggle in Settings: Restart]<br><sub>Options: Hold delay (ms), Turn off torch after capture</sub> |
+| **Always-on flash (hold icon)** | Hold the camera flash icon to latch continuous hardware LED torch on across live preview, photo capture, and video recording, with automatic pause on review/background and 1-tap off. [Toggle in Settings: Restart]<br><sub>Options: Flash icon hold delay (ms), Turn off torch after capture</sub> |
 | **Anti-unsend (keep retracted messages)** | Keeps DM and Group Chat messages visible when the other person unsends them, with persistent 1-on-1 DM storage across restarts, configurable auto-delete interval, and optional [unsent] badge. [Toggle in Settings: Restart]<br><sub>Options: 1-on-1 DM persistence mode, Auto-delete kept messages (hours), Mark kept messages as [unsent]</sub> |
 | **App &amp; chat biometric lock** | Locks Locket launch/resume and/or Chat behind fingerprint, face, or device PIN with a recents privacy shield. Starts OFF in Settings until you enable it. [Toggle in Settings: Live]<br><sub>Options: Default lock scope, Default re-lock timeout (seconds)</sub> |
 | **Bypass forced updates** | Prevents forced update dialogs, Google Play in-app update flows, and automatic review prompts. [Toggle in Settings: Live (native Play update flow)] |
