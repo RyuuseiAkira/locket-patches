@@ -1,6 +1,6 @@
 {
   "NOTE": "Do NOT manually edit this file. This file is automatically updated when semantic release (release.yml) runs. Manually editing this file can break your releases and break third party tools that use this file.",
-  "version": "1.4.0-dev.10",
+  "version": "1.4.0-dev.11",
   "patches": [
     {
       "name": "Account export & copy link",
@@ -211,7 +211,7 @@
     },
     {
       "name": "Chat ghost mode",
-      "description": "Suppresses read receipts in 1-on-1 DMs and Group Chats while still clearing your local unread badge. [Toggle in Settings: Restart (defaults OFF)]",
+      "description": "Suppresses read receipts in 1-on-1 DMs and Group Chats (while clearing local badges) and adds a manual mark-as-read eye icon in chat headers. [Toggle in Settings: Restart (defaults OFF)]",
       "default": true,
       "category": "Feed & Privacy",
       "compatiblePackages": [
@@ -761,7 +761,7 @@
     },
     {
       "name": "Ghost mode",
-      "description": "Prevents Locket from marking viewed History moments as seen. [Toggle in Settings: Restart (defaults OFF)]",
+      "description": "Prevents Locket from marking viewed History moments as seen and adds a manual mark-as-viewed eye icon on friend moments. [Toggle in Settings: Restart (defaults OFF)]",
       "default": true,
       "category": "Feed & Privacy",
       "compatiblePackages": [

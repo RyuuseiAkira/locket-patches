@@ -1,3 +1,9 @@
+## [1.4.0-dev.11](https://github.com/RyuuseiAkira/locket-patches/compare/v1.4.0-dev.10...v1.4.0-dev.11) (2026-12-05)
+
+### ✨ New Features
+
+* **privacy:** add manual mark-as-read and mark-as-viewed eye icons for ghost mode ([8f77bb6](https://github.com/RyuuseiAkira/locket-patches/commit/8f77bb6c90586fc712cd05f550c13e6dd4e9b85e))
+
 ## [1.4.0-dev.10](https://github.com/RyuuseiAkira/locket-patches/compare/v1.4.0-dev.9...v1.4.0-dev.10) (2026-12-05)
 
 ### ✨ New Features
