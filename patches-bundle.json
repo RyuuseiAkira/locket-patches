@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-05T10:36:48",
-  "description": "## [1.4.0-dev.6](https://github.com/RyuuseiAkira/locket-patches/compare/v1.4.0-dev.5...v1.4.0-dev.6) (2026-12-05)\n\n### ✨ New Features\n\n* **camera:** add viewfinder self-timer icon and hide/show viewfinder icon toggles ([017638a](https://github.com/RyuuseiAkira/locket-patches/commit/017638ae15b3f958f0e1a10110e6f80be95a7486))\n\n### 🐛 Bug Fixes\n\n* **test:** update ExtensionSyncTest for 24 options and fail loudly when repo root missing ([a114a5c](https://github.com/RyuuseiAkira/locket-patches/commit/a114a5c4ed5173f8bd2030caf07e0e7ce77c03b1))",
-  "download_url": "https://github.com/RyuuseiAkira/locket-patches/releases/download/v1.4.0-dev.6/patches-1.4.0-dev.6.mpp",
+  "created_at": "2026-12-05T11:17:05",
+  "description": "## [1.4.0-dev.7](https://github.com/RyuuseiAkira/locket-patches/compare/v1.4.0-dev.6...v1.4.0-dev.7) (2026-12-05)\n\n### 🐛 Bug Fixes\n\n* **camera:** fix volume zoom jump target and unify viewfinder icons into collapsible '<' drawer ([5ab2adf](https://github.com/RyuuseiAkira/locket-patches/commit/5ab2adfc085d80f3747cd8858faa845158c14dee))",
+  "download_url": "https://github.com/RyuuseiAkira/locket-patches/releases/download/v1.4.0-dev.7/patches-1.4.0-dev.7.mpp",
   "signature_download_url": "",
-  "version": "1.4.0-dev.6"
+  "version": "1.4.0-dev.7"
 }
