@@ -290,9 +290,14 @@ sealed interface HermesMutation {
         val configKey: String = "deletedMessageUids",
         val showBadge: Boolean = true,
         val badgeValueKey: String = "deletedAt",
+        val defaultModeCode: Int = 2,
+        val modeValueKey: String = "pendingDeletions",
+        val defaultRetentionHours: Int = 168,
+        val retentionValueKey: String = "ttl",
+        val vaultDataKey: String = "deletedMoment",
     ) : HermesMutation {
         override val label: String
-            get() = "AntiUnsend($configKey,badge=$showBadge)"
+            get() = "AntiUnsend($configKey,mode=$defaultModeCode,ttl=${defaultRetentionHours}h,badge=$showBadge)"
     }
 
     data class CopyText(
@@ -504,6 +509,7 @@ object HermesPatcher {
                         add(stringIds.getValue("conversationsStateReducer"))
                     }
                     is HermesMutation.AntiUnsend -> {
+                        add(stringIds.getValue("ConversationsProvider"))
                         add(stringIds.getValue("conversationsStateReducer"))
                         add(stringIds.getValue("?anon_0_"))
                     }
@@ -886,15 +892,23 @@ object HermesPatcher {
                     add("getConstants"); add(m.configKey)
                 }
                 is HermesMutation.AntiUnsend -> {
+                    add("ConversationsProvider"); add("useAuthState"); add("authUserId")
                     add("conversationsStateReducer"); add("?anon_0_")
                     add("deletedMessageUids"); add("showsTimestamp"); add("pendingDeletions")
-                    add("findIndex"); add("splice"); add("body"); add("string"); add("startsWith")
-                    add("select"); add("from"); add("messages"); add("where"); add("and"); add("eq")
+                    add("conversations"); add("messages"); add("latestMessage"); add("isRead"); add("changedConversations")
+                    add("fromSnapshot"); add("snapshotWindowOldestTimestamp")
+                    add("uid"); add("messageUid"); add("sender"); add("createdAt"); add("reactions")
+                    add("findIndex"); add("splice"); add("push"); add("sort"); add("slice"); add("length")
+                    add("body"); add("string"); add("startsWith"); add("number")
+                    add("Object"); add("assign"); add("Date"); add("now")
+                    add("locket"); add(":"); add("unsend"); add("VolumeKeyModule"); add("addListener")
+                    add("op"); add("c"); add("m"); add("u"); add("t"); add("d"); add("s"); add("id"); add("list"); add("data")
+                    add("select"); add("from"); add("where"); add("and"); add("eq"); add("or"); add("gte")
                     add("groupId"); add("isNull"); add("deletedAt"); add("orderBy"); add("desc")
                     add("sentAt"); add("limit"); add("reachedBeginning"); add("bodyJson")
                     add("JSON"); add("parse"); add("stringify"); add("type"); add("text"); add("content")
                     add("["); add("removed"); add("]"); add(" "); add("")
-                    add(m.badgeValueKey)
+                    add(m.badgeValueKey); add(m.modeValueKey); add(m.retentionValueKey); add(m.vaultDataKey)
                     add("__turboModuleProxy"); add("nativeModuleProxy"); add("RNFBConfigModule")
                     add("getConstants"); add(m.configKey)
                 }

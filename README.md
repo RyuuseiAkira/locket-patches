@@ -60,7 +60,7 @@ Open **Locket → Profile / Settings → Locket Patches** (Support section) — 
 | **Ghost mode** | ON | **Toggleable (`Restart`)** | Stops auto-marking viewed History moments as seen and adds a manual Mark-as-viewed eye button on friend moments (**default OFF in Settings**) |
 | **Chat ghost mode** | ON | **Toggleable (`Restart`)** | Suppresses automatic 1-on-1 DM & Group Chat read receipts while adding a manual Mark-as-read eye button in chat headers (**default OFF in Settings**) |
 | **Unsend & delete** | ON | **Toggleable (`Restart`)** | Unlocks Group Chat message unsend, removes the 24h DM unsend limit, enables deleting unmerged History moments, plus optional `skipConfirmation` |
-| **Anti-unsend (keep retracted messages)** | ON | **Toggleable (`Restart`)** | Keeps DM & Group Chat messages when the other person unsends them (your own deletes stay normal), with optional `[unsent]` badge |
+| **Anti-unsend (keep retracted messages)** | ON | **Toggleable (`Restart`)** | Keeps DM & Group Chat messages when the other person unsends them, with 1-on-1 DM persistence modes (`Full vault` / `Live unsends` / `Session RAM`), auto-delete interval (`7d` default), clear button, and optional `[unsent]` badge |
 | **Long-press copy captions** | ON | **Toggleable (`Live`)** | Long-press any moment caption to copy it live, and copy Group Chat moment captions from the chat menu |
 | **Full-res avatar viewer & save** | ON | **Toggleable (`Live`)** | Long-press any profile avatar to preview in full resolution and save to `Pictures/Locket` |
 | **Screenshot & recording privacy** | ON | **Toggleable (`Live`)** | Blocks Android 14+ `ScreenCaptureCallback`, clears `FLAG_SECURE`, and disables Sentry UI bitmap capture |
@@ -106,7 +106,7 @@ Technical notes, Hermes HBC v96 / DEX patching layout, defaults, and client/serv
 - [Ghost mode](docs/ghost-mode.md) — prevents auto-marking viewed History moments as seen and adds a manual Mark-as-viewed eye button (`default: true`, toggle OFF by default in Settings)
 - [Chat ghost mode](docs/chat-ghost-mode.md) — suppresses automatic 1-on-1 DM & Group Chat read receipts and adds a manual Mark-as-read header eye button (`default: true`, toggle OFF by default in Settings)
 - [Unsend & delete](docs/unsend-delete.md) — Group Chat message unsend, >24h DM unsend, unmerged moment delete & optional 1-tap skip-confirm (`default: true`)
-- [Anti-unsend (keep retracted messages)](docs/anti-unsend.md) — preserves remotely unsent DM & Group Chat messages with optional `[unsent]` badge (`default: true`)
+- [Anti-unsend (keep retracted messages)](docs/anti-unsend.md) — preserves remotely unsent DM & Group Chat messages with restart-persistent 1-on-1 vault modes, auto-delete interval, clear control & optional `[unsent]` badge (`default: true`)
 - [Long-press copy captions](docs/copy-text.md) — live long-press copy on moment captions + Group Chat moment caption copy (`default: true`, Live)
 - [Full-res avatar viewer & save](docs/full-res-avatar-save.md) — live long-press full-resolution avatar modal with gallery save & URL copy (`default: true`, Live)
 - [Screenshot & recording privacy](docs/screenshot-privacy.md) — blocks Android 14+ screenshot callbacks, strips `FLAG_SECURE`, and disables Sentry UI capture (`default: true`, Live)

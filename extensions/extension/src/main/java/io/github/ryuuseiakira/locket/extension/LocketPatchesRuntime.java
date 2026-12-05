@@ -44,6 +44,16 @@ public final class LocketPatchesRuntime {
             if (!active) {
                 continue;
             }
+            if (feature == LocketPatchFeature.ANTI_UNSEND) {
+                String vaultJson = LocketUnsentStore.buildStartupSnapshotJson();
+                values.put("deletedMoment", vaultJson);
+                if (detailBuf != null) {
+                    if (detailBuf.length() > 0) {
+                        detailBuf.append(", ");
+                    }
+                    detailBuf.append("deletedMoment=<len=").append(vaultJson.length()).append('>');
+                }
+            }
             List<LocketPatchOption> options = LocketPatchOption.forFeature(feature);
             for (LocketPatchOption option : options) {
                 if (option.valueKey == null) {
@@ -82,8 +92,23 @@ public final class LocketPatchesRuntime {
 
     private static Object resolveWireValue(LocketPatchOption option) {
         switch (option.type) {
-            case INT_CHOICE:
-                return Integer.valueOf(LocketPatchesSettings.getOptionInt(option));
+            case INT_CHOICE: {
+                int val = LocketPatchesSettings.getOptionInt(option);
+                // Publish ANTI_UNSEND_RETENTION_HOURS as Double milliseconds to avoid 32-bit Int
+                // overflow past 24.85 days (Integer.MAX_VALUE ms).
+                if (option == LocketPatchOption.ANTI_UNSEND_RETENTION_HOURS) {
+                    return Double.valueOf((double) LocketUnsentStore.hoursToRetentionMs(val));
+                }
+                return Integer.valueOf(val);
+            }
+            case PRESET_CHOICE: {
+                if (option == LocketPatchOption.ANTI_UNSEND_MODE) {
+                    return Integer.valueOf(
+                            LocketUnsentStore.parseModeCode(LocketPatchesSettings.getOptionString(option))
+                    );
+                }
+                return LocketPatchesSettings.getOptionString(option);
+            }
             case INT_PERCENT_TO_DOUBLE:
                 return Double.valueOf(LocketPatchesSettings.getOptionInt(option) / 100.0d);
             case INT_SECONDS_TO_MS:

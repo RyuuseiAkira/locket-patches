@@ -4,6 +4,7 @@
 package io.github.ryuuseiakira.locket.extension;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.app.Dialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
@@ -53,6 +54,7 @@ final class LocketPatchesDialog extends Dialog {
     private TextView headerPausedPill;
     private TextView logModeChip;
     private TextView rcExplorerSubtitle;
+    private TextView clearUnsentSubtitle;
     private TextView exportLogSubtitle;
     private View exportLogRow;
     private TextView clearLogsSubtitle;
@@ -297,6 +299,9 @@ final class LocketPatchesDialog extends Dialog {
                                                     chipRef[0].setText(LocketPatchesSettings.formatOptionValue(option));
                                                 }
                                                 group.refreshSummary(LocketPatchesSettings.formatFeatureOptionsSummary(currentFeature));
+                                                if (currentFeature == LocketPatchFeature.ANTI_UNSEND && clearUnsentSubtitle != null) {
+                                                    clearUnsentSubtitle.setText(buildClearUnsentSubtitle());
+                                                }
                                                 if (restartHook != null) {
                                                     restartHook.run();
                                                 }
@@ -309,6 +314,18 @@ final class LocketPatchesDialog extends Dialog {
                     featureOptionGroups.put(currentFeature, group);
                 }
 
+                if (feature == LocketPatchFeature.ANTI_UNSEND) {
+                    clearUnsentSubtitle = ui.addActionRow(
+                            card,
+                            "ic_delete",
+                            LocketTheme.COLOR_WHITE,
+                            LocketTheme.COLOR_WHITE_08,
+                            "Clear saved unsent messages",
+                            buildClearUnsentSubtitle(),
+                            LocketTheme.COLOR_WHITE,
+                            this::confirmClearSavedUnsent
+                    );
+                }
                 if (feature == LocketPatchFeature.REMOTE_CONFIG_EXPLORER) {
                     rcExplorerSubtitle = ui.addActionRow(
                             card,
@@ -565,6 +582,51 @@ final class LocketPatchesDialog extends Dialog {
                 && (feature == LocketPatchFeature.CAMERA_GRID_OVERLAY
                 || LocketPatchesSettings.isEnabled(feature)));
         group.setActive(active);
+    }
+
+    private String buildClearUnsentSubtitle() {
+        LocketUnsentStore.Stats stats = LocketUnsentStore.getStats();
+        if (stats.unsentCount == 0 && stats.cachedCount == 0) {
+            return "No saved 1-on-1 unsent messages on disk";
+        }
+        String sizeStr;
+        if (stats.fileBytes < 1024L) {
+            sizeStr = stats.fileBytes + " B";
+        } else {
+            sizeStr = String.format(java.util.Locale.US, "%.1f KB", stats.fileBytes / 1024.0);
+        }
+        StringBuilder sb = new StringBuilder();
+        sb.append(stats.unsentCount).append(stats.unsentCount == 1 ? " unsent" : " unsent");
+        if (stats.convCount > 0) {
+            sb.append(" across ").append(stats.convCount)
+                    .append(stats.convCount == 1 ? " chat" : " chats");
+        }
+        if (stats.cachedCount > 0) {
+            sb.append(" · ").append(stats.cachedCount).append(" cached");
+        }
+        sb.append(" (").append(sizeStr).append(") — tap to erase");
+        return sb.toString();
+    }
+
+    private void confirmClearSavedUnsent() {
+        LocketUnsentStore.Stats stats = LocketUnsentStore.getStats();
+        if (stats.unsentCount == 0 && stats.cachedCount == 0) {
+            Toast.makeText(hostActivity, "No saved unsent messages to clear", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        new AlertDialog.Builder(hostActivity, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Clear saved unsent messages?")
+                .setMessage("This erases all locally saved 1-on-1 DM unsent messages and vault cache from disk. Group chat history is unaffected.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Clear", (d, which) -> {
+                    LocketUnsentStore.clearAll();
+                    if (clearUnsentSubtitle != null) {
+                        clearUnsentSubtitle.setText(buildClearUnsentSubtitle());
+                    }
+                    showRestartBanner();
+                    Toast.makeText(hostActivity, "Cleared saved unsent messages", Toast.LENGTH_SHORT).show();
+                })
+                .show();
     }
 
     private String buildRcExplorerSubtitle() {

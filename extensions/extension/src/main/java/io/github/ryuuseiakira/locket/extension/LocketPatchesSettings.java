@@ -66,6 +66,7 @@ public final class LocketPatchesSettings {
         appContext = application != null ? application : context;
         LocketRemoteConfigStore.init(appContext);
         LocketPatchesLogger.init(appContext);
+        LocketUnsentStore.init(appContext);
     }
 
     /**
@@ -329,6 +330,16 @@ public final class LocketPatchesSettings {
             if (option == LocketPatchOption.WIDGET_REFRESH_MINUTES && val == 0) {
                 return "Manual";
             }
+            if (option == LocketPatchOption.ANTI_UNSEND_RETENTION_HOURS) {
+                if (val == 0) {
+                    return "Never";
+                }
+                if (val >= 24 && (val % 24) == 0) {
+                    int days = val / 24;
+                    return days == 1 ? "24h" : (days + "d");
+                }
+                return val + " h";
+            }
             if (option.unit.isEmpty()) {
                 return Integer.toString(val);
             }
@@ -364,6 +375,9 @@ public final class LocketPatchesSettings {
             LocketPatchesLogger.warn("Settings", "Failed to persist " + option.prefKey + " = " + clamped);
         }
         LocketPatchesLogger.info("Settings", "Option " + option.id + " = " + clamped);
+        if (option == LocketPatchOption.ANTI_UNSEND_RETENTION_HOURS) {
+            LocketUnsentStore.pruneNow();
+        }
         notifyLiveOptionChanged(option);
     }
 
@@ -395,6 +409,9 @@ public final class LocketPatchesSettings {
             LocketPatchesLogger.warn("Settings", "Failed to persist " + option.prefKey);
         }
         LocketPatchesLogger.info("Settings", "Option " + option.id + " = " + normalized);
+        if (option == LocketPatchOption.ANTI_UNSEND_MODE) {
+            LocketUnsentStore.pruneNow();
+        }
         notifyLiveOptionChanged(option);
     }
 

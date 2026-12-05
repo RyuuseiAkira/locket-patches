@@ -214,10 +214,10 @@ class ExtensionSyncTest {
         val javaOptionPrefKeys = javaOptionEntries.map { it.groupValues[2] }.toSet()
         val javaOptionValueKeysList = javaOptionEntries.mapNotNull { it.groupValues[3].takeIf(String::isNotEmpty) }
         val javaOptionValueKeys = javaOptionValueKeysList.toSet()
-        assertEquals(28, javaOptionIds.size, "Expected 28 option entries in LocketPatchOption.java.")
-        assertEquals(28, javaOptionPrefKeys.size, "Option SharedPreferences keys must be unique.")
+        assertEquals(30, javaOptionIds.size, "Expected 30 option entries in LocketPatchOption.java.")
+        assertEquals(30, javaOptionPrefKeys.size, "Option SharedPreferences keys must be unique.")
         assertEquals(javaOptionValueKeysList.size, javaOptionValueKeys.size, "Option RNFBConfigModule valueKeys must be unique.")
-        assertEquals(18, javaOptionValueKeys.size, "Expected 18 Hermes-wired option valueKeys (10 native-only options have null valueKey).")
+        assertEquals(20, javaOptionValueKeys.size, "Expected 20 Hermes-wired option valueKeys (10 native-only options have null valueKey).")
         assertTrue(
             (javaConfigKeys intersect javaOptionValueKeys).isEmpty(),
             "Option valueKeys must not collide with LocketPatchFeature runtimeConfigKeys: ${javaConfigKeys intersect javaOptionValueKeys}",
@@ -244,6 +244,8 @@ class ExtensionSyncTest {
             PatchOptionId.TIMESTAMPS_24_HOUR,
             PatchOptionId.TIMESTAMPS_ALWAYS_IN_CHAT,
             PatchOptionId.WIDGET_REFRESH_MINUTES,
+            PatchOptionId.ANTI_UNSEND_MODE,
+            PatchOptionId.ANTI_UNSEND_RETENTION_HOURS,
             PatchOptionId.ANTI_UNSEND_SHOW_BADGE,
             PatchOptionId.VOLUME_KEY_ACTION,
             PatchOptionId.CAMERA_SELF_TIMER_SEC,
@@ -259,7 +261,7 @@ class ExtensionSyncTest {
             .findAll(patchSources.joinToString("\n") { it.second })
             .map { it.groupValues[1] }
             .toSet()
-        assertEquals(28, appliedDefaultConsts.size, "All 28 PatchOptionId constants must register defaults in patches.")
+        assertEquals(30, appliedDefaultConsts.size, "All 30 PatchOptionId constants must register defaults in patches.")
 
         val guardKeyRegex = Regex(
             """(?:GuardWithRNFBConfig|GuardIntWithRNFBConfig|GuardDoubleWithRNFBConfig|UpgradeCameraQualityAndVideoConfig|UnlockAllCaptionOverlays|UnlockQrCode|UnlockMomentSavingAndSharing|CustomQuickReactions|GuardChatReadReceipts|GhostMomentManualView|UnlockUnsendAndDelete|UnlockUnlimitedCaptions|UnmirrorFrontCameraSelfie|ForceGoldAvatarRing|ForceSelfGoldBadge|BypassCaptureMethodTakePhoto|GuardInitialCameraFacing|FilterSnapshotFallbackCatch|UnlockCatchUpPreview|ZoomTapStops|ExactTimestamps|AntiUnsend|CopyText|StreakNudgeSilencer)\([^)]*configKey\s*=\s*"([^"]+)"""",

@@ -114,6 +114,8 @@ internal object PatchOptionId {
     const val TIMESTAMPS_24_HOUR = "timestamps_24_hour"
     const val TIMESTAMPS_ALWAYS_IN_CHAT = "timestamps_always_in_chat"
     const val WIDGET_REFRESH_MINUTES = "widget_refresh_minutes"
+    const val ANTI_UNSEND_MODE = "anti_unsend_mode"
+    const val ANTI_UNSEND_RETENTION_HOURS = "anti_unsend_retention_hours"
     const val ANTI_UNSEND_SHOW_BADGE = "anti_unsend_show_badge"
     const val VOLUME_KEY_ACTION = "volume_key_action"
     const val CAMERA_SELF_TIMER_SEC = "camera_self_timer_sec"

@@ -823,11 +823,11 @@ class HermesHbc96Test {
         // UpgradeCameraQualityAndVideoConfig (+1), UnlockMomentSavingAndSharing (+2),
         // GuardChatReadReceipts (+6, sharing ghostActionDispatcher with GhostMomentManualView),
         // UnlockUnsendAndDelete (+6), UnlockUnlimitedCaptions (+3), UnmirrorFrontCameraSelfie (+3),
-        // UnlockCatchUpPreview (+1), ExactTimestamps (+3), AntiUnsend (+3), CopyText (+1),
-        // VolumeZoomAndTimer (+5), StreakNudgeSilencer (+1) = +42 extra sites over productionMutations.size.
-        assertEquals(productionMutations.size + 42, fullResult.appliedSites.size)
+        // UnlockCatchUpPreview (+1), ExactTimestamps (+3), AntiUnsend (+6), CopyText (+1),
+        // VolumeZoomAndTimer (+5), StreakNudgeSilencer (+1) = +45 extra sites over productionMutations.size.
+        assertEquals(productionMutations.size + 45, fullResult.appliedSites.size)
 
-        // Verify all 18 Hermes-wired runtime option value keys + quick-reaction split strings resolve in the real bundle.
+        // Verify all 20 Hermes-wired runtime option value keys + quick-reaction split strings resolve in the real bundle.
         val stockDoc = HbcDocument.parse(rawBundle)
         val runtimeValueKeys = setOf(
             "android_upload_thumbnail_image_size",
@@ -846,6 +846,8 @@ class HermesHbc96Test {
             "maxZoom",
             "hour12",
             "showsTimestamp",
+            "pendingDeletions",
+            "ttl",
             "deletedAt",
             "enableStreakRecord",
             "split",

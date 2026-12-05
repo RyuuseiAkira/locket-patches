@@ -370,6 +370,47 @@ public enum LocketPatchOption {
             },
             true
     ),
+    ANTI_UNSEND_MODE(
+            "anti_unsend_mode",
+            LocketPatchFeature.ANTI_UNSEND,
+            "lp_opt_anti_unsend_mode",
+            "pendingDeletions",
+            Type.PRESET_CHOICE,
+            0,
+            0,
+            "vault",
+            "",
+            "1-on-1 DM persistence",
+            "Full vault catches offline unsends & survives restarts; Live unsends saves caught unsends; Session only stays in RAM",
+            new Preset[]{
+                    new Preset("Full vault (offline + restart)", "vault"),
+                    new Preset("Live unsends (keep on restart)", "live_unsent"),
+                    new Preset("Session only (RAM)", "memory"),
+            },
+            false
+    ),
+    ANTI_UNSEND_RETENTION_HOURS(
+            "anti_unsend_retention_hours",
+            LocketPatchFeature.ANTI_UNSEND,
+            "lp_opt_anti_unsend_retention_h",
+            "ttl",
+            Type.INT_CHOICE,
+            0,
+            8760,
+            "168",
+            "h",
+            "Auto-delete kept messages",
+            "Automatically expire saved 1-on-1 & Group unsent messages (0 = Never, or 1–8760 hours)",
+            new Preset[]{
+                    new Preset("Never (keep forever)", "0"),
+                    new Preset("1 hour", "1"),
+                    new Preset("24 hours", "24"),
+                    new Preset("3 days", "72"),
+                    new Preset("7 days (Default)", "168"),
+                    new Preset("30 days", "720"),
+            },
+            false
+    ),
     ANTI_UNSEND_SHOW_BADGE(
             "anti_unsend_show_badge",
             LocketPatchFeature.ANTI_UNSEND,

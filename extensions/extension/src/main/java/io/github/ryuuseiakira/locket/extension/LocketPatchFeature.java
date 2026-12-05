@@ -349,7 +349,7 @@ public enum LocketPatchFeature {
             "ic_eye_slash",
             true,
             "Anti-unsend (keep retracted messages)",
-            "Keeps DM and Group Chat messages when the other person unsends them (your own deletes stay normal)"
+            "Keeps DM and Group Chat messages when the other person unsends them (with restart persistence & auto-delete)"
     ),
     COPY_TEXT(
             "copy_text",

@@ -34,6 +34,7 @@ public final class LocketBridgeDispatcher {
     public static final String TAG_COPY = "locket:copy:";
     public static final String TAG_AVATAR = "locket:avatar:";
     public static final String TAG_TIMER = "locket:timer:";
+    public static final String TAG_UNSEND = "locket:unsend:";
 
     public static final String VOLUME_MODE_ZOOM_STOPS = "zoom_stops";
     public static final String VOLUME_MODE_ZOOM_SMOOTH = "zoom_smooth";
@@ -150,6 +151,17 @@ public final class LocketBridgeDispatcher {
             } else if (LocketPatchesSettings.isApplied(LocketPatchFeature.VOLUME_ZOOM_AND_TIMER)
                     && LocketPatchesSettings.isActive(LocketPatchFeature.VOLUME_ZOOM_AND_TIMER)) {
                 startTimerCountdown(sec);
+            }
+            return true;
+        }
+        if (raw.startsWith(TAG_UNSEND)) {
+            if (!LocketPatchesSettings.isApplied(LocketPatchFeature.ANTI_UNSEND)
+                    || !LocketPatchesSettings.isActive(LocketPatchFeature.ANTI_UNSEND)) {
+                return true;
+            }
+            String payload = raw.substring(TAG_UNSEND.length());
+            if (!payload.isEmpty()) {
+                LocketUnsentStore.handleBridgePayload(payload);
             }
             return true;
         }
