@@ -636,6 +636,41 @@ public enum LocketPatchOption {
             "Temporarily raises display brightness to maximum while front-camera flash fires (live)",
             new Preset[0],
             true
+    ),
+    TORCH_HOLD_DELAY_MS(
+            "torch_hold_delay_ms",
+            LocketPatchFeature.ALWAYS_ON_TORCH,
+            "lp_opt_torch_hold_delay_ms",
+            "delayLongPress",
+            Type.INT_CHOICE,
+            200,
+            1000,
+            "350",
+            "ms",
+            "Flash icon hold delay",
+            "How long to press and hold the flash icon to toggle continuous torch (200–1000 ms)",
+            new Preset[]{
+                    new Preset("250 ms (Quick)", "250"),
+                    new Preset("350 ms (Default)", "350"),
+                    new Preset("500 ms (Standard)", "500"),
+                    new Preset("750 ms (Long)", "750"),
+            },
+            false
+    ),
+    TORCH_AUTO_OFF_AFTER_CAPTURE(
+            "torch_auto_off_after_capture",
+            LocketPatchFeature.ALWAYS_ON_TORCH,
+            "lp_opt_torch_auto_off",
+            "enableTorch",
+            Type.BOOL,
+            0,
+            1,
+            "false",
+            "",
+            "Turn off torch after capture",
+            "Reset always-on flash back to off after taking a photo or video instead of re-arming on retake",
+            new Preset[0],
+            false
     );
 
     public enum Type {

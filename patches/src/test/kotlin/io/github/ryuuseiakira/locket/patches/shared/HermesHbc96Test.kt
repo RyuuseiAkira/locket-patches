@@ -820,6 +820,8 @@ class HermesHbc96Test {
             HermesMutation.AppChatLock,
             HermesMutation.DefaultStartTab(),
             HermesMutation.SelfieScreenFlash(),
+            // Always-on flash (hold icon)
+            HermesMutation.AlwaysOnTorch("torchMode", "delayLongPress", "enableTorch"),
         )
 
         // Single-pass patch matching real Morphe finalize execution!
@@ -831,10 +833,10 @@ class HermesHbc96Test {
         // UnlockUnsendAndDelete (+6), UnlockUnlimitedCaptions (+3), UnmirrorFrontCameraSelfie (+3),
         // UnlockCatchUpPreview (+1), ExactTimestamps (+3), AntiUnsend (+6), CopyText (+1),
         // VolumeZoomAndTimer (+5), StreakNudgeSilencer (+1), CommandChannel (+1), AppChatLock (+1),
-        // DefaultStartTab (+1), SelfieScreenFlash (+2) = +50 extra sites over productionMutations.size.
-        assertEquals(productionMutations.size + 50, fullResult.appliedSites.size)
+        // DefaultStartTab (+1), SelfieScreenFlash (+2), AlwaysOnTorch (+9) = +59 extra sites over productionMutations.size.
+        assertEquals(productionMutations.size + 59, fullResult.appliedSites.size)
 
-        // Verify all 22 Hermes-wired runtime option value keys + Wave-5 keys + quick-reaction split strings resolve in the real bundle.
+        // Verify all Hermes-wired runtime option value keys + Wave-5/torch keys + quick-reaction split strings resolve in the real bundle.
         val stockDoc = HbcDocument.parse(rawBundle)
         val runtimeValueKeys = setOf(
             "android_upload_thumbnail_image_size",
@@ -862,6 +864,9 @@ class HermesHbc96Test {
             "initialPage",
             "HomeFauxFlash",
             "fauxFlash",
+            "torchMode",
+            "delayLongPress",
+            "enableTorch",
             "split",
             "|",
         )
@@ -1134,5 +1139,449 @@ class HermesHbc96Test {
         assertValidSha1Footer(result.bytes)
         // ZoomTapStops (1) + ExactTimestamps (4: shortDateString, createdAtString, getShortDateString, conversationsStateReducer)
         assertEquals(5, result.appliedSites.size)
+    }
+
+    @Test
+    fun `AlwaysOnTorch applies solo and composes bidirectionally with all camera and Home patches on real bundle`() {
+        val bundlePath = System.getenv("LOCKET_BUNDLE_PATH")?.let(::File)?.takeIf(File::isFile) ?: return
+        val rawBundle = bundlePath.readBytes()
+
+        val torchMutation = HermesMutation.AlwaysOnTorch(
+            configKey = "torchMode",
+            holdDelayValueKey = "delayLongPress",
+            autoOffValueKey = "enableTorch",
+        )
+
+        // 1. Solo AlwaysOnTorch pass on real Locket bundle.
+        val solo = HermesPatcher.patch(rawBundle, torchMutation)
+        assertValidSha1Footer(solo.bytes)
+        assertEquals(10, solo.appliedSites.size)
+
+        val expectedSuffixes = listOf(
+            ":Home",
+            ":onToggleFlash",
+            ":flashReducer",
+            ":cameraFlip",
+            ":captureStageAutoOff",
+            ":HomeCameraView",
+            ":CameraOverlayButton",
+            ":CameraOverlayFlashButton",
+            ":IconButton",
+            ":FallbackFlashButton",
+        )
+        assertEquals(
+            expectedSuffixes.map { "AlwaysOnTorch(torchMode)$it" },
+            solo.appliedSites.map { it.label },
+        )
+
+        // Re-parse the emitted bundle and statically validate every relocated function via HbcValidator.
+        val soloDoc = HbcDocument.parse(solo.bytes)
+        for (site in solo.appliedSites) {
+            val meta = soloDoc.readFunctionMeta(site.functionIndex)
+            val code = soloDoc.copySlice(meta.codeOffset, meta.codeSize)
+            val exc = HbcRelocator.readExceptionHandlers(soloDoc, meta)
+            HbcValidator.validateFunction(
+                doc = soloDoc,
+                code = code,
+                frameSize = meta.frameSize,
+                highestReadCacheIndex = meta.highestReadCacheIndex,
+                exceptionHandlers = exc,
+            )
+        }
+
+        // Verify Home kept its original compact frameSize (125) and VIDEO_RECORDING jump targets our JmpLong trampoline.
+        val homeSite = solo.appliedSites.single { it.label.endsWith(":Home") }
+        val homeMeta = soloDoc.readFunctionMeta(homeSite.functionIndex)
+        assertEquals(125, homeMeta.frameSize, "Home frameSize should remain unchanged at 125.")
+        val homeCode = soloDoc.copySlice(homeMeta.codeOffset, homeMeta.codeSize)
+        val homeSids = soloDoc.resolveStringIds(setOf("VIDEO_RECORDING"))
+        val videoRecId = homeSids.getValue("VIDEO_RECORDING")
+        var pos = 0
+        var sawVideoRec = false
+        var torchJmpTarget = -1
+        while (pos < homeCode.size) {
+            val len = HbcOpcodes.stepInstruction(homeCode, pos, homeCode.size)
+            val g = HbcDecoder.decodeGetById(homeCode, pos)
+            if (g != null && g.stringId == videoRecId && !sawVideoRec) {
+                sawVideoRec = true
+            } else if (sawVideoRec) {
+                val jmp = HbcDecoder.decodeJump(homeCode, pos, homeCode.size)
+                if (jmp != null) {
+                    torchJmpTarget = jmp.targetRelPc
+                    break
+                }
+            }
+            pos += len
+        }
+        assertTrue(torchJmpTarget > 0, "Expected VIDEO_RECORDING JStrictNotEqual jump in patched Home.")
+        assertEquals(
+            HbcOpcodes.OP_JMP_LONG,
+            homeCode[torchJmpTarget],
+            "VIDEO_RECORDING early-exit jump must land on the inserted JmpLong torchMode trampoline.",
+        )
+
+        // Verify CameraOverlayButton bumped c(10) -> c(12) and IconButton bumped c(7) -> c(10).
+        fun readMemoCacheSize(siteSuffix: String): Int {
+            val site = solo.appliedSites.single { it.label.endsWith(siteSuffix) }
+            val meta = soloDoc.readFunctionMeta(site.functionIndex)
+            val code = soloDoc.copySlice(meta.codeOffset, meta.codeSize)
+            val cId = soloDoc.resolveStringIds(setOf("c")).getValue("c")
+            var p = 0
+            var sawC = false
+            while (p < code.size) {
+                val len = HbcOpcodes.stepInstruction(code, p, code.size)
+                val g = HbcDecoder.decodeGetById(code, p)
+                if (g != null && g.stringId == cId) sawC = true
+                else if (sawC && code[p] == HbcOpcodes.OP_LOAD_CONST_UINT8) return code[p + 2].toInt() and 0xff
+                p += len
+            }
+            return -1
+        }
+        assertEquals(12, readMemoCacheSize(":CameraOverlayButton"))
+        assertEquals(10, readMemoCacheSize(":IconButton"))
+
+        // 2. Full camera/Home stacked composition: existing patches BEFORE AlwaysOnTorch.
+        val cameraHomeStack = listOf(
+            HermesMutation.GuardInitialCameraFacing("cameraPosition"),
+            HermesMutation.DefaultStartTab(),
+            HermesMutation.SelfieScreenFlash(),
+            HermesMutation.BypassCaptureMethodTakePhoto("take_photo_api_levels"),
+            HermesMutation.FilterSnapshotFallbackCatch("Camera is not ready for a snapshot"),
+            HermesMutation.VolumeZoomAndTimer(),
+        )
+        val forwardStacked = HermesPatcher.patch(rawBundle, cameraHomeStack + torchMutation)
+        assertValidSha1Footer(forwardStacked.bytes)
+        assertEquals(1 + 2 + 3 + 1 + 1 + 6 + 10, forwardStacked.appliedSites.size)
+
+        // 3. Reverse stacked composition: AlwaysOnTorch BEFORE all other camera/Home patches!
+        val reverseStacked = HermesPatcher.patch(rawBundle, listOf(torchMutation) + cameraHomeStack)
+        assertValidSha1Footer(reverseStacked.bytes)
+        assertEquals(forwardStacked.appliedSites.size, reverseStacked.appliedSites.size)
+
+        for (bytes in listOf(forwardStacked.bytes, reverseStacked.bytes)) {
+            val doc = HbcDocument.parse(bytes)
+            for (site in forwardStacked.appliedSites.map { it.functionIndex }.distinct()) {
+                val meta = doc.readFunctionMeta(site)
+                val code = doc.copySlice(meta.codeOffset, meta.codeSize)
+                val exc = HbcRelocator.readExceptionHandlers(doc, meta)
+                HbcValidator.validateFunction(
+                    doc = doc,
+                    code = code,
+                    frameSize = meta.frameSize,
+                    highestReadCacheIndex = meta.highestReadCacheIndex,
+                    exceptionHandlers = exc,
+                )
+            }
+        }
+    }
+
+    @Test
+    fun `AlwaysOnTorch rewrites synthetic fixture across all 7 sites and passes HbcValidator`() {
+        val strings = listOf(
+            "Home", "", "CameraOverlayButton",
+            "useCameraDevice", "HomeCaptureStage", "VIDEO_RECORDING", "torchMode", "torch",
+            "useState", "off", "on", "back", "front", "hasTorch",
+            "POSTCAPTURE", "SENDING", "MEDIA_LOADING", "PRECAPTURE", "runOnUI",
+            "useCameraDebugOverlayEnabled", "onPreviewStarted", "onPreviewStopped", "isActive",
+            "HapticPressable", "withHapticFeedback", "isDisabled", "animatedStyle",
+            "onPress", "onPressIn", "hitSlop", "disabled", "children", "style", "jsx", "c",
+            "onLongPress", "delayLongPress", "bind", "number", "onToggleFlash", "flashMode",
+            "ic_flash_small", "WHITE", "YELLOW", "default", "backgroundColor", "#000000",
+            "isCameraRollEnabled", "onCameraRollPress", "flashAvailable", "GOLD_PRIMARY",
+            "ic_flash_big_off", "ic_flash_big_on", "IconButton", "iconContainer", "borderRadius",
+            "enableTorch", "__turboModuleProxy", "nativeModuleProxy", "RNFBConfigModule", "getConstants",
+        )
+        fun sid(s: String): Int = strings.indexOf(s).also { require(it >= 0) { "Missing $s" } }
+
+        // Helper builders using raw HBC v96 bytes (all string IDs < 255).
+        fun getByIdShort(dst: Int, obj: Int, cache: Int, s: String) = byteArrayOf(
+            HbcOpcodes.OP_GET_BY_ID_SHORT, dst.toByte(), obj.toByte(), cache.toByte(), sid(s).toByte(),
+        )
+        fun putNewOwnShort(obj: Int, v: Int, s: String) = byteArrayOf(
+            HbcOpcodes.OP_PUT_NEW_OWN_BY_ID_SHORT, obj.toByte(), v.toByte(), sid(s).toByte(),
+        )
+        fun loadStr(dst: Int, s: String) = byteArrayOf(
+            HbcOpcodes.OP_LOAD_CONST_STRING, dst.toByte(), sid(s).toByte(), 0,
+        )
+        fun createClosure(dst: Int, env: Int, fnIdx: Int) = byteArrayOf(
+            HbcOpcodes.OP_CREATE_CLOSURE, dst.toByte(), env.toByte(), (fnIdx and 0xff).toByte(), (fnIdx ushr 8).toByte(),
+        )
+        fun createGenClosure(dst: Int, env: Int, fnIdx: Int) = byteArrayOf(
+            HbcOpcodes.OP_CREATE_GENERATOR_CLOSURE, dst.toByte(), env.toByte(), (fnIdx and 0xff).toByte(), (fnIdx ushr 8).toByte(),
+        )
+        fun createGen(dst: Int, env: Int, fnIdx: Int) = byteArrayOf(
+            HbcOpcodes.OP_CREATE_GENERATOR, dst.toByte(), env.toByte(), (fnIdx and 0xff).toByte(), (fnIdx ushr 8).toByte(),
+        )
+
+        // fn#0: Home
+        val homeCode = byteArrayOf(
+            HbcOpcodes.OP_CREATE_ENVIRONMENT, 11,
+            HbcOpcodes.OP_GET_ENVIRONMENT, 9, 0,
+            HbcOpcodes.OP_LOAD_CONST_UNDEFINED, 3,
+            HbcOpcodes.OP_LOAD_CONST_ZERO, 12,
+            HbcOpcodes.OP_LOAD_CONST_UINT8, 13, 1,
+            // cameraPosition + setCameraPosition stored at slots 74 & 75
+            HbcOpcodes.OP_STORE_TO_ENVIRONMENT, 11, 74, 5,
+            HbcOpcodes.OP_STORE_TO_ENVIRONMENT, 11, 75, 6,
+            // useCameraDevice(r5) -> r8
+        ) + getByIdShort(1, 9, 1, "useCameraDevice") + byteArrayOf(
+            HbcOpcodes.OP_CALL2, 8, 1, 3, 5,
+            // useState("off") -> flashMode r7 (slot 83), setFlashMode (slot 84)
+        ) + getByIdShort(1, 9, 2, "useState") + loadStr(2, "off") + byteArrayOf(
+            HbcOpcodes.OP_CALL2, 4, 1, 3, 2,
+            HbcOpcodes.OP_GET_BY_VAL, 7, 4, 12,
+            HbcOpcodes.OP_STORE_TO_ENVIRONMENT, 11, 83, 7,
+            HbcOpcodes.OP_GET_BY_VAL, 4, 4, 13,
+            HbcOpcodes.OP_STORE_TO_ENVIRONMENT, 11, 84, 4,
+            // torchMode (r10) computed after VIDEO_RECORDING check
+            HbcOpcodes.OP_LOAD_FROM_ENVIRONMENT, 1, 9, 29,
+        ) + getByIdShort(1, 1, 3, "HomeCaptureStage") + getByIdShort(1, 1, 4, "VIDEO_RECORDING") + byteArrayOf(
+            HbcOpcodes.OP_MOV, 10, 2,
+            HbcOpcodes.OP_JSTRICT_NOT_EQUAL, 7, 14, 1, // +4 + 3 = +7 (jumps over Mov r10, r2)
+            HbcOpcodes.OP_MOV, 10, 2,
+            // Create child closures: fn#1 (onToggleFlash), fn#3 (flipWrap), fn#7 (captureStageEffect)
+        ) + createClosure(1, 11, 1) + createGenClosure(1, 11, 3) + createClosure(1, 11, 7) + byteArrayOf(
+            HbcOpcodes.OP_NEW_OBJECT, 1,
+        ) + putNewOwnShort(1, 10, "torchMode") + byteArrayOf(
+            HbcOpcodes.OP_RET, 1,
+        )
+
+        // fn#1: onToggleFlash -> calls fn#2 (flashReducer)
+        val onToggleFlashCode = byteArrayOf(
+            HbcOpcodes.OP_GET_ENVIRONMENT, 0, 0,
+            HbcOpcodes.OP_LOAD_FROM_ENVIRONMENT, 2, 0, 84,
+            HbcOpcodes.OP_LOAD_CONST_UNDEFINED, 0,
+            HbcOpcodes.OP_CREATE_ENVIRONMENT, 1,
+        ) + createClosure(1, 1, 2) + byteArrayOf(
+            HbcOpcodes.OP_CALL2, 1, 2, 0, 1,
+            HbcOpcodes.OP_RET, 0,
+        )
+
+        // fn#2: flashReducer(prev)
+        val flashReducerCode = loadStr(0, "off") + byteArrayOf(
+            HbcOpcodes.OP_LOAD_PARAM, 1, 1,
+            HbcOpcodes.OP_JSTRICT_NOT_EQUAL, 8, 1, 0,
+        ) + loadStr(0, "on") + byteArrayOf(HbcOpcodes.OP_RET, 0)
+
+        // fn#3: flipWrap -> fn#4 (flipGen) -> fn#5 (flipTimeout) -> fn#6 (flipPosReducer)
+        val flipWrapCode = byteArrayOf(HbcOpcodes.OP_CREATE_ENVIRONMENT, 0) + createGen(0, 0, 4) + byteArrayOf(HbcOpcodes.OP_RET, 0)
+        val flipGenCode = byteArrayOf(HbcOpcodes.OP_CREATE_ENVIRONMENT, 0) + createClosure(0, 0, 5) + byteArrayOf(HbcOpcodes.OP_RET, 0)
+        val flipTimeoutCode = byteArrayOf(
+            HbcOpcodes.OP_GET_ENVIRONMENT, 1, 2,
+            HbcOpcodes.OP_LOAD_FROM_ENVIRONMENT, 3, 1, 75,
+            HbcOpcodes.OP_LOAD_CONST_UNDEFINED, 0,
+            HbcOpcodes.OP_CREATE_ENVIRONMENT, 2,
+        ) + createClosure(2, 2, 6) + byteArrayOf(
+            HbcOpcodes.OP_CALL2, 2, 3, 0, 2,
+            HbcOpcodes.OP_RET, 0,
+        )
+        val flipPosReducerCode = loadStr(0, "back") + byteArrayOf(
+            HbcOpcodes.OP_LOAD_PARAM, 1, 1,
+            HbcOpcodes.OP_JSTRICT_NOT_EQUAL, 8, 1, 0,
+        ) + loadStr(0, "front") + byteArrayOf(HbcOpcodes.OP_RET, 0)
+
+        // fn#7: captureStageEffect
+        val stageEffectCode = byteArrayOf(
+            HbcOpcodes.OP_GET_ENVIRONMENT, 0, 0,
+            HbcOpcodes.OP_LOAD_FROM_ENVIRONMENT, 3, 0, 16,
+            HbcOpcodes.OP_GET_ENVIRONMENT, 1, 1,
+            HbcOpcodes.OP_LOAD_FROM_ENVIRONMENT, 2, 1, 29,
+        ) + getByIdShort(2, 2, 1, "HomeCaptureStage") + getByIdShort(2, 2, 2, "PRECAPTURE") + byteArrayOf(
+            HbcOpcodes.OP_JSTRICT_NOT_EQUAL, 9, 3, 2,
+        ) + getByIdShort(2, 1, 3, "runOnUI") + byteArrayOf(
+            HbcOpcodes.OP_LOAD_CONST_UNDEFINED, 0,
+            HbcOpcodes.OP_RET, 0,
+        )
+
+        // fn#8: HomeCameraView + fn#9: onPreviewStarted
+        val onPreviewStartedCode = byteArrayOf(
+            HbcOpcodes.OP_GET_ENVIRONMENT, 0, 0,
+            HbcOpcodes.OP_LOAD_FROM_ENVIRONMENT, 2, 0, 24,
+            HbcOpcodes.OP_LOAD_CONST_UNDEFINED, 1,
+            HbcOpcodes.OP_LOAD_CONST_TRUE, 0,
+            HbcOpcodes.OP_CALL2, 0, 2, 1, 0,
+            HbcOpcodes.OP_RET, 0,
+        )
+        val homeCamViewCode = byteArrayOf(
+            HbcOpcodes.OP_CREATE_ENVIRONMENT, 0,
+            HbcOpcodes.OP_LOAD_CONST_UNDEFINED, 3,
+            HbcOpcodes.OP_LOAD_CONST_ZERO, 10,
+            HbcOpcodes.OP_LOAD_CONST_UINT8, 11, 1,
+        ) + getByIdShort(1, 0, 1, "useCameraDebugOverlayEnabled") + byteArrayOf(
+            HbcOpcodes.OP_GET_BY_VAL, 7, 1, 10,
+            HbcOpcodes.OP_GET_BY_VAL, 2, 1, 11,
+            HbcOpcodes.OP_STORE_TO_ENVIRONMENT, 0, 24, 2,
+        ) + createClosure(4, 0, 9) + byteArrayOf(
+            HbcOpcodes.OP_CALL3, 5, 1, 3, 4, 2,
+            HbcOpcodes.OP_NEW_OBJECT, 6,
+            HbcOpcodes.OP_LOAD_CONST_TRUE, 8,
+        ) + putNewOwnShort(6, 8, "torchMode") +
+            putNewOwnShort(6, 8, "isActive") +
+            putNewOwnShort(6, 5, "onPreviewStarted") +
+            putNewOwnShort(6, 5, "onPreviewStopped") +
+            byteArrayOf(HbcOpcodes.OP_RET, 6)
+
+        // fn#10: CameraOverlayButton (c(10))
+        val overlayBtnCode = byteArrayOf(
+            HbcOpcodes.OP_LOAD_PARAM, 0, 1,
+            HbcOpcodes.OP_GET_ENVIRONMENT, 9, 0,
+        ) + getByIdShort(2, 9, 1, "c") + byteArrayOf(
+            HbcOpcodes.OP_LOAD_CONST_UNDEFINED, 8,
+            HbcOpcodes.OP_LOAD_CONST_UINT8, 1, 10,
+            HbcOpcodes.OP_CALL2, 3, 2, 8, 1,
+        ) + getByIdShort(7, 0, 2, "isDisabled") +
+            getByIdShort(6, 0, 3, "onPress") +
+            getByIdShort(4, 0, 4, "style") +
+            getByIdShort(10, 0, 5, "children") +
+            getByIdShort(5, 0, 6, "animatedStyle") + byteArrayOf(
+            HbcOpcodes.OP_LOAD_CONST_UINT8, 1, 2,
+            HbcOpcodes.OP_GET_BY_VAL, 0, 3, 1,
+            HbcOpcodes.OP_JSTRICT_NOT_EQUAL, 13, 0, 10, // +4 + 3 + 4 + 2 = +13 -> missPc
+            HbcOpcodes.OP_LOAD_CONST_UINT8, 0, 6,
+            HbcOpcodes.OP_GET_BY_VAL, 4, 3, 0,
+            HbcOpcodes.OP_JMP, 43, // jumps to Ret r4 (len of miss block below)
+        ) + getByIdShort(12, 9, 7, "jsx") + getByIdShort(11, 9, 8, "HapticPressable") + byteArrayOf(
+            HbcOpcodes.OP_NEW_OBJECT, 0,
+            HbcOpcodes.OP_LOAD_CONST_TRUE, 13,
+        ) + putNewOwnShort(0, 13, "withHapticFeedback") +
+            putNewOwnShort(0, 6, "onPress") +
+            putNewOwnShort(0, 10, "children") + byteArrayOf(
+            HbcOpcodes.OP_CALL3, 0, 12, 8, 11, 0,
+            HbcOpcodes.OP_LOAD_CONST_UINT8, 1, 6,
+            HbcOpcodes.OP_PUT_BY_VAL, 3, 1, 0,
+            HbcOpcodes.OP_MOV, 4, 0,
+            HbcOpcodes.OP_RET, 4,
+        )
+        // Fix exact Jmp offset over miss block in overlayBtnCode:
+        // miss block = 5+5+2+2+4+4+4+6+3+4+3 = 42 bytes; Jmp is 2 bytes so rel = 2 + 42 = 44!
+        val overlayBtnFixed = overlayBtnCode.copyOf().also { buf ->
+            val jmpIdx = buf.indexOf(HbcOpcodes.OP_JMP)
+            buf[jmpIdx + 1] = (buf.size - 2 - jmpIdx).toByte()
+        }
+
+        // fn#11: CameraOverlayFlashButton
+        val overlayFlashBtnCode = byteArrayOf(
+            HbcOpcodes.OP_LOAD_PARAM, 0, 1,
+            HbcOpcodes.OP_GET_ENVIRONMENT, 1, 0,
+            HbcOpcodes.OP_LOAD_CONST_UNDEFINED, 8,
+        ) + getByIdShort(5, 0, 1, "onToggleFlash") +
+            getByIdShort(2, 0, 2, "flashMode") +
+            loadStr(6, "ic_flash_small") +
+            byteArrayOf(HbcOpcodes.OP_LOAD_FROM_ENVIRONMENT, 0, 1, 4) +
+            getByIdShort(0, 0, 3, "default") +
+            getByIdShort(4, 0, 4, "WHITE") +
+            byteArrayOf(HbcOpcodes.OP_JMP, 16) +
+            byteArrayOf(HbcOpcodes.OP_LOAD_FROM_ENVIRONMENT, 0, 1, 4) +
+            getByIdShort(0, 0, 3, "default") +
+            getByIdShort(4, 0, 5, "YELLOW") +
+            getByIdShort(7, 1, 6, "jsx") +
+            getByIdShort(6, 1, 7, "CameraOverlayButton") +
+            byteArrayOf(HbcOpcodes.OP_NEW_OBJECT, 1) +
+            putNewOwnShort(1, 5, "onPress") +
+            putNewOwnShort(1, 4, "children") +
+            byteArrayOf(
+                HbcOpcodes.OP_CALL3, 1, 7, 8, 6, 1,
+                HbcOpcodes.OP_RET, 1,
+            )
+
+        // fn#12: IconButton (c(7))
+        val iconBtnCode = byteArrayOf(
+            HbcOpcodes.OP_LOAD_PARAM, 0, 1,
+            HbcOpcodes.OP_GET_ENVIRONMENT, 1, 0,
+        ) + getByIdShort(3, 1, 1, "c") + byteArrayOf(
+            HbcOpcodes.OP_LOAD_CONST_UNDEFINED, 12,
+            HbcOpcodes.OP_LOAD_CONST_UINT8, 2, 7,
+            HbcOpcodes.OP_CALL2, 3, 3, 12, 2,
+        ) + getByIdShort(6, 0, 2, "onPress") +
+            getByIdShort(5, 0, 3, "onPressIn") +
+            getByIdShort(4, 0, 4, "style") +
+            getByIdShort(8, 0, 5, "disabled") +
+            getByIdShort(7, 0, 6, "hitSlop") +
+            getByIdShort(9, 0, 7, "children") + byteArrayOf(
+            HbcOpcodes.OP_LOAD_CONST_ZERO, 2,
+            HbcOpcodes.OP_GET_BY_VAL, 0, 3, 2,
+            HbcOpcodes.OP_JSTRICT_NOT_EQUAL, 13, 0, 9,
+            HbcOpcodes.OP_LOAD_CONST_UINT8, 0, 6,
+            HbcOpcodes.OP_GET_BY_VAL, 0, 3, 0,
+            HbcOpcodes.OP_JMP, 36,
+        ) + getByIdShort(11, 1, 8, "jsx") + byteArrayOf(
+            HbcOpcodes.OP_LOAD_FROM_ENVIRONMENT, 10, 1, 14,
+            HbcOpcodes.OP_NEW_OBJECT, 1,
+        ) + putNewOwnShort(1, 6, "onPress") +
+            putNewOwnShort(1, 9, "children") + byteArrayOf(
+            HbcOpcodes.OP_CALL3, 1, 11, 12, 10, 1,
+            HbcOpcodes.OP_LOAD_CONST_UINT8, 2, 6,
+            HbcOpcodes.OP_PUT_BY_VAL, 3, 2, 1,
+            HbcOpcodes.OP_MOV, 0, 1,
+            HbcOpcodes.OP_RET, 0,
+        )
+        val iconBtnFixed = iconBtnCode.copyOf().also { buf ->
+            val jmpIdx = buf.indexOf(HbcOpcodes.OP_JMP)
+            buf[jmpIdx + 1] = (buf.size - 2 - jmpIdx).toByte()
+        }
+
+        // fn#13: Fallback flash button renderer
+        val fallbackBtnCode = byteArrayOf(
+            HbcOpcodes.OP_LOAD_PARAM, 0, 1,
+            HbcOpcodes.OP_GET_ENVIRONMENT, 1, 0,
+            HbcOpcodes.OP_LOAD_CONST_UNDEFINED, 7,
+        ) + getByIdShort(5, 0, 1, "isCameraRollEnabled") +
+            getByIdShort(4, 0, 2, "onCameraRollPress") +
+            getByIdShort(9, 0, 3, "onToggleFlash") +
+            getByIdShort(2, 0, 4, "flashMode") +
+            getByIdShort(0, 0, 5, "flashAvailable") +
+            byteArrayOf(HbcOpcodes.OP_LOAD_FROM_ENVIRONMENT, 6, 1, 10) +
+            getByIdShort(6, 6, 6, "default") +
+            getByIdShort(12, 6, 7, "GOLD_PRIMARY") +
+            loadStr(5, "ic_flash_big_off") +
+            loadStr(5, "ic_flash_big_on") +
+            getByIdShort(11, 1, 8, "jsx") +
+            getByIdShort(10, 1, 9, "IconButton") +
+            byteArrayOf(HbcOpcodes.OP_NEW_OBJECT, 2) +
+            getByIdShort(12, 1, 10, "iconContainer") +
+            putNewOwnShort(2, 12, "style") +
+            byteArrayOf(
+                HbcOpcodes.OP_CALL3, 2, 11, 7, 10, 2,
+                HbcOpcodes.OP_RET, 2,
+            )
+
+        val bundle = buildBundle(
+            strings = strings,
+            nonIdentifierStrings = setOf("RNFBConfigModule", "#000000"),
+            functions = listOf(
+                SyntheticFunction(nameId = sid("Home"), code = homeCode, paramCount = 2, frameSize = 30),
+                SyntheticFunction(nameId = sid(""), code = onToggleFlashCode, paramCount = 1, frameSize = 11),
+                SyntheticFunction(nameId = sid(""), code = flashReducerCode, paramCount = 2, frameSize = 2),
+                SyntheticFunction(nameId = sid(""), code = flipWrapCode, paramCount = 1, frameSize = 2),
+                SyntheticFunction(nameId = sid(""), code = flipGenCode, paramCount = 1, frameSize = 2),
+                SyntheticFunction(nameId = sid(""), code = flipTimeoutCode, paramCount = 1, frameSize = 12),
+                SyntheticFunction(nameId = sid(""), code = flipPosReducerCode, paramCount = 2, frameSize = 2),
+                SyntheticFunction(nameId = sid(""), code = stageEffectCode, paramCount = 1, frameSize = 12),
+                SyntheticFunction(nameId = sid(""), code = homeCamViewCode, paramCount = 2, frameSize = 22),
+                SyntheticFunction(nameId = sid(""), code = onPreviewStartedCode, paramCount = 1, frameSize = 11),
+                SyntheticFunction(nameId = sid("CameraOverlayButton"), code = overlayBtnFixed, paramCount = 2, frameSize = 23),
+                SyntheticFunction(nameId = sid(""), code = overlayFlashBtnCode, paramCount = 2, frameSize = 23),
+                SyntheticFunction(nameId = sid(""), code = iconBtnFixed, paramCount = 2, frameSize = 23),
+                SyntheticFunction(nameId = sid(""), code = fallbackBtnCode, paramCount = 2, frameSize = 24),
+            ),
+        )
+
+        val res = HermesPatcher.patch(
+            bundle,
+            HermesMutation.AlwaysOnTorch("torchMode", "delayLongPress", "enableTorch"),
+        )
+        assertValidSha1Footer(res.bytes)
+        assertEquals(10, res.appliedSites.size)
+
+        val postDoc = HbcDocument.parse(res.bytes)
+        for (site in res.appliedSites) {
+            val meta = postDoc.readFunctionMeta(site.functionIndex)
+            HbcValidator.validateFunction(
+                doc = postDoc,
+                code = postDoc.copySlice(meta.codeOffset, meta.codeSize),
+                frameSize = meta.frameSize,
+                highestReadCacheIndex = meta.highestReadCacheIndex,
+            )
+        }
     }
 }

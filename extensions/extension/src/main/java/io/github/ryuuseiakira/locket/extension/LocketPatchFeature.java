@@ -325,6 +325,19 @@ public enum LocketPatchFeature {
             "Selfie screen-flash boost",
             "Boosts display brightness to 100% during front-camera flash and lets you customize the softbox color tone"
     ),
+    ALWAYS_ON_TORCH(
+            "always_on_torch",
+            "always_on_torch",
+            "lp_always_on_torch",
+            "torchMode",
+            true,
+            Section.CAMERA_MEDIA,
+            ToggleMode.RESTART,
+            "ic_flash_small",
+            true,
+            "Always-on flash (hold icon)",
+            "Hold the camera flash icon to latch continuous LED torch on across preview, photos, and video"
+    ),
     GHOST_MODE(
             "ghost_mode",
             "ghost_mode",
