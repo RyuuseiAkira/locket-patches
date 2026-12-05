@@ -284,7 +284,7 @@ public enum LocketPatchFeature {
             "ic_photo_camera",
             false,
             "Volume zoom & self-timer",
-            "Use volume keys to zoom (or restore stock shutter / system volume) and add a 3–10 s capture countdown"
+            "Use volume keys to zoom (or restore stock shutter / system volume) and add a 1–60 s capture countdown"
     ),
     FORCE_SILENT_SHUTTER(
             "force_silent_shutter",

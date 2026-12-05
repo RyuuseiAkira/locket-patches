@@ -31,6 +31,7 @@ public final class LocketPatchesSettings {
     private static final String KEY_PAUSED = "lp_paused";
     private static final String KEY_LOG_MODE = "lp_log_mode";
     private static final String KEY_VIEWFINDER_ICONS_VISIBLE = "lp_viewfinder_icons_visible";
+    private static final String KEY_LAST_CUSTOM_TIMER_SEC = "lp_last_custom_timer_sec";
 
     private static final EnumSet<LocketPatchFeature> APPLIED =
             EnumSet.noneOf(LocketPatchFeature.class);
@@ -275,7 +276,13 @@ public final class LocketPatchesSettings {
         int fallback = parseIntOrDefault(effectiveDefault(option), option.minValue);
         SharedPreferences prefs = preferences();
         if (prefs != null && prefs.contains(option.prefKey)) {
-            return option.clampInt(prefs.getInt(option.prefKey, fallback));
+            try {
+                return option.clampInt(prefs.getInt(option.prefKey, fallback));
+            } catch (ClassCastException ignored) {
+                // Migrate legacy String-stored options (e.g. CAMERA_SELF_TIMER_SEC upgraded from PRESET_CHOICE).
+                String legacy = prefs.getString(option.prefKey, null);
+                return option.clampInt(parseIntOrDefault(legacy, fallback));
+            }
         }
         return option.clampInt(fallback);
     }
@@ -330,6 +337,9 @@ public final class LocketPatchesSettings {
             if (option == LocketPatchOption.WIDGET_REFRESH_MINUTES && val == 0) {
                 return "Manual";
             }
+            if (option == LocketPatchOption.CAMERA_SELF_TIMER_SEC) {
+                return val <= 0 ? "Off" : (val + " s");
+            }
             if (option == LocketPatchOption.ANTI_UNSEND_RETENTION_HOURS) {
                 if (val == 0) {
                     return "Never";
@@ -371,14 +381,38 @@ public final class LocketPatchesSettings {
         int clamped = option.clampInt(value);
         init(context);
         SharedPreferences prefs = preferences();
-        if (prefs != null && !prefs.edit().putInt(option.prefKey, clamped).commit()) {
-            LocketPatchesLogger.warn("Settings", "Failed to persist " + option.prefKey + " = " + clamped);
+        if (prefs != null) {
+            SharedPreferences.Editor editor = prefs.edit().putInt(option.prefKey, clamped);
+            if (option == LocketPatchOption.CAMERA_SELF_TIMER_SEC
+                    && clamped > 0 && clamped != 3 && clamped != 5 && clamped != 10) {
+                editor.putInt(KEY_LAST_CUSTOM_TIMER_SEC, clamped);
+            }
+            if (!editor.commit()) {
+                LocketPatchesLogger.warn("Settings", "Failed to persist " + option.prefKey + " = " + clamped);
+            }
         }
         LocketPatchesLogger.info("Settings", "Option " + option.id + " = " + clamped);
         if (option == LocketPatchOption.ANTI_UNSEND_RETENTION_HOURS) {
             LocketUnsentStore.pruneNow();
         }
         notifyLiveOptionChanged(option);
+    }
+
+    /** Returns the last user-chosen custom non-preset timer duration (1–60 s), or {@code 0} if none. */
+    public static int getLastCustomTimerSec() {
+        SharedPreferences prefs = preferences();
+        if (prefs == null || !prefs.contains(KEY_LAST_CUSTOM_TIMER_SEC)) {
+            return 0;
+        }
+        try {
+            int val = prefs.getInt(KEY_LAST_CUSTOM_TIMER_SEC, 0);
+            if (val <= 0 || val > 60 || val == 3 || val == 5 || val == 10) {
+                return 0;
+            }
+            return val;
+        } catch (ClassCastException ignored) {
+            return 0;
+        }
     }
 
     public static void setOptionBoolean(Context context, LocketPatchOption option, boolean value) {
@@ -484,8 +518,13 @@ public final class LocketPatchesSettings {
         }
         init(context);
         SharedPreferences prefs = preferences();
-        if (prefs != null && prefs.contains(option.prefKey)) {
-            if (!prefs.edit().remove(option.prefKey).commit()) {
+        if (prefs != null && (prefs.contains(option.prefKey)
+                || (option == LocketPatchOption.CAMERA_SELF_TIMER_SEC && prefs.contains(KEY_LAST_CUSTOM_TIMER_SEC)))) {
+            SharedPreferences.Editor editor = prefs.edit().remove(option.prefKey);
+            if (option == LocketPatchOption.CAMERA_SELF_TIMER_SEC) {
+                editor.remove(KEY_LAST_CUSTOM_TIMER_SEC);
+            }
+            if (!editor.commit()) {
                 LocketPatchesLogger.warn("Settings", "Failed to reset " + option.prefKey);
             }
         }
@@ -563,8 +602,8 @@ public final class LocketPatchesSettings {
                 return "Vol: Zoom stops";
             }
             case CAMERA_SELF_TIMER_SEC: {
-                String sec = getOptionString(option);
-                return "0".equals(sec) ? "Timer OFF" : ("Timer " + sec + "s");
+                int sec = getOptionInt(option);
+                return sec <= 0 ? "Timer OFF" : ("Timer " + sec + "s");
             }
             case TIMER_QUICK_TOGGLE:
                 return getOptionBoolean(option) ? "Timer btn ON" : "Timer btn OFF";

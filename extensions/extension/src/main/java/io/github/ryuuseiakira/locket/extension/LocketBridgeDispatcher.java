@@ -317,15 +317,14 @@ public final class LocketBridgeDispatcher {
         emitVolumeKeyEvent(mod, "timer", "", (double) sec);
     }
 
-    /** Pure helper computing effective timer seconds (0..10) from current settings state. */
+    /** Pure helper computing effective timer seconds (0..60) from current settings state. */
     public static int resolveEffectiveTimerSeconds() {
         if (!LocketPatchesSettings.isApplied(LocketPatchFeature.VOLUME_ZOOM_AND_TIMER)
                 || !LocketPatchesSettings.isActive(LocketPatchFeature.VOLUME_ZOOM_AND_TIMER)) {
             return 0;
         }
-        String raw = LocketPatchesSettings.getOptionString(LocketPatchOption.CAMERA_SELF_TIMER_SEC);
-        int parsed = parseNonNegativeInt(raw);
-        return Math.min(parsed, 10);
+        int sec = LocketPatchesSettings.getOptionInt(LocketPatchOption.CAMERA_SELF_TIMER_SEC);
+        return Math.max(0, Math.min(sec, 60));
     }
 
     private static Handler resolveMainHandler() {

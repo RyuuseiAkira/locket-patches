@@ -56,7 +56,7 @@ public final class LocketGridDrawable extends Drawable {
     private static final String[] STYLE_ORDER = {
             STYLE_THIRDS, STYLE_GRID4, STYLE_GOLDEN, STYLE_CROSSHAIR
     };
-    private static final String[] TIMER_ORDER = {"0", "3", "5", "10"};
+    private static final int[] TIMER_BASE_STOPS = {0, 3, 5, 10};
 
     public static final int BTN_NONE = 0;
     public static final int BTN_GRID = 1;
@@ -510,9 +510,8 @@ public final class LocketGridDrawable extends Drawable {
                 return true;
             }
             if (icon == BTN_TIMER) {
-                String sec = normalizeTimerSec(
-                        LocketPatchesSettings.getOptionString(LocketPatchOption.CAMERA_SELF_TIMER_SEC));
-                if (!"0".equals(sec)) {
+                int sec = LocketPatchesSettings.getOptionInt(LocketPatchOption.CAMERA_SELF_TIMER_SEC);
+                if (sec > 0) {
                     return true;
                 }
             }
@@ -620,10 +619,10 @@ public final class LocketGridDrawable extends Drawable {
                         LocketPatchesLogger.debug("Grid", "Viewfinder hold cycled grid style -> " + next);
                     } else if (targetButton == BTN_TIMER) {
                         LocketBridgeDispatcher.cancelTimerCountdown();
-                        String current = normalizeTimerSec(
-                                LocketPatchesSettings.getOptionString(LocketPatchOption.CAMERA_SELF_TIMER_SEC));
-                        String next = "0".equals(current) ? "3" : "0";
-                        LocketPatchesSettings.setOptionString(
+                        int current = LocketPatchesSettings.getOptionInt(LocketPatchOption.CAMERA_SELF_TIMER_SEC);
+                        int lastCustom = LocketPatchesSettings.getLastCustomTimerSec();
+                        int next = current > 0 ? 0 : (lastCustom > 0 ? lastCustom : 3);
+                        LocketPatchesSettings.setOptionInt(
                                 targetView.getContext(), LocketPatchOption.CAMERA_SELF_TIMER_SEC, next);
                         LocketPatchesLogger.debug("Timer", "Viewfinder hold set self-timer -> " + next + "s");
                     }
@@ -688,9 +687,10 @@ public final class LocketGridDrawable extends Drawable {
                     if (isTimerActiveNow() || LocketBridgeDispatcher.isTimerCountdownActive()) {
                         LocketBridgeDispatcher.cancelTimerCountdown();
                     }
-                    String current = LocketPatchesSettings.getOptionString(LocketPatchOption.CAMERA_SELF_TIMER_SEC);
-                    String next = cycleNextTimerSec(current);
-                    LocketPatchesSettings.setOptionString(v.getContext(), LocketPatchOption.CAMERA_SELF_TIMER_SEC, next);
+                    int current = LocketPatchesSettings.getOptionInt(LocketPatchOption.CAMERA_SELF_TIMER_SEC);
+                    int custom = LocketPatchesSettings.getLastCustomTimerSec();
+                    int next = cycleNextTimerSec(current, custom);
+                    LocketPatchesSettings.setOptionInt(v.getContext(), LocketPatchOption.CAMERA_SELF_TIMER_SEC, next);
                     performSafeHaptic(v, HapticFeedbackConstants.KEYBOARD_TAP);
                     LocketPatchesLogger.debug("Timer", "Viewfinder tap cycled self-timer -> " + next + "s");
                 }
@@ -1055,22 +1055,62 @@ public final class LocketGridDrawable extends Drawable {
         return new float[]{left, bottom - size, left + size, bottom};
     }
 
-    /** Cycles self-timer presets in order: {@code 0 -> 3 -> 5 -> 10 -> 0}. */
-    public static String cycleNextTimerSec(String current) {
-        String normalized = normalizeTimerSec(current);
-        for (int i = 0; i < TIMER_ORDER.length; i++) {
-            if (TIMER_ORDER[i].equals(normalized)) {
-                return TIMER_ORDER[(i + 1) % TIMER_ORDER.length];
+    /**
+     * Cycles self-timer durations across {@code 0 -> 3 -> 5 -> 10} merged in ascending order with
+     * an optional custom duration {@code customSec} ({@code 1..60}), wrapping back to {@code 0}.
+     */
+    public static int cycleNextTimerSec(int current, int customSec) {
+        int clampedCurrent = Math.max(0, Math.min(current, 60));
+        int clampedCustom = (customSec > 0 && customSec <= 60
+                && customSec != 3 && customSec != 5 && customSec != 10)
+                ? customSec : 0;
+
+        int[] stops;
+        if (clampedCustom > 0) {
+            stops = new int[TIMER_BASE_STOPS.length + 1];
+            int idx = 0;
+            boolean inserted = false;
+            for (int base : TIMER_BASE_STOPS) {
+                if (!inserted && clampedCustom < base) {
+                    stops[idx++] = clampedCustom;
+                    inserted = true;
+                }
+                stops[idx++] = base;
+            }
+            if (!inserted) {
+                stops[idx] = clampedCustom;
+            }
+        } else {
+            stops = TIMER_BASE_STOPS;
+        }
+
+        for (int stop : stops) {
+            if (stop > clampedCurrent) {
+                return stop;
             }
         }
-        return "0";
+        return 0;
+    }
+
+    /** Cycles self-timer presets in order: {@code 0 -> 3 -> 5 -> 10 -> 0}. */
+    public static String cycleNextTimerSec(String current) {
+        return Integer.toString(cycleNextTimerSec(normalizeTimerSecInt(current), 0));
+    }
+
+    public static int normalizeTimerSecInt(String raw) {
+        if (raw == null) {
+            return 0;
+        }
+        try {
+            int val = Integer.parseInt(raw.trim());
+            return Math.max(0, Math.min(val, 60));
+        } catch (NumberFormatException ignored) {
+            return 0;
+        }
     }
 
     public static String normalizeTimerSec(String raw) {
-        if ("3".equals(raw) || "5".equals(raw) || "10".equals(raw)) {
-            return raw;
-        }
-        return "0";
+        return Integer.toString(normalizeTimerSecInt(raw));
     }
 
     /** Cycles composition grid styles in order: {@code thirds -> grid4 -> golden -> crosshair -> thirds}. */
@@ -1260,8 +1300,7 @@ public final class LocketGridDrawable extends Drawable {
             clipPath.addRoundRect(scratchRectF, radius, radius, Path.Direction.CW);
             canvas.clipPath(clipPath);
 
-            String timerSec = normalizeTimerSec(
-                    LocketPatchesSettings.getOptionString(LocketPatchOption.CAMERA_SELF_TIMER_SEC));
+            int timerSec = LocketPatchesSettings.getOptionInt(LocketPatchOption.CAMERA_SELF_TIMER_SEC);
             for (int i = 0; i < visibleIcons.length; i++) {
                 float[] slot = computeDrawerIconRect(width, height, density, i, visibleIcons.length, progress);
                 if (slot.length == 4) {
@@ -1387,13 +1426,13 @@ public final class LocketGridDrawable extends Drawable {
     private void drawDrawerTimerItem(
             Canvas canvas,
             float[] rect,
-            String timerSec,
+            int timerSec,
             float alphaFactor
     ) {
         float cx = (rect[0] + rect[2]) * 0.5f;
         float cy = (rect[1] + rect[3]) * 0.5f;
         float radius = (rect[2] - rect[0]) * 0.5f;
-        boolean active = !"0".equals(timerSec);
+        boolean active = timerSec > 0;
 
         canvas.save();
         float scale = (0.86f + 0.14f * alphaFactor) * (pressedButton == BTN_TIMER ? 0.90f : 1.0f);

@@ -25,6 +25,9 @@ class VolumeZoomAndTimerPatchTest {
         assertTrue("volumeKeyAction" in volumeZoomAndTimerPatch.options)
         assertTrue("selfTimerSec" in volumeZoomAndTimerPatch.options)
         assertTrue("showTimerQuickToggle" in volumeZoomAndTimerPatch.options)
+        val timerOpt = volumeZoomAndTimerPatch.options["selfTimerSec"]!!
+        assertEquals(0, timerOpt.default)
+        assertTrue(timerOpt.values?.values?.containsAll(listOf(0, 2, 3, 5, 10, 15)) == true)
     }
 
     @Test

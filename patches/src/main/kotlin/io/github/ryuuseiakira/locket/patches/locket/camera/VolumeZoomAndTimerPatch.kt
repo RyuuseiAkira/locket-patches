@@ -6,6 +6,7 @@ package io.github.ryuuseiakira.locket.patches.locket.camera
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.booleanOption
+import app.morphe.patcher.patch.intOption
 import app.morphe.patcher.patch.mutableClassDefBy
 import app.morphe.patcher.patch.patch
 import app.morphe.patcher.patch.stringOption
@@ -41,7 +42,7 @@ import io.github.ryuuseiakira.locket.patches.shared.queueBundleMutations
 @Suppress("unused")
 val volumeZoomAndTimerPatch = patch(
     name = "Volume zoom & self-timer",
-    description = "Repurposes volume keys on the camera screen to step zoom stops or zoom smoothly ±0.5x (or restore stock shutter / system volume), and adds a live 3/5/10 s photo & video self-timer with viewfinder countdown HUD. [Toggle in Settings: Live]",
+    description = "Repurposes volume keys on the camera screen to step zoom stops or zoom smoothly ±0.5x (or restore stock shutter / system volume), and adds a live customizable 1–60 s photo & video self-timer with viewfinder countdown HUD. [Toggle in Settings: Live]",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_LOCKET)
@@ -63,25 +64,27 @@ val volumeZoomAndTimerPatch = patch(
         required = false,
     ) { value -> value != null && value in setOf("zoom_stops", "zoom_smooth", "shutter", "system") }
 
-    val selfTimerSec by stringOption(
+    val selfTimerSec by intOption(
         key = "selfTimerSec",
-        default = "0",
+        default = 0,
         values = mapOf(
-            "Off" to "0",
-            "3 seconds" to "3",
-            "5 seconds" to "5",
-            "10 seconds" to "10",
+            "Off (0 s)" to 0,
+            "2 seconds" to 2,
+            "3 seconds" to 3,
+            "5 seconds" to 5,
+            "10 seconds" to 10,
+            "15 seconds" to 15,
         ),
-        title = "Default camera self-timer",
-        description = "Initial photo & video countdown duration in seconds (live customizable in settings).",
+        title = "Default camera self-timer (seconds)",
+        description = "Initial photo & video countdown duration in seconds (0 = Off, or 1–60 s; live customizable in settings).",
         required = false,
-    ) { value -> value != null && value in setOf("0", "3", "5", "10") }
+    ) { value -> value != null && value in 0..60 }
 
     val showTimerQuickToggle by booleanOption(
         key = "showTimerQuickToggle",
         default = true,
         title = "Show viewfinder timer button",
-        description = "Displays a compact self-timer button in the bottom-left corner of the camera viewfinder (tap to cycle 3s/5s/10s, hold to reset).",
+        description = "Displays a compact self-timer button inside the collapsible viewfinder drawer (tap to cycle presets & custom timer, hold to reset).",
         required = false,
     )
 
@@ -89,14 +92,12 @@ val volumeZoomAndTimerPatch = patch(
         val resolvedAction = (volumeKeyAction ?: "zoom_stops").takeIf {
             it in setOf("zoom_stops", "zoom_smooth", "shutter", "system")
         } ?: "zoom_stops"
-        val resolvedTimer = (selfTimerSec ?: "0").takeIf {
-            it in setOf("0", "3", "5", "10")
-        } ?: "0"
+        val resolvedTimer = (selfTimerSec ?: 0).coerceIn(0, 60)
         val resolvedTimerQuickToggle = showTimerQuickToggle ?: true
 
         markFeatureAppliedInMainApplication(PatchFeatureId.VOLUME_ZOOM_AND_TIMER)
         applyPatchDefaultInMainApplication(PatchOptionId.VOLUME_KEY_ACTION, resolvedAction)
-        applyPatchDefaultInMainApplication(PatchOptionId.CAMERA_SELF_TIMER_SEC, resolvedTimer)
+        applyPatchDefaultInMainApplication(PatchOptionId.CAMERA_SELF_TIMER_SEC, resolvedTimer.toString())
         applyPatchDefaultInMainApplication(PatchOptionId.TIMER_QUICK_TOGGLE, resolvedTimerQuickToggle.toString())
 
         // 1. Ensure LocketGridDrawable is attached to PreviewView and MainActivity touch dispatch is
