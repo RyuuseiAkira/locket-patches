@@ -1,3 +1,9 @@
+## [1.4.0-dev.9](https://github.com/RyuuseiAkira/locket-patches/compare/v1.4.0-dev.8...v1.4.0-dev.9) (2026-12-05)
+
+### ✨ New Features
+
+* wave-4 phase 3 (AMOLED black, streak & nudge silencer, force-silent shutter, widget stealth open) ([9156762](https://github.com/RyuuseiAkira/locket-patches/commit/91567628af6c6adca7683e888e4b4d22db0fb4ea))
+
 ## [1.4.0-dev.8](https://github.com/RyuuseiAkira/locket-patches/compare/v1.4.0-dev.7...v1.4.0-dev.8) (2026-12-05)
 
 ### ✨ New Features
