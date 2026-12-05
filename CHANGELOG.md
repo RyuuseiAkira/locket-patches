@@ -1,3 +1,9 @@
+## [1.4.0-dev.8](https://github.com/RyuuseiAkira/locket-patches/compare/v1.4.0-dev.7...v1.4.0-dev.8) (2026-12-05)
+
+### ✨ New Features
+
+* **camera:** anchor collapsible viewfinder drawer at bottom-right and expand upward ([ce80cae](https://github.com/RyuuseiAkira/locket-patches/commit/ce80cae9f1d37a55a606eabc5a6b677564691cf2))
+
 ## [1.4.0-dev.7](https://github.com/RyuuseiAkira/locket-patches/compare/v1.4.0-dev.6...v1.4.0-dev.7) (2026-12-05)
 
 ### 🐛 Bug Fixes
