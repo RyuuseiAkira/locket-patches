@@ -201,9 +201,8 @@ internal object HbcRelocator {
             "Relocated fn#${orig.index} frameSize ($newFrameSize) exceeds SmallFuncHeader max ($MAX_SMALL_FRAME_SIZE)."
         }
         if (newFrameSize != orig.frameSize) {
-            val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
-            require(!HbcDecoder.containsStackTopCallOp(origCode)) {
-                "Cannot change frameSize (${orig.frameSize} -> $newFrameSize) on fn#${orig.index} containing stack-top Call/Construct/CallBuiltin opcodes."
+            require(!HbcDecoder.containsStackTopCallOp(newCode)) {
+                "Cannot change frameSize (${orig.frameSize} -> $newFrameSize) on fn#${orig.index} when relocated code contains stack-top Call/Construct/CallBuiltin opcodes."
             }
         }
         require(newCode.size <= MAX_SMALL_BYTECODE_SIZE) {

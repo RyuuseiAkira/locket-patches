@@ -147,6 +147,13 @@ sealed interface HermesMutation {
             get() = "GuardChatReadReceipts($configKey)"
     }
 
+    data class GhostMomentManualView(
+        val configKey: String = "android_mark_moment_as_viewed",
+    ) : HermesMutation {
+        override val label: String
+            get() = "GhostMomentManualView($configKey)"
+    }
+
     data class UnlockUnsendAndDelete(
         val configKey: String = "android_unsend_message_enabled",
         val skipConfirmation: Boolean = false,
@@ -438,8 +445,20 @@ object HermesPatcher {
                         add(stringIds.getValue("?anon_0_"))
                     }
                     is HermesMutation.GuardChatReadReceipts -> {
+                        add(stringIds.getValue(""))
                         add(stringIds.getValue("t7"))
+                        add(stringIds.getValue("t24"))
                         add(stringIds.getValue("?anon_0_"))
+                        add(stringIds.getValue("ConversationHeader"))
+                        add(stringIds.getValue("ConversationBaseHeader"))
+                        add(stringIds.getValue("ExistingGroupHeader"))
+                    }
+                    is HermesMutation.GhostMomentManualView -> {
+                        add(stringIds.getValue(""))
+                        add(stringIds.getValue("androidMarkMomentAsViewed"))
+                        add(stringIds.getValue("HistoryProvider"))
+                        add(stringIds.getValue("HistoryCellMetadata"))
+                        add(stringIds.getValue("ConversationBaseHeader"))
                     }
                     is HermesMutation.UnlockUnsendAndDelete -> {
                         add(stringIds.getValue("t25"))
@@ -540,6 +559,8 @@ object HermesPatcher {
                         appliedSites.addAll(MomentSaveShareRewriter.applyUnlockMomentSavingAndSharing(doc, stringIds, m).sites)
                     is HermesMutation.GuardChatReadReceipts ->
                         appliedSites.addAll(ChatGhostRewriter.applyGuardChatReadReceipts(doc, stringIds, m).sites)
+                    is HermesMutation.GhostMomentManualView ->
+                        appliedSites.addAll(ChatGhostRewriter.applyGhostMomentManualView(doc, stringIds, m).sites)
                     is HermesMutation.UnlockUnsendAndDelete ->
                         appliedSites.addAll(UnsendDeleteRewriter.applyUnlockUnsendAndDelete(doc, stringIds, m).sites)
                     is HermesMutation.UnlockUnlimitedCaptions ->
@@ -693,8 +714,46 @@ object HermesPatcher {
                     add("getConstants"); add(m.configKey)
                 }
                 is HermesMutation.GuardChatReadReceipts -> {
-                    add("t7"); add("active"); add("markAsRead"); add("conversation_uid")
-                    add("?anon_0_"); add("groupChatOp"); add("group_id"); add("setLastRead")
+                    add(""); add("t7"); add("t24"); add("?anon_0_")
+                    add("active"); add("markAsRead"); add("conversation_uid")
+                    add("groupChatOp"); add("group_id"); add("setLastRead"); add("lastReadAt"); add("unread")
+                    add("ConversationHeader"); add("useConversations"); add("conversations")
+                    add("useAuthState"); add("authUserId"); add("uid"); add("isRead"); add("latestMessage"); add("data")
+                    add("ConversationBaseHeader"); add("Header"); add("headerRight"); add("ic_vertical_ellipsis")
+                    add("avatarTitleSpacer"); add("titleSpinner"); add("useFriends"); add("useContacts"); add("HEADER_HEIGHT")
+                    add("navigation"); add("setParams"); add("route"); add("params")
+                    add("ExistingGroupHeader"); add("useGroupById"); add("isGroupMember"); add("useState")
+                    add("groupId"); add("userId"); add("createdAt")
+                    add("View"); add("TouchableOpacity"); add("LocketVectorDrawable"); add("resourceName"); add("tintColor")
+                    add("style"); add("onPress"); add("disabled"); add("opacity"); add("activeOpacity")
+                    add("hitSlop"); add("top"); add("bottom"); add("left"); add("right")
+                    add("width"); add("height"); add("padding"); add("WHITE"); add("default")
+                    add("jsx"); add("children"); add("bind"); add("ic_eye"); add("ic_eye_slash")
+                    add("type"); add("id"); add("set"); add("timestamp"); add("actions"); add("Date"); add("now")
+                    add("markMomentAsViewed"); add("addViewedMoment"); add("momentUid"); add("android_mark_moment_as_viewed")
+                    add("__turboModuleProxy"); add("nativeModuleProxy"); add("RNFBConfigModule")
+                    add("getConstants"); add(m.configKey)
+                }
+                is HermesMutation.GhostMomentManualView -> {
+                    add(""); add("androidMarkMomentAsViewed"); add("markMomentAsViewed")
+                    add("addViewedMoment"); add("momentUid"); add("HistoryProvider"); add("viewedMomentUids")
+                    add("historyDispatchV2"); add("includes"); add("HistoryCellMetadata"); add("itsMe"); add("canonical_uid")
+                    add("groupId"); add("firstName"); add("senderFirstName"); add("senderUserId"); add("groupName")
+                    add("createdAt"); add("showGoldBadge"); add("showCelebrityBadge")
+                    add("profilePictureUrl"); add("captionOverlay"); add("group_id"); add("user")
+                    add("ConversationBaseHeader"); add("headerRight"); add("ic_vertical_ellipsis")
+                    add("avatarTitleSpacer"); add("titleSpinner"); add("useFriends"); add("useContacts"); add("HEADER_HEIGHT")
+                    add("markAsRead"); add("read_receipts"); add("conversation_uid"); add("conversations"); add("data")
+                    add("group_id"); add("lastReadAt"); add("unread"); add("navigation"); add("setParams")
+                    add("actions"); add("timestamp"); add("Date"); add("now")
+                    add("useState"); add("TouchableOpacity"); add("LocketVectorDrawable")
+                    add("resourceName"); add("tintColor"); add("style"); add("onPress"); add("disabled")
+                    add("opacity"); add("activeOpacity"); add("hitSlop"); add("top"); add("bottom"); add("left"); add("right")
+                    add("width"); add("height"); add("padding"); add("marginLeft")
+                    add("WHITE"); add("WHITE40"); add("default")
+                    add("jsx"); add("jsxs"); add("View"); add("flexDirection"); add("row")
+                    add("alignItems"); add("center"); add("justifyContent"); add("children")
+                    add("bind"); add("ic_eye"); add("ic_eye_slash"); add("type"); add("id"); add("set")
                     add("__turboModuleProxy"); add("nativeModuleProxy"); add("RNFBConfigModule")
                     add("getConstants"); add(m.configKey)
                 }

@@ -310,7 +310,7 @@ public enum LocketPatchFeature {
             "ic_eye_slash",
             true,
             "Ghost mode",
-            "Prevents Locket from marking viewed History moments as seen"
+            "Prevents Locket from marking viewed History moments as seen and adds a manual mark-as-viewed icon"
     ),
     CHAT_GHOST_MODE(
             "chat_ghost_mode",
@@ -323,7 +323,7 @@ public enum LocketPatchFeature {
             "ic_message_bubble",
             true,
             "Chat ghost mode",
-            "Suppresses DM & group read receipts while still clearing your local unread badge"
+            "Suppresses DM & group read receipts (keeps local badge clearing) and adds a manual mark-as-read icon"
     ),
     UNSEND_DELETE(
             "unsend_delete",

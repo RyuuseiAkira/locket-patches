@@ -728,7 +728,7 @@ class HermesHbc96Test {
             HermesMutation.ForceGoldAvatarRing("withBorderInGold"),
             HermesMutation.ForceSelfGoldBadge("gold_badge_enabled"),
             // Privacy / UI / Camera
-            HermesMutation.GuardWithRNFBConfig("androidMarkMomentAsViewed", "android_mark_moment_as_viewed", HbcOpcodes.OP_LOAD_CONST_FALSE),
+            HermesMutation.GhostMomentManualView("android_mark_moment_as_viewed"),
             HermesMutation.GuardWithRNFBConfig("androidBackgroundBlurEnabled", "android_background_blur_enabled", HbcOpcodes.OP_LOAD_CONST_TRUE),
             HermesMutation.GuardWithRNFBConfig("androidHapticsEnabled", "android_haptics_enabled", HbcOpcodes.OP_LOAD_CONST_FALSE),
             HermesMutation.GuardWithRNFBConfig("isApiLevelInRange", "take_photo_api_levels", HbcOpcodes.OP_LOAD_CONST_FALSE),
@@ -819,12 +819,13 @@ class HermesHbc96Test {
         // Single-pass patch matching real Morphe finalize execution!
         val fullResult = HermesPatcher.patch(rawBundle, productionMutations)
         assertValidSha1Footer(fullResult.bytes)
-        // Multi-site mutations: EnableCameraRollVideoUpload (+3), UpgradeCameraQualityAndVideoConfig (+1),
-        // UnlockMomentSavingAndSharing (+2), GuardChatReadReceipts (+1), UnlockUnsendAndDelete (+6),
-        // UnlockUnlimitedCaptions (+3), UnmirrorFrontCameraSelfie (+3), UnlockCatchUpPreview (+1),
-        // ExactTimestamps (+3), AntiUnsend (+3), CopyText (+1), VolumeZoomAndTimer (+5),
-        // StreakNudgeSilencer (+1) = +33 extra sites over productionMutations.size.
-        assertEquals(productionMutations.size + 33, fullResult.appliedSites.size)
+        // Multi-site mutations: GhostMomentManualView (+4), EnableCameraRollVideoUpload (+3),
+        // UpgradeCameraQualityAndVideoConfig (+1), UnlockMomentSavingAndSharing (+2),
+        // GuardChatReadReceipts (+6, sharing ghostActionDispatcher with GhostMomentManualView),
+        // UnlockUnsendAndDelete (+6), UnlockUnlimitedCaptions (+3), UnmirrorFrontCameraSelfie (+3),
+        // UnlockCatchUpPreview (+1), ExactTimestamps (+3), AntiUnsend (+3), CopyText (+1),
+        // VolumeZoomAndTimer (+5), StreakNudgeSilencer (+1) = +42 extra sites over productionMutations.size.
+        assertEquals(productionMutations.size + 42, fullResult.appliedSites.size)
 
         // Verify all 18 Hermes-wired runtime option value keys + quick-reaction split strings resolve in the real bundle.
         val stockDoc = HbcDocument.parse(rawBundle)

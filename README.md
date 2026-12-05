@@ -57,8 +57,8 @@ Open **Locket → Profile / Settings → Locket Patches** (Support section) — 
 | **Remove share watermarks** | ON | **Toggleable (`Live`)** | Takes effect immediately without restarting |
 | **Upload videos from camera roll** | ON | **Patch-time only** | Baked into APK with configurable MiB size option (requires Unlock Gold) |
 | **Default back camera** | ON | **Toggleable (`Restart`)** | Starts main camera on the rear lens instead of the front selfie lens |
-| **Ghost mode** | ON | **Toggleable (`Restart`)** | Stops marking viewed History moments as seen (**default OFF in Settings**) |
-| **Chat ghost mode** | ON | **Toggleable (`Restart`)** | Suppresses 1-on-1 DM & Group Chat read receipts while still clearing your local unread badge (**default OFF in Settings**) |
+| **Ghost mode** | ON | **Toggleable (`Restart`)** | Stops auto-marking viewed History moments as seen and adds a manual Mark-as-viewed eye button on friend moments (**default OFF in Settings**) |
+| **Chat ghost mode** | ON | **Toggleable (`Restart`)** | Suppresses automatic 1-on-1 DM & Group Chat read receipts while adding a manual Mark-as-read eye button in chat headers (**default OFF in Settings**) |
 | **Unsend & delete** | ON | **Toggleable (`Restart`)** | Unlocks Group Chat message unsend, removes the 24h DM unsend limit, enables deleting unmerged History moments, plus optional `skipConfirmation` |
 | **Anti-unsend (keep retracted messages)** | ON | **Toggleable (`Restart`)** | Keeps DM & Group Chat messages when the other person unsends them (your own deletes stay normal), with optional `[unsent]` badge |
 | **Long-press copy captions** | ON | **Toggleable (`Live`)** | Long-press any moment caption to copy it live, and copy Group Chat moment captions from the chat menu |
@@ -103,8 +103,8 @@ Technical notes, Hermes HBC v96 / DEX patching layout, defaults, and client/serv
 - [Remove share watermarks](docs/remove-share-watermarks.md) — strips share overlays while keeping scaling and saving (`default: true`)
 - [Upload videos from camera roll](docs/video-upload.md) — gallery video picker, 512 MiB limit, and Media3 transcode routing (`default: true`)
 - [Default back camera](docs/default-back-camera.md) — runtime-toggleable rear-lens camera default (`default: true`)
-- [Ghost mode](docs/ghost-mode.md) — prevents marking viewed History moments as seen (`default: true`, toggle OFF by default in Settings)
-- [Chat ghost mode](docs/chat-ghost-mode.md) — suppresses 1-on-1 DM & Group Chat read receipts while clearing local badges (`default: true`, toggle OFF by default in Settings)
+- [Ghost mode](docs/ghost-mode.md) — prevents auto-marking viewed History moments as seen and adds a manual Mark-as-viewed eye button (`default: true`, toggle OFF by default in Settings)
+- [Chat ghost mode](docs/chat-ghost-mode.md) — suppresses automatic 1-on-1 DM & Group Chat read receipts and adds a manual Mark-as-read header eye button (`default: true`, toggle OFF by default in Settings)
 - [Unsend & delete](docs/unsend-delete.md) — Group Chat message unsend, >24h DM unsend, unmerged moment delete & optional 1-tap skip-confirm (`default: true`)
 - [Anti-unsend (keep retracted messages)](docs/anti-unsend.md) — preserves remotely unsent DM & Group Chat messages with optional `[unsent]` badge (`default: true`)
 - [Long-press copy captions](docs/copy-text.md) — live long-press copy on moment captions + Group Chat moment caption copy (`default: true`, Live)
