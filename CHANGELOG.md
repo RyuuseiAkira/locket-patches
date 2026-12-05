@@ -1,3 +1,9 @@
+## [1.5.0-dev.6](https://github.com/RyuuseiAkira/locket-patches/compare/v1.5.0-dev.5...v1.5.0-dev.6) (2026-12-05)
+
+### ✨ New Features
+
+* **wave5-stage2:** add local friend mute, notif mute, bulk save, chat export, and video playback control ([09f7ad7](https://github.com/RyuuseiAkira/locket-patches/commit/09f7ad77635ccb316c69b3ebcbfd094d69619b00))
+
 ## [1.5.0-dev.5](https://github.com/RyuuseiAkira/locket-patches/compare/v1.5.0-dev.4...v1.5.0-dev.5) (2026-12-05)
 
 ### 🐛 Bug Fixes
