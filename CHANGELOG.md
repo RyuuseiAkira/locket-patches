@@ -1,3 +1,9 @@
+## [1.5.0-dev.2](https://github.com/RyuuseiAkira/locket-patches/compare/v1.5.0-dev.1...v1.5.0-dev.2) (2026-12-05)
+
+### ✨ New Features
+
+* Add Wave-5 Stage 1 patches, settings backup/restore, and audit fixes ([ffcbeda](https://github.com/RyuuseiAkira/locket-patches/commit/ffcbeda72c0150311875c81ddca129eb0bde37fc))
+
 ## [1.5.0-dev.1](https://github.com/RyuuseiAkira/locket-patches/compare/v1.4.0...v1.5.0-dev.1) (2026-12-05)
 
 ### ✨ New Features
