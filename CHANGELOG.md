@@ -1,3 +1,9 @@
+## [1.4.0-dev.1](https://github.com/RyuuseiAkira/locket-patches/compare/v1.3.0...v1.4.0-dev.1) (2026-12-05)
+
+### ✨ New Features
+
+* wave-4 phase 1 (grid, zoom stops, exact timestamps, RC explorer, widget interval) ([913bf15](https://github.com/RyuuseiAkira/locket-patches/commit/913bf15a99557c4bf2292d10aa322f378e650622))
+
 ## [1.3.0](https://github.com/RyuuseiAkira/locket-patches/compare/v1.2.0...v1.3.0) (2026-12-04)
 
 ### ✨ New Features
