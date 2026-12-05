@@ -33,11 +33,12 @@ Open **Locket → Profile / Settings → Locket Patches** (Support section) — 
 
 | Patch | Default | In-App Settings Toggle | Notes |
 |---|---|---|---|
-| **Settings menu** | ON | Master **Pause all patches** (`Restart`) + live search bar | Locket-native settings sheet with live search across patches/options/actions and master pause |
+| **Settings menu** | ON | Master **Pause all patches** (`Restart`) + live search bar + **Backup & restore** | Locket-native settings sheet with live search across patches/options/actions, JSON settings backup/restore, and master pause |
 | **Unlock Gold** | ON | **Toggleable (`Restart`)** | Also preserves custom Gold icon/frame/theme & unlocks Year of the Horse icon |
 | **Locket Gold ring & badge** | ON | **Toggleable (`Restart`)** | Separate switches: **Gold avatar ring** (default ON) and self-only **Gold heart badge** (default OFF in Settings; friends stay stock) |
 | **Frosted background blur** | ON | **Toggleable (`Restart`)** | Enables frosted glass blur across 55+ Android screens |
 | **Disable haptic feedback** | ON | **Toggleable (`Restart`)** | Turns off vibration feedback across camera, tabs, and buttons (**default OFF in Settings**) |
+| **Default start tab** | ON | **Toggleable (`Restart`)** | Choose whether a plain launcher cold start opens Camera, History, or Chat without affecting widget taps or notifications |
 | **High-quality media** | ON | **Toggleable (`Restart`)** | Configurable photo size (`1440 px` default, up to `2160 px`), quality (`92%` default), 1080p extended camera video with adaptive Media3 bitrate (`> 15 s`), lossless snapshot intermediate, and full-res History |
 | **Unlock all caption overlays** | ON | **Toggleable (`Restart`)** | Unlocks Music, Weather, Location, Review, Streak & all time-locked overlays 24/7 |
 | **Unlock QR code & scanner** | ON | **Toggleable (`Restart`)** | Unlocks the 3D gyroscope-tilting QR profile card and live in-app camera QR friend scanner |
@@ -48,6 +49,7 @@ Open **Locket → Profile / Settings → Locket Patches** (Support section) — 
 | **Extended zoom tap stops** | ON | **Toggleable (`Restart`)** | Customizable zoom pill stop cycle (presets like `0.5× · 1× · 3×`, `0.5× · 1× · 2× · 3×`, or any custom list `0.5×–10×`) clamped to lens hardware range |
 | **Volume zoom & self-timer** | ON | **Toggleable (`Live`)** | Repurposes volume keys into zoom stops / smooth `±0.5×` (or restores stock shutter / system volume) plus live customizable `1–60 s` photo & video self-timer with countdown HUD |
 | **Force-silent shutter** | ON | **Toggleable (`Live`)** | Suppresses camera shutter clicks even under `shutterSound="on"` Remote Config overrides or JP/KR regional defaults |
+| **Selfie screen-flash boost** | ON | **Toggleable (`Live`)** | Boosts screen brightness to 100% during front-camera flash (with guaranteed restore) and customizes the softbox color tone (White / Warm / Rose / Gold) |
 | **Save & share any moment** | ON | **Toggleable (`Restart`)** | Unlocks History sharing on restricted/celebrity accounts, exports raw `.mp4` video Memories, and removes Rewind watermarks |
 | **Unlimited captions** | ON | **Toggleable (`Restart`)** | Configurable caps (`12` lines, `1,000` multiline chars, `240` single-line chars) + full-length History caption display |
 | **Unmirror front camera** | ON | **Toggleable (`Restart`)** | Zero-lag `scaleX` preview + single-pass `ImageManipulator.flip("horizontal")` (**default OFF in Settings**) |
@@ -71,6 +73,7 @@ Open **Locket → Profile / Settings → Locket Patches** (Support section) — 
 | **Disable tracking and analytics** | ON | **Toggleable (`Live`)** | Live-toggles native SDK dispatchers including Firebase Crashlytics & Sessions (manifest startup flags stay disabled) |
 | **Fix reactions in History** | ON | **Patch-time only** | Always-on server bugfix (`from_memory: true`, shown as status indicator) |
 | **Exact timestamps** | ON | **Toggleable (`Restart`)** | Compact exact clock times & dates (`14:32` / `Mon 14:32` / `Dec 4` / `Dec 4, 2025`), 12h/24h, plus optional always-on chat timestamps |
+| **App & chat biometric lock** | ON | **Toggleable (`Live`)** | Locks Locket launch/resume and/or Chat behind fingerprint, face, or device PIN with a `#171717` + `FLAG_SECURE` recents shield (**default OFF in Settings**) |
 | **Remote Config explorer** | ON | **Toggleable (`Live`)** | In-app Firebase Remote Config browser & typed override editor under **WIDGETS & TOOLS** (live for native, restart for JS) |
 | **Widget refresh control** | ON | **Toggleable (`Live`)** | Custom widget polling interval (`0` = Manual, `1–14m` AlarmManager, `15–720m` WorkManager) with live rescheduling + live **Stealth widget open** |
 | **Streak & nudge silencer** | ON | **Toggleable (`Live`)** | Unlocks Locket's built-in Notifications settings sheet, silences daily streak reminders & weekly Rollcall prompts live (keeps friends' posts), and optionally hides streak UI counters |
@@ -79,11 +82,12 @@ Open **Locket → Profile / Settings → Locket Patches** (Support section) — 
 
 Technical notes, Hermes HBC v96 / DEX patching layout, defaults, and client/server scope live in [`docs/`](docs/):
 
-- [Settings menu](docs/settings-menu.md) — Locket-styled bottom sheet inside Support settings with live search bar to filter and toggle patches (`default: true`)
+- [Settings menu](docs/settings-menu.md) — Locket-styled bottom sheet inside Support settings with live search bar and JSON backup/restore (`default: true`)
 - [Unlock Gold & Hermes HBC v96 patching](docs/unlock-gold.md) — client-side Gold subscription override, customization preservation & seasonal icon (`default: true`)
 - [Locket Gold ring & badge](docs/locket-gold-ring.md) — client-side `#FFB800` Gold avatar ring and self-only Gold heart badge (`default: true`, badge switch OFF by default)
 - [Frosted background blur](docs/background-blur.md) — enables frosted glass blur across Android navigation and sheets (`default: true`)
 - [Disable haptic feedback](docs/disable-haptics.md) — disables vibration feedback across camera and UI (`default: true`, toggle OFF by default in Settings)
+- [Default start tab](docs/default-start-tab.md) — choose Camera, History, or Chat on a plain launcher cold start (`default: true`)
 - [High-quality media](docs/high-quality-media.md) — configurable upload resolution & quality, 1080p extended camera video with adaptive Media3 bitrate, and full-res History (`default: true`)
 - [Unlock all caption overlays](docs/unlock-overlays.md) — Music, Weather, Location, Review, Streak & 24/7 decorative overlays (`default: true`)
 - [Unlock QR code & scanner](docs/unlock-qr-code.md) — 3D gyroscope QR profile card & live camera QR friend scanner (`default: true`)
@@ -94,6 +98,7 @@ Technical notes, Hermes HBC v96 / DEX patching layout, defaults, and client/serv
 - [Extended zoom tap stops](docs/zoom-tap-stops.md) — customizable zoom pill stop cycle (`0.5× · 1× · 3×`, `0.5× · 1× · 2× · 3×`, or custom lists) with DEX lens range clamp (`default: true`)
 - [Volume zoom & self-timer](docs/volume-zoom-and-timer.md) — live volume-rocker zoom (`zoom stops` / `smooth ±0.5×` / `stock shutter` / `system volume`) and customizable `1–60 s` photo & video camera self-timer countdown HUD (`default: true`, Live)
 - [Force-silent shutter](docs/force-silent-shutter.md) — live callback-safe shutter click silencer overriding `shutterSound="on"` and JP/KR defaults (`default: true`, Live)
+- [Selfie screen-flash boost](docs/selfie-screen-flash.md) — live 100% display brightness boost with guaranteed restore + customizable softbox tint (`default: true`, Live)
 - [Save & share any moment](docs/save-moments.md) — celebrity/restricted share unlock, raw MP4 video Memory shares, and watermark-free Rewinds (`default: true`)
 - [Unlimited captions](docs/unlimited-captions.md) — configurable multi-line & single-line caption limits + uncapped History caption display (`default: true`)
 - [Unmirror front camera](docs/unmirror-selfie.md) — horizontal front-camera selfie unmirroring on preview & upload (`default: true`, toggle OFF by default in Settings)
@@ -117,6 +122,7 @@ Technical notes, Hermes HBC v96 / DEX patching layout, defaults, and client/serv
 - [Disable tracking and analytics](docs/disable-tracking.md) — AppsFlyer, Amplitude, Sentry, Firebase Analytics/Performance/Crashlytics/Sessions, and native telemetry (`default: true`)
 - [Fix reactions in History](docs/fix-history-reactions.md) — sends `from_memory: true` so History reactions register on the server (`default: true`)
 - [Exact timestamps](docs/exact-timestamps.md) — compact exact clock times & dates across History, Catch Up, and chat (`default: true`)
+- [App & chat biometric lock](docs/app-chat-lock.md) — live biometric/PIN lock for app resume and/or Chat with `#171717` + `FLAG_SECURE` recents shield (`default: true`, toggle OFF by default in Settings, Live)
 - [Remote Config explorer](docs/remote-config-explorer.md) — in-app Firebase Remote Config browser & typed override editor (`default: true`, Live)
 - [Widget refresh control](docs/widget-control.md) — live customizable widget polling interval, manual-only mode, and live stealth widget open (`default: true`, Live)
 - [Streak & nudge silencer](docs/streak-nudge-silencer.md) — unlocks Locket's Notifications sheet, silences daily streak reminders & Rollcall prompts live, and optionally hides streak UI counters (`default: true`, Live)

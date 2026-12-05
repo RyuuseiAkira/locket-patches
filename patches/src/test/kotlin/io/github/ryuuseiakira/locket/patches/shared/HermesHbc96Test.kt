@@ -7,6 +7,7 @@ import io.github.ryuuseiakira.locket.patches.shared.HbcTestFixtures.assertValidS
 import io.github.ryuuseiakira.locket.patches.shared.HbcTestFixtures.buildBundle
 import io.github.ryuuseiakira.locket.patches.shared.HbcTestFixtures.i32Le
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcAssembler
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcDecoder
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcDocument
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcRelocator
@@ -814,6 +815,11 @@ class HermesHbc96Test {
             HermesMutation.VolumeZoomAndTimer(defaultStops = listOf(0.5, 1.0, 2.0, 3.0)),
             // Wave-4 Phase 3 patches (Streak & nudge silencer)
             HermesMutation.StreakNudgeSilencer("streak_count", hideStreakCountersDefault = false),
+            // Wave-5 Stage 1 patches (CommandChannel, AppChatLock, DefaultStartTab, SelfieScreenFlash)
+            HermesMutation.CommandChannel,
+            HermesMutation.AppChatLock,
+            HermesMutation.DefaultStartTab(),
+            HermesMutation.SelfieScreenFlash(),
         )
 
         // Single-pass patch matching real Morphe finalize execution!
@@ -824,10 +830,11 @@ class HermesHbc96Test {
         // GuardChatReadReceipts (+6, sharing ghostActionDispatcher with GhostMomentManualView),
         // UnlockUnsendAndDelete (+6), UnlockUnlimitedCaptions (+3), UnmirrorFrontCameraSelfie (+3),
         // UnlockCatchUpPreview (+1), ExactTimestamps (+3), AntiUnsend (+6), CopyText (+1),
-        // VolumeZoomAndTimer (+5), StreakNudgeSilencer (+1) = +45 extra sites over productionMutations.size.
-        assertEquals(productionMutations.size + 45, fullResult.appliedSites.size)
+        // VolumeZoomAndTimer (+5), StreakNudgeSilencer (+1), CommandChannel (+1), AppChatLock (+1),
+        // DefaultStartTab (+1), SelfieScreenFlash (+2) = +50 extra sites over productionMutations.size.
+        assertEquals(productionMutations.size + 50, fullResult.appliedSites.size)
 
-        // Verify all 20 Hermes-wired runtime option value keys + quick-reaction split strings resolve in the real bundle.
+        // Verify all 22 Hermes-wired runtime option value keys + Wave-5 keys + quick-reaction split strings resolve in the real bundle.
         val stockDoc = HbcDocument.parse(rawBundle)
         val runtimeValueKeys = setOf(
             "android_upload_thumbnail_image_size",
@@ -850,6 +857,11 @@ class HermesHbc96Test {
             "ttl",
             "deletedAt",
             "enableStreakRecord",
+            "initialRoute",
+            "coldStart",
+            "initialPage",
+            "HomeFauxFlash",
+            "fauxFlash",
             "split",
             "|",
         )
@@ -888,6 +900,81 @@ class HermesHbc96Test {
         )
         assertValidSha1Footer(reverseComposition.bytes)
         assertEquals(1 + 1 + 4, reverseComposition.appliedSites.size)
+
+        // Verify Wave-5 Stage 1 bidirectional compositions:
+        // (1) CommandChannel <-> VolumeZoomAndTimer (both orders)
+        val cmdVolReverse = HermesPatcher.patch(
+            rawBundle,
+            listOf(
+                HermesMutation.CommandChannel,
+                HermesMutation.VolumeZoomAndTimer(),
+            ),
+        )
+        assertValidSha1Footer(cmdVolReverse.bytes)
+        assertEquals(2 + 6, cmdVolReverse.appliedSites.size)
+
+        // (2) DefaultStartTab <-> AppChatLock (both orders on shared HomeTabs fn#49659)
+        val homeTabsReverse = HermesPatcher.patch(
+            rawBundle,
+            listOf(
+                HermesMutation.DefaultStartTab(),
+                HermesMutation.AppChatLock,
+            ),
+        )
+        assertValidSha1Footer(homeTabsReverse.bytes)
+        assertEquals(2 + 2, homeTabsReverse.appliedSites.size)
+
+        // Regression: verify HomeTabs short-circuit JmpTrue after DraftConversation lands on the
+        // AppChatLock:chatRoute JmpLong trampoline (not skipping past it) and frameSize stays compact.
+        val postDoc = HbcDocument.parse(homeTabsReverse.bytes)
+        val chatRouteSite = homeTabsReverse.appliedSites.single { it.label == "AppChatLock:chatRoute" }
+        val homeTabsMeta = postDoc.readFunctionMeta(chatRouteSite.functionIndex)
+        assertTrue(
+            homeTabsMeta.frameSize <= 52,
+            "Expected compact HomeTabs frameSize after two Wave-5 passes, got ${homeTabsMeta.frameSize}.",
+        )
+        val htCode = postDoc.copySlice(homeTabsMeta.codeOffset, homeTabsMeta.codeSize)
+        val sids = postDoc.resolveStringIds(setOf("DraftConversation", "GroupConversation"))
+        val draftId = sids.getValue("DraftConversation")
+        val groupId = sids.getValue("GroupConversation")
+        var pos = 0
+        var sawDraft = false
+        var draftJmpTarget = -1
+        var sawGroup = false
+        var groupStrictEqEnd = -1
+        while (pos < htCode.size) {
+            val op = htCode[pos]
+            val len = HbcOpcodes.stepInstruction(htCode, pos, htCode.size)
+            val strId = when (op) {
+                HbcOpcodes.OP_LOAD_CONST_STRING -> HbcOpcodes.readU16Le(htCode, pos + 2)
+                HbcOpcodes.OP_LOAD_CONST_STRING_LONG_INDEX -> HbcOpcodes.readI32Le(htCode, pos + 2)
+                else -> null
+            }
+            if (strId == draftId && !sawDraft) {
+                sawDraft = true
+            } else if (sawDraft && draftJmpTarget < 0) {
+                val jmp = HbcDecoder.decodeJump(htCode, pos, htCode.size)
+                if (jmp != null) draftJmpTarget = jmp.targetRelPc
+            }
+            if (strId == groupId && !sawGroup) {
+                sawGroup = true
+            } else if (sawGroup && groupStrictEqEnd < 0 && op == HbcOpcodes.OP_STRICT_EQ) {
+                groupStrictEqEnd = pos + len
+                break
+            }
+            pos += len
+        }
+        assertTrue(draftJmpTarget > 0 && groupStrictEqEnd > 0, "Could not locate DraftConversation/GroupConversation anchors.")
+        assertEquals(
+            groupStrictEqEnd,
+            draftJmpTarget,
+            "DraftConversation JmpTrue must land directly on AppChatLock:chatRoute trampoline at +$groupStrictEqEnd.",
+        )
+        assertEquals(
+            HbcOpcodes.OP_JMP_LONG,
+            htCode[draftJmpTarget],
+            "Instruction at redirected DraftConversation jump target must be the JmpLong trampoline.",
+        )
     }
 
     @Test

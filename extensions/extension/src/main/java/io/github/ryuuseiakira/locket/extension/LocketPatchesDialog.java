@@ -301,6 +301,18 @@ final class LocketPatchesDialog extends Dialog {
                         ? checked -> {
                             LocketPatchesSettings.setEnabled(hostActivity, currentFeature, checked);
                             updateFeatureOptionRowStates(currentFeature);
+                            if (currentFeature == LocketPatchFeature.APP_CHAT_LOCK
+                                    && checked
+                                    && !LocketAppLock.isDeviceSecure(hostActivity)) {
+                                Toast.makeText(
+                                        hostActivity,
+                                        "No device screen lock set — App & chat lock stays bypassed until you add a PIN or biometric",
+                                        Toast.LENGTH_LONG
+                                ).show();
+                            } else if (currentFeature == LocketPatchFeature.SELFIE_SCREEN_FLASH
+                                    && LocketPatchesSettings.isPendingRestart()) {
+                                showRestartBanner();
+                            }
                         }
                         : null;
 
@@ -511,6 +523,25 @@ final class LocketPatchesDialog extends Dialog {
 
         // 4. Actions
         LinearLayout actionsCard = ui.buildCard();
+        TextView backupSubtitle = ui.addActionRow(
+                actionsCard,
+                "ic_save",
+                LocketTheme.COLOR_WHITE,
+                LocketTheme.COLOR_WHITE_08,
+                "Backup & restore settings",
+                "Export or import toggles, options, and Remote Config overrides as JSON",
+                LocketTheme.COLOR_WHITE,
+                () -> new LocketBackupDialog(hostActivity, () -> {
+                    dismiss();
+                    LocketPatchesEntry.show(hostActivity);
+                }).show()
+        );
+        registerSearchEntry(
+                (View) backupSubtitle.getParent().getParent(),
+                null,
+                "actions backup restore export import settings json file clipboard share unsent vault",
+                ""
+        );
         TextView restartSubtitle = ui.addActionRow(
                 actionsCard,
                 "ic_refresh",
@@ -1013,11 +1044,12 @@ final class LocketPatchesDialog extends Dialog {
         if (group == null) {
             return;
         }
-        // Camera grid sub-options stay interactive while unpaused so users can configure the
-        // viewfinder quick-toggle button, layout, or opacity even when grid lines are currently OFF.
+        // Camera grid & App/Chat lock sub-options stay interactive while unpaused so users can
+        // configure layout/scope/timeout before arming the toggle.
         boolean active = !feature.isToggleable()
                 || (!LocketPatchesSettings.isPaused()
                 && (feature == LocketPatchFeature.CAMERA_GRID_OVERLAY
+                || feature == LocketPatchFeature.APP_CHAT_LOCK
                 || LocketPatchesSettings.isEnabled(feature)));
         group.setActive(active);
     }

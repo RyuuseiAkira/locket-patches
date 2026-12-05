@@ -1,0 +1,515 @@
+// extensions/extension/src/main/java/io/github/ryuuseiakira/locket/extension/LocketBackupDialog.java
+// Java / Android API 26+ / Locket-styled bottom sheet for JSON settings backup & restore
+
+package io.github.ryuuseiakira.locket.extension;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.app.Dialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.content.Intent;
+import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.view.WindowManager;
+import android.view.animation.DecelerateInterpolator;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/**
+ * Bottom sheet launched from {@link LocketPatchesDialog} ("Backup & restore settings") offering
+ * JSON export (Save to file via SAF, Share text, Copy to clipboard) with an opt-in checkbox for
+ * saved Anti-unsend DM messages, plus validated atomic import (Pick JSON file via SAF or Paste
+ * from clipboard).
+ */
+final class LocketBackupDialog extends Dialog {
+
+    private static final ExecutorService IO_EXECUTOR = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "LocketBackupIO");
+        t.setDaemon(true);
+        return t;
+    });
+
+    private final Activity hostActivity;
+    private final LocketTheme theme;
+    private final LocketSheetComponents ui;
+    private final Runnable onRestored;
+
+    private View sheetContainer;
+    private float dragStartRawY;
+    private boolean isDraggingSheet;
+    private boolean includeUnsentVault;
+
+    LocketBackupDialog(Activity activity, Runnable onRestored) {
+        super(activity, android.R.style.Theme_Translucent_NoTitleBar);
+        this.hostActivity = activity;
+        this.theme = new LocketTheme(activity);
+        this.ui = new LocketSheetComponents(theme);
+        this.onRestored = onRestored;
+    }
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        requestWindowFeature(Window.FEATURE_NO_TITLE);
+        Window window = getWindow();
+        if (window != null) {
+            window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                WindowManager.LayoutParams lp = window.getAttributes();
+                lp.layoutInDisplayCutoutMode =
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+                window.setAttributes(lp);
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                window.setDecorFitsSystemWindows(false);
+                WindowInsetsController controller = window.getInsetsController();
+                if (controller != null) {
+                    controller.setSystemBarsAppearance(
+                            0,
+                            WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                                    | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+                    );
+                }
+            } else {
+                applyLegacySystemBarColors(window);
+            }
+        }
+
+        FrameLayout backdrop = new FrameLayout(hostActivity);
+        backdrop.setBackgroundColor(LocketTheme.COLOR_BACKDROP);
+        backdrop.setOnClickListener(v -> dismiss());
+
+        LinearLayout sheet = new LinearLayout(hostActivity);
+        sheet.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable sheetBg = new GradientDrawable();
+        sheetBg.setColor(LocketTheme.COLOR_SHEET_BG);
+        float r = theme.dp(26);
+        sheetBg.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0});
+        sheet.setBackground(sheetBg);
+        sheet.setClickable(true);
+        FrameLayout.LayoutParams sheetLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
+        sheet.setLayoutParams(sheetLp);
+        this.sheetContainer = sheet;
+
+        backdrop.setOnApplyWindowInsetsListener((v, insets) -> {
+            int bottomInset;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                bottomInset = insets.getInsets(WindowInsets.Type.systemBars()).bottom;
+            } else {
+                bottomInset = legacyBottomInset(insets);
+            }
+            sheet.setPadding(0, 0, 0, bottomInset);
+            return insets;
+        });
+
+        // Drag handle + Header (swipe down to dismiss)
+        LinearLayout dragHandle = new LinearLayout(hostActivity);
+        dragHandle.setOrientation(LinearLayout.VERTICAL);
+
+        View handle = new View(hostActivity);
+        GradientDrawable handleBg = new GradientDrawable();
+        handleBg.setColor(LocketTheme.COLOR_WHITE_20);
+        handleBg.setCornerRadius(theme.dp(3));
+        handle.setBackground(handleBg);
+        LinearLayout.LayoutParams handleLp = new LinearLayout.LayoutParams(theme.dp(40), theme.dp(4));
+        handleLp.gravity = Gravity.CENTER_HORIZONTAL;
+        handleLp.topMargin = theme.dp(10);
+        handleLp.bottomMargin = theme.dp(8);
+        handle.setLayoutParams(handleLp);
+        dragHandle.addView(handle);
+
+        LinearLayout header = new LinearLayout(hostActivity);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(theme.dp(20), theme.dp(4), theme.dp(16), theme.dp(12));
+
+        TextView title = new TextView(hostActivity);
+        title.setText("Backup & restore");
+        title.setTextColor(LocketTheme.COLOR_WHITE);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19);
+        title.setTypeface(theme.fontBold);
+        title.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        header.addView(title);
+
+        View closeBtn = ui.buildIconBadge(
+                "ic_close_v2", LocketTheme.COLOR_WHITE, LocketTheme.COLOR_WHITE_08, theme.dp(32), theme.dp(15));
+        closeBtn.setOnClickListener(v -> dismiss());
+        header.addView(closeBtn);
+        dragHandle.addView(header);
+        attachSwipeToDismiss(dragHandle);
+        sheet.addView(dragHandle);
+
+        ScrollView scroll = new ScrollView(hostActivity);
+        LinearLayout content = new LinearLayout(hostActivity);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(theme.dp(16), 0, theme.dp(16), theme.dp(24));
+
+        // 1. Export section
+        LinearLayout exportCard = ui.buildCard();
+        addVaultToggleRow(exportCard);
+        ui.addActionRow(
+                exportCard,
+                "ic_save",
+                LocketTheme.COLOR_GOLD,
+                LocketTheme.COLOR_GOLD_TINT,
+                "Save backup to file",
+                "Export settings JSON via Android file picker",
+                LocketTheme.COLOR_WHITE,
+                this::exportToSafFile
+        );
+        ui.addActionRow(
+                exportCard,
+                "ic_share",
+                LocketTheme.COLOR_WHITE,
+                LocketTheme.COLOR_WHITE_08,
+                "Share backup JSON",
+                "Send settings snapshot to Notes, Drive, or another device",
+                LocketTheme.COLOR_WHITE,
+                this::shareBackupText
+        );
+        ui.addActionRow(
+                exportCard,
+                "ic_copy",
+                LocketTheme.COLOR_WHITE,
+                LocketTheme.COLOR_WHITE_08,
+                "Copy JSON to clipboard",
+                "Copy full backup JSON for quick paste",
+                LocketTheme.COLOR_WHITE,
+                this::copyBackupToClipboard
+        );
+        ui.addSection(content, "EXPORT SETTINGS", exportCard);
+
+        // 2. Import section
+        LinearLayout importCard = ui.buildCard();
+        ui.addActionRow(
+                importCard,
+                "ic_photo_library",
+                LocketTheme.COLOR_GOLD,
+                LocketTheme.COLOR_GOLD_TINT,
+                "Import from file",
+                "Pick a previously exported .json backup file",
+                LocketTheme.COLOR_WHITE,
+                this::importFromSafFile
+        );
+        ui.addActionRow(
+                importCard,
+                "ic_copy_link",
+                LocketTheme.COLOR_WHITE,
+                LocketTheme.COLOR_WHITE_08,
+                "Restore from clipboard",
+                "Validate and import backup JSON currently on your clipboard",
+                LocketTheme.COLOR_WHITE,
+                this::importFromClipboard
+        );
+        ui.addSection(content, "IMPORT SETTINGS", importCard);
+
+        scroll.addView(content);
+        sheet.addView(scroll);
+        backdrop.addView(sheet);
+        setContentView(backdrop);
+    }
+
+    private void addVaultToggleRow(LinearLayout card) {
+        LinearLayout row = new LinearLayout(hostActivity);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(theme.dp(14), theme.dp(12), theme.dp(14), theme.dp(12));
+
+        LinearLayout textCol = new LinearLayout(hostActivity);
+        textCol.setOrientation(LinearLayout.VERTICAL);
+        textCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView title = new TextView(hostActivity);
+        title.setText("Include saved unsent messages");
+        title.setTextColor(LocketTheme.COLOR_WHITE);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
+        title.setTypeface(theme.fontSemibold);
+        textCol.addView(title);
+
+        LocketUnsentStore.Stats stats = LocketUnsentStore.getStats();
+        TextView sub = new TextView(hostActivity);
+        sub.setText(stats.unsentCount + " unsent, " + stats.cachedCount + " cached (off by default for privacy)");
+        sub.setTextColor(LocketTheme.COLOR_WHITE_50);
+        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        sub.setTypeface(theme.fontMedium);
+        sub.setPadding(0, theme.dp(2), theme.dp(8), 0);
+        textCol.addView(sub);
+        row.addView(textCol);
+
+        LocketToggleView toggle = new LocketToggleView(hostActivity, includeUnsentVault, true);
+        toggle.setOnToggleListener(checked -> includeUnsentVault = checked);
+        row.setOnClickListener(v -> toggle.toggle());
+        row.addView(toggle);
+
+        card.addView(row);
+    }
+
+    private void exportToSafFile() {
+        final boolean withVault = includeUnsentVault;
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("application/json");
+        intent.putExtra(Intent.EXTRA_TITLE, LocketBackupManager.DEFAULT_FILENAME);
+        LocketResultActivity.launch(hostActivity, intent, (resultCode, data) -> {
+            if (resultCode != Activity.RESULT_OK || data == null || data.getData() == null) {
+                return;
+            }
+            final Uri uri = data.getData();
+            IO_EXECUTOR.execute(() -> {
+                try {
+                    String json = LocketBackupManager.exportBackupJson(hostActivity, withVault);
+                    try (OutputStream os = openOutputStreamCompat(uri)) {
+                        if (os == null) {
+                            postToast("Could not open file for writing");
+                            return;
+                        }
+                        os.write(json.getBytes(StandardCharsets.UTF_8));
+                        os.flush();
+                        postToast("Saved settings backup");
+                    }
+                } catch (IOException | RuntimeException ex) {
+                    LocketPatchesLogger.warn("Backup", "Failed writing SAF backup: " + ex.getMessage());
+                    postToast("Backup save failed: " + ex.getMessage());
+                }
+            });
+        });
+    }
+
+    private OutputStream openOutputStreamCompat(Uri uri) throws IOException {
+        try {
+            return hostActivity.getContentResolver().openOutputStream(uri, "wt");
+        } catch (IllegalArgumentException unsupportedMode) {
+            return hostActivity.getContentResolver().openOutputStream(uri, "w");
+        }
+    }
+
+    private void shareBackupText() {
+        String json = LocketBackupManager.exportBackupJson(hostActivity, includeUnsentVault);
+        Intent share = new Intent(Intent.ACTION_SEND);
+        share.setType("text/plain");
+        share.putExtra(Intent.EXTRA_SUBJECT, LocketBackupManager.DEFAULT_FILENAME);
+        share.putExtra(Intent.EXTRA_TEXT, json);
+        try {
+            hostActivity.startActivity(Intent.createChooser(share, "Share Locket Patches backup"));
+        } catch (RuntimeException ex) {
+            LocketPatchesLogger.warn("Backup", "Share backup failed: " + ex.getMessage());
+            toast("No app available to share backup");
+        }
+    }
+
+    private void copyBackupToClipboard() {
+        String json = LocketBackupManager.exportBackupJson(hostActivity, includeUnsentVault);
+        try {
+            ClipboardManager cm = (ClipboardManager) hostActivity.getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cm != null) {
+                cm.setPrimaryClip(ClipData.newPlainText("Locket Patches Backup", json));
+                toast("Copied backup JSON to clipboard");
+            }
+        } catch (RuntimeException ex) {
+            toast("Clipboard copy failed");
+        }
+    }
+
+    private void importFromSafFile() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"application/json", "text/plain"});
+        LocketResultActivity.launch(hostActivity, intent, (resultCode, data) -> {
+            if (resultCode != Activity.RESULT_OK || data == null || data.getData() == null) {
+                return;
+            }
+            final Uri uri = data.getData();
+            IO_EXECUTOR.execute(() -> {
+                try (InputStream is = hostActivity.getContentResolver().openInputStream(uri);
+                     ByteArrayOutputStream baos = new ByteArrayOutputStream()) {
+                    if (is == null) {
+                        postToast("Could not read selected file");
+                        return;
+                    }
+                    byte[] buf = new byte[4096];
+                    int n;
+                    int total = 0;
+                    while ((n = is.read(buf)) >= 0) {
+                        total += n;
+                        if (total > 2 * 1024 * 1024) {
+                            postToast("Backup file too large (> 2 MB)");
+                            return;
+                        }
+                        baos.write(buf, 0, n);
+                    }
+                    final String raw = new String(baos.toByteArray(), StandardCharsets.UTF_8);
+                    final LocketBackupManager.ImportPlan plan = LocketBackupManager.parseBackupJson(raw);
+                    runOnUiSafe(() -> confirmAndApplyPlan(plan));
+                } catch (IOException | RuntimeException ex) {
+                    LocketPatchesLogger.warn("Backup", "Failed reading SAF backup: " + ex.getMessage());
+                    postToast("Import failed: " + ex.getMessage());
+                }
+            });
+        });
+    }
+
+    private void importFromClipboard() {
+        try {
+            ClipboardManager cm = (ClipboardManager) hostActivity.getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cm == null || !cm.hasPrimaryClip()) {
+                toast("Clipboard is empty");
+                return;
+            }
+            ClipData clip = cm.getPrimaryClip();
+            if (clip == null || clip.getItemCount() == 0) {
+                toast("Clipboard is empty");
+                return;
+            }
+            CharSequence text = clip.getItemAt(0).coerceToText(hostActivity);
+            final String raw = text == null ? "" : text.toString();
+            IO_EXECUTOR.execute(() -> {
+                try {
+                    final LocketBackupManager.ImportPlan plan = LocketBackupManager.parseBackupJson(raw);
+                    runOnUiSafe(() -> confirmAndApplyPlan(plan));
+                } catch (RuntimeException ex) {
+                    LocketPatchesLogger.warn("Backup", "Backup validation failed: " + ex.getMessage());
+                    postToast(ex.getMessage() != null ? ex.getMessage() : "Invalid backup JSON");
+                }
+            });
+        } catch (RuntimeException ex) {
+            toast("Could not read clipboard");
+        }
+    }
+
+    private void confirmAndApplyPlan(final LocketBackupManager.ImportPlan plan) {
+        if (hostActivity.isFinishing() || hostActivity.isDestroyed()) {
+            return;
+        }
+        StringBuilder msg = new StringBuilder();
+        msg.append("Restore ").append(plan.summaryLine()).append("?");
+        if (plan.bundleVersion != null && !plan.bundleVersion.isEmpty()) {
+            msg.append("\n\nSource bundle: v").append(plan.bundleVersion);
+        }
+        msg.append("\n\nExisting Locket Patches toggles and options will be replaced.");
+        new AlertDialog.Builder(hostActivity, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Restore settings backup?")
+                .setMessage(msg.toString())
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Restore", (d, which) -> IO_EXECUTOR.execute(() -> {
+                    try {
+                        LocketBackupManager.applyImportPlan(hostActivity, plan);
+                        runOnUiSafe(() -> {
+                            toast("Restored: " + plan.summaryLine());
+                            if (isShowing()) {
+                                dismiss();
+                            }
+                            if (onRestored != null) {
+                                onRestored.run();
+                            }
+                        });
+                    } catch (RuntimeException ex) {
+                        LocketPatchesLogger.warn("Backup", "Backup restore failed: " + ex.getMessage());
+                        postToast(ex.getMessage() != null ? ex.getMessage() : "Restore failed");
+                    }
+                }))
+                .show();
+    }
+
+    private void runOnUiSafe(Runnable action) {
+        if (hostActivity.isFinishing() || hostActivity.isDestroyed()) {
+            return;
+        }
+        hostActivity.runOnUiThread(() -> {
+            if (!hostActivity.isFinishing() && !hostActivity.isDestroyed()) {
+                action.run();
+            }
+        });
+    }
+
+    private void postToast(String message) {
+        runOnUiSafe(() -> toast(message));
+    }
+
+    private void toast(String message) {
+        Toast.makeText(hostActivity, message, Toast.LENGTH_SHORT).show();
+    }
+
+    @SuppressWarnings("deprecation")
+    private static void applyLegacySystemBarColors(Window window) {
+        window.setStatusBarColor(0x00000000);
+        window.setNavigationBarColor(LocketTheme.COLOR_SHEET_BG);
+    }
+
+    @SuppressWarnings("deprecation")
+    private static int legacyBottomInset(WindowInsets insets) {
+        return insets.getSystemWindowInsetBottom();
+    }
+
+    private void attachSwipeToDismiss(View handle) {
+        final int dismissThreshold = theme.dp(96);
+        handle.setOnTouchListener((v, event) -> {
+            if (sheetContainer == null) {
+                return false;
+            }
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    dragStartRawY = event.getRawY();
+                    isDraggingSheet = true;
+                    return true;
+                case MotionEvent.ACTION_MOVE:
+                    if (!isDraggingSheet) {
+                        return false;
+                    }
+                    float dy = Math.max(0f, event.getRawY() - dragStartRawY);
+                    sheetContainer.setTranslationY(dy);
+                    return true;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    if (!isDraggingSheet) {
+                        return false;
+                    }
+                    isDraggingSheet = false;
+                    float dragged = sheetContainer.getTranslationY();
+                    if (dragged >= dismissThreshold) {
+                        sheetContainer.animate()
+                                .translationY(sheetContainer.getHeight())
+                                .setDuration(160L)
+                                .withEndAction(this::dismiss)
+                                .start();
+                    } else {
+                        sheetContainer.animate()
+                                .translationY(0f)
+                                .setDuration(180L)
+                                .setInterpolator(new DecelerateInterpolator())
+                                .start();
+                    }
+                    return true;
+                default:
+                    return false;
+            }
+        });
+    }
+}

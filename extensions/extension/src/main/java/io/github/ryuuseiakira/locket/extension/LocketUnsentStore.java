@@ -24,6 +24,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Persists kept 1-on-1 DM unsent messages (and rolling incoming friend message snapshots in
@@ -47,6 +48,8 @@ public final class LocketUnsentStore {
     private static final String BADGE_PREFIX = "[unsent] ";
 
     private static final Object LOCK = new Object();
+    private static final Object IO_LOCK = new Object();
+    private static final AtomicLong PERSIST_GEN = new AtomicLong(0L);
     private static final ExecutorService IO_EXECUTOR = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "LocketUnsentStoreIO");
         t.setDaemon(true);
@@ -624,30 +627,71 @@ public final class LocketUnsentStore {
         return root.toString();
     }
 
+    /** Returns the full raw JSON snapshot of the 1-on-1 unsent vault for opt-in backup export. */
+    public static String exportRawVaultJson() {
+        synchronized (LOCK) {
+            ensureLoadedLocked();
+            if (CONVERSATIONS.isEmpty()) {
+                return null;
+            }
+            return serializeLocked(MODE_VAULT);
+        }
+    }
+
+    /** Atomically replaces the on-disk 1-on-1 unsent vault from a validated backup snapshot. */
+    public static void importRawVaultJson(String rawJson) {
+        if (rawJson == null || rawJson.trim().isEmpty()) {
+            return;
+        }
+        synchronized (LOCK) {
+            PERSIST_GEN.incrementAndGet();
+            File target = storeFile();
+            if (target != null) {
+                synchronized (IO_LOCK) {
+                    writeAtomicUtf8Locked(target, rawJson);
+                }
+            }
+            loaded = false;
+            CONVERSATIONS.clear();
+            ensureLoadedLocked();
+        }
+    }
+
     private static void schedulePersistLocked() {
         final File target = storeFile();
         if (target == null) {
             return;
         }
+        final long gen = PERSIST_GEN.incrementAndGet();
         final String snapshot = serializeLocked(MODE_VAULT);
-        IO_EXECUTOR.execute(() -> writeAtomicUtf8(target, snapshot));
+        IO_EXECUTOR.execute(() -> {
+            synchronized (IO_LOCK) {
+                if (gen != PERSIST_GEN.get()) {
+                    return;
+                }
+                writeAtomicUtf8Locked(target, snapshot);
+            }
+        });
     }
 
     private static void persistSyncLocked() {
+        PERSIST_GEN.incrementAndGet();
         File target = storeFile();
         if (target == null) {
             return;
         }
-        if (CONVERSATIONS.isEmpty()) {
-            if (target.exists() && !target.delete()) {
-                LocketPatchesLogger.warn("AntiUnsend", "Failed to remove empty vault file");
+        synchronized (IO_LOCK) {
+            if (CONVERSATIONS.isEmpty()) {
+                if (target.exists() && !target.delete()) {
+                    LocketPatchesLogger.warn("AntiUnsend", "Failed to remove empty vault file");
+                }
+                return;
             }
-            return;
+            writeAtomicUtf8Locked(target, serializeLocked(MODE_VAULT));
         }
-        writeAtomicUtf8(target, serializeLocked(MODE_VAULT));
     }
 
-    private static void writeAtomicUtf8(File target, String content) {
+    private static void writeAtomicUtf8Locked(File target, String content) {
         File parent = target.getParentFile();
         if (parent != null && !parent.exists() && !parent.mkdirs()) {
             return;

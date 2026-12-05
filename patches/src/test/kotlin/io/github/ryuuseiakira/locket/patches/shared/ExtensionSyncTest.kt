@@ -10,6 +10,7 @@ import io.github.ryuuseiakira.locket.patches.locket.camera.fasterCameraShutterPa
 import io.github.ryuuseiakira.locket.patches.locket.camera.forceSilentShutterPatch
 import io.github.ryuuseiakira.locket.patches.locket.camera.highQualityMediaPatch
 import io.github.ryuuseiakira.locket.patches.locket.camera.preventDoubleShutterPatch
+import io.github.ryuuseiakira.locket.patches.locket.camera.selfieScreenFlashPatch
 import io.github.ryuuseiakira.locket.patches.locket.camera.smoothCameraRenderPatch
 import io.github.ryuuseiakira.locket.patches.locket.camera.unlimitedCaptionsPatch
 import io.github.ryuuseiakira.locket.patches.locket.camera.unlockOverlaysPatch
@@ -29,6 +30,7 @@ import io.github.ryuuseiakira.locket.patches.locket.misc.remoteConfigExplorerPat
 import io.github.ryuuseiakira.locket.patches.locket.misc.streakNudgeSilencerPatch
 import io.github.ryuuseiakira.locket.patches.locket.privacy.accountExportAndLinkPatch
 import io.github.ryuuseiakira.locket.patches.locket.privacy.antiUnsendPatch
+import io.github.ryuuseiakira.locket.patches.locket.privacy.appChatLockPatch
 import io.github.ryuuseiakira.locket.patches.locket.privacy.chatGhostModePatch
 import io.github.ryuuseiakira.locket.patches.locket.privacy.disableTrackingPatch
 import io.github.ryuuseiakira.locket.patches.locket.privacy.ghostModePatch
@@ -39,6 +41,7 @@ import io.github.ryuuseiakira.locket.patches.locket.share.removeShareWatermarksP
 import io.github.ryuuseiakira.locket.patches.locket.share.saveMomentsPatch
 import io.github.ryuuseiakira.locket.patches.locket.ui.backgroundBlurPatch
 import io.github.ryuuseiakira.locket.patches.locket.ui.copyTextPatch
+import io.github.ryuuseiakira.locket.patches.locket.ui.defaultStartTabPatch
 import io.github.ryuuseiakira.locket.patches.locket.ui.disableHapticsPatch
 import io.github.ryuuseiakira.locket.patches.locket.ui.fullResAvatarSavePatch
 import io.github.ryuuseiakira.locket.patches.locket.ui.hideUpgradePromptsPatch
@@ -58,6 +61,7 @@ class ExtensionSyncTest {
         locketGoldRingPatch,
         backgroundBlurPatch,
         disableHapticsPatch,
+        defaultStartTabPatch,
         fasterCameraShutterPatch,
         removeShareWatermarksPatch,
         videoUploadPatch,
@@ -72,12 +76,14 @@ class ExtensionSyncTest {
         zoomTapStopsPatch,
         volumeZoomAndTimerPatch,
         forceSilentShutterPatch,
+        selfieScreenFlashPatch,
         saveMomentsPatch,
         unlimitedCaptionsPatch,
         unmirrorSelfiePatch,
         unlockCatchUpPatch,
         customQuickReactionsPatch,
         exactTimestampsPatch,
+        appChatLockPatch,
         ghostModePatch,
         chatGhostModePatch,
         unsendDeletePatch,
@@ -105,7 +111,7 @@ class ExtensionSyncTest {
             Constants.CATEGORY_FEED_PRIVACY,
             Constants.CATEGORY_SYSTEM_TOOLS,
         )
-        assertEquals(41, allPatches.size)
+        assertEquals(44, allPatches.size)
         for (patch in allPatches) {
             assertFalse(patch.name.isNullOrBlank(), "Patch name must not be blank.")
             assertFalse(patch.description.isNullOrBlank(), "Patch ${patch.name} missing description.")
@@ -139,7 +145,7 @@ class ExtensionSyncTest {
             .filter { it.isFile && it.extension == "kt" }
             .map { it.name to it.readText() }
             .toList()
-        assertEquals(41, patchSources.size, "Expected 41 Kotlin patch files.")
+        assertEquals(44, patchSources.size, "Expected 44 Kotlin patch files.")
 
         // 1. Parse all enum feature IDs and runtimeConfigKeys from LocketPatchFeature.java.
         val enumEntryRegex = Regex(
@@ -149,7 +155,7 @@ class ExtensionSyncTest {
         val javaFeatureEntries = enumEntryRegex.findAll(featureJava).toList()
         val javaFeatureIds = javaFeatureEntries.map { it.groupValues[1] }.toSet()
         val javaConfigKeys = javaFeatureEntries.mapNotNull { it.groupValues[4].takeIf(String::isNotEmpty) }.toSet()
-        assertEquals(41, javaFeatureIds.size, "Expected 41 feature entries in LocketPatchFeature.java.")
+        assertEquals(44, javaFeatureIds.size, "Expected 44 feature entries in LocketPatchFeature.java.")
 
         // 2. Every PatchFeatureId.* constant matches a LocketPatchFeature.id 1-to-1.
         val kotlinFeatureIds = setOf(
@@ -158,6 +164,7 @@ class ExtensionSyncTest {
             PatchFeatureId.GOLD_BADGE,
             PatchFeatureId.BACKGROUND_BLUR,
             PatchFeatureId.DISABLE_HAPTICS,
+            PatchFeatureId.DEFAULT_START_TAB,
             PatchFeatureId.FAST_CAMERA,
             PatchFeatureId.REMOVE_WATERMARKS,
             PatchFeatureId.VIDEO_UPLOAD,
@@ -172,12 +179,14 @@ class ExtensionSyncTest {
             PatchFeatureId.ZOOM_TAP_STOPS,
             PatchFeatureId.VOLUME_ZOOM_AND_TIMER,
             PatchFeatureId.FORCE_SILENT_SHUTTER,
+            PatchFeatureId.SELFIE_SCREEN_FLASH,
             PatchFeatureId.SAVE_MOMENTS,
             PatchFeatureId.UNLIMITED_CAPTIONS,
             PatchFeatureId.UNMIRROR_SELFIE,
             PatchFeatureId.UNLOCK_CATCH_UP,
             PatchFeatureId.CUSTOM_QUICK_REACTIONS,
             PatchFeatureId.EXACT_TIMESTAMPS,
+            PatchFeatureId.APP_CHAT_LOCK,
             PatchFeatureId.GHOST_MODE,
             PatchFeatureId.CHAT_GHOST_MODE,
             PatchFeatureId.UNSEND_DELETE,
@@ -202,7 +211,7 @@ class ExtensionSyncTest {
             .findAll(patchSources.joinToString("\n") { it.second })
             .map { it.groupValues[1] }
             .toSet()
-        assertEquals(41, markedConsts.size, "All 41 PatchFeatureId constants must be marked applied by patches.")
+        assertEquals(44, markedConsts.size, "All 44 PatchFeatureId constants must be marked applied by patches.")
 
         // 4. Every configKey used in runtime-guarded Hermes mutations is declared in LocketPatchFeature or LocketPatchOption.
         val optionEntryRegex = Regex(
@@ -214,10 +223,10 @@ class ExtensionSyncTest {
         val javaOptionPrefKeys = javaOptionEntries.map { it.groupValues[2] }.toSet()
         val javaOptionValueKeysList = javaOptionEntries.mapNotNull { it.groupValues[3].takeIf(String::isNotEmpty) }
         val javaOptionValueKeys = javaOptionValueKeysList.toSet()
-        assertEquals(30, javaOptionIds.size, "Expected 30 option entries in LocketPatchOption.java.")
-        assertEquals(30, javaOptionPrefKeys.size, "Option SharedPreferences keys must be unique.")
+        assertEquals(35, javaOptionIds.size, "Expected 35 option entries in LocketPatchOption.java.")
+        assertEquals(35, javaOptionPrefKeys.size, "Option SharedPreferences keys must be unique.")
         assertEquals(javaOptionValueKeysList.size, javaOptionValueKeys.size, "Option RNFBConfigModule valueKeys must be unique.")
-        assertEquals(20, javaOptionValueKeys.size, "Expected 20 Hermes-wired option valueKeys (10 native-only options have null valueKey).")
+        assertEquals(22, javaOptionValueKeys.size, "Expected 22 Hermes-wired option valueKeys (13 native-only options have null valueKey).")
         assertTrue(
             (javaConfigKeys intersect javaOptionValueKeys).isEmpty(),
             "Option valueKeys must not collide with LocketPatchFeature runtimeConfigKeys: ${javaConfigKeys intersect javaOptionValueKeys}",
@@ -254,6 +263,11 @@ class ExtensionSyncTest {
             PatchOptionId.SILENCE_ROLLCALL_PROMPTS,
             PatchOptionId.HIDE_STREAK_COUNTERS_UI,
             PatchOptionId.WIDGET_STEALTH_OPEN,
+            PatchOptionId.APP_LOCK_SCOPE,
+            PatchOptionId.APP_LOCK_TIMEOUT_SEC,
+            PatchOptionId.DEFAULT_START_TAB_TARGET,
+            PatchOptionId.SELFIE_FLASH_TONE,
+            PatchOptionId.SELFIE_FLASH_PEAK_BRIGHTNESS,
         )
         assertEquals(javaOptionIds, kotlinOptionIds, "Kotlin PatchOptionId must match Java LocketPatchOption 1-to-1.")
 
@@ -261,10 +275,10 @@ class ExtensionSyncTest {
             .findAll(patchSources.joinToString("\n") { it.second })
             .map { it.groupValues[1] }
             .toSet()
-        assertEquals(30, appliedDefaultConsts.size, "All 30 PatchOptionId constants must register defaults in patches.")
+        assertEquals(35, appliedDefaultConsts.size, "All 35 PatchOptionId constants must register defaults in patches.")
 
         val guardKeyRegex = Regex(
-            """(?:GuardWithRNFBConfig|GuardIntWithRNFBConfig|GuardDoubleWithRNFBConfig|UpgradeCameraQualityAndVideoConfig|UnlockAllCaptionOverlays|UnlockQrCode|UnlockMomentSavingAndSharing|CustomQuickReactions|GuardChatReadReceipts|GhostMomentManualView|UnlockUnsendAndDelete|UnlockUnlimitedCaptions|UnmirrorFrontCameraSelfie|ForceGoldAvatarRing|ForceSelfGoldBadge|BypassCaptureMethodTakePhoto|GuardInitialCameraFacing|FilterSnapshotFallbackCatch|UnlockCatchUpPreview|ZoomTapStops|ExactTimestamps|AntiUnsend|CopyText|StreakNudgeSilencer)\([^)]*configKey\s*=\s*"([^"]+)"""",
+            """(?:GuardWithRNFBConfig|GuardIntWithRNFBConfig|GuardDoubleWithRNFBConfig|UpgradeCameraQualityAndVideoConfig|UnlockAllCaptionOverlays|UnlockQrCode|UnlockMomentSavingAndSharing|CustomQuickReactions|GuardChatReadReceipts|GhostMomentManualView|UnlockUnsendAndDelete|UnlockUnlimitedCaptions|UnmirrorFrontCameraSelfie|ForceGoldAvatarRing|ForceSelfGoldBadge|BypassCaptureMethodTakePhoto|GuardInitialCameraFacing|FilterSnapshotFallbackCatch|UnlockCatchUpPreview|ZoomTapStops|ExactTimestamps|AntiUnsend|CopyText|StreakNudgeSilencer|DefaultStartTab|SelfieScreenFlash)\([^)]*configKey\s*=\s*"([^"]+)"""",
             RegexOption.DOT_MATCHES_ALL,
         )
         val usedConfigKeys = patchSources.flatMap { (_, text) ->
@@ -314,6 +328,9 @@ class ExtensionSyncTest {
         assertEquals(true, defaultsById["volume_zoom_and_timer"], "Volume zoom & self-timer must default ON in Settings.")
         assertEquals(true, defaultsById["force_silent_shutter"], "Force-silent shutter must default ON in Settings.")
         assertEquals(true, defaultsById["streak_nudge_silencer"], "Streak & nudge silencer must default ON in Settings.")
+        assertEquals(false, defaultsById["app_chat_lock"], "App & chat biometric lock must default OFF in Settings.")
+        assertEquals(true, defaultsById["default_start_tab"], "Default start tab must default ON in Settings.")
+        assertEquals(true, defaultsById["selfie_screen_flash"], "Selfie screen-flash boost must default ON in Settings.")
     }
 
     @Test

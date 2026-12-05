@@ -62,6 +62,9 @@ public final class LocketPatchesEntry {
 
     /** Strips {@code FLAG_SECURE} from the Activity window when Screenshot Privacy is active. */
     private static void enforceScreenshotPrivacy(Activity activity) {
+        if (LocketAppLock.isLocked()) {
+            return;
+        }
         if (!LocketPatchesSettings.isApplied(LocketPatchFeature.SCREENSHOT_PRIVACY)
                 || !LocketPatchesSettings.isActive(LocketPatchFeature.SCREENSHOT_PRIVACY)) {
             return;
@@ -103,8 +106,27 @@ public final class LocketPatchesEntry {
         show(activity);
     }
 
+    /** Dismisses any open {@link LocketPatchesDialog} when App Lock engages so settings never float above the shield. */
+    static void dismissIfShowing() {
+        LocketPatchesDialog current = dialogRef.get();
+        if (current != null) {
+            dialogRef.clear();
+            try {
+                if (current.isShowing()) {
+                    current.dismiss();
+                }
+            } catch (RuntimeException ignored) {
+                // Ignore window teardown races.
+            }
+        }
+    }
+
     public static void show(Activity activity) {
         if (activity == null || activity.isFinishing() || activity.isDestroyed()) {
+            return;
+        }
+        if (LocketAppLock.isLocked()) {
+            LocketPatchesLogger.debug("Entry", "Blocked LocketPatchesDialog while App Lock is active");
             return;
         }
         LocketPatchesSettings.init(activity);
