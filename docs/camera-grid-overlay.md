@@ -21,7 +21,7 @@ Guarded live behind `LocketPatchesSettings.isActive("camera_grid_overlay")`:
 
 - **`gridStyle`** (`String`, default: `thirds`): Composition guide (`thirds`, `grid4`, `golden`, `crosshair`) — live customizable in **Locket Patches** Settings or by holding the viewfinder button.
 - **`gridOpacityPct`** (`Int`, default: `40`, range `15–90`): Grid line opacity — live customizable in Settings.
-- **`showQuickToggle`** (`Boolean`, default: `true`): Show or hide the bottom-right viewfinder quick toggle button — live customizable in Settings.
+- **`showQuickToggle`** (`Boolean`, default: `true`): Show or hide the bottom-right viewfinder grid button — live customizable in Settings (also controlled globally by the master **Viewfinder icons** live toggle).
 
 ## Notes
 

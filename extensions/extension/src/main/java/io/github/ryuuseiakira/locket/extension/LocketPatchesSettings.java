@@ -30,6 +30,7 @@ public final class LocketPatchesSettings {
     private static final String PREFS_NAME = "locket_patches_prefs";
     private static final String KEY_PAUSED = "lp_paused";
     private static final String KEY_LOG_MODE = "lp_log_mode";
+    private static final String KEY_VIEWFINDER_ICONS_VISIBLE = "lp_viewfinder_icons_visible";
 
     private static final EnumSet<LocketPatchFeature> APPLIED =
             EnumSet.noneOf(LocketPatchFeature.class);
@@ -154,6 +155,23 @@ public final class LocketPatchesSettings {
         LocketBridgeDispatcher.pushTimerConfigFromSettings();
     }
 
+    /** Master live visibility toggle for all custom viewfinder overlay icons (grid, timer, etc.). */
+    public static boolean isViewfinderIconsVisible() {
+        SharedPreferences prefs = preferences();
+        return prefs == null || prefs.getBoolean(KEY_VIEWFINDER_ICONS_VISIBLE, true);
+    }
+
+    public static void setViewfinderIconsVisible(Context context, boolean visible) {
+        setBoolean(context, KEY_VIEWFINDER_ICONS_VISIBLE, visible);
+        LocketGridDrawable.refreshAll();
+    }
+
+    /** True when at least one patch that renders a viewfinder overlay button is applied. */
+    public static boolean hasAnyViewfinderIconFeatureApplied() {
+        return isApplied(LocketPatchFeature.CAMERA_GRID_OVERLAY)
+                || isApplied(LocketPatchFeature.VOLUME_ZOOM_AND_TIMER);
+    }
+
     public static boolean isEnabled(LocketPatchFeature feature) {
         if (feature == null) {
             return false;
@@ -179,6 +197,7 @@ public final class LocketPatchesSettings {
             if (!enabled) {
                 LocketGridDrawable.cancelTimerCountdown();
             }
+            LocketGridDrawable.refreshAll();
         }
     }
 
@@ -400,6 +419,9 @@ public final class LocketPatchesSettings {
             LocketWidgetController.rescheduleNow(appContext);
         } else if (option == LocketPatchOption.CAMERA_SELF_TIMER_SEC) {
             LocketBridgeDispatcher.pushTimerConfigFromSettings();
+            LocketGridDrawable.refreshAll();
+        } else if (option == LocketPatchOption.TIMER_QUICK_TOGGLE) {
+            LocketGridDrawable.refreshAll();
         }
     }
 
@@ -527,6 +549,8 @@ public final class LocketPatchesSettings {
                 String sec = getOptionString(option);
                 return "0".equals(sec) ? "Timer OFF" : ("Timer " + sec + "s");
             }
+            case TIMER_QUICK_TOGGLE:
+                return getOptionBoolean(option) ? "Timer btn ON" : "Timer btn OFF";
             default:
                 return formatOptionValue(option);
         }
@@ -579,6 +603,7 @@ public final class LocketPatchesSettings {
         sb.append("Android: ").append(Build.VERSION.RELEASE)
                 .append(" (API ").append(Build.VERSION.SDK_INT).append(")\n");
         sb.append("Paused: ").append(paused).append('\n');
+        sb.append("Viewfinder icons: ").append(isViewfinderIconsVisible() ? "visible" : "hidden").append('\n');
         sb.append("Log mode: ").append(getLogMode().id).append('\n');
         int rcCount = LocketRemoteConfigStore.getOverrideCount();
         if (rcCount > 0) {

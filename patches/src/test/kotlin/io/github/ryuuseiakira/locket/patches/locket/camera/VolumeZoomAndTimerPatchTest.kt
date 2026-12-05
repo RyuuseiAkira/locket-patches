@@ -22,6 +22,7 @@ class VolumeZoomAndTimerPatchTest {
         assertTrue(volumeZoomAndTimerPatch.default)
         assertTrue("volumeKeyAction" in volumeZoomAndTimerPatch.options)
         assertTrue("selfTimerSec" in volumeZoomAndTimerPatch.options)
+        assertTrue("showTimerQuickToggle" in volumeZoomAndTimerPatch.options)
     }
 
     @Test

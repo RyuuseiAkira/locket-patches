@@ -292,7 +292,7 @@ public enum LocketPatchOption {
             1,
             "true",
             "",
-            "Viewfinder quick toggle button",
+            "Viewfinder grid button",
             "Show a grid button on the camera viewfinder (tap to toggle, hold to switch style)",
             new Preset[0],
             true
@@ -423,6 +423,21 @@ public enum LocketPatchOption {
                     new Preset("5 seconds", "5"),
                     new Preset("10 seconds", "10"),
             },
+            true
+    ),
+    TIMER_QUICK_TOGGLE(
+            "timer_quick_toggle",
+            LocketPatchFeature.VOLUME_ZOOM_AND_TIMER,
+            "lp_opt_timer_quick_toggle",
+            null,
+            Type.BOOL,
+            0,
+            1,
+            "true",
+            "",
+            "Viewfinder timer button",
+            "Show a self-timer button on the camera viewfinder (tap to cycle 3s/5s/10s, hold to reset)",
+            new Preset[0],
             true
     );
 

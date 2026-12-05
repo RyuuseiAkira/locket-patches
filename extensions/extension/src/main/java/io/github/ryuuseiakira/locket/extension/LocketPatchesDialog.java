@@ -196,6 +196,21 @@ final class LocketPatchesDialog extends Dialog {
                 },
                 this::showRestartBanner
         );
+        if (LocketPatchesSettings.hasAnyViewfinderIconFeatureApplied()) {
+            View vfRow = ui.addToggleRow(
+                    masterCard,
+                    "ic_photo_camera",
+                    LocketTheme.COLOR_WHITE,
+                    LocketTheme.COLOR_WHITE_08,
+                    "Viewfinder icons",
+                    "Show overlay buttons on the camera viewfinder (grid, timer, etc.)",
+                    LocketPatchFeature.ToggleMode.LIVE,
+                    LocketPatchesSettings.isViewfinderIconsVisible(),
+                    checked -> LocketPatchesSettings.setViewfinderIconsVisible(hostActivity, checked),
+                    null
+            );
+            pauseAffectedRows.add(vfRow);
+        }
         ui.addSection(content, "MASTER", masterCard);
 
         // 2. Data-driven feature sections from LocketPatchFeature registry

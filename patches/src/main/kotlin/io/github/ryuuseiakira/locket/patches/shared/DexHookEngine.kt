@@ -113,6 +113,7 @@ internal object PatchOptionId {
     const val ANTI_UNSEND_SHOW_BADGE = "anti_unsend_show_badge"
     const val VOLUME_KEY_ACTION = "volume_key_action"
     const val CAMERA_SELF_TIMER_SEC = "camera_self_timer_sec"
+    const val TIMER_QUICK_TOGGLE = "timer_quick_toggle"
 }
 
 internal val mainApplicationOnCreateFingerprint = Fingerprint(

@@ -5,6 +5,7 @@ package io.github.ryuuseiakira.locket.patches.locket.camera
 
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.patch.PatchException
+import app.morphe.patcher.patch.booleanOption
 import app.morphe.patcher.patch.mutableClassDefBy
 import app.morphe.patcher.patch.patch
 import app.morphe.patcher.patch.stringOption
@@ -13,11 +14,13 @@ import io.github.ryuuseiakira.locket.patches.locket.settings.locketSettingsMenuP
 import io.github.ryuuseiakira.locket.patches.shared.Constants.CATEGORY_CAMERA_MEDIA
 import io.github.ryuuseiakira.locket.patches.shared.Constants.COMPATIBILITY_LOCKET
 import io.github.ryuuseiakira.locket.patches.shared.LOCKET_BRIDGE_DISPATCHER_CLASS
+import io.github.ryuuseiakira.locket.patches.shared.MAIN_ACTIVITY_CLASS
 import io.github.ryuuseiakira.locket.patches.shared.PREVIEW_VIEW_MANAGER_CLASS
 import io.github.ryuuseiakira.locket.patches.shared.PatchFeatureId
 import io.github.ryuuseiakira.locket.patches.shared.PatchOptionId
 import io.github.ryuuseiakira.locket.patches.shared.VOLUME_BUTTON_MODULE_CLASS
 import io.github.ryuuseiakira.locket.patches.shared.applyPatchDefaultInMainApplication
+import io.github.ryuuseiakira.locket.patches.shared.ensureMainActivityTouchHooked
 import io.github.ryuuseiakira.locket.patches.shared.ensurePreviewGridDrawableHooked
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HermesMutation
 import io.github.ryuuseiakira.locket.patches.shared.localRegisterCount
@@ -73,6 +76,14 @@ val volumeZoomAndTimerPatch = patch(
         required = false,
     ) { value -> value != null && value in setOf("0", "3", "5", "10") }
 
+    val showTimerQuickToggle by booleanOption(
+        key = "showTimerQuickToggle",
+        default = true,
+        title = "Show viewfinder timer button",
+        description = "Displays a compact self-timer button in the bottom-left corner of the camera viewfinder (tap to cycle 3s/5s/10s, hold to reset).",
+        required = false,
+    )
+
     execute {
         val resolvedAction = (volumeKeyAction ?: "zoom_stops").takeIf {
             it in setOf("zoom_stops", "zoom_smooth", "shutter", "system")
@@ -80,14 +91,17 @@ val volumeZoomAndTimerPatch = patch(
         val resolvedTimer = (selfTimerSec ?: "0").takeIf {
             it in setOf("0", "3", "5", "10")
         } ?: "0"
+        val resolvedTimerQuickToggle = showTimerQuickToggle ?: true
 
         markFeatureAppliedInMainApplication(PatchFeatureId.VOLUME_ZOOM_AND_TIMER)
         applyPatchDefaultInMainApplication(PatchOptionId.VOLUME_KEY_ACTION, resolvedAction)
         applyPatchDefaultInMainApplication(PatchOptionId.CAMERA_SELF_TIMER_SEC, resolvedTimer)
+        applyPatchDefaultInMainApplication(PatchOptionId.TIMER_QUICK_TOGGLE, resolvedTimerQuickToggle.toString())
 
-        // 1. Ensure LocketGridDrawable is attached to PreviewView so the self-timer HUD renders
-        //    even if CameraGridOverlayPatch is not selected.
+        // 1. Ensure LocketGridDrawable is attached to PreviewView and MainActivity touch dispatch is
+        //    hooked so the self-timer icon & countdown HUD work even if CameraGridOverlayPatch is unselected.
         ensurePreviewGridDrawableHooked(mutableClassDefBy(PREVIEW_VIEW_MANAGER_CLASS))
+        ensureMainActivityTouchHooked(mutableClassDefBy(MAIN_ACTIVITY_CLASS))
 
         // 2. Hook VolumeButtonModule.handleKeyEvent(KeyEvent)Z for live Volume Zoom / System Volume.
         val volumeModuleClass = mutableClassDefBy(VOLUME_BUTTON_MODULE_CLASS)
