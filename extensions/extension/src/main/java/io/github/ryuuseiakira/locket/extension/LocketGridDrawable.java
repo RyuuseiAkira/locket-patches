@@ -38,12 +38,12 @@ import java.util.WeakHashMap;
  * post-capture previews and sheets, and guarantees none ever appear in captured photos or
  * {@code PixelCopy} / {@code getBitmap()} snapshots.
  *
- * <p>Collapsed, the drawer renders a single {@code 34dp} {@code <} pill anchored along the right
- * edge above the bottom Photo/Video bar ({@code right: 24dp, bottom: 62dp}), with a subtle gold
- * indicator dot whenever any custom tool inside is active. Tapping {@code <} expands a frosted
- * horizontal capsule leftward listing every enabled custom icon (Timer, Grid, and future tools).
- * Tapping {@code >} or anywhere outside collapses it cleanly without consuming outside viewfinder
- * touches.
+ * <p>Collapsed, the drawer renders a single {@code 34dp} {@code ^} pill anchored in the
+ * bottom-right corner ({@code right: 24dp, bottom: 17dp}, aligned with the bottom Photo/Video bar
+ * and below the top-right Zoom pill), with a subtle gold indicator dot whenever any custom tool
+ * inside is active. Tapping {@code ^} expands a frosted vertical capsule upward listing every
+ * enabled custom icon (Grid, Timer, and future tools). Tapping {@code v} or anywhere outside
+ * collapses it cleanly without consuming outside viewfinder touches.
  */
 @SuppressWarnings("unused")
 public final class LocketGridDrawable extends Drawable {
@@ -67,18 +67,19 @@ public final class LocketGridDrawable extends Drawable {
     static final float GOLDEN_LOWER = 0.38196601f;
     static final float GOLDEN_UPPER = 1.0f - GOLDEN_LOWER;
 
-    /** Collapsed `<` anchor sits on the right edge above the Photo/Video bar so expanded icons never collide. */
+    /** Collapsed `^` anchor sits at bottom-right (`right: 24dp, bottom: 17dp`), expanding upward below Zoom. */
     static final float BTN_SIZE_DP = 34f;
     static final float BTN_LEFT_DP = 24f;
     static final float BTN_RIGHT_DP = 24f;
     static final float BTN_BOTTOM_DP = 17f;
     static final float DRAWER_RIGHT_DP = 24f;
-    static final float DRAWER_BOTTOM_DP = 62f;
-    static final float DRAWER_CAPSULE_H_DP = 40f;
+    static final float DRAWER_BOTTOM_DP = 17f;
+    static final float DRAWER_TOP_CLEARANCE_DP = 68f; // 24dp top + 34dp Zoom pill + 10dp gap
+    static final float DRAWER_CAPSULE_W_DP = 40f;
     static final float DRAWER_ICON_SIZE_DP = 32f;
     static final float DRAWER_ICON_GAP_DP = 6f;
-    static final float DRAWER_PAD_H_DP = 4f;
-    static final float DRAWER_DIVIDER_W_DP = 9f;
+    static final float DRAWER_PAD_V_DP = 4f;
+    static final float DRAWER_DIVIDER_H_DP = 9f;
     static final float BTN_HIT_HALF_DP = 24f; // 48dp x 48dp touch target for collapsed anchor
     static final float CAPSULE_HIT_PAD_DP = 6f;
     private static final long LONG_PRESS_MS = 450L;
@@ -468,11 +469,12 @@ public final class LocketGridDrawable extends Drawable {
         }
         int[] icons = new int[count];
         int idx = 0;
-        if (showTimer) {
-            icons[idx++] = BTN_TIMER;
-        }
+        // Ordered bottom-to-top from the thumb handle: Grid nearest thumb, Timer directly above it.
         if (showGrid) {
-            icons[idx] = BTN_GRID;
+            icons[idx++] = BTN_GRID;
+        }
+        if (showTimer) {
+            icons[idx] = BTN_TIMER;
         }
         return icons;
     }
@@ -562,7 +564,7 @@ public final class LocketGridDrawable extends Drawable {
                         if (isPointInsideUnobstructedCapsule(v, att.drawable, capsule, rawX, rawY)) {
                             hitView = v;
                             hitDrawable = att.drawable;
-                            hitButton = resolveExpandedHitButton(v, att.drawable, visibleIcons, rawX);
+                            hitButton = resolveExpandedHitButton(v, att.drawable, visibleIcons, rawY);
                             break;
                         } else if (collapseView == null) {
                             collapseView = v;
@@ -721,17 +723,17 @@ public final class LocketGridDrawable extends Drawable {
             View previewView,
             LocketGridDrawable drawable,
             int[] visibleIcons,
-            float rawX
+            float rawY
     ) {
         int[] loc = new int[2];
         previewView.getLocationOnScreen(loc);
-        float localX = rawX - loc[0];
+        float localY = rawY - loc[1];
         float w = previewView.getWidth();
         float h = previewView.getHeight();
         float d = drawable.density;
 
         float[] handleRect = computeDrawerHandleRect(w, h, d, visibleIcons.length, 1f);
-        if (handleRect.length == 4 && localX >= handleRect[0] - DRAWER_DIVIDER_W_DP * 0.5f * d) {
+        if (handleRect.length == 4 && localY >= handleRect[1] - DRAWER_DIVIDER_H_DP * 0.5f * d) {
             return BTN_DRAWER;
         }
         int bestBtn = BTN_DRAWER;
@@ -739,8 +741,8 @@ public final class LocketGridDrawable extends Drawable {
         for (int i = 0; i < visibleIcons.length; i++) {
             float[] r = computeDrawerIconRect(w, h, d, i, visibleIcons.length, 1f);
             if (r.length == 4) {
-                float cx = (r[0] + r[2]) * 0.5f;
-                float dist = Math.abs(localX - cx);
+                float cy = (r[1] + r[3]) * 0.5f;
+                float dist = Math.abs(localY - cy);
                 if (dist < bestDist) {
                     bestDist = dist;
                     bestBtn = visibleIcons[i];
@@ -915,14 +917,14 @@ public final class LocketGridDrawable extends Drawable {
     // =========================================================================
 
     /**
-     * Computes the collapsed {@code <} drawer anchor bounds {@code [left, top, right, bottom]}
-     * on the right edge above the Photo/Video bar ({@code right: 24dp, bottom: 62dp}).
+     * Computes the collapsed {@code ^} drawer anchor bounds {@code [left, top, right, bottom]}
+     * in the bottom-right corner ({@code right: 24dp, bottom: 17dp}).
      */
     public static float[] computeDrawerAnchorRect(float width, float height, float density) {
         float d = density > 0f ? density : 1f;
         float size = BTN_SIZE_DP * d;
-        float minH = (DRAWER_BOTTOM_DP + BTN_SIZE_DP + 24f) * d;
-        if (width < size * 4f || height < minH) {
+        float minH = (DRAWER_BOTTOM_DP + BTN_SIZE_DP + DRAWER_TOP_CLEARANCE_DP) * d;
+        if (width < size * 2f || height < minH) {
             return new float[0];
         }
         float right = width - DRAWER_RIGHT_DP * d;
@@ -931,8 +933,8 @@ public final class LocketGridDrawable extends Drawable {
     }
 
     /**
-     * Computes the animated horizontal drawer capsule bounds {@code [left, top, right, bottom]}
-     * expanding leftward from the collapsed {@code <} anchor as {@code progress} moves {@code 0 -> 1}.
+     * Computes the animated vertical drawer capsule bounds {@code [left, top, right, bottom]}
+     * expanding upward from the bottom-right {@code ^} anchor as {@code progress} moves {@code 0 -> 1}.
      */
     public static float[] computeDrawerCapsuleRect(
             float width,
@@ -952,27 +954,28 @@ public final class LocketGridDrawable extends Drawable {
         float p = Math.max(0f, Math.min(1f, progress));
         float collapsedW = BTN_SIZE_DP * d;
         float collapsedH = BTN_SIZE_DP * d;
-        float fullW = (DRAWER_PAD_H_DP * 2f
+        float fullW = DRAWER_CAPSULE_W_DP * d;
+        float fullH = (DRAWER_PAD_V_DP * 2f
                 + iconCount * DRAWER_ICON_SIZE_DP
                 + Math.max(0, iconCount - 1) * DRAWER_ICON_GAP_DP
-                + DRAWER_DIVIDER_W_DP
+                + DRAWER_DIVIDER_H_DP
                 + DRAWER_ICON_SIZE_DP) * d;
-        float maxW = width - DRAWER_RIGHT_DP * d * 2f;
-        if (fullW > maxW) {
-            fullW = Math.max(collapsedW, maxW);
+        float maxH = height - (DRAWER_BOTTOM_DP + DRAWER_TOP_CLEARANCE_DP) * d;
+        if (fullH > maxH) {
+            fullH = Math.max(collapsedH, maxH);
         }
-        float fullH = DRAWER_CAPSULE_H_DP * d;
 
         float curW = collapsedW + (fullW - collapsedW) * p;
         float curH = collapsedH + (fullH - collapsedH) * p;
-        float right = anchor[2];
-        float cy = (anchor[1] + anchor[3]) * 0.5f;
-        return new float[]{right - curW, cy - curH * 0.5f, right, cy + curH * 0.5f};
+        float cx = (anchor[0] + anchor[2]) * 0.5f;
+        float bottom = anchor[3];
+        return new float[]{cx - curW * 0.5f, bottom - curH, cx + curW * 0.5f, bottom};
     }
 
     /**
      * Computes the {@code iconIndex}-th custom icon slot rect {@code [left, top, right, bottom]}
-     * inside the expanded drawer capsule (ordered left-to-right before the {@code >} collapse handle).
+     * inside the expanded vertical drawer capsule ({@code iconIndex = 0} sits directly above the
+     * bottom {@code v} handle; higher indices stack upward toward the top of the capsule).
      */
     public static float[] computeDrawerIconRect(
             float width,
@@ -991,13 +994,14 @@ public final class LocketGridDrawable extends Drawable {
         }
         float d = density > 0f ? density : 1f;
         float iconSize = DRAWER_ICON_SIZE_DP * d;
-        float left = capsule[0]
-                + (DRAWER_PAD_H_DP + iconIndex * (DRAWER_ICON_SIZE_DP + DRAWER_ICON_GAP_DP)) * d;
-        float cy = (capsule[1] + capsule[3]) * 0.5f;
-        return new float[]{left, cy - iconSize * 0.5f, left + iconSize, cy + iconSize * 0.5f};
+        int distFromTopIdx = (iconCount - 1) - iconIndex;
+        float top = capsule[1]
+                + (DRAWER_PAD_V_DP + distFromTopIdx * (DRAWER_ICON_SIZE_DP + DRAWER_ICON_GAP_DP)) * d;
+        float cx = (capsule[0] + capsule[2]) * 0.5f;
+        return new float[]{cx - iconSize * 0.5f, top, cx + iconSize * 0.5f, top + iconSize};
     }
 
-    /** Computes the right-hand {@code <} / {@code >} collapse handle slot inside the capsule. */
+    /** Computes the bottom {@code ^} / {@code v} collapse handle slot inside the vertical capsule. */
     private static float[] computeDrawerHandleRect(
             float width,
             float height,
@@ -1012,10 +1016,10 @@ public final class LocketGridDrawable extends Drawable {
         float d = density > 0f ? density : 1f;
         float p = Math.max(0f, Math.min(1f, progress));
         float size = (BTN_SIZE_DP + (DRAWER_ICON_SIZE_DP - BTN_SIZE_DP) * p) * d;
-        float padR = DRAWER_PAD_H_DP * d * p;
-        float right = capsule[2] - padR;
-        float cy = (capsule[1] + capsule[3]) * 0.5f;
-        return new float[]{right - size, cy - size * 0.5f, right, cy + size * 0.5f};
+        float padB = DRAWER_PAD_V_DP * d * p;
+        float bottom = capsule[3] - padB;
+        float cx = (capsule[0] + capsule[2]) * 0.5f;
+        return new float[]{cx - size * 0.5f, bottom - size, cx + size * 0.5f, bottom};
     }
 
     /** Legacy bottom-right single-button geometry helper retained for unit-test compatibility. */
@@ -1208,7 +1212,7 @@ public final class LocketGridDrawable extends Drawable {
         if (capsule.length < 4) {
             return;
         }
-        float radius = (capsule[3] - capsule[1]) * 0.5f;
+        float radius = (capsule[2] - capsule[0]) * 0.5f;
         float[] handleRect = computeDrawerHandleRect(width, height, density, visibleIcons.length, progress);
         float handleCx = (handleRect[0] + handleRect[2]) * 0.5f;
         float handleCy = (handleRect[1] + handleRect[3]) * 0.5f;
@@ -1261,17 +1265,17 @@ public final class LocketGridDrawable extends Drawable {
                 }
             }
 
-            // Hairline vertical divider between custom icons and right-hand '>' collapse handle
-            float divX = capsule[2] - (DRAWER_PAD_H_DP + DRAWER_ICON_SIZE_DP + DRAWER_DIVIDER_W_DP * 0.5f) * density;
-            float divHalfH = 8.5f * density;
+            // Hairline horizontal divider between stacked custom icons and bottom 'v' collapse handle
+            float divY = capsule[3] - (DRAWER_PAD_V_DP + DRAWER_ICON_SIZE_DP + DRAWER_DIVIDER_H_DP * 0.5f) * density;
+            float divHalfW = 8.5f * density;
             dividerPaint.setStrokeWidth(1.0f * density);
             dividerPaint.setAlpha(Math.round(0x2E * iconAlpha));
-            canvas.drawLine(divX, handleCy - divHalfH, divX, handleCy + divHalfH, dividerPaint);
+            canvas.drawLine(handleCx - divHalfW, divY, handleCx + divHalfW, divY, dividerPaint);
 
             canvas.restore();
         }
 
-        // Morphing '<' -> '>' chevron handle (rotates 180 deg smoothly with progress)
+        // Morphing '^' -> 'v' chevron handle (rotates 180 deg smoothly with progress)
         canvas.save();
         if (pressedButton == BTN_DRAWER && progress >= 0.05f) {
             canvas.scale(0.86f, 0.86f, handleCx, handleCy);
@@ -1279,11 +1283,11 @@ public final class LocketGridDrawable extends Drawable {
         canvas.rotate(180f * progress, handleCx, handleCy);
         btnIconPaint.setColor(COLOR_CHEVRON);
         btnIconPaint.setStrokeWidth(1.85f * density);
-        float chevW = 3.2f * density;
-        float chevH = 5.2f * density;
-        // Left-pointing '<' centered around (handleCx, handleCy)
-        canvas.drawLine(handleCx + chevW * 0.5f, handleCy - chevH, handleCx - chevW * 0.7f, handleCy, btnIconPaint);
-        canvas.drawLine(handleCx - chevW * 0.7f, handleCy, handleCx + chevW * 0.5f, handleCy + chevH, btnIconPaint);
+        float chevW = 5.2f * density;
+        float chevH = 3.2f * density;
+        // Upward-pointing '^' centered around (handleCx, handleCy)
+        canvas.drawLine(handleCx - chevW, handleCy + chevH * 0.5f, handleCx, handleCy - chevH * 0.7f, btnIconPaint);
+        canvas.drawLine(handleCx, handleCy - chevH * 0.7f, handleCx + chevW, handleCy + chevH * 0.5f, btnIconPaint);
         canvas.restore();
 
         // Active gold dot indicator on collapsed '<' rim so active Grid / Timer stays visible at a glance
