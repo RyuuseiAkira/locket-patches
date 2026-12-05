@@ -9,7 +9,9 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.widget.Toast;
 
 import java.lang.ref.WeakReference;
@@ -44,9 +46,19 @@ public final class LocketBridgeDispatcher {
     public static final int KEY_RESULT_CONSUMED_CUSTOM = 2;
 
     private static final double SMOOTH_ZOOM_STEP = 0.5d;
+    private static final long AVATAR_HOLD_MS = 520L;
+    private static final float AVATAR_MOVE_SLOP_DP = 14f;
 
     private static volatile Handler mainHandler;
     private static volatile WeakReference<Object> volumeModuleRef = new WeakReference<>(null);
+
+    // UI-thread touch tracking for passive View onTouchStart avatar long-press detection.
+    private static boolean touchActive;
+    private static float touchDownRawX;
+    private static float touchDownRawY;
+    private static long touchDownUptimeMs;
+    private static float touchDensity = 1f;
+    private static Runnable pendingAvatarLongPress;
 
     // Cached reflection handles for RN DeviceEventEmitter emission.
     private static volatile boolean reflectionInitialized;
@@ -238,14 +250,92 @@ public final class LocketBridgeDispatcher {
         });
     }
 
-    private static void handleAvatarPreview(final String url) {
-        postMain(() -> {
-            Activity act = LocketPatchesEntry.getCurrentActivity();
-            if (act == null) {
-                LocketPatchesLogger.warn("Bridge", "No resumed Activity for LocketAvatarDialog");
+    /**
+     * Passively observes {@code MainActivity.dispatchTouchEvent(MotionEvent)} without consuming
+     * any touches, enabling reliable hold-and-cancel detection for passive avatar {@code onTouchStart}
+     * hooks without ever stealing short taps from ancestor buttons (e.g. the Settings avatar button).
+     */
+    public static void onActivityTouch(Activity activity, MotionEvent event) {
+        if (event == null) {
+            return;
+        }
+        int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            cancelPendingAvatarLongPress();
+            touchActive = true;
+            touchDownRawX = event.getRawX();
+            touchDownRawY = event.getRawY();
+            touchDownUptimeMs = SystemClock.uptimeMillis();
+            if (activity != null && activity.getResources() != null) {
+                float d = activity.getResources().getDisplayMetrics().density;
+                if (d > 0f) {
+                    touchDensity = d;
+                }
+            }
+            return;
+        }
+        if (action == MotionEvent.ACTION_MOVE) {
+            if (!touchActive) {
                 return;
             }
-            LocketAvatarDialog.showForUrl(act, url);
+            float dx = event.getRawX() - touchDownRawX;
+            float dy = event.getRawY() - touchDownRawY;
+            float slop = AVATAR_MOVE_SLOP_DP * touchDensity;
+            if ((dx * dx + dy * dy) > (slop * slop)) {
+                touchActive = false;
+                cancelPendingAvatarLongPress();
+            }
+            return;
+        }
+        if (action == MotionEvent.ACTION_UP
+                || action == MotionEvent.ACTION_CANCEL
+                || action == MotionEvent.ACTION_POINTER_DOWN) {
+            touchActive = false;
+            cancelPendingAvatarLongPress();
+        }
+    }
+
+    private static void cancelPendingAvatarLongPress() {
+        Runnable r = pendingAvatarLongPress;
+        if (r != null) {
+            pendingAvatarLongPress = null;
+            Handler h = mainHandler;
+            if (h != null) {
+                h.removeCallbacks(r);
+            }
+        }
+    }
+
+    private static void handleAvatarPreview(final String url) {
+        postMain(() -> {
+            if (!touchActive) {
+                return;
+            }
+            cancelPendingAvatarLongPress();
+            long elapsed = Math.max(0L, SystemClock.uptimeMillis() - touchDownUptimeMs);
+            long delay = Math.max(50L, AVATAR_HOLD_MS - elapsed);
+            final Runnable trigger = () -> {
+                pendingAvatarLongPress = null;
+                if (!touchActive) {
+                    return;
+                }
+                if (!LocketPatchesSettings.isApplied(LocketPatchFeature.FULL_RES_AVATAR_SAVE)
+                        || !LocketPatchesSettings.isActive(LocketPatchFeature.FULL_RES_AVATAR_SAVE)) {
+                    return;
+                }
+                touchActive = false;
+                Activity act = LocketPatchesEntry.getCurrentActivity();
+                if (act == null) {
+                    LocketPatchesLogger.warn("Bridge", "No resumed Activity for LocketAvatarDialog");
+                    return;
+                }
+                LocketAvatarDialog.showForUrl(act, url);
+            };
+            pendingAvatarLongPress = trigger;
+            Handler h = mainHandler;
+            if (h != null) {
+                h.postDelayed(trigger, delay);
+            }
         });
     }
 

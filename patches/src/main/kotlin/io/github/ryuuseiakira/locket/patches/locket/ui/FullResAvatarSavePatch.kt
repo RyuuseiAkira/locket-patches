@@ -16,9 +16,12 @@ import io.github.ryuuseiakira.locket.patches.shared.queueBundleMutations
 /**
  * Attachment: `AvatarV2InnerCircle` inside `assets/index.android.bundle` (HBC v96), bridged to
  * `LocketAvatarDialog` via `LocketBridgeDispatcher`.
- * Mechanism: Wraps the `profile_picture_url` `FastImage` element in `<Pressable onLongPress=...>`
- * with no `onPress` prop so stock short-tap handlers stay intact while long-pressing any avatar
- * opens a full-resolution preview modal with one-tap Save to Gallery (`MediaStore`) and Copy URL.
+ * Mechanism: Wraps the `profile_picture_url` `FastImage` element in a passive
+ * `<View onTouchStart=...>` that never claims React Native's JS touch responder, so parent
+ * `TouchableOpacity` / `Pressable` short-tap handlers (Settings avatar, friend rows, chat headers)
+ * stay 100% intact. `LocketBridgeDispatcher.onActivityTouch` passively observes
+ * `MainActivity.dispatchTouchEvent` and opens `LocketAvatarDialog` only after a clean 520 ms hold
+ * with <14 dp finger movement (Save to Gallery via `MediaStore` + Copy URL).
  * Constraint: Live toggleable in `Locket Patches` Settings (`LocketBridgeDispatcher` gates live).
  */
 @Suppress("unused")

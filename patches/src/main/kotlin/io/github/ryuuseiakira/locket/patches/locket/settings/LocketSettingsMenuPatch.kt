@@ -19,7 +19,9 @@ import io.github.ryuuseiakira.locket.patches.shared.LOCKET_PATCHES_ENTRY_CLASS
 import io.github.ryuuseiakira.locket.patches.shared.LOCKET_PATCHES_RUNTIME_CLASS
 import io.github.ryuuseiakira.locket.patches.shared.LOCKET_PATCHES_SETTINGS_CLASS
 import io.github.ryuuseiakira.locket.patches.shared.LocketBundleSession
+import io.github.ryuuseiakira.locket.patches.shared.MAIN_ACTIVITY_CLASS
 import io.github.ryuuseiakira.locket.patches.shared.VOLUME_BUTTON_MODULE_CLASS
+import io.github.ryuuseiakira.locket.patches.shared.ensureMainActivityTouchHooked
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HermesMutation
 import io.github.ryuuseiakira.locket.patches.shared.indexAfterSuperCall
@@ -146,6 +148,9 @@ val locketSettingsMenuPatch = patch(
             0,
             "invoke-static {p0, p1}, $LOCKET_BRIDGE_DISPATCHER_CLASS->onConsumeEvents(Ljava/lang/Object;Z)V",
         )
+
+        // Passive MainActivity.dispatchTouchEvent observer for avatar long-press + grid quick toggle.
+        ensureMainActivityTouchHooked(mutableClassDefBy(MAIN_ACTIVITY_CLASS))
 
         queueBundleMutations(
             "Settings menu",

@@ -9,12 +9,16 @@ import app.morphe.patcher.extensions.InstructionExtensions.instructions
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.util.proxy.mutableTypes.MutableClass
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
+import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod.Companion.toMutable
 import app.morphe.patcher.util.returnEarly
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
+import com.android.tools.smali.dexlib2.builder.MutableMethodImplementation
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
+import com.android.tools.smali.dexlib2.immutable.ImmutableMethod
+import com.android.tools.smali.dexlib2.immutable.ImmutableMethodParameter
 
 internal const val LOCKET_PATCHES_SETTINGS_CLASS =
     "Lio/github/ryuuseiakira/locket/extension/LocketPatchesSettings;"
@@ -36,6 +40,8 @@ internal const val VOLUME_BUTTON_MODULE_CLASS =
     "Lcom/locket/Locket/Volume/VolumeButtonModule;"
 internal const val PREVIEW_VIEW_MANAGER_CLASS =
     "Lcom/margelo/nitro/camera/views/HybridPreviewViewManager;"
+internal const val MAIN_ACTIVITY_CLASS =
+    "Lcom/locket/Locket/MainActivity;"
 
 private const val REACT_PROMISE_TYPE = "Lcom/facebook/react/bridge/Promise;"
 
@@ -443,4 +449,73 @@ internal fun ensurePreviewGridDrawableHooked(managerClass: MutableClass) {
             "invoke-static {p1}, $LOCKET_GRID_DRAWABLE_CLASS->detach($androidViewType)V",
         )
     }
+}
+
+/**
+ * Idempotently hooks `MainActivity.dispatchTouchEvent(MotionEvent)Z` so:
+ * 1. `LocketBridgeDispatcher.onActivityTouch(Activity, MotionEvent)` passively tracks finger up/move/cancel
+ *    for passive avatar `onTouchStart` long-press without ever stealing taps.
+ * 2. `LocketGridDrawable.dispatchActivityTouch(Activity, MotionEvent)` intercepts taps/holds on the
+ *    viewfinder quick-grid toggle button before `RNGestureHandlerRootView`.
+ */
+internal fun ensureMainActivityTouchHooked(mainActivity: MutableClass) {
+    val motionEventType = "Landroid/view/MotionEvent;"
+    val existing = mainActivity.methods.firstOrNull { method ->
+        method.name == "dispatchTouchEvent" &&
+            method.returnType == "Z" &&
+            method.parameterTypes.size == 1 &&
+            method.parameterTypes[0].toString() == motionEventType &&
+            method.implementation != null
+    }
+    if (existing != null) {
+        val alreadyHooked = existing.instructions.any { insn ->
+            val ref = (insn as? ReferenceInstruction)?.reference as? MethodReference
+            ref != null && ref.definingClass == LOCKET_BRIDGE_DISPATCHER_CLASS && ref.name == "onActivityTouch"
+        }
+        if (alreadyHooked) return
+        if (existing.localRegisterCount() < 1) {
+            throw PatchException("$MAIN_ACTIVITY_CLASS->dispatchTouchEvent needs >= 1 local register.")
+        }
+        existing.addInstructions(
+            0,
+            """
+                invoke-static {p0, p1}, $LOCKET_BRIDGE_DISPATCHER_CLASS->onActivityTouch(Landroid/app/Activity;$motionEventType)V
+                invoke-static {p0, p1}, $LOCKET_GRID_DRAWABLE_CLASS->dispatchActivityTouch(Landroid/app/Activity;$motionEventType)Z
+                move-result v0
+                if-eqz v0, :cond_grid_touch_stock
+                const/4 v0, 0x1
+                return v0
+                :cond_grid_touch_stock
+            """.trimIndent(),
+        )
+        return
+    }
+
+    val superClass = mainActivity.superclass ?: "Landroid/app/Activity;"
+    val overrideDispatch = ImmutableMethod(
+        MAIN_ACTIVITY_CLASS,
+        "dispatchTouchEvent",
+        listOf(ImmutableMethodParameter(motionEventType, null, null)),
+        "Z",
+        AccessFlags.PUBLIC.value,
+        null,
+        null,
+        MutableMethodImplementation(3),
+    ).toMutable()
+    overrideDispatch.addInstructions(
+        0,
+        """
+            invoke-static {p0, p1}, $LOCKET_BRIDGE_DISPATCHER_CLASS->onActivityTouch(Landroid/app/Activity;$motionEventType)V
+            invoke-static {p0, p1}, $LOCKET_GRID_DRAWABLE_CLASS->dispatchActivityTouch(Landroid/app/Activity;$motionEventType)Z
+            move-result v0
+            if-eqz v0, :cond_grid_touch_stock
+            const/4 v0, 0x1
+            return v0
+            :cond_grid_touch_stock
+            invoke-super {p0, p1}, $superClass->dispatchTouchEvent($motionEventType)Z
+            move-result v0
+            return v0
+        """.trimIndent(),
+    )
+    mainActivity.methods.add(overrideDispatch)
 }

@@ -835,8 +835,8 @@ object HermesPatcher {
                 is HermesMutation.FullResAvatarSave -> {
                     add("AvatarV2InnerCircle")
                     add("contactOrUser"); add("profile_picture_url"); add("LocketVectorDrawable")
-                    add("Image"); add("uri"); add("source"); add("jsx"); add("Pressable")
-                    add("onLongPress"); add("children"); add("string"); add("locket"); add(":"); add("avatar")
+                    add("Image"); add("uri"); add("source"); add("jsx"); add("View")
+                    add("onTouchStart"); add("children"); add("string"); add("locket"); add(":"); add("avatar")
                     add("VolumeKeyModule"); add("addListener"); add("bind")
                     add("__turboModuleProxy"); add("nativeModuleProxy")
                 }

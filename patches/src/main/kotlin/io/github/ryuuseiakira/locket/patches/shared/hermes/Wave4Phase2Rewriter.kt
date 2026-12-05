@@ -40,8 +40,9 @@ import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_STORE_T
  *   to `DynamicAnimatedText` (used exclusively by `Caption`) and extends `getBodyText` for group
  *   moment captions.
  * - [applyAvatarSave]: wraps `AvatarV2InnerCircle`'s `profile_picture_url` `FastImage` element in
- *   a `Pressable` with `onLongPress` -> `VolumeKeyModule.addListener("locket:avatar:<url>")`
- *   (no `onPress`, preserving all stock tap handlers).
+ *   a passive `<View onTouchStart=...>` -> `VolumeKeyModule.addListener("locket:avatar:<url>")`
+ *   paired with `MainActivity.dispatchTouchEvent` hold-and-cancel tracking so short taps on parent
+ *   buttons (Settings avatar, friend cells, chat headers) are never stolen.
  * - [applyVolumeZoomAndTimer]: extends `useVolumeKeys` listener + `Home`'s volume `onPress` for
  *   live Volume Zoom (custom stops / smooth ±0.5x) and live timer config sync, and relocates
  *   `Home`'s capture wrapper (`fn#52298`) for 3/5/10 s self-timer countdown with re-tap cancel.
@@ -606,8 +607,8 @@ internal object Wave4Phase2Rewriter {
         val sourceId = stringIds.getValue("source")
         val imageId = stringIds.getValue("Image")
         val jsxId = stringIds.getValue("jsx")
-        val pressableId = stringIds.getValue("Pressable")
-        val onLongPressId = stringIds.getValue("onLongPress")
+        val viewId = stringIds.getValue("View")
+        val onTouchStartId = stringIds.getValue("onTouchStart")
         val childrenId = stringIds.getValue("children")
         val stringWordId = stringIds.getValue("string")
         val locketId = stringIds.getValue("locket")
@@ -689,9 +690,9 @@ internal object Wave4Phase2Rewriter {
         asm.jmpFalse(s5, lblBack)
         asm.call3(s3, s5, s4, s1, s2)
 
-        // s4 = env[rnSlot].Pressable
+        // s4 = env[rnSlot].View (passive container — never steals responder from parent Pressable/Touchable!)
         asm.loadFromEnv(s4, site.envReg, site.rnEnvSlot)
-        asm.getById(s4, s4, pressableId)
+        asm.getById(s4, s4, viewId)
         asm.jmpFalse(s4, lblBack)
 
         // s5 = env[jsxSlot].jsx
@@ -699,12 +700,12 @@ internal object Wave4Phase2Rewriter {
         asm.getById(s5, s5, jsxId)
         asm.jmpFalse(s5, lblBack)
 
-        // props = { onLongPress: bound, children: imageElement } (no onPress -> short taps bubble!)
+        // props = { onTouchStart: bound, children: imageElement } (passive touch arm; native tracks 520ms hold!)
         asm.newObject(s2)
-        asm.putNewOwnById(s2, s3, onLongPressId)
+        asm.putNewOwnById(s2, s3, onTouchStartId)
         asm.putNewOwnById(s2, site.resultElemReg, childrenId)
 
-        // resultElemReg = jsx(Pressable, props)
+        // resultElemReg = jsx(View, props)
         asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, s0)
         asm.call3(site.resultElemReg, s5, s0, s4, s2)
 

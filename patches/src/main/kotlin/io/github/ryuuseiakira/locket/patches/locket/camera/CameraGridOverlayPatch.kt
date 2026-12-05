@@ -3,36 +3,23 @@
 
 package io.github.ryuuseiakira.locket.patches.locket.camera
 
-import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
-import app.morphe.patcher.extensions.InstructionExtensions.instructions
-import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.booleanOption
 import app.morphe.patcher.patch.intOption
 import app.morphe.patcher.patch.mutableClassDefBy
 import app.morphe.patcher.patch.patch
 import app.morphe.patcher.patch.stringOption
-import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod.Companion.toMutable
 import app.morphe.patches.all.misc.fix.spoofsignature.spoofSignaturePatch
-import com.android.tools.smali.dexlib2.AccessFlags
-import com.android.tools.smali.dexlib2.Opcode
-import com.android.tools.smali.dexlib2.builder.MutableMethodImplementation
-import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
-import com.android.tools.smali.dexlib2.immutable.ImmutableMethod
-import com.android.tools.smali.dexlib2.immutable.ImmutableMethodParameter
 import io.github.ryuuseiakira.locket.patches.locket.settings.locketSettingsMenuPatch
 import io.github.ryuuseiakira.locket.patches.shared.Constants.CATEGORY_CAMERA_MEDIA
 import io.github.ryuuseiakira.locket.patches.shared.Constants.COMPATIBILITY_LOCKET
-import io.github.ryuuseiakira.locket.patches.shared.LOCKET_GRID_DRAWABLE_CLASS
+import io.github.ryuuseiakira.locket.patches.shared.MAIN_ACTIVITY_CLASS
 import io.github.ryuuseiakira.locket.patches.shared.PREVIEW_VIEW_MANAGER_CLASS
 import io.github.ryuuseiakira.locket.patches.shared.PatchFeatureId
 import io.github.ryuuseiakira.locket.patches.shared.PatchOptionId
 import io.github.ryuuseiakira.locket.patches.shared.applyPatchDefaultInMainApplication
+import io.github.ryuuseiakira.locket.patches.shared.ensureMainActivityTouchHooked
 import io.github.ryuuseiakira.locket.patches.shared.ensurePreviewGridDrawableHooked
-import io.github.ryuuseiakira.locket.patches.shared.localRegisterCount
 import io.github.ryuuseiakira.locket.patches.shared.markFeatureAppliedInMainApplication
-
-private const val MAIN_ACTIVITY_CLASS = "Lcom/locket/Locket/MainActivity;"
-private const val MOTION_EVENT_TYPE = "Landroid/view/MotionEvent;"
 
 /**
  * Attachment: `HybridPreviewViewManager.createViewInstance(...)View`,
@@ -100,58 +87,7 @@ val cameraGridOverlayPatch = patch(
         // 1. Attach & detach LocketGridDrawable on HybridPreviewViewManager (idempotent).
         ensurePreviewGridDrawableHooked(mutableClassDefBy(PREVIEW_VIEW_MANAGER_CLASS))
 
-        // 2. Intercept viewfinder quick-toggle button touches in MainActivity.dispatchTouchEvent
-        //    before RNGestureHandlerRootView so taps never trigger tap-to-focus or double-tap flip.
-        val mainActivity = mutableClassDefBy(MAIN_ACTIVITY_CLASS)
-        val existingDispatch = mainActivity.methods.firstOrNull { method ->
-            method.name == "dispatchTouchEvent" &&
-                method.returnType == "Z" &&
-                method.parameterTypes.size == 1 &&
-                method.parameterTypes[0].toString() == MOTION_EVENT_TYPE &&
-                method.implementation != null
-        }
-        if (existingDispatch != null) {
-            if (existingDispatch.localRegisterCount() < 1) {
-                throw PatchException("$MAIN_ACTIVITY_CLASS->dispatchTouchEvent needs >= 1 local register.")
-            }
-            existingDispatch.addInstructions(
-                0,
-                """
-                    invoke-static {p0, p1}, $LOCKET_GRID_DRAWABLE_CLASS->dispatchActivityTouch(Landroid/app/Activity;$MOTION_EVENT_TYPE)Z
-                    move-result v0
-                    if-eqz v0, :cond_grid_touch_stock
-                    const/4 v0, 0x1
-                    return v0
-                    :cond_grid_touch_stock
-                """.trimIndent(),
-            )
-        } else {
-            val superClass = mainActivity.superclass ?: "Landroid/app/Activity;"
-            val overrideDispatch = ImmutableMethod(
-                MAIN_ACTIVITY_CLASS,
-                "dispatchTouchEvent",
-                listOf(ImmutableMethodParameter(MOTION_EVENT_TYPE, null, null)),
-                "Z",
-                AccessFlags.PUBLIC.value,
-                null,
-                null,
-                MutableMethodImplementation(3),
-            ).toMutable()
-            overrideDispatch.addInstructions(
-                0,
-                """
-                    invoke-static {p0, p1}, $LOCKET_GRID_DRAWABLE_CLASS->dispatchActivityTouch(Landroid/app/Activity;$MOTION_EVENT_TYPE)Z
-                    move-result v0
-                    if-eqz v0, :cond_grid_touch_stock
-                    const/4 v0, 0x1
-                    return v0
-                    :cond_grid_touch_stock
-                    invoke-super {p0, p1}, $superClass->dispatchTouchEvent($MOTION_EVENT_TYPE)Z
-                    move-result v0
-                    return v0
-                """.trimIndent(),
-            )
-            mainActivity.methods.add(overrideDispatch)
-        }
+        // 2. Intercept viewfinder quick-toggle button touches in MainActivity.dispatchTouchEvent (idempotent).
+        ensureMainActivityTouchHooked(mutableClassDefBy(MAIN_ACTIVITY_CLASS))
     }
 }
