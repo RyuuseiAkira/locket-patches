@@ -261,11 +261,11 @@ sealed interface HermesMutation {
 
     data class ZoomTapStops(
         val configKey: String = "neutralZoom",
-        val maxZoomStop: Int = 3,
-        val maxZoomValueKey: String = "maxZoom",
+        val defaultStops: List<Double> = listOf(0.5, 1.0, 2.0, 3.0),
+        val stopsValueKey: String = "maxZoom",
     ) : HermesMutation {
         override val label: String
-            get() = "ZoomTapStops($configKey,max=${maxZoomStop}x)"
+            get() = "ZoomTapStops($configKey,stops=${defaultStops.joinToString(",")})"
     }
 
     data class ExactTimestamps(
@@ -740,7 +740,9 @@ object HermesPatcher {
                 }
                 is HermesMutation.ZoomTapStops -> {
                     add("getNextZoomValue")
-                    add(m.maxZoomValueKey)
+                    add(m.stopsValueKey)
+                    add("string"); add("JSON"); add("parse")
+                    add("Array"); add("isArray"); add("length")
                     add("__turboModuleProxy"); add("nativeModuleProxy"); add("RNFBConfigModule")
                     add("getConstants"); add(m.configKey)
                 }

@@ -282,22 +282,39 @@ public enum LocketPatchOption {
             },
             true
     ),
-    ZOOM_TAP_MAX(
-            "zoom_tap_max",
+    GRID_QUICK_TOGGLE(
+            "grid_quick_toggle",
+            LocketPatchFeature.CAMERA_GRID_OVERLAY,
+            "lp_opt_grid_quick_toggle",
+            null,
+            Type.BOOL,
+            0,
+            1,
+            "true",
+            "",
+            "Viewfinder quick toggle button",
+            "Show a grid button on the camera viewfinder (tap to toggle, hold to switch style)",
+            new Preset[0],
+            true
+    ),
+    ZOOM_TAP_STOPS_LIST(
+            "zoom_tap_stops_list",
             LocketPatchFeature.ZOOM_TAP_STOPS,
-            "lp_opt_zoom_tap_max",
+            "lp_opt_zoom_tap_stops_list",
             "maxZoom",
-            Type.INT_CHOICE,
+            Type.ZOOM_STOPS_TEXT,
             2,
-            5,
-            "3",
-            "×",
-            "Highest zoom tap stop",
-            "Maximum zoom stop reached when tapping the zoom pill (2–5×)",
+            8,
+            "0.5, 1, 2, 3",
+            "",
+            "Zoom tap stops",
+            "Custom stop cycle when tapping the zoom pill (2–8 stops, 0.5×–10×)",
             new Preset[]{
-                    new Preset("2×", "2"),
-                    new Preset("3× (Default)", "3"),
-                    new Preset("5×", "5"),
+                    new Preset("0.5× · 1× · 2×", "0.5, 1, 2"),
+                    new Preset("0.5× · 1× · 3×", "0.5, 1, 3"),
+                    new Preset("0.5× · 1× · 2× · 3× (Default)", "0.5, 1, 2, 3"),
+                    new Preset("0.5× · 1× · 2× · 3× · 5×", "0.5, 1, 2, 3, 5"),
+                    new Preset("1× · 2× · 3× (No ultrawide)", "1, 2, 3"),
             },
             false
     ),
@@ -361,7 +378,8 @@ public enum LocketPatchOption {
         INT_MIB_TO_BYTES,
         BOOL,
         EMOJI_TEXT,
-        PRESET_CHOICE
+        PRESET_CHOICE,
+        ZOOM_STOPS_TEXT
     }
 
     public static final class Preset {

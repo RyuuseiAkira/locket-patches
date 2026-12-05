@@ -13,7 +13,11 @@ object HbcOpcodes {
     const val OP_NEW_ARRAY: Byte = 0x07
     const val OP_MOV: Byte = 0x08
     const val OP_MOV_LONG: Byte = 0x09
+    const val OP_TYPEOF: Byte = 0x0d
     const val OP_STRICT_EQ: Byte = 0x0f
+    const val OP_ADD: Byte = 0x16
+    const val OP_SUB: Byte = 0x1d
+    const val OP_INC: Byte = 0x25
     const val OP_GET_ENVIRONMENT: Byte = 0x29
     const val OP_LOAD_FROM_ENVIRONMENT: Byte = 0x2e
     const val OP_LOAD_FROM_ENVIRONMENT_L: Byte = 0x2f

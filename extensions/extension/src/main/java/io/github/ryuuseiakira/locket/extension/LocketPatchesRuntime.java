@@ -108,6 +108,14 @@ public final class LocketPatchesRuntime {
                     return LocketEmojiParser.toWireString(option.defaultValue);
                 }
             }
+            case ZOOM_STOPS_TEXT: {
+                String raw = LocketPatchesSettings.getOptionString(option);
+                try {
+                    return LocketZoomStopsParser.toWireJsonArray(raw);
+                } catch (IllegalArgumentException ignored) {
+                    return LocketZoomStopsParser.toWireJsonArray(option.defaultValue);
+                }
+            }
             default:
                 return null;
         }

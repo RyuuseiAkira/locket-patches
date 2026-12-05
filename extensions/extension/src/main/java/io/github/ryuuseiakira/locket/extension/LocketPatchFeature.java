@@ -258,7 +258,7 @@ public enum LocketPatchFeature {
             "ic_add_box",
             false,
             "Camera grid overlay",
-            "Draws a composition grid over the camera preview — never appears in captured photos"
+            "Draws a composition grid & quick toggle button on the viewfinder — never appears in photos"
     ),
     ZOOM_TAP_STOPS(
             "zoom_tap_stops",
@@ -271,7 +271,7 @@ public enum LocketPatchFeature {
             "ic_expand_content",
             false,
             "Extended zoom tap stops",
-            "Cycles the camera zoom pill through 0.5× / 1× / 2× / 3× / 5× (clamped to lens max)"
+            "Customize the zoom pill stop cycle (e.g. 0.5× · 1× · 3× or 0.5× · 1× · 2× · 3×)"
     ),
     GHOST_MODE(
             "ghost_mode",

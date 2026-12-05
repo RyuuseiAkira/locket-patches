@@ -10,12 +10,12 @@
 
 Guarded behind `RNFBConfigModule["neutralZoom"]` (JS) and `LocketPatchesSettings.isActive("zoom_tap_stops")` (native):
 
-1. **Multi-Stop Zoom Pill (`getNextZoomValue`):** Relocates `getNextZoomValue(neutralZoom, currentZoom, minZoom)` to cycle `minZoom (<1x only) → 1x → 2x → 3x → (4x | 5x) → wrap` up to the configured `maxZoom` stop instead of toggling only between ultrawide and `1x`.
+1. **Customizable Zoom Stop Array (`getNextZoomValue`):** Relocates `getNextZoomValue(neutralZoom, currentZoom, minZoom)` to parse your configured zoom stop list (`RNFBConfigModule["maxZoom"]`, JSON array e.g. `[0.5,1,3]` or `[0.5,1,2,3]`), clamp each stop up to the active lens's `minZoom` (handling both `0.6x` ultrawides and `1x` single-lens cameras seamlessly), and step cleanly through every stop before wrapping back to the first stop.
 2. **Hardware Lens Clamp (`HybridCameraControllerSpec.setZoom(D)`):** Dynamically locates the CameraX controller subclass and clamps requested zoom values to `[getMinZoom(), getMaxZoom()]` before dispatching to CameraX so tapping higher stops on lenses with lower maximum zoom never throws `` `zoom` is out of range! ``.
 
 ## Options
 
-- **`maxZoomStop`** (`Int`, default: `3`, range `2–5`): Highest zoom multiplier reached when tapping the zoom pill (customizable in **Locket Patches** Settings, `Restart`).
+- **`zoomStops`** (`String`, default: `"0.5, 1, 2, 3"`): Comma- or space-separated list of `2–8` zoom stops between `0.5×` and `10×` (e.g. `0.5, 1, 3`, `0.5, 1, 2, 3`, `0.5, 1, 1.5, 3`, or `1, 2, 3`). Customizable in **Locket Patches** Settings with one-tap presets and custom input (`Restart`).
 
 ## Notes
 

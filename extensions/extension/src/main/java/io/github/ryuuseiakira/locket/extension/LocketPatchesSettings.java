@@ -282,6 +282,13 @@ public final class LocketPatchesSettings {
                 return fallback;
             }
         }
+        if (option.type == LocketPatchOption.Type.ZOOM_STOPS_TEXT) {
+            try {
+                return LocketZoomStopsParser.toEditableString(raw);
+            } catch (IllegalArgumentException ignored) {
+                return fallback;
+            }
+        }
         return raw;
     }
 
@@ -307,6 +314,13 @@ public final class LocketPatchesSettings {
         }
         if (option.type == LocketPatchOption.Type.PRESET_CHOICE) {
             return option.presetLabelFor(getOptionString(option));
+        }
+        if (option.type == LocketPatchOption.Type.ZOOM_STOPS_TEXT) {
+            try {
+                return LocketZoomStopsParser.toDisplayString(getOptionString(option));
+            } catch (IllegalArgumentException ignored) {
+                return LocketZoomStopsParser.toDisplayString(option.defaultValue);
+            }
         }
         return getOptionString(option);
     }
@@ -342,6 +356,8 @@ public final class LocketPatchesSettings {
             normalized = LocketEmojiParser.toDisplayString(value);
         } else if (option.type == LocketPatchOption.Type.PRESET_CHOICE) {
             normalized = resolvePresetValue(option, value);
+        } else if (option.type == LocketPatchOption.Type.ZOOM_STOPS_TEXT) {
+            normalized = LocketZoomStopsParser.toEditableString(value);
         } else {
             return;
         }
@@ -398,6 +414,12 @@ public final class LocketPatchesSettings {
         if (option.type == LocketPatchOption.Type.EMOJI_TEXT) {
             try {
                 defDisplay = LocketEmojiParser.toDisplayString(defRaw);
+            } catch (IllegalArgumentException ignored) {
+                defDisplay = defRaw;
+            }
+        } else if (option.type == LocketPatchOption.Type.ZOOM_STOPS_TEXT) {
+            try {
+                defDisplay = LocketZoomStopsParser.toEditableString(defRaw);
             } catch (IllegalArgumentException ignored) {
                 defDisplay = defRaw;
             }
@@ -463,8 +485,10 @@ public final class LocketPatchesSettings {
                 }
                 return "3×3";
             }
-            case ZOOM_TAP_MAX:
-                return "Up to " + formatOptionValue(option);
+            case GRID_QUICK_TOGGLE:
+                return getOptionBoolean(option) ? "Quick btn ON" : "Quick btn OFF";
+            case ZOOM_TAP_STOPS_LIST:
+                return formatOptionValue(option);
             case TIMESTAMPS_24_HOUR:
                 return getOptionBoolean(option) ? "24h" : "12h";
             case TIMESTAMPS_ALWAYS_IN_CHAT:

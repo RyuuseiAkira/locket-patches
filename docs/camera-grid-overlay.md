@@ -4,21 +4,25 @@
 
 - **App:** Locket Widget (`com.locket.Locket`)
 - **Confirmed versions:** `1.247.3`, `1.247.1`
-- **Runtime:** Dalvik (`classes4.dex`) + `LocketGridDrawable`
+- **Runtime:** Dalvik (`classes4.dex` & `MainActivity.dispatchTouchEvent`) + `LocketGridDrawable`
 
 ## Mechanism
 
 Guarded live behind `LocketPatchesSettings.isActive("camera_grid_overlay")`:
 
 1. **PreviewView ViewOverlay Attachment (`HybridPreviewViewManager.createViewInstance`):** Attaches `LocketGridDrawable` directly to `PreviewView.getOverlay()` and keeps bounds synchronized via an `OnLayoutChangeListener`.
-2. **Safe Lifecycle Reverse (`HybridPreviewViewManager.onDropViewInstance`):** Detaches the overlay drawable and removes the layout listener when React Native drops the camera view.
-3. **Zero Photo Contamination:** Drawing inside `ViewOverlay` survives CameraX `removeAllViews()` re-initialization, consumes zero touch events, and is excluded from captured photos, `getBitmap()`, and `PixelCopy`.
+2. **Viewfinder Quick Toggle Button (`MainActivity.dispatchTouchEvent`):** Draws a Locket-styled `34dp × 34dp` circular grid button in the empty bottom-right corner of the square viewfinder (`right: 24dp, bottom: 17dp`, aligned with the Zoom pill above and Photo/Video pill beside it). Intercepts touches before `RNGestureHandlerRootView` (with visibility and higher-z sibling occlusion guards so History and post-capture previews are never intercepted):
+   - **Tap:** toggles grid lines ON/OFF live without triggering tap-to-focus or double-tap camera flip.
+   - **Hold (`450 ms`):** cycles grid style (`3×3 → 4×4 → Golden → Crosshair`) live.
+3. **Safe Lifecycle Reverse (`HybridPreviewViewManager.onDropViewInstance`):** Detaches the overlay drawable and removes the layout listener when React Native drops the camera view.
+4. **Zero Photo Contamination:** Drawing inside `ViewOverlay` survives CameraX `removeAllViews()` re-initialization and is excluded from captured photos, `getBitmap()`, and `PixelCopy`.
 
 ## Options
 
-- **`gridStyle`** (`String`, default: `thirds`): Composition guide (`thirds`, `grid4`, `golden`, `crosshair`) — live customizable in **Locket Patches** Settings.
+- **`gridStyle`** (`String`, default: `thirds`): Composition guide (`thirds`, `grid4`, `golden`, `crosshair`) — live customizable in **Locket Patches** Settings or by holding the viewfinder button.
 - **`gridOpacityPct`** (`Int`, default: `40`, range `15–90`): Grid line opacity — live customizable in Settings.
+- **`showQuickToggle`** (`Boolean`, default: `true`): Show or hide the bottom-right viewfinder quick toggle button — live customizable in Settings.
 
 ## Notes
 
-- Included by default (`default: true`), **disabled by default in Settings** (`Live` — takes effect immediately without restarting).
+- Included by default (`default: true`), grid lines **disabled by default in Settings** while the viewfinder quick button stays ready (`Live` — takes effect immediately without restarting).

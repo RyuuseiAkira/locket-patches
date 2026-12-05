@@ -30,6 +30,54 @@ import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_PUT_BY_
 internal object Wave4HermesRewriter {
 
     private const val CALL3_OUTGOING_SLOTS = CALL_HEADER_SLOTS + 3 // 9 slots
+    private const val ZOOM_MIN_STOPS = 2
+    private const val ZOOM_MAX_STOPS = 8
+    private const val ZOOM_MIN_VALUE = 0.5
+    private const val ZOOM_MAX_VALUE = 10.0
+
+    /**
+     * Parses a user-supplied zoom stop list (e.g. `"0.5, 1, 3"` or `"0.5x 1x 2x 3x"`) into a
+     * sorted, deduplicated list of 1-decimal-rounded doubles in `[0.5, 10.0]`.
+     */
+    fun parseZoomStops(raw: String): List<Double> {
+        val cleaned = raw
+            .replace('×', ' ')
+            .replace('x', ' ')
+            .replace('X', ' ')
+            .replace('·', ' ')
+            .replace(',', ' ')
+            .replace(';', ' ')
+            .replace('|', ' ')
+            .replace('[', ' ')
+            .replace(']', ' ')
+            .trim()
+        require(cleaned.isNotEmpty()) {
+            "zoomStops must contain at least $ZOOM_MIN_STOPS numeric stops (e.g. '0.5, 1, 3')."
+        }
+        val parsed = ArrayList<Double>()
+        for (tok in cleaned.split(Regex("\\s+"))) {
+            if (tok.isEmpty()) continue
+            val value = tok.toDoubleOrNull()
+                ?: throw IllegalArgumentException("Invalid zoom stop '$tok'.")
+            require(!value.isNaN() && !value.isInfinite() && value in ZOOM_MIN_VALUE..ZOOM_MAX_VALUE) {
+                "Zoom stop $value out of range [$ZOOM_MIN_VALUE, $ZOOM_MAX_VALUE]."
+            }
+            val rounded = kotlin.math.round(value * 10.0) / 10.0
+            if (parsed.none { kotlin.math.abs(it - rounded) < 0.0001 }) {
+                parsed.add(rounded)
+            }
+        }
+        parsed.sort()
+        require(parsed.size in ZOOM_MIN_STOPS..ZOOM_MAX_STOPS) {
+            "zoomStops must specify $ZOOM_MIN_STOPS..$ZOOM_MAX_STOPS distinct values (got ${parsed.size})."
+        }
+        return parsed
+    }
+
+    fun formatZoomStopsEditable(stops: List<Double>): String = stops.joinToString(", ") { v ->
+        val asLong = Math.round(v)
+        if (kotlin.math.abs(v - asLong) < 0.0001) asLong.toString() else String.format(java.util.Locale.US, "%.1f", v)
+    }
 
     fun applyZoomTapStops(
         doc: HbcDocument,
@@ -42,72 +90,96 @@ internal object Wave4HermesRewriter {
             "Expected 1 'getNextZoomValue' function with paramCount=4, found ${candidates.size}."
         }
         val orig = candidates.single()
-        val maxZoomKeyId = stringIds.getValue(mutation.maxZoomValueKey)
+        require(mutation.defaultStops.isNotEmpty()) {
+            "ZoomTapStops requires at least 1 default stop."
+        }
 
-        // Uses r0..r5 (6 regs) + Call2 (8 outgoing slots) = 14.
+        val stopsKeyId = stringIds.getValue(mutation.stopsValueKey)
+        val stringWordId = stringIds.getValue("string")
+        val jsonId = stringIds.getValue("JSON")
+        val parseId = stringIds.getValue("parse")
+        val arrayId = stringIds.getValue("Array")
+        val isArrayId = stringIds.getValue("isArray")
+        val lengthId = stringIds.getValue("length")
+
+        // Uses r0..r8 (9 regs) + Call2 (8 outgoing slots) = 17.
         return guardWithFallback(
             doc = doc,
             stringIds = stringIds,
             orig = orig,
             configKey = mutation.configKey,
             siteLabel = mutation.label,
-            minFrameSize = 6 + CALL2_OUTGOING_SLOTS,
-        ) { asm, _ ->
+            minFrameSize = 9 + CALL2_OUTGOING_SLOTS,
+        ) { asm, lblOrig ->
             // r1 holds RNFBConfigModule constants from guardWithFallback.
-            RNFBConfigGuardRewriter.emitReadConfigValue(
-                asm = asm,
-                rConst = 1,
-                rDst = 3,
-                rTmp = 2,
-                valueKeyId = maxZoomKeyId,
-            ) { dst ->
-                asm.loadConstInt(dst, mutation.maxZoomStop)
+            val lblUseDefault = asm.createLabel("useDefaultStops")
+            val lblHaveStops = asm.createLabel("haveStops")
+
+            // Read raw = cfg[stopsKey]; if (typeof raw === "string") stops = JSON.parse(raw)
+            asm.loadConstString(2, stopsKeyId)
+            asm.getByVal(3, 1, 2)
+            asm.typeOf(0, 3)
+            asm.loadConstString(2, stringWordId)
+            asm.jStrictNotEqual(0, 2, lblUseDefault)
+
+            asm.getGlobalObject(0)
+            asm.getById(4, 0, jsonId)
+            asm.getById(5, 4, parseId)
+            asm.call2(3, 5, 4, 3)
+            asm.jmp(lblHaveStops)
+
+            // Fallback: inline defaultStops array when RNFBConfigModule lacks a string entry.
+            asm.bind(lblUseDefault)
+            asm.newArray(3, mutation.defaultStops.size)
+            for ((idx, stopVal) in mutation.defaultStops.withIndex()) {
+                asm.loadConstDouble(0, stopVal)
+                asm.putOwnByIndex(3, 0, idx)
             }
 
+            // Validate Array.isArray(stops) && stops.length > 0; otherwise fall through to stock.
+            asm.bind(lblHaveStops)
+            asm.getGlobalObject(0)
+            asm.getById(4, 0, arrayId)
+            asm.getById(5, 4, isArrayId)
+            asm.call2(0, 5, 4, 3)
+            asm.jmpFalse(0, lblOrig)
+
+            asm.getById(4, 3, lengthId) // r4 = stops.length
+            asm.loadConstInt(0, 1)
+            asm.jLess(4, 0, lblOrig)
+
             // Parameter order verified from fn#53098/fn#53099:
-            //   param1 = neutralZoom (r0), param2 = currentZoom (r2), param3 = minZoom (r1).
-            asm.loadParam(0, 1)
-            asm.loadParam(2, 2)
-            asm.loadParam(1, 3)
+            //   param1 = neutralZoom, param2 = currentZoom (r5), param3 = minZoom (r6).
+            asm.loadParam(5, 2)
+            asm.loadParam(6, 3)
+            asm.loadConstDouble(7, 0.05) // epsilon for Reanimated floating-point settle
+            asm.loadConstInt(2, 0)       // r2 = loop index i
 
-            val lblRetNeutral = asm.createLabel("retNeutral")
-            val lblRetStop = asm.createLabel("retStop")
-            val lblCheck5 = asm.createLabel("check5")
-            val lblWrap = asm.createLabel("wrap")
+            val lblLoop = asm.createLabel("zoomLoop")
+            val lblNotBelowMin = asm.createLabel("zoomNotBelowMin")
+            val lblWrap = asm.createLabel("zoomWrap")
+            val lblRetStop = asm.createLabel("zoomRetStop")
 
-            // If currentZoom < neutralZoom (e.g. 0.5x on ultrawide), step to neutralZoom (1x).
-            asm.jLess(2, 0, lblRetNeutral)
+            asm.bind(lblLoop)
+            asm.jGreaterEqual(2, 4, lblWrap)
+            asm.getByVal(0, 3, 2) // r0 = stops[i]
+            asm.jGreaterEqual(0, 6, lblNotBelowMin)
+            asm.mov(0, 6)         // clamp stop up to minZoom (handles 0.6x ultrawides & 1x single-lens)
+            asm.bind(lblNotBelowMin)
+            asm.sub(8, 0, 5)      // r8 = s - currentZoom
+            asm.jGreater(8, 7, lblRetStop)
+            asm.inc(2, 2)
+            asm.jmp(lblLoop)
 
-            // If currentZoom < 2, step to 2x.
-            asm.loadConstInt(4, 2)
-            asm.jLess(2, 4, lblRetStop)
-
-            // If maxStop >= 3 and currentZoom < 3, step to 3x.
-            asm.loadConstInt(4, 3)
-            asm.jLess(3, 4, lblWrap)
-            asm.jLess(2, 4, lblRetStop)
-
-            // If maxStop < 4, wrap. If maxStop >= 5, step 3x -> 5x; if maxStop == 4, step 3x -> 4x.
-            asm.loadConstInt(5, 4)
-            asm.jLess(3, 5, lblWrap)
-            asm.loadConstInt(4, 5)
-            asm.jGreaterEqual(3, 4, lblCheck5)
-            asm.mov(4, 5)
-            asm.jLess(2, 4, lblRetStop)
-            asm.jmp(lblWrap)
-
-            asm.bind(lblCheck5)
-            asm.jLess(2, 4, lblRetStop)
-            asm.jmp(lblWrap)
-
-            asm.bind(lblRetNeutral)
-            asm.ret(0)
+            // Wrap to first stop (clamped to >= minZoom).
+            asm.bind(lblWrap)
+            asm.loadConstInt(2, 0)
+            asm.getByVal(0, 3, 2)
+            asm.jGreaterEqual(0, 6, lblRetStop)
+            asm.mov(0, 6)
 
             asm.bind(lblRetStop)
-            asm.ret(4)
-
-            asm.bind(lblWrap)
-            asm.ret(1)
+            asm.ret(0)
         }
     }
 

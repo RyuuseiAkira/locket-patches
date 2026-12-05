@@ -44,8 +44,8 @@ Open **Locket → Profile / Settings → Locket Patches** (Support section) — 
 | **Lossless square video passthrough** | ON | **Toggleable (`Live`)** | Stream-copies square videos (`<= 5.8 MB`) directly without Media3 re-encoding |
 | **Smooth camera UI render** | ON | **Patch-time only** | Moves `CameraConfig.setCaptureOverrides` off the synchronous JS render thread |
 | **Prevent double shutter firing** | ON | **Toggleable (`Restart`)** | Only triggers slow `capturePhoto` fallback when preview truly had no frame ready |
-| **Camera grid overlay** | ON | **Toggleable (`Live`)** | Draws live Rule of Thirds / 4×4 / Golden / Crosshair guide over camera preview — never appears in photos (**default OFF in Settings**) |
-| **Extended zoom tap stops** | ON | **Toggleable (`Restart`)** | Cycles the zoom pill through `0.5× / 1× / 2× / 3× / 5×` and clamps to each lens's hardware range |
+| **Camera grid overlay** | ON | **Toggleable (`Live`)** | Draws live Rule of Thirds / 4×4 / Golden / Crosshair guide + quick bottom-right viewfinder toggle button (tap to toggle, hold to cycle style) — never appears in photos (**lines default OFF in Settings**) |
+| **Extended zoom tap stops** | ON | **Toggleable (`Restart`)** | Customizable zoom pill stop cycle (presets like `0.5× · 1× · 3×`, `0.5× · 1× · 2× · 3×`, or any custom list `0.5×–10×`) clamped to lens hardware range |
 | **Save & share any moment** | ON | **Toggleable (`Restart`)** | Unlocks History sharing on restricted/celebrity accounts, exports raw `.mp4` video Memories, and removes Rewind watermarks |
 | **Unlimited captions** | ON | **Toggleable (`Restart`)** | Configurable caps (`12` lines, `1,000` multiline chars, `240` single-line chars) + full-length History caption display |
 | **Unmirror front camera** | ON | **Toggleable (`Restart`)** | Zero-lag `scaleX` preview + single-pass `ImageManipulator.flip("horizontal")` (**default OFF in Settings**) |
@@ -84,8 +84,8 @@ Technical notes, Hermes HBC v96 / DEX patching layout, defaults, and client/serv
 - [Lossless square video passthrough](docs/video-passthrough.md) — stream-copies matching square videos (`<= 5.8 MB`) without Media3 re-encoding (`default: true`, Live)
 - [Smooth camera UI render](docs/smooth-camera-render.md) — moves `CameraConfig.setCaptureOverrides` off the synchronous JS render thread (`default: true`)
 - [Prevent double shutter firing](docs/prevent-double-shutter.md) — filters `takeSnapshot` fallback so errors never fire the shutter twice (`default: true`)
-- [Camera grid overlay](docs/camera-grid-overlay.md) — live non-captured ViewOverlay composition grid over camera preview (`default: true`, toggle OFF by default in Settings, Live)
-- [Extended zoom tap stops](docs/zoom-tap-stops.md) — multi-stop zoom pill cycling (`0.5× / 1× / 2× / 3× / 5×`) with DEX lens range clamp (`default: true`)
+- [Camera grid overlay](docs/camera-grid-overlay.md) — live non-captured ViewOverlay composition grid + bottom-right viewfinder quick toggle button (`default: true`, lines OFF by default in Settings, Live)
+- [Extended zoom tap stops](docs/zoom-tap-stops.md) — customizable zoom pill stop cycle (`0.5× · 1× · 3×`, `0.5× · 1× · 2× · 3×`, or custom lists) with DEX lens range clamp (`default: true`)
 - [Save & share any moment](docs/save-moments.md) — celebrity/restricted share unlock, raw MP4 video Memory shares, and watermark-free Rewinds (`default: true`)
 - [Unlimited captions](docs/unlimited-captions.md) — configurable multi-line & single-line caption limits + uncapped History caption display (`default: true`)
 - [Unmirror front camera](docs/unmirror-selfie.md) — horizontal front-camera selfie unmirroring on preview & upload (`default: true`, toggle OFF by default in Settings)

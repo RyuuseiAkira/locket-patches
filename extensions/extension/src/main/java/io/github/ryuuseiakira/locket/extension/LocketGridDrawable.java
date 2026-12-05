@@ -1,15 +1,25 @@
 // extensions/extension/src/main/java/io/github/ryuuseiakira/locket/extension/LocketGridDrawable.java
-// Java / Android API 26+ / Non-interactive ViewOverlay composition grid drawn over CameraX PreviewView
+// Java / Android API 26+ / ViewOverlay composition grid + bottom-right viewfinder quick-toggle button
 
 package io.github.ryuuseiakira.locket.extension;
 
+import android.app.Activity;
 import android.graphics.Canvas;
 import android.graphics.ColorFilter;
 import android.graphics.Paint;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
+import android.graphics.RectF;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
+import android.view.HapticFeedbackConstants;
+import android.view.MotionEvent;
+import android.view.SurfaceView;
+import android.view.TextureView;
 import android.view.View;
+import android.view.ViewGroup;
+import android.view.ViewParent;
+import android.widget.ImageView;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -17,11 +27,18 @@ import java.util.WeakHashMap;
 
 /**
  * Draws a live-configurable composition grid ({@code thirds}, {@code grid4}, {@code golden},
- * {@code crosshair}) inside {@code PreviewView}'s {@link android.view.ViewOverlay}.
+ * {@code crosshair}) and an optional bottom-right quick-toggle button inside {@code PreviewView}'s
+ * {@link android.view.ViewOverlay}.
  *
- * <p>Attaching to {@code ViewOverlay} keeps the grid intact across CameraX surface re-inits
- * ({@code removeAllViews()}), prevents touch interception, and guarantees the lines never appear in
- * captured photos or {@code PixelCopy} / {@code getBitmap()} snapshots.
+ * <p>Attaching to {@code ViewOverlay} keeps both grid lines and button intact across CameraX
+ * surface re-inits ({@code removeAllViews()}), hides them naturally behind post-capture previews
+ * and sheets, and guarantees neither ever appears in captured photos or {@code PixelCopy} /
+ * {@code getBitmap()} snapshots.
+ *
+ * <p>Touches on the quick button are intercepted from {@code MainActivity.dispatchTouchEvent}
+ * (before {@code RNGestureHandlerRootView}) with visibility and sibling-occlusion guards so taps
+ * toggle the grid immediately without triggering tap-to-focus or double-tap camera flip, and
+ * holding cycles the grid style live.
  */
 @SuppressWarnings("unused")
 public final class LocketGridDrawable extends Drawable {
@@ -31,16 +48,46 @@ public final class LocketGridDrawable extends Drawable {
     public static final String STYLE_GOLDEN = "golden";
     public static final String STYLE_CROSSHAIR = "crosshair";
 
+    private static final String[] STYLE_ORDER = {
+            STYLE_THIRDS, STYLE_GRID4, STYLE_GOLDEN, STYLE_CROSSHAIR
+    };
+
     /** Golden ratio conjugate: 1 / (1 + phi) = (3 - sqrt(5)) / 2 ~= 0.38196601. */
     static final float GOLDEN_LOWER = 0.38196601f;
     static final float GOLDEN_UPPER = 1.0f - GOLDEN_LOWER;
 
+    /** Matches Locket's CameraOverlayButton (`34dp`, `right: 24dp`, aligned with bottom Photo/Video pill). */
+    static final float BTN_SIZE_DP = 34f;
+    static final float BTN_RIGHT_DP = 24f;
+    static final float BTN_BOTTOM_DP = 17f;
+    static final float BTN_HIT_HALF_DP = 24f; // 48dp x 48dp touch target
+    private static final long LONG_PRESS_MS = 450L;
+
+    private static final int COLOR_BTN_BG_OFF = 0x80000000;
+    private static final int COLOR_BTN_STROKE_OFF = 0x38FFFFFF;
+    private static final int COLOR_BTN_ICON_OFF = 0xD9FFFFFF;
+    private static final int COLOR_BTN_BG_ON = 0x991A1200;
+    private static final int COLOR_BTN_STROKE_ON = 0xFFFFB800;
+    private static final int COLOR_BTN_ICON_ON = 0xFFFFB800;
+
     private static final Object LOCK = new Object();
     private static final WeakHashMap<View, Attachment> ATTACHED = new WeakHashMap<>();
 
+    // UI-thread touch tracking for the quick-toggle button.
+    private static View trackingView;
+    private static LocketGridDrawable trackingDrawable;
+    private static float downRawX;
+    private static float downRawY;
+    private static boolean longPressTriggered;
+    private static Runnable pendingLongPress;
+
     private final Paint linePaint;
     private final Paint shadowPaint;
+    private final Paint btnFillPaint;
+    private final Paint btnStrokePaint;
+    private final Paint btnIconPaint;
     private final float density;
+    private volatile boolean pressed;
 
     private static final class Attachment {
         final LocketGridDrawable drawable;
@@ -61,6 +108,16 @@ public final class LocketGridDrawable extends Drawable {
         this.shadowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         this.shadowPaint.setStyle(Paint.Style.STROKE);
         this.shadowPaint.setStrokeCap(Paint.Cap.SQUARE);
+
+        this.btnFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        this.btnFillPaint.setStyle(Paint.Style.FILL);
+
+        this.btnStrokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        this.btnStrokePaint.setStyle(Paint.Style.STROKE);
+
+        this.btnIconPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        this.btnIconPaint.setStyle(Paint.Style.STROKE);
+        this.btnIconPaint.setStrokeCap(Paint.Cap.ROUND);
     }
 
     /**
@@ -98,6 +155,9 @@ public final class LocketGridDrawable extends Drawable {
     public static void detach(View previewView) {
         if (previewView == null) {
             return;
+        }
+        if (trackingView == previewView) {
+            cancelTracking();
         }
         Attachment removed;
         synchronized (LOCK) {
@@ -138,6 +198,307 @@ public final class LocketGridDrawable extends Drawable {
                 v.invalidate();
             });
         }
+    }
+
+    /**
+     * Intercepts taps/holds on the viewfinder quick-toggle button from {@code MainActivity.dispatchTouchEvent}
+     * before {@code RNGestureHandlerRootView} sees the gesture.
+     */
+    public static boolean dispatchActivityTouch(Activity activity, MotionEvent event) {
+        if (event == null) {
+            return false;
+        }
+        int action = event.getActionMasked();
+        if (!isQuickToggleVisible()) {
+            if (trackingView != null) {
+                cancelTracking();
+            }
+            return false;
+        }
+
+        float rawX = event.getRawX();
+        float rawY = event.getRawY();
+
+        if (action == MotionEvent.ACTION_DOWN) {
+            cancelTracking();
+            View hitView = null;
+            LocketGridDrawable hitDrawable = null;
+            synchronized (LOCK) {
+                for (WeakHashMap.Entry<View, Attachment> entry : ATTACHED.entrySet()) {
+                    View v = entry.getKey();
+                    Attachment att = entry.getValue();
+                    if (v == null || att == null) {
+                        continue;
+                    }
+                    if (isPointOnUnobstructedButton(v, att.drawable, rawX, rawY)) {
+                        hitView = v;
+                        hitDrawable = att.drawable;
+                        break;
+                    }
+                }
+            }
+            if (hitView == null) {
+                return false;
+            }
+
+            final View targetView = hitView;
+            final LocketGridDrawable targetDrawable = hitDrawable;
+            trackingView = targetView;
+            trackingDrawable = targetDrawable;
+            downRawX = rawX;
+            downRawY = rawY;
+            longPressTriggered = false;
+            targetDrawable.pressed = true;
+            targetDrawable.invalidateSelf();
+            targetView.invalidate();
+
+            Runnable lp = () -> {
+                if (trackingView != targetView || !targetDrawable.pressed) {
+                    return;
+                }
+                longPressTriggered = true;
+                String current = LocketPatchesSettings.getOptionString(LocketPatchOption.GRID_STYLE);
+                String next = cycleNextStyle(current);
+                LocketPatchesSettings.setOptionString(targetView.getContext(), LocketPatchOption.GRID_STYLE, next);
+                if (!LocketPatchesSettings.isEnabled(LocketPatchFeature.CAMERA_GRID_OVERLAY)) {
+                    LocketPatchesSettings.setEnabled(targetView.getContext(), LocketPatchFeature.CAMERA_GRID_OVERLAY, true);
+                }
+                performSafeHaptic(targetView, HapticFeedbackConstants.LONG_PRESS);
+                targetDrawable.pressed = false;
+                targetDrawable.invalidateSelf();
+                targetView.invalidate();
+                LocketPatchesLogger.debug("Grid", "Viewfinder hold cycled grid style -> " + next);
+            };
+            pendingLongPress = lp;
+            targetView.postDelayed(lp, LONG_PRESS_MS);
+            return true;
+        }
+
+        if (trackingView == null || trackingDrawable == null) {
+            return false;
+        }
+
+        if (action == MotionEvent.ACTION_POINTER_DOWN) {
+            cancelTracking();
+            return false;
+        }
+
+        if (action == MotionEvent.ACTION_MOVE) {
+            float slop = 12f * trackingDrawable.density;
+            float dx = rawX - downRawX;
+            float dy = rawY - downRawY;
+            if ((dx * dx + dy * dy) > (slop * slop)
+                    || !isPointInsideButtonHitZone(trackingView, trackingDrawable, rawX, rawY)) {
+                if (pendingLongPress != null) {
+                    trackingView.removeCallbacks(pendingLongPress);
+                    pendingLongPress = null;
+                }
+                if (trackingDrawable.pressed) {
+                    trackingDrawable.pressed = false;
+                    trackingDrawable.invalidateSelf();
+                    trackingView.invalidate();
+                }
+            }
+            return true;
+        }
+
+        if (action == MotionEvent.ACTION_UP) {
+            View v = trackingView;
+            LocketGridDrawable d = trackingDrawable;
+            boolean shouldToggle = !longPressTriggered && d.pressed
+                    && isPointInsideButtonHitZone(v, d, rawX, rawY);
+            cancelTracking();
+            if (shouldToggle) {
+                boolean nextEnabled = !LocketPatchesSettings.isEnabled(LocketPatchFeature.CAMERA_GRID_OVERLAY);
+                LocketPatchesSettings.setEnabled(v.getContext(), LocketPatchFeature.CAMERA_GRID_OVERLAY, nextEnabled);
+                performSafeHaptic(v, HapticFeedbackConstants.KEYBOARD_TAP);
+                LocketPatchesLogger.debug("Grid", "Viewfinder tap toggled grid -> " + nextEnabled);
+            }
+            return true;
+        }
+
+        if (action == MotionEvent.ACTION_CANCEL) {
+            cancelTracking();
+            return true;
+        }
+
+        return true;
+    }
+
+    private static void cancelTracking() {
+        if (trackingView != null && pendingLongPress != null) {
+            trackingView.removeCallbacks(pendingLongPress);
+        }
+        pendingLongPress = null;
+        if (trackingDrawable != null && trackingDrawable.pressed) {
+            trackingDrawable.pressed = false;
+            trackingDrawable.invalidateSelf();
+            if (trackingView != null) {
+                trackingView.invalidate();
+            }
+        }
+        trackingView = null;
+        trackingDrawable = null;
+        longPressTriggered = false;
+    }
+
+    private static boolean isQuickToggleVisible() {
+        return LocketPatchesSettings.isApplied(LocketPatchFeature.CAMERA_GRID_OVERLAY)
+                && !LocketPatchesSettings.isPaused()
+                && LocketPatchesSettings.getOptionBoolean(LocketPatchOption.GRID_QUICK_TOGGLE);
+    }
+
+    private static void performSafeHaptic(View view, int feedbackConstant) {
+        if (LocketPatchesSettings.isApplied(LocketPatchFeature.DISABLE_HAPTICS)
+                && LocketPatchesSettings.isActive(LocketPatchFeature.DISABLE_HAPTICS)) {
+            return;
+        }
+        try {
+            view.performHapticFeedback(feedbackConstant);
+        } catch (RuntimeException ignored) {
+            // Haptics unavailable.
+        }
+    }
+
+    private static boolean isPointOnUnobstructedButton(
+            View previewView,
+            LocketGridDrawable drawable,
+            float rawX,
+            float rawY
+    ) {
+        if (!previewView.isAttachedToWindow()
+                || !previewView.isShown()
+                || previewView.getWidth() <= 0
+                || previewView.getHeight() <= 0) {
+            return false;
+        }
+        if (!isPointInsideButtonHitZone(previewView, drawable, rawX, rawY)) {
+            return false;
+        }
+        int[] loc = new int[2];
+        previewView.getLocationOnScreen(loc);
+        float[] btn = computeQuickButtonRect(previewView.getWidth(), previewView.getHeight(), drawable.density);
+        if (btn.length < 4) {
+            return false;
+        }
+        float cxScreen = loc[0] + (btn[0] + btn[2]) * 0.5f;
+        float cyScreen = loc[1] + (btn[1] + btn[3]) * 0.5f;
+
+        Rect vis = new Rect();
+        if (!previewView.getGlobalVisibleRect(vis) || !vis.contains(Math.round(cxScreen), Math.round(cyScreen))) {
+            return false;
+        }
+        return !isCoveredByHigherSibling(previewView, cxScreen, cyScreen);
+    }
+
+    private static boolean isPointInsideButtonHitZone(
+            View previewView,
+            LocketGridDrawable drawable,
+            float rawX,
+            float rawY
+    ) {
+        int w = previewView.getWidth();
+        int h = previewView.getHeight();
+        if (w <= 0 || h <= 0) {
+            return false;
+        }
+        float[] btn = computeQuickButtonRect(w, h, drawable.density);
+        if (btn.length < 4) {
+            return false;
+        }
+        int[] loc = new int[2];
+        previewView.getLocationOnScreen(loc);
+        float cx = loc[0] + (btn[0] + btn[2]) * 0.5f;
+        float cy = loc[1] + (btn[1] + btn[3]) * 0.5f;
+        float half = BTN_HIT_HALF_DP * drawable.density;
+        return Math.abs(rawX - cx) <= half && Math.abs(rawY - cy) <= half;
+    }
+
+    /**
+     * Checks whether any visible sibling view painted *above* [previewView] in z-order renders an
+     * opaque surface or media view (e.g. {@code PostcaptureMediaPreview} or an in-window sheet)
+     * over {@code (screenX, screenY)}. Transparent overlay containers are ignored.
+     */
+    private static boolean isCoveredByHigherSibling(View previewView, float screenX, float screenY) {
+        int[] loc = new int[2];
+        View curr = previewView;
+        ViewParent parent = curr.getParent();
+        while (parent instanceof ViewGroup) {
+            ViewGroup vg = (ViewGroup) parent;
+            int idx = vg.indexOfChild(curr);
+            int count = vg.getChildCount();
+            for (int i = idx + 1; i < count; i++) {
+                View sib = vg.getChildAt(i);
+                if (sib != null && hasOpaqueCoverAt(sib, screenX, screenY, loc)) {
+                    return true;
+                }
+            }
+            curr = vg;
+            parent = vg.getParent();
+        }
+        return false;
+    }
+
+    private static boolean hasOpaqueCoverAt(View view, float screenX, float screenY, int[] loc) {
+        if (view.getVisibility() != View.VISIBLE || view.getAlpha() <= 0.05f
+                || view.getWidth() <= 0 || view.getHeight() <= 0) {
+            return false;
+        }
+        view.getLocationOnScreen(loc);
+        if (screenX < loc[0] || screenX > loc[0] + view.getWidth()
+                || screenY < loc[1] || screenY > loc[1] + view.getHeight()) {
+            return false;
+        }
+        if (view instanceof ImageView || view instanceof TextureView || view instanceof SurfaceView) {
+            return true;
+        }
+        Drawable bg = view.getBackground();
+        if (bg != null) {
+            if (bg instanceof ColorDrawable) {
+                int alpha = (((ColorDrawable) bg).getColor() >>> 24) & 0xff;
+                if (alpha >= 40) {
+                    return true;
+                }
+            } else if (bg.getAlpha() >= 40) {
+                return true;
+            }
+        }
+        if (view instanceof ViewGroup) {
+            ViewGroup vg = (ViewGroup) view;
+            for (int i = vg.getChildCount() - 1; i >= 0; i--) {
+                View child = vg.getChildAt(i);
+                if (child != null && hasOpaqueCoverAt(child, screenX, screenY, loc)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Computes the quick-toggle button visual bounds {@code [left, top, right, bottom]} in
+     * viewfinder-local pixels. Pure helper for deterministic unit testing.
+     */
+    public static float[] computeQuickButtonRect(float width, float height, float density) {
+        float d = density > 0f ? density : 1f;
+        float size = BTN_SIZE_DP * d;
+        if (width < size * 2f || height < size * 2f) {
+            return new float[0];
+        }
+        float right = width - BTN_RIGHT_DP * d;
+        float bottom = height - BTN_BOTTOM_DP * d;
+        return new float[]{right - size, bottom - size, right, bottom};
+    }
+
+    /** Cycles composition grid styles in order: {@code thirds -> grid4 -> golden -> crosshair -> thirds}. */
+    public static String cycleNextStyle(String current) {
+        String normalized = normalizeStyle(current);
+        for (int i = 0; i < STYLE_ORDER.length; i++) {
+            if (STYLE_ORDER[i].equals(normalized)) {
+                return STYLE_ORDER[(i + 1) % STYLE_ORDER.length];
+            }
+        }
+        return STYLE_THIRDS;
     }
 
     /**
@@ -206,7 +567,7 @@ public final class LocketGridDrawable extends Drawable {
     @Override
     public void draw(Canvas canvas) {
         if (!LocketPatchesSettings.isApplied(LocketPatchFeature.CAMERA_GRID_OVERLAY)
-                || !LocketPatchesSettings.isActive(LocketPatchFeature.CAMERA_GRID_OVERLAY)) {
+                || LocketPatchesSettings.isPaused()) {
             return;
         }
         Rect bounds = getBounds();
@@ -216,25 +577,112 @@ public final class LocketGridDrawable extends Drawable {
             return;
         }
 
-        String style = LocketPatchesSettings.getOptionString(LocketPatchOption.GRID_STYLE);
-        int opacityPct = LocketPatchesSettings.getOptionInt(LocketPatchOption.GRID_OPACITY_PCT);
-        int whiteAlpha = Math.max(20, Math.min(255, Math.round(opacityPct * 2.55f)));
-        int shadowAlpha = Math.max(12, Math.round(whiteAlpha * 0.45f));
-
-        float[] lines = computeGuideSegments(style, (float) w, (float) h);
-        if (lines.length < 4) {
+        boolean gridEnabled = LocketPatchesSettings.isEnabled(LocketPatchFeature.CAMERA_GRID_OVERLAY);
+        boolean showButton = LocketPatchesSettings.getOptionBoolean(LocketPatchOption.GRID_QUICK_TOGGLE);
+        if (!gridEnabled && !showButton) {
             return;
         }
 
-        shadowPaint.setColor((shadowAlpha << 24));
-        shadowPaint.setStrokeWidth(Math.max(2f, 2.0f * density));
-        linePaint.setColor((whiteAlpha << 24) | 0x00FFFFFF);
-        linePaint.setStrokeWidth(Math.max(1f, 1.0f * density));
+        String style = LocketPatchesSettings.getOptionString(LocketPatchOption.GRID_STYLE);
 
         canvas.save();
         canvas.translate(bounds.left, bounds.top);
-        canvas.drawLines(lines, shadowPaint);
-        canvas.drawLines(lines, linePaint);
+
+        if (gridEnabled) {
+            int opacityPct = LocketPatchesSettings.getOptionInt(LocketPatchOption.GRID_OPACITY_PCT);
+            int whiteAlpha = Math.max(20, Math.min(255, Math.round(opacityPct * 2.55f)));
+            int shadowAlpha = Math.max(12, Math.round(whiteAlpha * 0.45f));
+
+            float[] lines = computeGuideSegments(style, (float) w, (float) h);
+            if (lines.length >= 4) {
+                shadowPaint.setColor((shadowAlpha << 24));
+                shadowPaint.setStrokeWidth(Math.max(2f, 2.0f * density));
+                linePaint.setColor((whiteAlpha << 24) | 0x00FFFFFF);
+                linePaint.setStrokeWidth(Math.max(1f, 1.0f * density));
+                canvas.drawLines(lines, shadowPaint);
+                canvas.drawLines(lines, linePaint);
+            }
+        }
+
+        if (showButton) {
+            drawQuickToggleButton(canvas, (float) w, (float) h, gridEnabled, style);
+        }
+
+        canvas.restore();
+    }
+
+    private void drawQuickToggleButton(
+            Canvas canvas,
+            float width,
+            float height,
+            boolean gridEnabled,
+            String style
+    ) {
+        float[] rect = computeQuickButtonRect(width, height, density);
+        if (rect.length < 4) {
+            return;
+        }
+        float cx = (rect[0] + rect[2]) * 0.5f;
+        float cy = (rect[1] + rect[3]) * 0.5f;
+        float radius = (rect[2] - rect[0]) * 0.5f;
+
+        canvas.save();
+        if (pressed) {
+            canvas.scale(0.90f, 0.90f, cx, cy);
+        }
+
+        btnFillPaint.setColor(gridEnabled ? COLOR_BTN_BG_ON : COLOR_BTN_BG_OFF);
+        canvas.drawCircle(cx, cy, radius, btnFillPaint);
+
+        btnStrokePaint.setColor(gridEnabled ? COLOR_BTN_STROKE_ON : COLOR_BTN_STROKE_OFF);
+        btnStrokePaint.setStrokeWidth((gridEnabled ? 1.25f : 1.0f) * density);
+        canvas.drawCircle(cx, cy, radius - btnStrokePaint.getStrokeWidth() * 0.5f, btnStrokePaint);
+
+        // Crisp 15dp vector glyph inside the 34dp pill, reflecting active style.
+        float halfIcon = 7.2f * density;
+        float left = cx - halfIcon;
+        float top = cy - halfIcon;
+        float right = cx + halfIcon;
+        float bottom = cy + halfIcon;
+
+        btnIconPaint.setColor(gridEnabled ? COLOR_BTN_ICON_ON : COLOR_BTN_ICON_OFF);
+        btnIconPaint.setStrokeWidth(1.35f * density);
+
+        String resolved = normalizeStyle(style);
+        if (STYLE_CROSSHAIR.equals(resolved)) {
+            float gap = 2.2f * density;
+            canvas.drawLine(left, cy, cx - gap, cy, btnIconPaint);
+            canvas.drawLine(cx + gap, cy, right, cy, btnIconPaint);
+            canvas.drawLine(cx, top, cx, cy - gap, btnIconPaint);
+            canvas.drawLine(cx, cy + gap, cx, bottom, btnIconPaint);
+        } else {
+            // Rounded outer frame + inner guide lines (3x3, 4x4, or golden)
+            float r = 2.2f * density;
+            canvas.drawRoundRect(new RectF(left, top, right, bottom), r, r, btnIconPaint);
+            float span = right - left;
+            if (STYLE_GRID4.equals(resolved)) {
+                for (int i = 1; i <= 3; i++) {
+                    float f = i * 0.25f;
+                    canvas.drawLine(left + span * f, top, left + span * f, bottom, btnIconPaint);
+                    canvas.drawLine(left, top + span * f, right, top + span * f, btnIconPaint);
+                }
+            } else if (STYLE_GOLDEN.equals(resolved)) {
+                float p1 = GOLDEN_LOWER;
+                float p2 = GOLDEN_UPPER;
+                canvas.drawLine(left + span * p1, top, left + span * p1, bottom, btnIconPaint);
+                canvas.drawLine(left + span * p2, top, left + span * p2, bottom, btnIconPaint);
+                canvas.drawLine(left, top + span * p1, right, top + span * p1, btnIconPaint);
+                canvas.drawLine(left, top + span * p2, right, top + span * p2, btnIconPaint);
+            } else {
+                float t1 = span / 3f;
+                float t2 = span * 2f / 3f;
+                canvas.drawLine(left + t1, top, left + t1, bottom, btnIconPaint);
+                canvas.drawLine(left + t2, top, left + t2, bottom, btnIconPaint);
+                canvas.drawLine(left, top + t1, right, top + t1, btnIconPaint);
+                canvas.drawLine(left, top + t2, right, top + t2, btnIconPaint);
+            }
+        }
+
         canvas.restore();
     }
 

@@ -1,5 +1,5 @@
 // patches/src/main/kotlin/io/github/ryuuseiakira/locket/patches/locket/camera/ZoomTapStopsPatch.kt
-// Kotlin / Morphe Patcher (JVM 11, Android API 26) / Locket Widget Extended zoom tap stops + DEX range clamp patch
+// Kotlin / Morphe Patcher (JVM 11, Android API 26) / Locket Widget Customizable zoom tap stops + DEX range clamp patch
 
 package io.github.ryuuseiakira.locket.patches.locket.camera
 
@@ -7,8 +7,8 @@ import app.morphe.patcher.Fingerprint
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.opcode
 import app.morphe.patcher.patch.PatchException
-import app.morphe.patcher.patch.intOption
 import app.morphe.patcher.patch.patch
+import app.morphe.patcher.patch.stringOption
 import app.morphe.patches.all.misc.fix.spoofsignature.spoofSignaturePatch
 import com.android.tools.smali.dexlib2.Opcode
 import io.github.ryuuseiakira.locket.patches.locket.settings.locketSettingsMenuPatch
@@ -19,6 +19,7 @@ import io.github.ryuuseiakira.locket.patches.shared.PatchFeatureId
 import io.github.ryuuseiakira.locket.patches.shared.PatchOptionId
 import io.github.ryuuseiakira.locket.patches.shared.applyPatchDefaultInMainApplication
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HermesMutation
+import io.github.ryuuseiakira.locket.patches.shared.hermes.Wave4HermesRewriter
 import io.github.ryuuseiakira.locket.patches.shared.localRegisterCount
 import io.github.ryuuseiakira.locket.patches.shared.markFeatureAppliedInMainApplication
 import io.github.ryuuseiakira.locket.patches.shared.queueBundleMutations
@@ -33,15 +34,16 @@ private val cameraControllerSetZoomFingerprint = Fingerprint(
 /**
  * Attachment: `getNextZoomValue(neutralZoom, currentZoom, minZoom)` in HBC v96 and
  * `HybridCameraControllerSpec` subclass `setZoom(D)Promise` in DEX (`classes4.dex`).
- * Mechanism: Relocates `getNextZoomValue` to cycle `minZoom (<1 only) -> 1x -> 2x -> 3x -> (4x|5x) -> wrap`
- * up to `ZOOM_TAP_MAX`, while clamping `setZoom(D)` to `[this.getMinZoom(), this.getMaxZoom()]`
- * so tapping a higher stop on a lower-maxZoom lens never rejects with "`zoom` is out of range!".
+ * Mechanism: Relocates `getNextZoomValue` to parse a customizable stop array from
+ * `RNFBConfigModule["maxZoom"]` (e.g. `[0.5, 1, 3]` or `[0.5, 1, 2, 3]`), clamp each stop up to
+ * `minZoom`, and advance with a `0.05` float epsilon, while clamping `setZoom(D)` to
+ * `[this.getMinZoom(), this.getMaxZoom()]` so higher stops on lower-maxZoom lenses never reject.
  * Constraint: Toggleable via `Locket Patches` Settings (Restart for JS stops; Live for DEX clamp).
  */
 @Suppress("unused")
 val zoomTapStopsPatch = patch(
     name = "Extended zoom tap stops",
-    description = "Cycles the camera zoom pill through 0.5x / 1x / 2x / 3x / 5x and safely clamps zoom to each lens's hardware range. [Toggle in Settings: Restart]",
+    description = "Customize the camera zoom pill stop cycle (e.g. 0.5x / 1x / 3x or 0.5x / 1x / 2x / 3x) with live presets & custom lists, safely clamped to each lens's hardware range. [Toggle in Settings: Restart]",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_LOCKET)
@@ -49,19 +51,29 @@ val zoomTapStopsPatch = patch(
 
     dependsOn(spoofSignaturePatch, locketSettingsMenuPatch)
 
-    val maxZoomStop by intOption(
-        key = "maxZoomStop",
-        default = 3,
-        title = "Highest zoom tap stop",
-        description = "Highest zoom multiplier reached when tapping the zoom pill (2-5x; customizable in Locket Patches settings).",
+    val zoomStops by stringOption(
+        key = "zoomStops",
+        default = "0.5, 1, 2, 3",
+        values = mapOf(
+            "0.5x · 1x · 2x" to "0.5, 1, 2",
+            "0.5x · 1x · 3x" to "0.5, 1, 3",
+            "0.5x · 1x · 2x · 3x (Default)" to "0.5, 1, 2, 3",
+            "0.5x · 1x · 2x · 3x · 5x" to "0.5, 1, 2, 3, 5",
+            "1x · 2x · 3x (No ultrawide)" to "1, 2, 3",
+        ),
+        title = "Default zoom tap stops",
+        description = "Comma- or space-separated list of 2-8 zoom multipliers between 0.5x and 10x (also customizable in Locket Patches settings).",
         required = false,
-    ) { value -> value in 2..5 }
+    ) { value ->
+        value != null && runCatching { Wave4HermesRewriter.parseZoomStops(value) }.isSuccess
+    }
 
     execute {
         markFeatureAppliedInMainApplication(PatchFeatureId.ZOOM_TAP_STOPS)
 
-        val resolvedMax = (maxZoomStop ?: 3).coerceIn(2, 5)
-        applyPatchDefaultInMainApplication(PatchOptionId.ZOOM_TAP_MAX, resolvedMax.toString())
+        val parsedStops = Wave4HermesRewriter.parseZoomStops(zoomStops ?: "0.5, 1, 2, 3")
+        val canonicalEditable = Wave4HermesRewriter.formatZoomStopsEditable(parsedStops)
+        applyPatchDefaultInMainApplication(PatchOptionId.ZOOM_TAP_STOPS_LIST, canonicalEditable)
 
         // 1. DEX safety clamp on HybridCameraController.setZoom(D) -> clamp p1..p2 to [minZoom, maxZoom].
         val setZoomMethod = cameraControllerSetZoomFingerprint.method
@@ -95,13 +107,13 @@ val zoomTapStopsPatch = patch(
             """.trimIndent(),
         )
 
-        // 2. Hermes getNextZoomValue stop ladder.
+        // 2. Hermes getNextZoomValue customizable stop array.
         queueBundleMutations(
             "Extended zoom tap stops",
             HermesMutation.ZoomTapStops(
                 configKey = "neutralZoom",
-                maxZoomStop = resolvedMax,
-                maxZoomValueKey = "maxZoom",
+                defaultStops = parsedStops,
+                stopsValueKey = "maxZoom",
             ),
         )
     }

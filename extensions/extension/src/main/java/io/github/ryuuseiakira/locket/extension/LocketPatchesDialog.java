@@ -543,8 +543,12 @@ final class LocketPatchesDialog extends Dialog {
         if (group == null) {
             return;
         }
+        // Camera grid sub-options stay interactive while unpaused so users can configure the
+        // viewfinder quick-toggle button, layout, or opacity even when grid lines are currently OFF.
         boolean active = !feature.isToggleable()
-                || (!LocketPatchesSettings.isPaused() && LocketPatchesSettings.isEnabled(feature));
+                || (!LocketPatchesSettings.isPaused()
+                && (feature == LocketPatchFeature.CAMERA_GRID_OVERLAY
+                || LocketPatchesSettings.isEnabled(feature)));
         group.setActive(active);
     }
 

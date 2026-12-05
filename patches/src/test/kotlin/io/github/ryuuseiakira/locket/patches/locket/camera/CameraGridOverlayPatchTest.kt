@@ -19,5 +19,6 @@ class CameraGridOverlayPatchTest {
         assertTrue(locketSettingsMenuPatch in cameraGridOverlayPatch.dependencies)
         assertEquals("thirds", cameraGridOverlayPatch.options["gridStyle"]?.default)
         assertEquals(40, cameraGridOverlayPatch.options["gridOpacityPct"]?.default)
+        assertEquals(true, cameraGridOverlayPatch.options["showQuickToggle"]?.default)
     }
 }
