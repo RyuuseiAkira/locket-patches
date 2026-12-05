@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-05T18:13:19",
-  "description": "## [1.5.0-dev.5](https://github.com/RyuuseiAkira/locket-patches/compare/v1.5.0-dev.4...v1.5.0-dev.5) (2026-12-05)\n\n### 🐛 Bug Fixes\n\n* **camera:** fix selfie screen-flash warm-up timing and stuck max brightness ([a520e00](https://github.com/RyuuseiAkira/locket-patches/commit/a520e00b22974b68ea5919723439e6de95306347))",
-  "download_url": "https://github.com/RyuuseiAkira/locket-patches/releases/download/v1.5.0-dev.5/patches-1.5.0-dev.5.mpp",
+  "created_at": "2026-12-05T20:06:40",
+  "description": "## [1.5.0-dev.6](https://github.com/RyuuseiAkira/locket-patches/compare/v1.5.0-dev.5...v1.5.0-dev.6) (2026-12-05)\n\n### ✨ New Features\n\n* **wave5-stage2:** add local friend mute, notif mute, bulk save, chat export, and video playback control ([09f7ad7](https://github.com/RyuuseiAkira/locket-patches/commit/09f7ad77635ccb316c69b3ebcbfd094d69619b00))",
+  "download_url": "https://github.com/RyuuseiAkira/locket-patches/releases/download/v1.5.0-dev.6/patches-1.5.0-dev.6.mpp",
   "signature_download_url": "",
-  "version": "1.5.0-dev.5"
+  "version": "1.5.0-dev.6"
 }
