@@ -101,8 +101,11 @@ private fun hookVideoTransformerCropVideo(cropMethod: MutableMethod) {
 
     val uriRawReg = locals + 1 // p1: String uri
     val promiseRawReg = locals + 6 // p6: Promise promise
-    val scratchRawReg = (0 until locals).firstOrNull { it != outputFileRawReg }
-        ?: throw PatchException("No spare local scratch register in VideoTransformer.cropVideo.")
+    val liveLocalRegs = setOf(outputFileRawReg, targetWRawReg, targetHRawReg)
+    val scratchRawReg = (0 until locals).firstOrNull { it !in liveLocalRegs }
+        ?: throw PatchException(
+            "No spare local scratch register in VideoTransformer.cropVideo (locals=$locals, live=$liveLocalRegs).",
+        )
 
     val argRegs = listOf(uriRawReg, outputFileRawReg, targetWRawReg, targetHRawReg, promiseRawReg)
     if (argRegs.any { it > 15 } || scratchRawReg > 15) {
@@ -128,10 +131,11 @@ private fun hookVideoTransformerCropVideo(cropMethod: MutableMethod) {
         )
     }
 
-    // 2. Insert passthrough / adaptive-bitrate staging right after the two DOUBLE_TO_INT ops.
-    //    All original return-voids sit strictly after `insertIndex`, so `insertIndex` is unchanged.
+    // 2. Insert passthrough / adaptive-bitrate staging right after the two DOUBLE_TO_INT ops,
+    //    accounting for any original `return-void` instructions that preceded `insertIndex`.
+    val adjustedInsertIndex = insertIndex + returnIndices.count { it <= insertIndex }
     cropMethod.addInstructions(
-        insertIndex,
+        adjustedInsertIndex,
         """
             invoke-static {$uriName, $outFileName, $wName, $hName, $promiseName}, $LOCKET_VIDEO_HELPER_CLASS->tryPassthroughOrPrepareTranscode($STRING_TYPE$FILE_TYPE${"II"}$OBJECT_TYPE)Z
             move-result $scratchName

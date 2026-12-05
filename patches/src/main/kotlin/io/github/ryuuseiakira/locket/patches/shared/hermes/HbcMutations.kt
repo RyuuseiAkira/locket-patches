@@ -328,6 +328,41 @@ sealed interface HermesMutation {
             get() = "StreakNudgeSilencer($configKey,hideUi=$hideStreakCountersDefault)"
     }
 
+    data object CommandChannel : HermesMutation {
+        override val label: String
+            get() = "CommandChannel"
+    }
+
+    data object AppChatLock : HermesMutation {
+        override val label: String
+            get() = "AppChatLock"
+    }
+
+    data class DefaultStartTab(
+        val configKey: String = "initialRoute",
+        val coldStartKey: String = "coldStart",
+        val targetValueKey: String = "initialPage",
+    ) : HermesMutation {
+        override val label: String
+            get() = "DefaultStartTab($configKey,$targetValueKey)"
+    }
+
+    data class SelfieScreenFlash(
+        val configKey: String = "HomeFauxFlash",
+        val toneValueKey: String = "fauxFlash",
+        val settleDelayValueKey: String = "brightness",
+    ) : HermesMutation {
+        override val label: String
+            get() = "SelfieScreenFlash($configKey,$toneValueKey,$settleDelayValueKey)"
+    }
+
+    data class AlwaysOnTorch(
+        val configKey: String = "torchMode",
+        val holdDelayValueKey: String = "delayLongPress",
+        val autoOffValueKey: String = "enableTorch",
+        override val label: String = "AlwaysOnTorch($configKey)",
+    ) : HermesMutation
+
     companion object {
         const val DEFAULT_VIDEO_PICKER_MAX_FILE_BYTES: Int = 536_870_912 // 512 MiB
     }
@@ -529,6 +564,25 @@ object HermesPatcher {
                         add(stringIds.getValue("getAvailableNotificationSettings"))
                         add(stringIds.getValue("getStreakConfig"))
                     }
+                    is HermesMutation.CommandChannel -> {
+                        add(stringIds.getValue("MainNavigator"))
+                    }
+                    is HermesMutation.AppChatLock -> {
+                        add(stringIds.getValue("HomeTabs"))
+                    }
+                    is HermesMutation.DefaultStartTab -> {
+                        add(stringIds.getValue("HomeTabs"))
+                        add(stringIds.getValue("Home"))
+                    }
+                    is HermesMutation.SelfieScreenFlash -> {
+                        add(stringIds.getValue(""))
+                        add(stringIds.getValue("?anon_0_"))
+                    }
+                    is HermesMutation.AlwaysOnTorch -> {
+                        add(stringIds.getValue("Home"))
+                        add(stringIds.getValue(""))
+                        add(stringIds.getValue("CameraOverlayButton"))
+                    }
                 }
             }
         }
@@ -609,6 +663,16 @@ object HermesPatcher {
                         appliedSites.addAll(Wave4Phase2Rewriter.applyVolumeZoomAndTimer(doc, stringIds, m).sites)
                     is HermesMutation.StreakNudgeSilencer ->
                         appliedSites.addAll(Wave4Phase3Rewriter.applyStreakNudgeSilencer(doc, stringIds, m).sites)
+                    is HermesMutation.CommandChannel ->
+                        appliedSites.addAll(Wave5Stage1Rewriter.applyCommandChannel(doc, stringIds, m).sites)
+                    is HermesMutation.AppChatLock ->
+                        appliedSites.addAll(Wave5Stage1Rewriter.applyAppChatLock(doc, stringIds, m).sites)
+                    is HermesMutation.DefaultStartTab ->
+                        appliedSites.addAll(Wave5Stage1Rewriter.applyDefaultStartTab(doc, stringIds, m).sites)
+                    is HermesMutation.SelfieScreenFlash ->
+                        appliedSites.addAll(Wave5Stage1Rewriter.applySelfieScreenFlash(doc, stringIds, m).sites)
+                    is HermesMutation.AlwaysOnTorch ->
+                        appliedSites.addAll(AlwaysOnTorchRewriter.applyAlwaysOnTorch(doc, stringIds, m).sites)
                 }
             } catch (ex: RuntimeException) {
                 // Keep going so one patch run reports every incompatible patch at once; the partially
@@ -959,6 +1023,62 @@ object HermesPatcher {
                     add("enableStreakRecord"); add("minimumDisplayCount")
                     add("widgetStreakVisibilitySettingEnabled"); add("calendarMinimumStreakVisualizationCount")
                     add(m.configKey); add(m.hideStreakCountersValueKey)
+                    add("__turboModuleProxy"); add("nativeModuleProxy"); add("RNFBConfigModule")
+                    add("getConstants")
+                }
+                is HermesMutation.CommandChannel -> {
+                    add("MainNavigator"); add("useNavigationContainerRef"); add("useAuthState")
+                    add("useNavigationMode"); add("main_navigation"); add("active")
+                    add("incrementSessionCount"); add("AppState"); add("addEventListener")
+                    add("VolumeKeyEvent"); add("remove"); add("DeviceEventEmitter"); add("addListener")
+                    add("object"); add("string"); add("type"); add("key"); add("navigate"); add("isReady")
+                }
+                is HermesMutation.AppChatLock -> {
+                    add("HomeTabs"); add("HomeTabsProvider"); add("ConversationStack")
+                    add("Conversation"); add("GroupConversation"); add("Home"); add("focus")
+                    add("logNavigationTabFocused"); add("name")
+                    add("locket"); add(":"); add("lock"); add("chat"); add("0"); add("1")
+                    add("VolumeKeyModule"); add("addListener")
+                    add("__turboModuleProxy"); add("nativeModuleProxy")
+                }
+                is HermesMutation.DefaultStartTab -> {
+                    add("HomeTabs"); add("HomeTabsProvider"); add("ConversationStack")
+                    add("Conversation"); add("GroupConversation"); add("tabBar")
+                    add("initialRouteName"); add("chat")
+                    add("Home"); add("scrollToHistory"); add("HomeFauxFlash"); add("useCameraDevice")
+                    add("useEffect"); add("history"); add("setTimeout")
+                    add(m.configKey); add(m.coldStartKey); add(m.targetValueKey)
+                    add("__turboModuleProxy"); add("nativeModuleProxy"); add("RNFBConfigModule")
+                    add("getConstants")
+                }
+                is HermesMutation.SelfieScreenFlash -> {
+                    add(""); add("?anon_0_"); add("HomeFauxFlash"); add("fauxFlash")
+                    add("WHITE"); add("backgroundColor"); add("StyleSheet"); add("string"); add("number")
+                    add("setBrightnessAsync"); add("set")
+                    add("capture_with_flash"); add("CAPTURE_BUTTON_SHOULD_RESET"); add("setTimeout")
+                    add("withDelay"); add("withTiming"); add("duration"); add("capture-preview"); add("value")
+                    add("locket"); add(":"); add("flash"); add("1"); add("0")
+                    add("VolumeKeyModule"); add("addListener")
+                    add(m.configKey); add(m.toneValueKey); add(m.settleDelayValueKey)
+                    add("__turboModuleProxy"); add("nativeModuleProxy"); add("RNFBConfigModule")
+                    add("getConstants")
+                }
+                is HermesMutation.AlwaysOnTorch -> {
+                    add("Home"); add(""); add("CameraOverlayButton")
+                    add("useCameraDevice"); add("HomeCaptureStage"); add("VIDEO_RECORDING")
+                    add("torchMode"); add("torch"); add("useState"); add("off"); add("on")
+                    add("back"); add("front"); add("hasTorch")
+                    add("POSTCAPTURE"); add("SENDING"); add("MEDIA_LOADING"); add("PRECAPTURE"); add("runOnUI")
+                    add("useCameraDebugOverlayEnabled"); add("onPreviewStarted"); add("onPreviewStopped"); add("isActive")
+                    add("HapticPressable"); add("withHapticFeedback"); add("isDisabled"); add("animatedStyle")
+                    add("onPress"); add("onPressIn"); add("hitSlop"); add("disabled"); add("children"); add("style")
+                    add("jsx"); add("c"); add("onLongPress"); add("delayLongPress"); add("bind"); add("number")
+                    add("onToggleFlash"); add("flashMode"); add("ic_flash_small"); add("WHITE"); add("YELLOW")
+                    add("default"); add("backgroundColor"); add("#000000")
+                    add("isCameraRollEnabled"); add("onCameraRollPress"); add("flashAvailable")
+                    add("GOLD_PRIMARY"); add("ic_flash_big_off"); add("ic_flash_big_on")
+                    add("IconButton"); add("iconContainer"); add("borderRadius")
+                    add(m.configKey); add(m.holdDelayValueKey); add(m.autoOffValueKey)
                     add("__turboModuleProxy"); add("nativeModuleProxy"); add("RNFBConfigModule")
                     add("getConstants")
                 }

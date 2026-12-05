@@ -3,11 +3,14 @@
 
 package io.github.ryuuseiakira.locket.extension;
 
+import android.app.Activity;
 import android.content.ContentProvider;
 import android.content.Context;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.os.Build;
+import android.os.Bundle;
 
 import java.util.EnumMap;
 import java.util.EnumSet;
@@ -28,10 +31,10 @@ import java.util.concurrent.atomic.AtomicIntegerArray;
 public final class LocketPatchesSettings {
 
     private static final String PREFS_NAME = "locket_patches_prefs";
-    private static final String KEY_PAUSED = "lp_paused";
-    private static final String KEY_LOG_MODE = "lp_log_mode";
-    private static final String KEY_VIEWFINDER_ICONS_VISIBLE = "lp_viewfinder_icons_visible";
-    private static final String KEY_LAST_CUSTOM_TIMER_SEC = "lp_last_custom_timer_sec";
+    static final String KEY_PAUSED = "lp_paused";
+    static final String KEY_LOG_MODE = "lp_log_mode";
+    static final String KEY_VIEWFINDER_ICONS_VISIBLE = "lp_viewfinder_icons_visible";
+    static final String KEY_LAST_CUSTOM_TIMER_SEC = "lp_last_custom_timer_sec";
 
     private static final EnumSet<LocketPatchFeature> APPLIED =
             EnumSet.noneOf(LocketPatchFeature.class);
@@ -46,6 +49,8 @@ public final class LocketPatchesSettings {
     private static volatile Context appContext;
     private static volatile SharedPreferences cachedPrefs;
     private static volatile boolean pendingRestart;
+    private static volatile boolean plainColdLauncherStart;
+    private static volatile boolean launchIntentRecorded;
     private static volatile LocketPatchesLogger.LogMode defaultLogMode = LocketPatchesLogger.LogMode.STANDARD;
 
     private static AtomicIntegerArray initLastHookStates(int size) {
@@ -68,6 +73,84 @@ public final class LocketPatchesSettings {
         LocketRemoteConfigStore.init(appContext);
         LocketPatchesLogger.init(appContext);
         LocketUnsentStore.init(appContext);
+        LocketLifecycle.ensureRegistered(appContext);
+    }
+
+    /**
+     * Records whether {@code MainActivity.onCreate(Bundle)} started from a plain launcher cold
+     * launch (no deep link, notification payload, widget extra, or saved instance state).
+     */
+    public static void recordLaunchIntent(Activity activity, Bundle savedInstanceState) {
+        if (activity != null) {
+            LocketLifecycle.registerHostMainActivity(activity);
+        }
+        if (launchIntentRecorded || activity == null) {
+            return;
+        }
+        launchIntentRecorded = true;
+        Intent intent = activity.getIntent();
+        plainColdLauncherStart = isPlainColdLauncherIntent(intent, savedInstanceState);
+        LocketPatchesLogger.debug("Init", "MainActivity cold launch plainLauncher=" + plainColdLauncherStart);
+    }
+
+    /** Pure classifier for plain launcher cold starts (used by Default Start Tab & unit tests). */
+    public static boolean isPlainColdLauncherIntent(Intent intent, Bundle savedInstanceState) {
+        if (savedInstanceState != null || intent == null) {
+            return false;
+        }
+        if (!Intent.ACTION_MAIN.equals(intent.getAction()) || !intent.hasCategory(Intent.CATEGORY_LAUNCHER)) {
+            return false;
+        }
+        if (intent.getData() != null) {
+            return false;
+        }
+        Bundle extras = intent.getExtras();
+        if (extras != null && !extras.isEmpty()) {
+            for (String key : extras.keySet()) {
+                if (isLaunchPayloadExtraKey(key)) {
+                    LocketPatchesLogger.debug("Init", "Cold launch extra treated as non-plain payload: " + key);
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Returns {@code true} when an intent extra key signals a push notification, widget tap,
+     * shortcut, or deep-link payload rather than benign OEM launcher metadata.
+     */
+    static boolean isLaunchPayloadExtraKey(String key) {
+        if (key == null || key.isEmpty()) {
+            return false;
+        }
+        String lower = key.toLowerCase(java.util.Locale.US);
+        return "from".equals(lower)
+                || "link".equals(lower)
+                || "url".equals(lower)
+                || "uri".equals(lower)
+                || "route".equals(lower)
+                || "screen".equals(lower)
+                || "type".equals(lower)
+                || "target".equals(lower)
+                || lower.startsWith("google.")
+                || lower.startsWith("gcm.")
+                || lower.startsWith("fcm")
+                || lower.startsWith("firebase")
+                || lower.startsWith("onesignal")
+                || lower.startsWith("com.locket.")
+                || lower.contains("notification")
+                || lower.contains("widget")
+                || lower.contains("moment")
+                || lower.contains("conversation")
+                || lower.contains("deep_link")
+                || lower.contains("deeplink")
+                || lower.contains("shortcut");
+    }
+
+    /** Returns {@code true} when this process started from a plain launcher cold launch. */
+    public static boolean isPlainColdLauncherStart() {
+        return plainColdLauncherStart;
     }
 
     /**
@@ -152,7 +235,9 @@ public final class LocketPatchesSettings {
         LocketGridDrawable.refreshAll();
         if (paused) {
             LocketBridgeDispatcher.cancelTimerCountdown();
+            LocketScreenFlash.restoreImmediate();
         }
+        LocketAppLock.onSettingsChanged();
         LocketWidgetController.rescheduleNow(appContext);
         LocketBridgeDispatcher.pushTimerConfigFromSettings();
     }
@@ -200,6 +285,15 @@ public final class LocketPatchesSettings {
                 LocketBridgeDispatcher.cancelTimerCountdown();
             }
             LocketGridDrawable.refreshAll();
+        } else if (feature == LocketPatchFeature.APP_CHAT_LOCK) {
+            LocketAppLock.onSettingsChanged();
+        } else if (feature == LocketPatchFeature.SELFIE_SCREEN_FLASH) {
+            if (!enabled) {
+                LocketScreenFlash.restoreImmediate();
+            }
+            if (!LocketScreenFlash.TONE_WHITE.equals(getOptionString(LocketPatchOption.SELFIE_FLASH_TONE))) {
+                markPendingRestart();
+            }
         }
     }
 
@@ -340,6 +434,15 @@ public final class LocketPatchesSettings {
             if (option == LocketPatchOption.CAMERA_SELF_TIMER_SEC) {
                 return val <= 0 ? "Off" : (val + " s");
             }
+            if (option == LocketPatchOption.APP_LOCK_TIMEOUT_SEC) {
+                if (val <= 0) {
+                    return "Immediately";
+                }
+                if (val >= 60 && (val % 60) == 0) {
+                    return (val / 60) + " min";
+                }
+                return val + " s";
+            }
             if (option == LocketPatchOption.ANTI_UNSEND_RETENTION_HOURS) {
                 if (val == 0) {
                     return "Never";
@@ -473,6 +576,12 @@ public final class LocketPatchesSettings {
             LocketGridDrawable.refreshAll();
         } else if (option == LocketPatchOption.TIMER_QUICK_TOGGLE) {
             LocketGridDrawable.refreshAll();
+        } else if (option == LocketPatchOption.APP_LOCK_SCOPE || option == LocketPatchOption.APP_LOCK_TIMEOUT_SEC) {
+            LocketAppLock.onSettingsChanged();
+        } else if (option == LocketPatchOption.SELFIE_FLASH_PEAK_BRIGHTNESS) {
+            if (!getOptionBoolean(option)) {
+                LocketScreenFlash.restoreImmediate();
+            }
         }
     }
 
@@ -615,6 +724,43 @@ public final class LocketPatchesSettings {
                 return getOptionBoolean(option) ? "Counters hidden" : "Counters visible";
             case WIDGET_STEALTH_OPEN:
                 return getOptionBoolean(option) ? "Stealth open ON" : "Stealth open OFF";
+            case APP_LOCK_SCOPE: {
+                String scope = getOptionString(option);
+                if (LocketAppLock.SCOPE_APP.equals(scope)) {
+                    return "App only";
+                }
+                if (LocketAppLock.SCOPE_CHAT.equals(scope)) {
+                    return "Chat only";
+                }
+                return "App & Chat";
+            }
+            case APP_LOCK_TIMEOUT_SEC:
+                return "Timeout: " + formatOptionValue(option);
+            case DEFAULT_START_TAB_TARGET: {
+                String tab = getOptionString(option);
+                if ("history".equals(tab)) {
+                    return "History";
+                }
+                if ("chat".equals(tab)) {
+                    return "Chat";
+                }
+                return "Camera";
+            }
+            case SELFIE_FLASH_TONE: {
+                String tone = getOptionString(option);
+                if (LocketScreenFlash.TONE_WARM.equals(tone)) {
+                    return "Warm";
+                }
+                if (LocketScreenFlash.TONE_ROSE.equals(tone)) {
+                    return "Rose";
+                }
+                if (LocketScreenFlash.TONE_GOLD.equals(tone)) {
+                    return "Gold";
+                }
+                return "White";
+            }
+            case SELFIE_FLASH_PEAK_BRIGHTNESS:
+                return getOptionBoolean(option) ? "100% brightness" : "Stock brightness";
             default:
                 return formatOptionValue(option);
         }
@@ -704,8 +850,15 @@ public final class LocketPatchesSettings {
         LocketBridgeDispatcher.cancelTimerCountdown();
         LocketWidgetController.rescheduleNow(appContext);
         LocketBridgeDispatcher.pushTimerConfigFromSettings();
+        LocketAppLock.onSettingsChanged();
+        LocketScreenFlash.restoreImmediate();
         markPendingRestart();
         LocketPatchesLogger.info("Settings", "Reset all toggles to defaults");
+    }
+
+    /** Package-private accessor used by {@link LocketBackupManager} for atomic backup restore. */
+    static SharedPreferences getSharedPreferencesForBackup() {
+        return preferences();
     }
 
     /**

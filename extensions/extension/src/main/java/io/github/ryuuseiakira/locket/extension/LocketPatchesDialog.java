@@ -14,6 +14,7 @@ import android.graphics.PorterDuff;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Process;
 import android.text.Editable;
@@ -51,6 +52,11 @@ import java.util.Map;
  * {@link LocketSheetComponents}.
  */
 final class LocketPatchesDialog extends Dialog {
+
+    static final String GITHUB_REPO_URL = "https://github.com/RyuuseiAkira/locket-patches";
+    static final String GITHUB_REPO_LABEL = "RyuuseiAkira/locket-patches";
+    static final String DISCORD_USERNAME = "_4k1ra1310";
+    static final String DISCORD_APP_URI = "discord://-/channels/@me";
 
     private static final class SearchEntry {
         final View rowView;
@@ -295,6 +301,18 @@ final class LocketPatchesDialog extends Dialog {
                         ? checked -> {
                             LocketPatchesSettings.setEnabled(hostActivity, currentFeature, checked);
                             updateFeatureOptionRowStates(currentFeature);
+                            if (currentFeature == LocketPatchFeature.APP_CHAT_LOCK
+                                    && checked
+                                    && !LocketAppLock.isDeviceSecure(hostActivity)) {
+                                Toast.makeText(
+                                        hostActivity,
+                                        "No device screen lock set — App & chat lock stays bypassed until you add a PIN or biometric",
+                                        Toast.LENGTH_LONG
+                                ).show();
+                            } else if (currentFeature == LocketPatchFeature.SELFIE_SCREEN_FLASH
+                                    && LocketPatchesSettings.isPendingRestart()) {
+                                showRestartBanner();
+                            }
                         }
                         : null;
 
@@ -505,6 +523,25 @@ final class LocketPatchesDialog extends Dialog {
 
         // 4. Actions
         LinearLayout actionsCard = ui.buildCard();
+        TextView backupSubtitle = ui.addActionRow(
+                actionsCard,
+                "ic_save",
+                LocketTheme.COLOR_WHITE,
+                LocketTheme.COLOR_WHITE_08,
+                "Backup & restore settings",
+                "Export or import toggles, options, and Remote Config overrides as JSON",
+                LocketTheme.COLOR_WHITE,
+                () -> new LocketBackupDialog(hostActivity, () -> {
+                    dismiss();
+                    LocketPatchesEntry.show(hostActivity);
+                }).show()
+        );
+        registerSearchEntry(
+                (View) backupSubtitle.getParent().getParent(),
+                null,
+                "actions backup restore export import settings json file clipboard share unsent vault",
+                ""
+        );
         TextView restartSubtitle = ui.addActionRow(
                 actionsCard,
                 "ic_refresh",
@@ -542,6 +579,46 @@ final class LocketPatchesDialog extends Dialog {
                 ""
         );
         registerSearchSection(ui.addSection(content, "ACTIONS", actionsCard), actionsCard);
+
+        // 5. Credits
+        LinearLayout creditsCard = ui.buildCard();
+        View githubRow = ui.addCreditRow(
+                creditsCard,
+                LocketBrandIcons.buildGitHubDrawable(LocketTheme.COLOR_GOLD),
+                LocketTheme.COLOR_GOLD_TINT,
+                "GitHub",
+                GITHUB_REPO_LABEL + " — source code, releases & issues",
+                "ic_chevron_right",
+                () -> openExternalUrl(GITHUB_REPO_URL, "GitHub URL"),
+                () -> copyTextWithToast("Locket Patches GitHub", GITHUB_REPO_URL, "Copied GitHub URL")
+        );
+        registerSearchEntry(
+                githubRow,
+                null,
+                "credits about author github repo repository source code releases issues ryuuseiakira locket-patches",
+                ""
+        );
+        View discordRow = ui.addCreditRow(
+                creditsCard,
+                LocketBrandIcons.buildDiscordDrawable(LocketTheme.COLOR_WHITE),
+                LocketTheme.COLOR_WHITE_08,
+                "Discord",
+                "@" + DISCORD_USERNAME + " — tap to copy username",
+                "ic_copy",
+                this::copyAndOpenDiscord,
+                () -> copyTextWithToast(
+                        "Discord username",
+                        DISCORD_USERNAME,
+                        "Copied Discord username: " + DISCORD_USERNAME
+                )
+        );
+        registerSearchEntry(
+                discordRow,
+                null,
+                "credits about author contact discord username " + DISCORD_USERNAME + " 4k1ra1310 akira",
+                ""
+        );
+        registerSearchSection(ui.addSection(content, "CREDITS", creditsCard), creditsCard);
 
         applyPausedVisualState(LocketPatchesSettings.isPaused());
 
@@ -967,11 +1044,12 @@ final class LocketPatchesDialog extends Dialog {
         if (group == null) {
             return;
         }
-        // Camera grid sub-options stay interactive while unpaused so users can configure the
-        // viewfinder quick-toggle button, layout, or opacity even when grid lines are currently OFF.
+        // Camera grid & App/Chat lock sub-options stay interactive while unpaused so users can
+        // configure layout/scope/timeout before arming the toggle.
         boolean active = !feature.isToggleable()
                 || (!LocketPatchesSettings.isPaused()
                 && (feature == LocketPatchFeature.CAMERA_GRID_OVERLAY
+                || feature == LocketPatchFeature.APP_CHAT_LOCK
                 || LocketPatchesSettings.isEnabled(feature)));
         group.setActive(active);
     }
@@ -1077,18 +1155,49 @@ final class LocketPatchesDialog extends Dialog {
     }
 
     private void copyDebugInfo() {
+        copyTextWithToast(
+                "Locket Patches Debug Info",
+                LocketPatchesSettings.buildDebugSummary(hostActivity),
+                "Copied debug info"
+        );
+    }
+
+    private void copyTextWithToast(String clipLabel, String text, String toastMessage) {
         try {
             ClipboardManager clipboard = (ClipboardManager) hostActivity
                     .getSystemService(Context.CLIPBOARD_SERVICE);
             if (clipboard != null) {
-                clipboard.setPrimaryClip(ClipData.newPlainText(
-                        "Locket Patches Debug Info",
-                        LocketPatchesSettings.buildDebugSummary(hostActivity)
-                ));
-                Toast.makeText(hostActivity, "Copied debug info", Toast.LENGTH_SHORT).show();
+                clipboard.setPrimaryClip(ClipData.newPlainText(clipLabel, text));
+                if (toastMessage != null && !toastMessage.isEmpty()) {
+                    Toast.makeText(hostActivity, toastMessage, Toast.LENGTH_SHORT).show();
+                }
             }
         } catch (RuntimeException ignored) {
             // Clipboard unavailable in restricted context.
+        }
+    }
+
+    private void openExternalUrl(String url, String fallbackLabel) {
+        try {
+            Intent viewIntent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+            hostActivity.startActivity(viewIntent);
+        } catch (RuntimeException ex) {
+            LocketPatchesLogger.warn("Dialog", "Unable to open external URL (" + url + "): " + ex.getMessage());
+            copyTextWithToast(fallbackLabel, url, "No browser found — copied " + fallbackLabel);
+        }
+    }
+
+    private void copyAndOpenDiscord() {
+        copyTextWithToast(
+                "Discord username",
+                DISCORD_USERNAME,
+                "Copied Discord username: " + DISCORD_USERNAME
+        );
+        try {
+            Intent discordIntent = new Intent(Intent.ACTION_VIEW, Uri.parse(DISCORD_APP_URI));
+            hostActivity.startActivity(discordIntent);
+        } catch (RuntimeException ignored) {
+            // Discord app not installed; username is already on the clipboard with a toast confirmation.
         }
     }
 

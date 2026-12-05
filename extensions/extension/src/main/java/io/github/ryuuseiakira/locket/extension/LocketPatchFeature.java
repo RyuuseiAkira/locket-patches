@@ -78,6 +78,19 @@ public enum LocketPatchFeature {
             "Disable haptic feedback",
             "Turns off vibration feedback on camera, tabs, and UI buttons"
     ),
+    DEFAULT_START_TAB(
+            "default_start_tab",
+            "default_start_tab",
+            "lp_default_start_tab",
+            "initialRoute",
+            true,
+            Section.GOLD_APPEARANCE,
+            ToggleMode.RESTART,
+            "ic_expand_content",
+            false,
+            "Default start tab",
+            "Choose which tab Locket opens on a plain launcher cold start (Camera, History, or Chat)"
+    ),
     FAST_CAMERA(
             "fast_camera",
             "fast_camera",
@@ -299,6 +312,32 @@ public enum LocketPatchFeature {
             "Force-silent shutter",
             "Suppresses camera shutter sound even under shutterSound=\"on\" overrides or JP/KR regional defaults"
     ),
+    SELFIE_SCREEN_FLASH(
+            "selfie_screen_flash",
+            "selfie_screen_flash",
+            "lp_selfie_screen_flash",
+            "HomeFauxFlash",
+            true,
+            Section.CAMERA_MEDIA,
+            ToggleMode.LIVE,
+            "ic_flash_small",
+            true,
+            "Selfie screen-flash boost",
+            "Boosts display brightness to 100% during front-camera flash and lets you customize the softbox color tone"
+    ),
+    ALWAYS_ON_TORCH(
+            "always_on_torch",
+            "always_on_torch",
+            "lp_always_on_torch",
+            "torchMode",
+            true,
+            Section.CAMERA_MEDIA,
+            ToggleMode.RESTART,
+            "ic_flash_small",
+            true,
+            "Always-on flash (hold icon)",
+            "Hold the camera flash icon to latch continuous LED torch on across preview, photos, and video"
+    ),
     GHOST_MODE(
             "ghost_mode",
             "ghost_mode",
@@ -506,6 +545,19 @@ public enum LocketPatchFeature {
             false,
             "Exact timestamps",
             "Shows exact clock times & dates on History, Catch Up, and chat messages"
+    ),
+    APP_CHAT_LOCK(
+            "app_chat_lock",
+            "app_chat_lock",
+            "lp_app_chat_lock",
+            null,
+            false,
+            Section.FEED_PRIVACY,
+            ToggleMode.LIVE,
+            "ic_shield_locked",
+            true,
+            "App & chat biometric lock",
+            "Locks Locket and/or Chat behind fingerprint, face, or device PIN with a recents privacy shield"
     ),
     REMOTE_CONFIG_EXPLORER(
             "remote_config_explorer",

@@ -268,6 +268,7 @@ public final class LocketGridDrawable extends Drawable {
         }
         if (becameEmpty) {
             LocketBridgeDispatcher.cancelTimerCountdown();
+            LocketScreenFlash.restoreImmediate();
         }
         if (removed != null) {
             previewView.removeOnLayoutChangeListener(removed.layoutListener);

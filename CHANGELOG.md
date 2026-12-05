@@ -1,3 +1,33 @@
+## [1.5.0-dev.5](https://github.com/RyuuseiAkira/locket-patches/compare/v1.5.0-dev.4...v1.5.0-dev.5) (2026-12-05)
+
+### 🐛 Bug Fixes
+
+* **camera:** fix selfie screen-flash warm-up timing and stuck max brightness ([a520e00](https://github.com/RyuuseiAkira/locket-patches/commit/a520e00b22974b68ea5919723439e6de95306347))
+
+## [1.5.0-dev.4](https://github.com/RyuuseiAkira/locket-patches/compare/v1.5.0-dev.3...v1.5.0-dev.4) (2026-12-05)
+
+### ✨ New Features
+
+* **camera:** add Always-on flash (hold icon) patch ([a34974e](https://github.com/RyuuseiAkira/locket-patches/commit/a34974e8f08c9488f126197842ec716d4f0b7276))
+
+## [1.5.0-dev.3](https://github.com/RyuuseiAkira/locket-patches/compare/v1.5.0-dev.2...v1.5.0-dev.3) (2026-12-05)
+
+### 🐛 Bug Fixes
+
+* **app-lock,camera:** fix lock shield layout width and preserve front-camera register for flash ([33d884d](https://github.com/RyuuseiAkira/locket-patches/commit/33d884d0b927aca06e04efa1486f83fbb585502d))
+
+## [1.5.0-dev.2](https://github.com/RyuuseiAkira/locket-patches/compare/v1.5.0-dev.1...v1.5.0-dev.2) (2026-12-05)
+
+### ✨ New Features
+
+* Add Wave-5 Stage 1 patches, settings backup/restore, and audit fixes ([ffcbeda](https://github.com/RyuuseiAkira/locket-patches/commit/ffcbeda72c0150311875c81ddca129eb0bde37fc))
+
+## [1.5.0-dev.1](https://github.com/RyuuseiAkira/locket-patches/compare/v1.4.0...v1.5.0-dev.1) (2026-12-05)
+
+### ✨ New Features
+
+* **settings:** add credits section with GitHub and Discord links ([1da4178](https://github.com/RyuuseiAkira/locket-patches/commit/1da4178e41fe0631b0b703cc6632f3537865e693))
+
 ## [1.4.0](https://github.com/RyuuseiAkira/locket-patches/compare/v1.3.0...v1.4.0) (2026-12-05)
 
 ### ✨ New Features

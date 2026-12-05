@@ -38,6 +38,8 @@ internal const val LOCKET_BRIDGE_DISPATCHER_CLASS =
     "Lio/github/ryuuseiakira/locket/extension/LocketBridgeDispatcher;"
 internal const val LOCKET_NUDGE_SILENCER_CLASS =
     "Lio/github/ryuuseiakira/locket/extension/LocketNudgeSilencer;"
+internal const val LOCKET_RESULT_ACTIVITY_NAME =
+    "io.github.ryuuseiakira.locket.extension.LocketResultActivity"
 internal const val VOLUME_BUTTON_MODULE_CLASS =
     "Lcom/locket/Locket/Volume/VolumeButtonModule;"
 internal const val PREVIEW_VIEW_MANAGER_CLASS =
@@ -54,6 +56,7 @@ internal object PatchFeatureId {
     const val GOLD_BADGE = "gold_badge"
     const val BACKGROUND_BLUR = "background_blur"
     const val DISABLE_HAPTICS = "disable_haptics"
+    const val DEFAULT_START_TAB = "default_start_tab"
     const val FAST_CAMERA = "fast_camera"
     const val REMOVE_WATERMARKS = "remove_watermarks"
     const val VIDEO_UPLOAD = "video_upload"
@@ -71,6 +74,8 @@ internal object PatchFeatureId {
     const val ZOOM_TAP_STOPS = "zoom_tap_stops"
     const val VOLUME_ZOOM_AND_TIMER = "volume_zoom_and_timer"
     const val FORCE_SILENT_SHUTTER = "force_silent_shutter"
+    const val SELFIE_SCREEN_FLASH = "selfie_screen_flash"
+    const val ALWAYS_ON_TORCH = "always_on_torch"
     const val GHOST_MODE = "ghost_mode"
     const val CHAT_GHOST_MODE = "chat_ghost_mode"
     const val UNSEND_DELETE = "unsend_delete"
@@ -87,6 +92,7 @@ internal object PatchFeatureId {
     const val DISABLE_TRACKING = "disable_tracking"
     const val FIX_HISTORY_REACTIONS = "fix_history_reactions"
     const val EXACT_TIMESTAMPS = "exact_timestamps"
+    const val APP_CHAT_LOCK = "app_chat_lock"
     const val REMOTE_CONFIG_EXPLORER = "remote_config_explorer"
     const val WIDGET_CONTROL = "widget_control"
     const val STREAK_NUDGE_SILENCER = "streak_nudge_silencer"
@@ -124,12 +130,27 @@ internal object PatchOptionId {
     const val SILENCE_ROLLCALL_PROMPTS = "silence_rollcall_prompts"
     const val HIDE_STREAK_COUNTERS_UI = "hide_streak_counters_ui"
     const val WIDGET_STEALTH_OPEN = "widget_stealth_open"
+    const val APP_LOCK_SCOPE = "app_lock_scope"
+    const val APP_LOCK_TIMEOUT_SEC = "app_lock_timeout_sec"
+    const val DEFAULT_START_TAB_TARGET = "default_start_tab_target"
+    const val SELFIE_FLASH_TONE = "selfie_flash_tone"
+    const val SELFIE_FLASH_PEAK_BRIGHTNESS = "selfie_flash_peak_brightness"
+    const val SELFIE_FLASH_SETTLE_MS = "selfie_flash_settle_ms"
+    const val TORCH_HOLD_DELAY_MS = "torch_hold_delay_ms"
+    const val TORCH_AUTO_OFF_AFTER_CAPTURE = "torch_auto_off_after_capture"
 }
 
 internal val mainApplicationOnCreateFingerprint = Fingerprint(
     definingClass = "Lcom/locket/Locket/MainApplication;",
     name = "onCreate",
     parameters = emptyList(),
+    returnType = "V",
+)
+
+internal val mainActivityOnCreateFingerprint = Fingerprint(
+    definingClass = "Lcom/locket/Locket/MainActivity;",
+    name = "onCreate",
+    parameters = listOf("Landroid/os/Bundle;"),
     returnType = "V",
 )
 
@@ -279,15 +300,9 @@ internal fun MutableMethod.guardBooleanReturnEarly(featureId: String, returnValu
 /** Guards an array-returning Dalvik method to return a zero-length [arrayType] when [featureId] is active. */
 internal fun MutableMethod.guardEmptyArrayReturnEarly(featureId: String, arrayType: String) {
     if (localRegisterCount() < 1) {
-        addInstructions(
-            0,
-            """
-                const/4 v0, 0x0
-                new-array v0, v0, $arrayType
-                return-object v0
-            """.trimIndent(),
+        throw PatchException(
+            "Method $definingClass->$name needs >= 1 local register for guardEmptyArrayReturnEarly.",
         )
-        return
     }
     addInstructions(
         0,
@@ -345,7 +360,7 @@ internal fun MutableMethod.guardPromiseBooleanEarly(
             return-void
             :cond_stock
         """.trimIndent()
-        promiseRawReg <= 15 -> """
+        promiseParamIdx > 0 && promiseRawReg <= 15 -> """
             sget-object p0, Ljava/lang/Boolean;->$booleanField:Ljava/lang/Boolean;
             invoke-interface {p$promiseParamIdx, p0}, $REACT_PROMISE_TYPE->resolve(Ljava/lang/Object;)V
             return-void

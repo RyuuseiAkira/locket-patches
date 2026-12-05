@@ -8,6 +8,7 @@ import app.morphe.patcher.extensions.InstructionExtensions.instructions
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.mutableClassDefBy
 import app.morphe.patcher.patch.patch
+import app.morphe.patcher.patch.resourceXml
 import app.morphe.patcher.patch.stringOption
 import app.morphe.patches.all.misc.fix.spoofsignature.spoofSignaturePatch
 import com.android.tools.smali.dexlib2.Opcode
@@ -18,14 +19,17 @@ import io.github.ryuuseiakira.locket.patches.shared.LOCKET_BRIDGE_DISPATCHER_CLA
 import io.github.ryuuseiakira.locket.patches.shared.LOCKET_PATCHES_ENTRY_CLASS
 import io.github.ryuuseiakira.locket.patches.shared.LOCKET_PATCHES_RUNTIME_CLASS
 import io.github.ryuuseiakira.locket.patches.shared.LOCKET_PATCHES_SETTINGS_CLASS
+import io.github.ryuuseiakira.locket.patches.shared.LOCKET_RESULT_ACTIVITY_NAME
 import io.github.ryuuseiakira.locket.patches.shared.LocketBundleSession
 import io.github.ryuuseiakira.locket.patches.shared.MAIN_ACTIVITY_CLASS
 import io.github.ryuuseiakira.locket.patches.shared.VOLUME_BUTTON_MODULE_CLASS
+import io.github.ryuuseiakira.locket.patches.shared.ensureActivity
 import io.github.ryuuseiakira.locket.patches.shared.ensureMainActivityTouchHooked
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HermesMutation
 import io.github.ryuuseiakira.locket.patches.shared.indexAfterSuperCall
 import io.github.ryuuseiakira.locket.patches.shared.localRegisterCount
+import io.github.ryuuseiakira.locket.patches.shared.mainActivityOnCreateFingerprint
 import io.github.ryuuseiakira.locket.patches.shared.mainActivityOnNewIntentFingerprint
 import io.github.ryuuseiakira.locket.patches.shared.mainActivityOnResumeFingerprint
 import io.github.ryuuseiakira.locket.patches.shared.mainApplicationOnCreateFingerprint
@@ -93,6 +97,12 @@ val locketSettingsMenuPatch = patch(
             """.trimIndent(),
         )
 
+        val onCreateActivityMethod = mainActivityOnCreateFingerprint.method
+        onCreateActivityMethod.addInstructions(
+            onCreateActivityMethod.indexAfterSuperCall("onCreate"),
+            "invoke-static {p0, p1}, $LOCKET_PATCHES_SETTINGS_CLASS->recordLaunchIntent(Landroid/app/Activity;Landroid/os/Bundle;)V",
+        )
+
         val onResumeMethod = mainActivityOnResumeFingerprint.method
         onResumeMethod.addInstructions(
             onResumeMethod.indexAfterSuperCall("onResume"),
@@ -152,6 +162,20 @@ val locketSettingsMenuPatch = patch(
         // Passive MainActivity.dispatchTouchEvent observer for avatar long-press + grid quick toggle.
         ensureMainActivityTouchHooked(mutableClassDefBy(MAIN_ACTIVITY_CLASS))
 
+        // Register transparent proxy activity for SAF backup/restore & API 26-28 credential confirm.
+        resourceXml("AndroidManifest.xml").use { manifest ->
+            val application = manifest.elements("application").firstOrNull()
+                ?: throw PatchException("AndroidManifest.xml does not contain an <application> element.")
+            application.ensureActivity(
+                activityName = LOCKET_RESULT_ACTIVITY_NAME,
+                attributes = mapOf(
+                    "android:exported" to "false",
+                    "android:excludeFromRecents" to "true",
+                    "android:theme" to "@android:style/Theme.Translucent.NoTitleBar",
+                ),
+            )
+        }
+
         queueBundleMutations(
             "Settings menu",
             HermesMutation.RemoteConfigReturnConst(
@@ -161,6 +185,7 @@ val locketSettingsMenuPatch = patch(
                 returnOpcode = HbcOpcodes.OP_LOAD_CONST_TRUE,
             ),
             HermesMutation.InjectSettingsRowInAccountManagementSheet(),
+            HermesMutation.CommandChannel,
         )
     }
 

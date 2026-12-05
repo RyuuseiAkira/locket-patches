@@ -54,6 +54,16 @@ public final class LocketPatchesRuntime {
                     detailBuf.append("deletedMoment=<len=").append(vaultJson.length()).append('>');
                 }
             }
+            if (feature == LocketPatchFeature.DEFAULT_START_TAB) {
+                boolean coldLauncher = LocketPatchesSettings.isPlainColdLauncherStart();
+                values.put("coldStart", Boolean.valueOf(coldLauncher));
+                if (detailBuf != null) {
+                    if (detailBuf.length() > 0) {
+                        detailBuf.append(", ");
+                    }
+                    detailBuf.append("coldStart=").append(coldLauncher);
+                }
+            }
             List<LocketPatchOption> options = LocketPatchOption.forFeature(feature);
             for (LocketPatchOption option : options) {
                 if (option.valueKey == null) {
@@ -106,6 +116,9 @@ public final class LocketPatchesRuntime {
                     return Integer.valueOf(
                             LocketUnsentStore.parseModeCode(LocketPatchesSettings.getOptionString(option))
                     );
+                }
+                if (option == LocketPatchOption.SELFIE_FLASH_TONE) {
+                    return LocketScreenFlash.resolveToneHex(LocketPatchesSettings.getOptionString(option));
                 }
                 return LocketPatchesSettings.getOptionString(option);
             }
