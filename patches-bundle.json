@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-05T09:32:31",
-  "description": "## [1.4.0-dev.3](https://github.com/RyuuseiAkira/locket-patches/compare/v1.4.0-dev.2...v1.4.0-dev.3) (2026-12-05)\n\n### ✨ New Features\n\n* add Wave-4 Phase 2 (anti-unsend, copy captions, avatar save, volume zoom & self-timer) ([809be9c](https://github.com/RyuuseiAkira/locket-patches/commit/809be9c915f803900a09bfc20ce57b736a6a2116))\n\n### 🐛 Bug Fixes\n\n* use Morphe MutableClass in DexHookEngine and align junit-platform to 1.14.5 ([bba903a](https://github.com/RyuuseiAkira/locket-patches/commit/bba903ae87da2b6c30e19633ebe7c72df22940c1))",
-  "download_url": "https://github.com/RyuuseiAkira/locket-patches/releases/download/v1.4.0-dev.3/patches-1.4.0-dev.3.mpp",
+  "created_at": "2026-12-05T09:50:23",
+  "description": "## [1.4.0-dev.4](https://github.com/RyuuseiAkira/locket-patches/compare/v1.4.0-dev.3...v1.4.0-dev.4) (2026-12-05)\n\n### 🐛 Bug Fixes\n\n* **avatar:** use passive View onTouchStart so avatar taps open Settings ([03429d0](https://github.com/RyuuseiAkira/locket-patches/commit/03429d065e825fa0938732d7fdaed28fe017850a))",
+  "download_url": "https://github.com/RyuuseiAkira/locket-patches/releases/download/v1.4.0-dev.4/patches-1.4.0-dev.4.mpp",
   "signature_download_url": "",
-  "version": "1.4.0-dev.3"
+  "version": "1.4.0-dev.4"
 }
