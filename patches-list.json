@@ -1,6 +1,6 @@
 {
   "NOTE": "Do NOT manually edit this file. This file is automatically updated when semantic release (release.yml) runs. Manually editing this file can break your releases and break third party tools that use this file.",
-  "version": "1.4.0-dev.11",
+  "version": "1.4.0-dev.12",
   "patches": [
     {
       "name": "Account export & copy link",
@@ -45,7 +45,7 @@
     },
     {
       "name": "Anti-unsend (keep retracted messages)",
-      "description": "Keeps DM and Group Chat messages visible when the other person unsends them (your own deletes stay normal), with an optional [unsent] badge. [Toggle in Settings: Restart]",
+      "description": "Keeps DM and Group Chat messages visible when the other person unsends them, with persistent 1-on-1 DM storage across restarts, configurable auto-delete interval, and optional [unsent] badge. [Toggle in Settings: Restart]",
       "default": true,
       "category": "Feed & Privacy",
       "compatiblePackages": [
@@ -83,6 +83,35 @@
         }
       ],
       "options": [
+        {
+          "key": "dmPersistenceMode",
+          "title": "1-on-1 DM persistence mode",
+          "description": "Full vault caches incoming friend DMs to catch offline unsends across restarts; Live unsends saves caught unsends to disk; Session only stays in memory.",
+          "required": false,
+          "type": "kotlin.String",
+          "default": "vault",
+          "values": {
+            "Full vault (offline + restart)": "vault",
+            "Live unsends (keep on restart)": "live_unsent",
+            "Session only (RAM)": "memory"
+          }
+        },
+        {
+          "key": "autoDeleteHours",
+          "title": "Auto-delete kept messages (hours)",
+          "description": "Automatically expire saved 1-on-1 & Group unsent messages after N hours (0 = Never, up to 8760 hours).",
+          "required": false,
+          "type": "kotlin.Int",
+          "default": 168,
+          "values": {
+            "Never (keep forever)": 0,
+            "1 hour": 1,
+            "24 hours": 24,
+            "3 days": 72,
+            "7 days (Default)": 168,
+            "30 days": 720
+          }
+        },
         {
           "key": "showUnsentBadge",
           "title": "Mark kept messages as [unsent]",

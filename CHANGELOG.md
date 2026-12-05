@@ -1,3 +1,9 @@
+## [1.4.0-dev.12](https://github.com/RyuuseiAkira/locket-patches/compare/v1.4.0-dev.11...v1.4.0-dev.12) (2026-12-05)
+
+### ✨ New Features
+
+* **privacy:** add persistent 1-on-1 anti-unsend vault and auto-delete interval ([1e014b4](https://github.com/RyuuseiAkira/locket-patches/commit/1e014b401f37eb749f56126601428a7b9d29943c))
+
 ## [1.4.0-dev.11](https://github.com/RyuuseiAkira/locket-patches/compare/v1.4.0-dev.10...v1.4.0-dev.11) (2026-12-05)
 
 ### ✨ New Features
