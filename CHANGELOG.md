@@ -1,3 +1,9 @@
+## [1.5.0-dev.5](https://github.com/RyuuseiAkira/locket-patches/compare/v1.5.0-dev.4...v1.5.0-dev.5) (2026-12-05)
+
+### 🐛 Bug Fixes
+
+* **camera:** fix selfie screen-flash warm-up timing and stuck max brightness ([a520e00](https://github.com/RyuuseiAkira/locket-patches/commit/a520e00b22974b68ea5919723439e6de95306347))
+
 ## [1.5.0-dev.4](https://github.com/RyuuseiAkira/locket-patches/compare/v1.5.0-dev.3...v1.5.0-dev.4) (2026-12-05)
 
 ### ✨ New Features

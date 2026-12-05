@@ -1,6 +1,6 @@
 {
   "NOTE": "Do NOT manually edit this file. This file is automatically updated when semantic release (release.yml) runs. Manually editing this file can break your releases and break third party tools that use this file.",
-  "version": "1.5.0-dev.4",
+  "version": "1.5.0-dev.5",
   "patches": [
     {
       "name": "Account export & copy link",
@@ -1530,7 +1530,7 @@
     },
     {
       "name": "Selfie screen-flash boost",
-      "description": "Boosts display brightness to 100% during front-camera flash (with guaranteed restore) and lets you customize the softbox flash color tone. [Toggle in Settings: Live (peak brightness) / Restart (tone)]",
+      "description": "Boosts display brightness to 100% before front-camera capture (with configurable warm-up delay and guaranteed restore) and lets you customize the softbox flash color tone. [Toggle in Settings: Live (peak brightness) / Restart (tone & delay)]",
       "default": true,
       "category": "Camera & Media",
       "compatiblePackages": [
@@ -1585,11 +1585,25 @@
         {
           "key": "peakBrightness",
           "title": "Boost screen brightness to 100%",
-          "description": "Temporarily sets window screenBrightness to 1.0 during front-camera faux flash and restores immediately afterward.",
+          "description": "Temporarily sets window screenBrightness to 1.0 before front-camera faux flash and restores immediately afterward.",
           "required": false,
           "type": "kotlin.Boolean",
           "default": true,
           "values": null
+        },
+        {
+          "key": "settleDelayMs",
+          "title": "Flash warm-up delay (ms)",
+          "description": "Wait time after screen lights up before snapping so OLED brightness and front-camera exposure settle (200–1000 ms).",
+          "required": false,
+          "type": "kotlin.Int",
+          "default": 500,
+          "values": {
+            "200 ms (Stock — fastest)": 200,
+            "350 ms (Fast)": 350,
+            "500 ms (Default — balanced)": 500,
+            "700 ms (Slow OLED / low-light)": 700
+          }
         }
       ]
     },
