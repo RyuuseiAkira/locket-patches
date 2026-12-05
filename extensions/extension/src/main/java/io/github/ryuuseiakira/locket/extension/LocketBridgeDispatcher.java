@@ -49,8 +49,12 @@ public final class LocketBridgeDispatcher {
     private static final long AVATAR_HOLD_MS = 520L;
     private static final float AVATAR_MOVE_SLOP_DP = 14f;
 
+    private static final Object TIMER_LOCK = new Object();
     private static volatile Handler mainHandler;
     private static volatile WeakReference<Object> volumeModuleRef = new WeakReference<>(null);
+    private static volatile boolean cameraConsumingEvents;
+    private static Runnable pendingTimerFire;
+    private static long timerDeadlineMs;
 
     // UI-thread touch tracking for passive View onTouchStart avatar long-press detection.
     private static boolean touchActive;
@@ -93,10 +97,11 @@ public final class LocketBridgeDispatcher {
         if (volumeModule != null) {
             volumeModuleRef = new WeakReference<>(volumeModule);
         }
+        cameraConsumingEvents = consume;
         if (consume) {
             pushTimerConfigFromSettings();
         } else {
-            LocketGridDrawable.cancelTimerCountdown();
+            cancelTimerCountdown();
         }
     }
 
@@ -138,10 +143,13 @@ public final class LocketBridgeDispatcher {
             String secStr = raw.substring(TAG_TIMER.length()).trim();
             int sec = parseNonNegativeInt(secStr);
             if (sec <= 0) {
-                LocketGridDrawable.cancelTimerCountdown();
+                cancelTimerCountdown();
+            } else if (isTimerCountdownActive()) {
+                cancelTimerCountdown();
+                LocketPatchesLogger.debug("Timer", "Self-timer cancelled via shutter re-tap");
             } else if (LocketPatchesSettings.isApplied(LocketPatchFeature.VOLUME_ZOOM_AND_TIMER)
                     && LocketPatchesSettings.isActive(LocketPatchFeature.VOLUME_ZOOM_AND_TIMER)) {
-                LocketGridDrawable.startTimerCountdown(sec);
+                startTimerCountdown(sec);
             }
             return true;
         }
@@ -197,8 +205,98 @@ public final class LocketBridgeDispatcher {
         return KEY_RESULT_CONSUMED_CUSTOM;
     }
 
+    /**
+     * Starts a synchronized native self-timer countdown (60 fps viewfinder HUD + main-looper fire
+     * event) for both Photo capture and Video tap-to-record.
+     */
+    public static void startTimerCountdown(int seconds) {
+        if (seconds <= 0) {
+            cancelTimerCountdown();
+            return;
+        }
+        int clamped = Math.min(seconds, 60);
+        long durationMs = clamped * 1000L;
+        Handler h = resolveMainHandler();
+        Runnable prev;
+        final Runnable fireTask = new Runnable() {
+            @Override
+            public void run() {
+                boolean shouldFire = false;
+                synchronized (TIMER_LOCK) {
+                    if (pendingTimerFire == this) {
+                        pendingTimerFire = null;
+                        timerDeadlineMs = 0L;
+                        shouldFire = true;
+                    }
+                }
+                if (!shouldFire) {
+                    return;
+                }
+                LocketGridDrawable.cancelTimerCountdown();
+                if (LocketPatchesSettings.isPaused()
+                        || !LocketPatchesSettings.isApplied(LocketPatchFeature.VOLUME_ZOOM_AND_TIMER)
+                        || !LocketPatchesSettings.isActive(LocketPatchFeature.VOLUME_ZOOM_AND_TIMER)
+                        || !cameraConsumingEvents) {
+                    LocketPatchesLogger.debug("Timer", "Self-timer fire skipped (inactive/off-camera)");
+                    return;
+                }
+                Object mod = volumeModuleRef.get();
+                if (mod != null) {
+                    LocketPatchesLogger.debug("Timer", "Self-timer reached 0 -> firing shutter");
+                    emitVolumeKeyEvent(mod, "timer", "fire", 0.0d);
+                }
+            }
+        };
+        synchronized (TIMER_LOCK) {
+            prev = pendingTimerFire;
+            pendingTimerFire = fireTask;
+            timerDeadlineMs = SystemClock.uptimeMillis() + durationMs;
+        }
+        if (prev != null && h != null) {
+            h.removeCallbacks(prev);
+        }
+        LocketGridDrawable.startTimerCountdown(clamped);
+        if (h != null) {
+            h.postDelayed(fireTask, durationMs);
+        }
+        LocketPatchesLogger.debug("Timer", "Self-timer started (" + clamped + "s)");
+    }
+
+    /** Cancels any pending self-timer fire callback and clears the viewfinder countdown HUD. */
+    public static void cancelTimerCountdown() {
+        Runnable prev;
+        synchronized (TIMER_LOCK) {
+            prev = pendingTimerFire;
+            pendingTimerFire = null;
+            timerDeadlineMs = 0L;
+        }
+        if (prev != null) {
+            Handler h = resolveMainHandler();
+            if (h != null) {
+                h.removeCallbacks(prev);
+            }
+        }
+        LocketGridDrawable.cancelTimerCountdown();
+    }
+
+    /** Returns {@code true} while a self-timer countdown is actively ticking toward shutter fire. */
+    public static boolean isTimerCountdownActive() {
+        synchronized (TIMER_LOCK) {
+            if (pendingTimerFire == null) {
+                return false;
+            }
+            if (SystemClock.uptimeMillis() >= timerDeadlineMs) {
+                return false;
+            }
+            return true;
+        }
+    }
+
     /** Pushes the current effective self-timer duration (0 when paused/disabled) to JS live. */
     public static void pushTimerConfigFromSettings() {
+        if (isTimerCountdownActive()) {
+            cancelTimerCountdown();
+        }
         Object mod = volumeModuleRef.get();
         if (mod == null) {
             return;
@@ -218,15 +316,23 @@ public final class LocketBridgeDispatcher {
         return Math.min(parsed, 10);
     }
 
-    private static void postMain(Runnable action) {
+    private static Handler resolveMainHandler() {
         Handler h = mainHandler;
         if (h == null) {
             Looper looper = Looper.getMainLooper();
             if (looper == null) {
-                return;
+                return null;
             }
             h = new Handler(looper);
             mainHandler = h;
+        }
+        return h;
+    }
+
+    private static void postMain(Runnable action) {
+        Handler h = resolveMainHandler();
+        if (h == null) {
+            return;
         }
         h.post(action);
     }

@@ -149,7 +149,7 @@ public final class LocketPatchesSettings {
         setBoolean(context, KEY_PAUSED, paused);
         LocketGridDrawable.refreshAll();
         if (paused) {
-            LocketGridDrawable.cancelTimerCountdown();
+            LocketBridgeDispatcher.cancelTimerCountdown();
         }
         LocketWidgetController.rescheduleNow(appContext);
         LocketBridgeDispatcher.pushTimerConfigFromSettings();
@@ -195,7 +195,7 @@ public final class LocketPatchesSettings {
         } else if (feature == LocketPatchFeature.VOLUME_ZOOM_AND_TIMER) {
             LocketBridgeDispatcher.pushTimerConfigFromSettings();
             if (!enabled) {
-                LocketGridDrawable.cancelTimerCountdown();
+                LocketBridgeDispatcher.cancelTimerCountdown();
             }
             LocketGridDrawable.refreshAll();
         }
@@ -645,7 +645,7 @@ public final class LocketPatchesSettings {
         }
         LocketPatchesLogger.applyMode(getLogMode());
         LocketGridDrawable.refreshAll();
-        LocketGridDrawable.cancelTimerCountdown();
+        LocketBridgeDispatcher.cancelTimerCountdown();
         LocketWidgetController.rescheduleNow(appContext);
         LocketBridgeDispatcher.pushTimerConfigFromSettings();
         markPendingRestart();

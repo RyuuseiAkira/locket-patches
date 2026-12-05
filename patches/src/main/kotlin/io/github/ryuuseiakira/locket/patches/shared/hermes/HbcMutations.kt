@@ -498,6 +498,7 @@ object HermesPatcher {
                     is HermesMutation.VolumeZoomAndTimer -> {
                         add(stringIds.getValue("useVolumeKeys"))
                         add(stringIds.getValue("Home"))
+                        add(stringIds.getValue(""))
                     }
                     is HermesMutation.StreakNudgeSilencer -> {
                         add(stringIds.getValue("getAvailableNotificationSettings"))
@@ -856,16 +857,23 @@ object HermesPatcher {
                     add("__turboModuleProxy"); add("nativeModuleProxy")
                 }
                 is HermesMutation.VolumeZoomAndTimer -> {
-                    add("useVolumeKeys"); add("Home")
+                    add(""); add("useVolumeKeys"); add("Home")
                     add("onPress"); add("onLongPressStart"); add("onLongPressEnd"); add("useEffect")
                     add("VolumeKeyEvent"); add("press"); add("longPressStart"); add("longPressEnd")
                     add("type"); add("key"); add("value"); add("timer"); add("zoom"); add("countdown")
+                    add("fire"); add("end")
                     add("useZoom"); add("useCameraDevice"); add("useSharedValue"); add("CameraZoomOverlay")
-                    add("Camera ref is null in captureButtonOnPress"); add("current"); add("tap")
+                    add("onCameraTypeChange")
+                    add("onStartRecording"); add("onStopRecording")
+                    add("putCenterCircleInRecordingMode"); add("handleStartVideoRecording")
+                    add("useImperativeHandle"); add("reset"); add("startLongPress")
+                    add("releaseLongPressFromTimeout"); add("CAPTURE_BUTTON_SHOULD_RESET")
+                    add("HomeCameraType"); add("VIDEO"); add("isRecording")
+                    add("hardware-tap"); add("software-long-press"); add("hardware-long-press")
+                    add("current"); add("tap")
                     add("up"); add("down"); add("minZoom"); add("maxZoom"); add("set"); add("withTiming")
                     add("duration"); add("string"); add("JSON"); add("parse"); add("Array"); add("isArray")
-                    add("length"); add("Date"); add("now"); add("id"); add("end")
-                    add("setTimeout"); add("clearTimeout"); add("apply"); add("bind")
+                    add("length")
                     add("locket"); add(":"); add("VolumeKeyModule"); add("addListener")
                     add("__turboModuleProxy"); add("nativeModuleProxy"); add("RNFBConfigModule")
                     add("getConstants")

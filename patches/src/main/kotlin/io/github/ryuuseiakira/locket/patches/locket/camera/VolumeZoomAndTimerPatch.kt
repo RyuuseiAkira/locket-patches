@@ -29,18 +29,19 @@ import io.github.ryuuseiakira.locket.patches.shared.queueBundleMutations
 
 /**
  * Attachment: `VolumeButtonModule.handleKeyEvent(KeyEvent)Z`, `HybridPreviewViewManager` overlay
- * attachment (shared idempotently with `CameraGridOverlayPatch`), and `useVolumeKeys` / `Home`
- * volume & capture closures inside `assets/index.android.bundle` (HBC v96).
+ * attachment (shared idempotently with `CameraGridOverlayPatch`), and `useVolumeKeys` / `Home` /
+ * `CaptureSendButton` volume & capture closures inside `assets/index.android.bundle` (HBC v96).
  * Mechanism: Repurposes Volume Up / Down while the camera is active into live zoom controls
  * (stepping through your custom zoom stops or smooth ±0.5x, with live switching back to stock
- * shutter or normal Android system volume), and adds a live 3/5/10 s camera self-timer with a
- * 60 fps countdown ring drawn on `PreviewView.getOverlay()` (re-tap shutter to cancel).
+ * shutter or normal Android system volume), and adds a live 3/5/10 s camera self-timer for both
+ * Photo capture and Video tap-to-record with a 60 fps countdown ring drawn on
+ * `PreviewView.getOverlay()` (re-tap shutter or switch mode to cancel; stopping video stays instant).
  * Constraint: Both volume mode and timer duration are 100% live in `Locket Patches` Settings.
  */
 @Suppress("unused")
 val volumeZoomAndTimerPatch = patch(
     name = "Volume zoom & self-timer",
-    description = "Repurposes volume keys on the camera screen to step zoom stops or zoom smoothly ±0.5x (or restore stock shutter / system volume), and adds a live 3/5/10 s self-timer with viewfinder countdown HUD. [Toggle in Settings: Live]",
+    description = "Repurposes volume keys on the camera screen to step zoom stops or zoom smoothly ±0.5x (or restore stock shutter / system volume), and adds a live 3/5/10 s photo & video self-timer with viewfinder countdown HUD. [Toggle in Settings: Live]",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_LOCKET)
@@ -72,7 +73,7 @@ val volumeZoomAndTimerPatch = patch(
             "10 seconds" to "10",
         ),
         title = "Default camera self-timer",
-        description = "Initial capture countdown duration in seconds (live customizable in settings).",
+        description = "Initial photo & video countdown duration in seconds (live customizable in settings).",
         required = false,
     ) { value -> value != null && value in setOf("0", "3", "5", "10") }
 

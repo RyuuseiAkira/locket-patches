@@ -28,7 +28,7 @@ class VolumeZoomAndTimerPatchTest {
     }
 
     @Test
-    fun `VolumeZoomAndTimer rewrites listener, Home onPress, and isolates capture wrapper from shared body`() {
+    fun `VolumeZoomAndTimer rewrites listener, Home onPress + mode change, and CaptureSendButton photo + video self-timer`() {
         val bundle = HbcTestFixtures.readRealBundleIfAvailable() ?: return
         val origDoc = HbcDocument.parse(bundle)
 
@@ -40,18 +40,25 @@ class VolumeZoomAndTimerPatchTest {
             ),
         )
         val sites = result.appliedSites.filter { it.label.startsWith("VolumeZoomAndTimer") }
-        assertEquals(3, sites.size, "Expected 3 sites (useVolumeKeysListener, HomeVolumeOnPress, HomeSelfTimer).")
+        assertEquals(
+            6,
+            sites.size,
+            "Expected 6 sites (useVolumeKeysListener, HomeVolumeOnPress, HomeCameraTypeChange, CapturePhotoSelfTimer, CaptureVideoSelfTimer, CaptureButtonTap).",
+        )
         assertTrue(sites.any { it.label.endsWith(":useVolumeKeysListener") })
         assertTrue(sites.any { it.label.endsWith(":HomeVolumeOnPress") })
+        assertTrue(sites.any { it.label.endsWith(":HomeCameraTypeChange") })
+        assertTrue(sites.any { it.label.endsWith(":CaptureVideoSelfTimer") })
+        assertTrue(sites.any { it.label.endsWith(":CaptureButtonTap") })
 
-        val timerSite = sites.single { it.label.endsWith(":HomeSelfTimer") }
+        val timerSite = sites.single { it.label.endsWith(":CapturePhotoSelfTimer") }
         val patchedDoc = HbcDocument.parse(result.bytes)
         val origMeta = origDoc.readFunctionMeta(timerSite.functionIndex)
         val newMeta = patchedDoc.readFunctionMeta(timerSite.functionIndex)
         assertNotEquals(
             origMeta.codeOffset,
             newMeta.codeOffset,
-            "Capture wrapper must be relocated away from its shared bytecode body.",
+            "CapturePhotoSelfTimer wrapper must be relocated away from its shared bytecode body.",
         )
         // Verify PRECAPTURE's JStrictEqual jumps directly onto our JmpLong zoom trampoline (not past it!).
         val onPressSite = sites.single { it.label.endsWith(":HomeVolumeOnPress") }

@@ -258,11 +258,16 @@ public final class LocketGridDrawable extends Drawable {
             cancelTracking();
         }
         Attachment removed;
+        boolean becameEmpty;
         synchronized (LOCK) {
             removed = ATTACHED.remove(previewView);
-            if (ATTACHED.isEmpty()) {
+            becameEmpty = ATTACHED.isEmpty();
+            if (becameEmpty) {
                 resetDrawerImmediate();
             }
+        }
+        if (becameEmpty) {
+            LocketBridgeDispatcher.cancelTimerCountdown();
         }
         if (removed != null) {
             previewView.removeOnLayoutChangeListener(removed.layoutListener);
@@ -401,6 +406,10 @@ public final class LocketGridDrawable extends Drawable {
         int secCeil = (int) ((remaining + 999L) / 1000L);
         float fraction = (float) remaining / (float) durationMs;
         return new float[]{(float) secCeil, Math.max(0f, Math.min(1f, fraction))};
+    }
+
+    static boolean isTimerActive() {
+        return isTimerActiveNow();
     }
 
     private static boolean isTimerActiveNow() {
@@ -610,7 +619,7 @@ public final class LocketGridDrawable extends Drawable {
                         }
                         LocketPatchesLogger.debug("Grid", "Viewfinder hold cycled grid style -> " + next);
                     } else if (targetButton == BTN_TIMER) {
-                        cancelTimerCountdown();
+                        LocketBridgeDispatcher.cancelTimerCountdown();
                         String current = normalizeTimerSec(
                                 LocketPatchesSettings.getOptionString(LocketPatchOption.CAMERA_SELF_TIMER_SEC));
                         String next = "0".equals(current) ? "3" : "0";
@@ -676,8 +685,8 @@ public final class LocketGridDrawable extends Drawable {
                     performSafeHaptic(v, HapticFeedbackConstants.KEYBOARD_TAP);
                     LocketPatchesLogger.debug("Grid", "Viewfinder tap toggled grid -> " + nextEnabled);
                 } else if (btn == BTN_TIMER) {
-                    if (isTimerActiveNow()) {
-                        cancelTimerCountdown();
+                    if (isTimerActiveNow() || LocketBridgeDispatcher.isTimerCountdownActive()) {
+                        LocketBridgeDispatcher.cancelTimerCountdown();
                     }
                     String current = LocketPatchesSettings.getOptionString(LocketPatchOption.CAMERA_SELF_TIMER_SEC);
                     String next = cycleNextTimerSec(current);

@@ -416,7 +416,7 @@ public enum LocketPatchOption {
             "0",
             "s",
             "Camera self-timer",
-            "Countdown before shutter fires (tap shutter again while counting to cancel)",
+            "Countdown before taking a photo or starting video (tap shutter again while counting to cancel)",
             new Preset[]{
                     new Preset("Off", "0"),
                     new Preset("3 seconds", "3"),

@@ -749,9 +749,10 @@ internal object Wave4Phase2Rewriter {
         stringIds: Map<String, Int>,
         mutation: HermesMutation.VolumeZoomAndTimer,
     ): RelocationResult {
-        val sites = ArrayList<AppliedSite>(3)
+        val sites = ArrayList<AppliedSite>(6)
         sites.addAll(patchUseVolumeKeysListener(doc, stringIds, mutation).sites)
-        sites.addAll(patchHomeVolumeOnPressAndSelfTimer(doc, stringIds, mutation).sites)
+        sites.addAll(patchHomeVolumeOnPressAndModeChange(doc, stringIds, mutation).sites)
+        sites.addAll(patchCaptureSendButtonSelfTimer(doc, stringIds, mutation).sites)
         return RelocationResult(sites)
     }
 
@@ -794,15 +795,17 @@ internal object Wave4Phase2Rewriter {
         val keyId = stringIds.getValue("key")
         val valueId = stringIds.getValue("value")
         val timerId = stringIds.getValue("timer")
+        val fireId = stringIds.getValue("fire")
         val zoomId = stringIds.getValue("zoom")
         val countdownId = stringIds.getValue("countdown")
 
         // Uses r0..r5 + Call3 (9 outgoing slots) = 15.
         val newFrameSize = maxOf(listenerFn.frameSize, 6 + CALL3_OUTGOING_SLOTS)
         val baseCache = maxOf(listenerFn.highestReadCacheIndex, HbcDecoder.maxUsedReadCacheIndex(origCode)) + 1
-        val asm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = origCode.size + 180)
+        val asm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = origCode.size + 220)
 
         val lblStock = asm.createLabel("volStock")
+        val lblTimerSync = asm.createLabel("volTimerSync")
         val lblCheckZoom = asm.createLabel("volCheckZoom")
         val lblDone = asm.createLabel("volDone")
 
@@ -811,9 +814,25 @@ internal object Wave4Phase2Rewriter {
         asm.jmpFalse(0, lblDone)
         asm.getById(1, 0, typeId)
 
-        // Case 1: event.type === "timer" -> global["countdown"] = event.value
+        // Case 1: event.type === "timer"
+        //   - event.key === "fire" -> onPress("fire", 0) (triggers latest Photo capture or Video start)
+        //   - otherwise            -> global["countdown"] = event.value
         asm.loadConstString(2, timerId)
         asm.jStrictNotEqual(1, 2, lblCheckZoom)
+        asm.getById(4, 0, keyId)
+        asm.loadConstString(2, fireId)
+        asm.jStrictNotEqual(4, 2, lblTimerSync)
+
+        asm.getEnvironment(2, 1)
+        asm.loadFromEnv(3, 2, 0) // slot 0 = latest Home onPress
+        asm.loadConstOp(OP_LOAD_CONST_NULL, 2)
+        asm.jEqual(3, 2, lblDone)
+        asm.loadConstInt(5, 0)
+        asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, 2)
+        asm.call3(0, 3, 2, 4, 5)
+        asm.jmp(lblDone)
+
+        asm.bind(lblTimerSync)
         asm.getGlobalObject(3)
         asm.loadConstString(4, countdownId)
         asm.getById(5, 0, valueId)
@@ -853,7 +872,7 @@ internal object Wave4Phase2Rewriter {
         )
     }
 
-    private fun patchHomeVolumeOnPressAndSelfTimer(
+    private fun patchHomeVolumeOnPressAndModeChange(
         doc: HbcDocument,
         stringIds: Map<String, Int>,
         mutation: HermesMutation.VolumeZoomAndTimer,
@@ -868,8 +887,8 @@ internal object Wave4Phase2Rewriter {
         val homeSlots = extractHomeVolumeAndZoomSlots(doc, homeCode, stringIds)
 
         val zoomOnPressRes = patchHomeVolumeOnPress(doc, stringIds, homeSlots, mutation)
-        val selfTimerRes = patchHomeSelfTimerWrapper(doc, stringIds, homeSlots.captureWrapperFn, mutation)
-        return RelocationResult(zoomOnPressRes.sites + selfTimerRes.sites)
+        val modeChangeRes = patchHomeCameraTypeChange(doc, stringIds, homeSlots.onCameraTypeChangeFn, mutation)
+        return RelocationResult(zoomOnPressRes.sites + modeChangeRes.sites)
     }
 
     private fun patchHomeVolumeOnPress(
@@ -885,7 +904,8 @@ internal object Wave4Phase2Rewriter {
         val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
         val tapId = stringIds.getValue("tap")
         val currentId = stringIds.getValue("current")
-        val tapBlockPc = findCaptureTapBlockPc(origCode, currentId, tapId)
+        val tapSite = findCaptureTapBlockSite(origCode, currentId, tapId)
+        val tapBlockPc = tapSite.tapBlockPc
 
         // Insert a 5-byte JmpLong right before the stock `captureButtonRef.current.tap()` block,
         // AFTER all stock visibility/focus/PRECAPTURE/VIDEO_RECORDING guards have already passed!
@@ -909,11 +929,13 @@ internal object Wave4Phase2Rewriter {
             "Home volume onPress newFrameSize=$newFrameSize exceeds SmallFuncHeader max."
         }
         val baseCache = maxOf(orig.highestReadCacheIndex, HbcDecoder.maxUsedReadCacheIndex(newBody)) + 1
-        val asm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = newBody.size + 520)
+        val asm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = newBody.size + 600)
         asm.emitRaw(newBody)
 
         val trampStartPc = asm.pc
         val lblStockTap = asm.createLabel("volStockTap")
+        val lblTimerFire = asm.createLabel("volTimerFire")
+        val lblClearFire = asm.createLabel("volClearFire")
         val lblIsZoom = asm.createLabel("volIsZoom")
         val lblZoomStops = asm.createLabel("volZoomStops")
         val lblSmoothDown = asm.createLabel("volSmoothDown")
@@ -922,6 +944,8 @@ internal object Wave4Phase2Rewriter {
 
         val upId = stringIds.getValue("up")
         val downId = stringIds.getValue("down")
+        val fireId = stringIds.getValue("fire")
+        val endKeyId = stringIds.getValue("end")
         val valueId = stringIds.getValue("value")
         val minZoomId = stringIds.getValue("minZoom")
         val maxZoomId = stringIds.getValue("maxZoom")
@@ -935,12 +959,36 @@ internal object Wave4Phase2Rewriter {
         val isArrayId = stringIds.getValue("isArray")
         val lengthId = stringIds.getValue("length")
 
-        // Check param1 === "up" || param1 === "down"; otherwise jump to stock shutter tap!
-        asm.loadParam(4, 1) // r4 = key ("up" / "down" / undefined)
+        // Dispatch param1:
+        //   - "up" / "down" -> live Volume Zoom
+        //   - "fire"        -> one-shot self-timer shutter fire (`global["end"] = 1; captureButtonRef.current?.tap(); global["end"] = 0`)
+        //   - undefined     -> stock hardware shutter tap
+        asm.loadParam(4, 1) // r4 = key ("up" / "down" / "fire" / undefined)
         asm.loadConstString(5, upId)
         asm.jStrictEqual(4, 5, lblIsZoom)
         asm.loadConstString(5, downId)
+        asm.jStrictEqual(4, 5, lblIsZoom)
+        asm.loadConstString(5, fireId)
         asm.jStrictNotEqual(4, 5, lblStockTap)
+
+        asm.bind(lblTimerFire)
+        asm.getGlobalObject(5)
+        asm.loadConstString(6, endKeyId)
+        asm.loadConstInt(7, 1)
+        asm.putByVal(5, 6, 7)
+
+        asm.loadFromEnv(8, 0, tapSite.captureButtonRefEnvSlot)
+        asm.getById(8, 8, currentId)
+        asm.loadConstOp(OP_LOAD_CONST_NULL, 9)
+        asm.jEqual(8, 9, lblClearFire)
+        asm.getById(9, 8, tapId)
+        asm.jmpFalse(9, lblClearFire)
+        asm.call1(9, 9, 8)
+
+        asm.bind(lblClearFire)
+        asm.loadConstInt(7, 0)
+        asm.putByVal(5, 6, 7)
+        asm.jmp(lblRetUndef)
 
         asm.bind(lblIsZoom)
         // r0 is ALREADY Home's env (GetEnvironment r0, 0 from stock prologue).
@@ -1126,158 +1174,122 @@ internal object Wave4Phase2Rewriter {
         )
     }
 
-    private fun patchHomeSelfTimerWrapper(
+    private fun patchHomeCameraTypeChange(
         doc: HbcDocument,
         stringIds: Map<String, Int>,
         orig: FunctionMeta,
         mutation: HermesMutation.VolumeZoomAndTimer,
     ): RelocationResult {
-        require(!orig.overflowed) { "Home capture wrapper fn#${orig.index} uses overflowed header." }
-        require((orig.flags and FLAG_HAS_DEBUG_INFO) == 0) { "Home capture wrapper fn#${orig.index} carries debug info." }
+        require(!orig.overflowed) { "Home onCameraTypeChange fn#${orig.index} uses overflowed header." }
+        require((orig.flags and FLAG_HAS_DEBUG_INFO) == 0) { "Home onCameraTypeChange fn#${orig.index} carries debug info." }
+        val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
+
+        val newFrameSize = maxOf(orig.frameSize, 4 + CALL2_OUTGOING_SLOTS)
+        val baseCache = maxOf(orig.highestReadCacheIndex, HbcDecoder.maxUsedReadCacheIndex(origCode)) + 1
+        val asm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = origCode.size + 180)
+
+        // Switching Photo <-> Video mid-countdown cancels any active native timer cleanly.
+        emitSendTimerBridgeCommand(
+            asm = asm,
+            doc = doc,
+            stringIds = stringIds,
+            rMod = 0,
+            rTmp0 = 1,
+            rTmp1 = 2,
+            rTmp2 = 3,
+            secReg = null,
+        )
+
+        val prefixLen = asm.pc
+        asm.emitRaw(origCode)
+
+        return HbcRelocator.relocateSmallFunction(
+            doc = doc,
+            orig = orig,
+            newCode = asm.finish(),
+            newFrameSize = newFrameSize,
+            newHighestReadCacheIndex = maxOf(orig.highestReadCacheIndex, asm.highestReadCacheIndex),
+            siteLabel = "${mutation.label}:HomeCameraTypeChange",
+            exceptionHandlerDelta = prefixLen,
+        )
+    }
+
+    private fun patchCaptureSendButtonSelfTimer(
+        doc: HbcDocument,
+        stringIds: Map<String, Int>,
+        mutation: HermesMutation.VolumeZoomAndTimer,
+    ): RelocationResult {
+        val slots = extractCaptureSendButtonSlots(doc, stringIds)
+        val sites = ArrayList<AppliedSite>(3)
+        sites.addAll(patchCapturePhotoSelfTimer(doc, stringIds, slots, mutation).sites)
+        sites.addAll(patchCaptureVideoSelfTimer(doc, stringIds, slots, mutation).sites)
+        sites.addAll(patchCaptureButtonTap(doc, stringIds, slots, mutation).sites)
+        return RelocationResult(sites)
+    }
+
+    private fun patchCapturePhotoSelfTimer(
+        doc: HbcDocument,
+        stringIds: Map<String, Int>,
+        slots: CaptureSendButtonSlots,
+        mutation: HermesMutation.VolumeZoomAndTimer,
+    ): RelocationResult {
+        val orig = slots.photoWrapperFn
+        require(!orig.overflowed) { "CaptureSendButton handlePhotoCapture wrapper fn#${orig.index} uses overflowed header." }
+        require((orig.flags and FLAG_HAS_DEBUG_INFO) == 0) { "CaptureSendButton handlePhotoCapture wrapper fn#${orig.index} carries debug info." }
         val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
 
         val countdownId = stringIds.getValue("countdown")
-        val timerId = stringIds.getValue("timer")
-        val dateId = stringIds.getValue("Date")
-        val nowId = stringIds.getValue("now")
-        val idKeyId = stringIds.getValue("id")
         val endKeyId = stringIds.getValue("end")
-        val setTimeoutId = stringIds.getValue("setTimeout")
-        val clearTimeoutId = stringIds.getValue("clearTimeout")
-        val applyId = stringIds.getValue("apply")
-        val bindId = stringIds.getValue("bind")
-        val locketId = stringIds.getValue("locket")
-        val colonId = stringIds.getValue(":")
-        val addListenerId = stringIds.getValue("addListener")
 
-        // Uses r0..r11 + Call4 (10 outgoing slots) = 22.
-        val newFrameSize = maxOf(orig.frameSize, 12 + CALL4_OUTGOING_SLOTS)
+        // Uses r0..r4 + Call2 (8 outgoing slots) = 13 (orig.frameSize = 13).
+        val newFrameSize = maxOf(orig.frameSize, 5 + CALL2_OUTGOING_SLOTS)
         val baseCache = maxOf(orig.highestReadCacheIndex, HbcDecoder.maxUsedReadCacheIndex(origCode)) + 1
-        val asm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = origCode.size + 360)
+        val asm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = origCode.size + 260)
 
-        val lblStock = asm.createLabel("timerStock")
-        val lblStartNew = asm.createLabel("timerStartNew")
-        val lblSkipCancelBridge = asm.createLabel("timerSkipCancelBridge")
-        val lblSkipStartBridge = asm.createLabel("timerSkipStartBridge")
-        val lblHaveCancelMod = asm.createLabel("timerHaveCancelMod")
-        val lblHaveStartMod = asm.createLabel("timerHaveStartMod")
+        val lblStock = asm.createLabel("photoTimerStock")
+        val lblCheckCountdown = asm.createLabel("photoTimerCheck")
+        val lblRet = asm.createLabel("photoTimerRet")
 
-        // r4 = global["countdown"] (synced live by VolumeButtonModule); if (!(r4 > 0)) -> stock capture!
+        // 1. One-shot timer-fire bypass: if (global["end"] === 1) { global["end"] = 0; goto stock; }
         asm.getGlobalObject(0)
+        asm.loadConstString(1, endKeyId)
+        asm.getByVal(2, 0, 1)
+        asm.loadConstInt(3, 1)
+        asm.jStrictNotEqual(2, 3, lblCheckCountdown)
+        asm.loadConstInt(3, 0)
+        asm.putByVal(0, 1, 3)
+        asm.jmp(lblStock)
+
+        // 2. If !(global["countdown"] > 0) -> stock immediate capture.
+        asm.bind(lblCheckCountdown)
         asm.loadConstString(1, countdownId)
         asm.getByVal(4, 0, 1)
         asm.loadConstInt(1, 0)
         asm.jLessEqual(4, 1, lblStock)
 
-        // r5 = Date.now()
-        asm.getById(6, 0, dateId)
-        asm.getById(7, 6, nowId)
-        asm.call1(5, 7, 6)
-
-        // Check if a timer is already pending: r6 = global["timer"]; if (r6 && r5 < r6.end) cancel it!
-        asm.loadConstString(1, timerId)
-        asm.getByVal(6, 0, 1)
-        asm.jmpFalse(6, lblStartNew)
-        asm.getById(7, 6, endKeyId)
-        asm.jGreaterEqual(5, 7, lblStartNew)
-
-        // Cancel pending countdown: clearTimeout(r6.id); global["timer"] = null; bridge("locket:timer:0")
-        asm.getById(7, 6, idKeyId)
-        asm.getById(8, 0, clearTimeoutId)
-        asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, 9)
-        asm.call2(7, 8, 9, 7)
-
-        asm.loadConstString(1, timerId)
-        asm.loadConstOp(OP_LOAD_CONST_NULL, 2)
-        asm.putByVal(0, 1, 2)
-
-        emitLoadVolumeKeyModule(
+        // 3. Toggle countdown in native LocketBridgeDispatcher (start if idle, cancel if re-tapped)
+        //    and reset the depressed shutter circle without entering MEDIA_PROCESSING!
+        emitSendTimerBridgeCommand(
             asm = asm,
             doc = doc,
             stringIds = stringIds,
-            rMod = 6,
-            rTmp0 = 7,
-            rTmp1 = 8,
-            onLoaded = lblHaveCancelMod,
-            onMissing = lblSkipCancelBridge,
+            rMod = 0,
+            rTmp0 = 1,
+            rTmp1 = 2,
+            rTmp2 = 3,
+            secReg = 4,
         )
-        asm.bind(lblHaveCancelMod)
-        asm.loadConstString(7, locketId)
-        asm.loadConstString(8, colonId)
-        asm.add(7, 7, 8)
-        asm.loadConstString(9, timerId)
-        asm.add(7, 7, 9)
-        asm.add(7, 7, 8)
-        asm.loadConstInt(9, 0)
-        asm.add(7, 7, 9)
-        asm.getById(8, 6, addListenerId)
-        asm.jmpFalse(8, lblSkipCancelBridge)
-        asm.call2(7, 8, 6, 7)
+        asm.getEnvironment(1, 1) // CaptureSendButton env (r3)
+        asm.loadFromEnv(2, 1, slots.resetEnvSlot)
+        asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, 0)
+        asm.jmpFalse(2, lblRet)
+        asm.call1(2, 2, 0)
 
-        asm.bind(lblSkipCancelBridge)
+        asm.bind(lblRet)
         asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, 0)
         asm.ret(0)
 
-        // --- Start fresh countdown ---
-        asm.bind(lblStartNew)
-        // r6 = fn (env[0][0]), r7 = fn.apply, r8 = this (param0), r9 = arguments (reified)
-        asm.getEnvironment(6, 0)
-        asm.loadFromEnv(6, 6, 0)
-        asm.getById(7, 6, applyId)
-        asm.loadParam(8, 0)
-        asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, 9)
-        asm.reifyArguments(9)
-
-        // r10 = fn.apply.bind(fn, thisArg, args)
-        asm.getById(10, 7, bindId)
-        asm.call4(10, 10, 7, 6, 8, 9)
-
-        // r7 = sec * 1000
-        asm.loadConstInt(11, 1000)
-        asm.mul(7, 4, 11)
-
-        // r8 = setTimeout(bound, ms)
-        asm.getGlobalObject(0)
-        asm.getById(9, 0, setTimeoutId)
-        asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, 11)
-        asm.call3(8, 9, 11, 10, 7)
-
-        // global["timer"] = { id: tid, end: now + ms }
-        asm.add(9, 5, 7)
-        asm.newObject(10)
-        asm.putNewOwnById(10, 8, idKeyId)
-        asm.putNewOwnById(10, 9, endKeyId)
-        asm.loadConstString(1, timerId)
-        asm.putByVal(0, 1, 10)
-
-        // Notify native HUD: VolumeKeyModule.addListener("locket:timer:" + sec)
-        emitLoadVolumeKeyModule(
-            asm = asm,
-            doc = doc,
-            stringIds = stringIds,
-            rMod = 6,
-            rTmp0 = 7,
-            rTmp1 = 8,
-            onLoaded = lblHaveStartMod,
-            onMissing = lblSkipStartBridge,
-        )
-        asm.bind(lblHaveStartMod)
-        asm.loadConstString(7, locketId)
-        asm.loadConstString(8, colonId)
-        asm.add(7, 7, 8)
-        asm.loadConstString(9, timerId)
-        asm.add(7, 7, 9)
-        asm.add(7, 7, 8)
-        asm.add(7, 7, 4)
-        asm.getById(8, 6, addListenerId)
-        asm.jmpFalse(8, lblSkipStartBridge)
-        asm.call2(7, 8, 6, 7)
-
-        asm.bind(lblSkipStartBridge)
-        asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, 0)
-        asm.ret(0)
-
-        // Stock immediate capture (sec <= 0)
+        // Stock immediate capture (sec <= 0 or timer-fire bypass)
         asm.bind(lblStock)
         val prefixLen = asm.pc
         asm.emitRaw(origCode)
@@ -1289,9 +1301,258 @@ internal object Wave4Phase2Rewriter {
             newCode = asm.finish(),
             newFrameSize = newFrameSize,
             newHighestReadCacheIndex = maxOf(orig.highestReadCacheIndex, asm.highestReadCacheIndex),
-            siteLabel = "${mutation.label}:HomeSelfTimer",
+            siteLabel = "${mutation.label}:CapturePhotoSelfTimer",
             exceptionHandlerDelta = prefixLen,
         )
+    }
+
+    private fun patchCaptureVideoSelfTimer(
+        doc: HbcDocument,
+        stringIds: Map<String, Int>,
+        slots: CaptureSendButtonSlots,
+        mutation: HermesMutation.VolumeZoomAndTimer,
+    ): RelocationResult {
+        val orig = slots.startVideoFn
+        require(!orig.overflowed) { "CaptureSendButton handleStartVideoRecording fn#${orig.index} uses overflowed header." }
+        require((orig.flags and FLAG_HAS_DEBUG_INFO) == 0) { "CaptureSendButton handleStartVideoRecording fn#${orig.index} carries debug info." }
+        val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
+
+        val countdownId = stringIds.getValue("countdown")
+        val endKeyId = stringIds.getValue("end")
+        val swLongPressId = stringIds.getValue("software-long-press")
+        val hwLongPressId = stringIds.getValue("hardware-long-press")
+
+        // Uses r0..r6 + Call2 (8 outgoing slots) = 15.
+        val newFrameSize = maxOf(orig.frameSize, 7 + CALL2_OUTGOING_SLOTS)
+        val baseCache = maxOf(orig.highestReadCacheIndex, HbcDecoder.maxUsedReadCacheIndex(origCode)) + 1
+        val asm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = origCode.size + 360)
+
+        val lblStock = asm.createLabel("vidTimerStock")
+        val lblCheckLongPress = asm.createLabel("vidTimerCheckLp")
+        val lblLongPress = asm.createLabel("vidTimerLp")
+        val lblRet = asm.createLabel("vidTimerRet")
+
+        // 1. One-shot timer-fire bypass: if (global["end"] === 1) { global["end"] = 0; goto stock; }
+        asm.getGlobalObject(0)
+        asm.loadConstString(1, endKeyId)
+        asm.getByVal(2, 0, 1)
+        asm.loadConstInt(3, 1)
+        asm.jStrictNotEqual(2, 3, lblCheckLongPress)
+        asm.loadConstInt(3, 0)
+        asm.putByVal(0, 1, 3)
+        asm.jmp(lblStock)
+
+        // 2. Press-and-hold ('software-long-press' / 'hardware-long-press') records immediately while held
+        //    and cancels any pending tap countdown so the two never collide.
+        asm.bind(lblCheckLongPress)
+        asm.loadParam(5, 1)
+        asm.loadConstString(6, swLongPressId)
+        asm.jStrictEqual(5, 6, lblLongPress)
+        asm.loadConstString(6, hwLongPressId)
+        asm.jStrictEqual(5, 6, lblLongPress)
+
+        // 3. If !(global["countdown"] > 0) -> stock immediate video recording.
+        asm.loadConstString(1, countdownId)
+        asm.getByVal(4, 0, 1)
+        asm.loadConstInt(1, 0)
+        asm.jLessEqual(4, 1, lblStock)
+
+        // 4. Tap-to-record with timer ON: toggle countdown in native coordinator and restore idle circle
+        //    (without morphing to red square, starting progressBar, or entering VIDEO_RECORDING yet!).
+        emitSendTimerBridgeCommand(
+            asm = asm,
+            doc = doc,
+            stringIds = stringIds,
+            rMod = 0,
+            rTmp0 = 1,
+            rTmp1 = 2,
+            rTmp2 = 3,
+            secReg = 4,
+        )
+        asm.getEnvironment(1, 0) // CaptureSendButton env (r3)
+        asm.loadFromEnv(2, 1, slots.resetEnvSlot)
+        asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, 0)
+        asm.jmpFalse(2, lblRet)
+        asm.call1(2, 2, 0)
+
+        asm.bind(lblRet)
+        asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, 0)
+        asm.ret(0)
+
+        asm.bind(lblLongPress)
+        emitSendTimerBridgeCommand(
+            asm = asm,
+            doc = doc,
+            stringIds = stringIds,
+            rMod = 0,
+            rTmp0 = 1,
+            rTmp1 = 2,
+            rTmp2 = 3,
+            secReg = null,
+        )
+
+        // Stock immediate video recording (putCenterCircleInRecordingMode + startProgressBar + onStartRecording)
+        asm.bind(lblStock)
+        val prefixLen = asm.pc
+        asm.emitRaw(origCode)
+
+        return HbcRelocator.relocateSmallFunction(
+            doc = doc,
+            orig = orig,
+            newCode = asm.finish(),
+            newFrameSize = newFrameSize,
+            newHighestReadCacheIndex = maxOf(orig.highestReadCacheIndex, asm.highestReadCacheIndex),
+            siteLabel = "${mutation.label}:CaptureVideoSelfTimer",
+            exceptionHandlerDelta = prefixLen,
+        )
+    }
+
+    private fun patchCaptureButtonTap(
+        doc: HbcDocument,
+        stringIds: Map<String, Int>,
+        slots: CaptureSendButtonSlots,
+        mutation: HermesMutation.VolumeZoomAndTimer,
+    ): RelocationResult {
+        val orig = slots.tapFn
+        require(!orig.overflowed) { "CaptureSendButton tap fn#${orig.index} uses overflowed header." }
+        require((orig.flags and FLAG_HAS_DEBUG_INFO) == 0) { "CaptureSendButton tap fn#${orig.index} carries debug info." }
+        val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
+
+        val hwTapId = stringIds.getValue("hardware-tap")
+        val endKeyId = stringIds.getValue("end")
+        val countdownId = stringIds.getValue("countdown")
+        val photoAfterCallPc = findPhotoTapAfterCaptureCallPc(origCode, hwTapId)
+        val photoHapticsTailPc = findPhotoTapHapticsTailPc(origCode, photoAfterCallPc)
+
+        // Insert a 5-byte JmpLong right after `handlePhotoCapture('hardware-tap')` and before
+        // `runOnUI(depressCenterCircle)()` so hardware Volume key countdowns don't leave the circle depressed.
+        val placeholder = byteArrayOf(OP_JMP_LONG, 0, 0, 0, 0)
+        val inserted = HbcRelocator.insertAndAdjustJumpsWithMap(
+            origCode = origCode,
+            insertOff = photoAfterCallPc,
+            insertedBlock = placeholder,
+            label = "${mutation.label}:CaptureButtonTap",
+        )
+        val bodyWithJump = inserted.code
+        val jmpSiteRelPc = inserted.insertedAtPc
+        val resumeRelPc = inserted.origToNewPc.getValue(photoAfterCallPc)
+        val hapticsTailRelPc = inserted.origToNewPc.getValue(photoHapticsTailPc)
+
+        // orig uses r0..r4; we dedicate r5 = isTimerFire flag (0/1) and r6..r7 as scratch + Call2 (8 slots) = 16.
+        val newFrameSize = maxOf(orig.frameSize, 8 + CALL2_OUTGOING_SLOTS)
+        require(newFrameSize <= MAX_SMALL_FRAME_SIZE) {
+            "CaptureButtonTap newFrameSize=$newFrameSize exceeds SmallFuncHeader max."
+        }
+        val baseCache = maxOf(orig.highestReadCacheIndex, HbcDecoder.maxUsedReadCacheIndex(bodyWithJump)) + 1
+        val asm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = bodyWithJump.size + 180)
+
+        val lblPrologueDone = asm.createLabel("tapPrologueDone")
+
+        // Prologue: record `r5 = (global["end"] === 1) ? 1 : 0`; if firing while already recording,
+        // consume the flag and return early so a timer fire can NEVER stop an active manual recording!
+        asm.loadConstInt(5, 0)
+        asm.getGlobalObject(6)
+        asm.loadConstString(7, endKeyId)
+        asm.getByVal(0, 6, 7)
+        asm.loadConstInt(1, 1)
+        asm.jStrictNotEqual(0, 1, lblPrologueDone)
+        asm.loadConstInt(5, 1)
+        asm.getEnvironment(0, 0)
+        asm.loadFromEnv(1, 0, slots.isRecordingEnvSlot)
+        asm.jmpFalse(1, lblPrologueDone)
+        asm.loadConstInt(0, 0)
+        asm.putByVal(6, 7, 0)
+        asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, 0)
+        asm.ret(0)
+
+        asm.bind(lblPrologueDone)
+        val prefixLen = asm.pc
+        asm.emitRaw(bodyWithJump)
+
+        // Trampoline after `handlePhotoCapture('hardware-tap')`:
+        // If timer-fired (r5 !== 0) or countdown <= 0 -> jump to resumePc (full depress + pulse + haptics).
+        // If user pressed hardware Volume shutter with countdown > 0 -> skip depress/pulse, jump to haptics tail.
+        val trampStartPc = asm.pc
+        val lblRunDepress = asm.createLabel("tapRunDepress")
+        asm.jmpTrue(5, lblRunDepress)
+        asm.getGlobalObject(6)
+        asm.loadConstString(7, countdownId)
+        asm.getByVal(6, 6, 7)
+        asm.loadConstInt(7, 0)
+        asm.jLessEqual(6, 7, lblRunDepress)
+        val toHapticsPc = asm.pc
+        asm.emitByte(OP_JMP_LONG)
+        asm.emitI32Le((prefixLen + hapticsTailRelPc) - toHapticsPc)
+
+        asm.bind(lblRunDepress)
+        val toResumePc = asm.pc
+        asm.emitByte(OP_JMP_LONG)
+        asm.emitI32Le((prefixLen + resumeRelPc) - toResumePc)
+
+        val finalCode = asm.finish()
+        val absJmpSitePc = prefixLen + jmpSiteRelPc
+        HbcOpcodes.writeU32Le(finalCode, absJmpSitePc + 1, (trampStartPc - absJmpSitePc).toLong() and 0xffffffffL)
+
+        return HbcRelocator.relocateSmallFunction(
+            doc = doc,
+            orig = orig,
+            newCode = finalCode,
+            newFrameSize = newFrameSize,
+            newHighestReadCacheIndex = maxOf(orig.highestReadCacheIndex, asm.highestReadCacheIndex),
+            siteLabel = "${mutation.label}:CaptureButtonTap",
+            exceptionHandlerDelta = prefixLen,
+        )
+    }
+
+    /**
+     * Emits `VolumeKeyModule.addListener("locket:timer:" + (secReg ?: 0))` safely, skipping if the
+     * native module is unavailable. Clobbers [rMod], [rTmp0], [rTmp1], [rTmp2].
+     */
+    private fun emitSendTimerBridgeCommand(
+        asm: HbcAssembler,
+        doc: HbcDocument,
+        stringIds: Map<String, Int>,
+        rMod: Int,
+        rTmp0: Int,
+        rTmp1: Int,
+        rTmp2: Int,
+        secReg: Int?,
+    ) {
+        val locketId = stringIds.getValue("locket")
+        val colonId = stringIds.getValue(":")
+        val timerId = stringIds.getValue("timer")
+        val addListenerId = stringIds.getValue("addListener")
+
+        val lblHaveMod = asm.createLabel("timerBridgeMod")
+        val lblSkip = asm.createLabel("timerBridgeSkip")
+
+        emitLoadVolumeKeyModule(
+            asm = asm,
+            doc = doc,
+            stringIds = stringIds,
+            rMod = rMod,
+            rTmp0 = rTmp0,
+            rTmp1 = rTmp1,
+            onLoaded = lblHaveMod,
+            onMissing = lblSkip,
+        )
+        asm.bind(lblHaveMod)
+        asm.loadConstString(rTmp0, locketId)
+        asm.loadConstString(rTmp1, colonId)
+        asm.add(rTmp0, rTmp0, rTmp1)
+        asm.loadConstString(rTmp2, timerId)
+        asm.add(rTmp0, rTmp0, rTmp2)
+        asm.add(rTmp0, rTmp0, rTmp1)
+        if (secReg != null) {
+            asm.add(rTmp0, rTmp0, secReg)
+        } else {
+            asm.loadConstInt(rTmp2, 0)
+            asm.add(rTmp0, rTmp0, rTmp2)
+        }
+        asm.getById(rTmp1, rMod, addListenerId)
+        asm.jmpFalse(rTmp1, lblSkip)
+        asm.call2(rTmp0, rTmp1, rMod, rTmp0)
+        asm.bind(lblSkip)
     }
 
     // =========================================================================
@@ -1810,10 +2071,18 @@ internal object Wave4Phase2Rewriter {
 
     private data class HomeVolumeZoomSlots(
         val onPressFn: FunctionMeta,
-        val captureWrapperFn: FunctionMeta,
+        val onCameraTypeChangeFn: FunctionMeta,
         val zoomEnvSlot: Int,
         val deviceEnvSlot: Int,
         val reanimatedModEnvSlot: Int,
+    )
+
+    private data class CaptureSendButtonSlots(
+        val photoWrapperFn: FunctionMeta,
+        val startVideoFn: FunctionMeta,
+        val tapFn: FunctionMeta,
+        val resetEnvSlot: Int,
+        val isRecordingEnvSlot: Int,
     )
 
     private fun extractHomeVolumeAndZoomSlots(
@@ -1827,7 +2096,7 @@ internal object Wave4Phase2Rewriter {
         val useSharedValueId = stringIds.getValue("useSharedValue")
         val useVolumeKeysId = stringIds.getValue("useVolumeKeys")
         val onPressId = stringIds.getValue("onPress")
-        val snapMsgId = stringIds.getValue("Camera ref is null in captureButtonOnPress")
+        val onCameraTypeChangeId = stringIds.getValue("onCameraTypeChange")
 
         var pos = 0
         var modEnvReg = -1
@@ -1847,8 +2116,8 @@ internal object Wave4Phase2Rewriter {
         var sawUseVolumeKeys = false
         var lastClosureFnIdx = -1
         var onPressFnIdx = -1
-
-        var captureWrapperFn: FunctionMeta? = null
+        var onCameraTypeChangeFnIdx = -1
+        val regToClosureFnIdx = HashMap<Int, Int>()
 
         while (pos < homeCode.size) {
             val op = homeCode[pos]
@@ -1881,42 +2150,28 @@ internal object Wave4Phase2Rewriter {
                     }
                 }
                 OP_CREATE_CLOSURE, OP_CREATE_CLOSURE_LONG_INDEX -> {
+                    val dst = homeCode[pos + 1].toInt() and 0xff
                     val targetIdx = if (op == OP_CREATE_CLOSURE) {
                         HbcOpcodes.readU16Le(homeCode, pos + 3)
                     } else {
                         HbcOpcodes.readI32Le(homeCode, pos + 3)
                     }
                     lastClosureFnIdx = targetIdx
-                    // Detect fn#52295 -> creates generator containing "Camera ref is null in captureButtonOnPress"
-                    // and returns closure fn#52298 (the capture wrapper).
-                    if (captureWrapperFn == null) {
-                        val cand = doc.readFunctionMeta(targetIdx)
-                        if (cand.codeSize in 24..64) {
-                            val cCode = doc.copySlice(cand.codeOffset, cand.codeSize)
-                            val genTargets = collectGeneratorClosureTargets(cCode)
-                            if (genTargets.size == 1) {
-                                val genFn = doc.readFunctionMeta(genTargets.single())
-                                val genCode = doc.copySlice(genFn.codeOffset, genFn.codeSize)
-                                val innerGens = collectCreateClosureTargets(genCode)
-                                val hasSnapMsg = HbcDecoder.containsAllStringRefs(doc, genFn, listOf(snapMsgId)) ||
-                                    innerGens.any {
-                                        HbcDecoder.containsAllStringRefs(doc, doc.readFunctionMeta(it), listOf(snapMsgId))
-                                    }
-                                if (hasSnapMsg) {
-                                    val wrapperIds = collectPlainCreateClosureTargets(cCode)
-                                    if (wrapperIds.size == 1) {
-                                        captureWrapperFn = doc.readFunctionMeta(wrapperIds.single())
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    regToClosureFnIdx[dst] = targetIdx
                 }
                 OP_CALL2 -> {
                     val dst = homeCode[pos + 1].toInt() and 0xff
                     val callee = homeCode[pos + 2].toInt() and 0xff
                     if (callee == useDeviceFnReg && deviceResultReg < 0) {
                         deviceResultReg = dst
+                    }
+                }
+                OP_CALL3 -> {
+                    val dst = homeCode[pos + 1].toInt() and 0xff
+                    val arg0 = homeCode[pos + 4].toInt() and 0xff
+                    val wrapped = regToClosureFnIdx[arg0]
+                    if (wrapped != null) {
+                        regToClosureFnIdx[dst] = wrapped
                     }
                 }
                 OP_STORE_TO_ENVIRONMENT, OP_STORE_TO_ENVIRONMENT_L -> {
@@ -1958,25 +2213,254 @@ internal object Wave4Phase2Rewriter {
             val putSid = readPutNewOwnByIdStringId(homeCode, pos)
             if (putSid == onPressId && sawUseVolumeKeys && onPressFnIdx < 0 && lastClosureFnIdx >= 0) {
                 onPressFnIdx = lastClosureFnIdx
+            } else if (putSid == onCameraTypeChangeId && onCameraTypeChangeFnIdx < 0) {
+                val valReg = homeCode[pos + 2].toInt() and 0xff
+                regToClosureFnIdx[valReg]?.let { onCameraTypeChangeFnIdx = it }
             }
 
             pos += len
         }
 
         require(onPressFnIdx >= 0) { "Could not locate Home useVolumeKeys onPress closure." }
+        require(onCameraTypeChangeFnIdx >= 0) { "Could not locate Home onCameraTypeChange closure." }
         require(zoomSlot >= 0) { "Could not locate Home zoom env slot." }
         require(deviceSlot >= 0) { "Could not locate Home cameraDevice env slot." }
         require(reanimatedSlot >= 0) { "Could not locate Home react-native-reanimated module env slot." }
-        val wrapper = captureWrapperFn
-            ?: throw IllegalArgumentException("Could not locate Home capture wrapper closure (fn#52298).")
 
         return HomeVolumeZoomSlots(
             onPressFn = doc.readFunctionMeta(onPressFnIdx),
-            captureWrapperFn = wrapper,
+            onCameraTypeChangeFn = doc.readFunctionMeta(onCameraTypeChangeFnIdx),
             zoomEnvSlot = zoomSlot,
             deviceEnvSlot = deviceSlot,
             reanimatedModEnvSlot = reanimatedSlot,
         )
+    }
+
+    private fun extractCaptureSendButtonSlots(
+        doc: HbcDocument,
+        stringIds: Map<String, Int>,
+    ): CaptureSendButtonSlots {
+        val emptyNameId = stringIds.getValue("")
+        val anchorIds = listOf(
+            stringIds.getValue("onStartRecording"),
+            stringIds.getValue("onStopRecording"),
+            stringIds.getValue("putCenterCircleInRecordingMode"),
+            stringIds.getValue("handleStartVideoRecording"),
+            stringIds.getValue("useImperativeHandle"),
+        )
+        val candidates = doc.functionsNamed(emptyNameId).filter { fn ->
+            fn.paramCount == 3 && HbcDecoder.containsAllStringRefs(doc, fn, anchorIds)
+        }
+        require(candidates.size == 1) {
+            "Expected 1 CaptureSendButton render function, found ${candidates.size}."
+        }
+        val csbFn = candidates.single()
+        val csbCode = doc.copySlice(csbFn.codeOffset, csbFn.codeSize)
+
+        val isRecordingId = stringIds.getValue("isRecording")
+        val handleStartVideoId = stringIds.getValue("handleStartVideoRecording")
+        val resetId = stringIds.getValue("reset")
+        val tapId = stringIds.getValue("tap")
+        val startLongPressId = stringIds.getValue("startLongPress")
+        val releaseFromTimeoutId = stringIds.getValue("releaseLongPressFromTimeout")
+        val cameraTypeId = stringIds.getValue("HomeCameraType")
+        val videoConstId = stringIds.getValue("VIDEO")
+        val hwTapId = stringIds.getValue("hardware-tap")
+        val shouldResetId = stringIds.getValue("CAPTURE_BUTTON_SHOULD_RESET")
+
+        var pos = 0
+        var csbEnvReg = -1
+        var isRecordingReg = -1
+        var isRecordingEnvSlot = -1
+        var startVideoFnIdx = -1
+        val regToClosureFnIdx = HashMap<Int, Int>()
+        val allClosures = ArrayList<Int>()
+
+        while (pos < csbCode.size) {
+            val op = csbCode[pos]
+            val len = HbcOpcodes.stepInstruction(csbCode, pos, csbCode.size)
+            when (op) {
+                HbcOpcodes.OP_CREATE_ENVIRONMENT -> {
+                    if (csbEnvReg < 0) csbEnvReg = csbCode[pos + 1].toInt() and 0xff
+                }
+                OP_CREATE_CLOSURE, OP_CREATE_CLOSURE_LONG_INDEX -> {
+                    val dst = csbCode[pos + 1].toInt() and 0xff
+                    val targetIdx = if (op == OP_CREATE_CLOSURE) {
+                        HbcOpcodes.readU16Le(csbCode, pos + 3)
+                    } else {
+                        HbcOpcodes.readI32Le(csbCode, pos + 3)
+                    }
+                    regToClosureFnIdx[dst] = targetIdx
+                    allClosures.add(targetIdx)
+                }
+                OP_CALL3 -> {
+                    val dst = csbCode[pos + 1].toInt() and 0xff
+                    val arg0 = csbCode[pos + 4].toInt() and 0xff
+                    regToClosureFnIdx[arg0]?.let { regToClosureFnIdx[dst] = it }
+                }
+                OP_STORE_TO_ENVIRONMENT, OP_STORE_TO_ENVIRONMENT_L -> {
+                    val env = csbCode[pos + 1].toInt() and 0xff
+                    val slot = if (op == OP_STORE_TO_ENVIRONMENT) {
+                        csbCode[pos + 2].toInt() and 0xff
+                    } else {
+                        HbcOpcodes.readU16Le(csbCode, pos + 2)
+                    }
+                    val valReg = csbCode[pos + if (op == OP_STORE_TO_ENVIRONMENT) 3 else 4].toInt() and 0xff
+                    if (env == csbEnvReg && valReg == isRecordingReg && isRecordingEnvSlot < 0) {
+                        isRecordingEnvSlot = slot
+                    }
+                }
+            }
+            val getSid = readGetByIdStringId(csbCode, pos)
+            if (getSid == isRecordingId && isRecordingReg < 0) {
+                isRecordingReg = csbCode[pos + 1].toInt() and 0xff
+            }
+            val putSid = readPutNewOwnByIdStringId(csbCode, pos)
+            if (putSid == handleStartVideoId && startVideoFnIdx < 0) {
+                val valReg = csbCode[pos + 2].toInt() and 0xff
+                regToClosureFnIdx[valReg]?.let { startVideoFnIdx = it }
+            }
+            pos += len
+        }
+
+        val distinctClosures = allClosures.distinct().map { doc.readFunctionMeta(it) }
+
+        val imperativeHandleFn = distinctClosures.singleOrNull { fn ->
+            HbcDecoder.containsAllStringRefs(doc, fn, listOf(resetId, tapId, startLongPressId, releaseFromTimeoutId))
+        } ?: throw IllegalArgumentException("Could not locate CaptureSendButton useImperativeHandle closure.")
+        val resetEnvSlot = findImperativeHandleEnvSlot(
+            doc.copySlice(imperativeHandleFn.codeOffset, imperativeHandleFn.codeSize),
+            resetId,
+        )
+
+        val tapFn = distinctClosures.singleOrNull { fn ->
+            HbcDecoder.containsAllStringRefs(doc, fn, listOf(cameraTypeId, videoConstId, hwTapId))
+        } ?: throw IllegalArgumentException("Could not locate CaptureSendButton tap closure.")
+
+        var photoWrapperFn: FunctionMeta? = null
+        for (cand in distinctClosures) {
+            if (cand.codeSize !in 24..64) continue
+            val cCode = doc.copySlice(cand.codeOffset, cand.codeSize)
+            val genTargets = collectGeneratorClosureTargets(cCode)
+            if (genTargets.size != 1) continue
+            val genFn = doc.readFunctionMeta(genTargets.single())
+            val genCode = doc.copySlice(genFn.codeOffset, genFn.codeSize)
+            val innerGens = collectCreateClosureTargets(genCode)
+            val matchesPhoto = HbcDecoder.containsAllStringRefs(doc, genFn, listOf(hwTapId, shouldResetId)) ||
+                innerGens.any {
+                    HbcDecoder.containsAllStringRefs(doc, doc.readFunctionMeta(it), listOf(hwTapId, shouldResetId))
+                }
+            if (matchesPhoto) {
+                val wrappers = collectPlainCreateClosureTargets(cCode)
+                if (wrappers.size == 1) {
+                    require(photoWrapperFn == null) { "Ambiguous handlePhotoCapture wrapper in CaptureSendButton." }
+                    photoWrapperFn = doc.readFunctionMeta(wrappers.single())
+                }
+            }
+        }
+
+        require(isRecordingEnvSlot >= 0) { "Could not locate CaptureSendButton isRecording env slot." }
+        require(startVideoFnIdx >= 0) { "Could not locate CaptureSendButton handleStartVideoRecording closure." }
+        val resolvedPhotoWrapper = photoWrapperFn
+            ?: throw IllegalArgumentException("Could not locate CaptureSendButton handlePhotoCapture wrapper closure.")
+
+        return CaptureSendButtonSlots(
+            photoWrapperFn = resolvedPhotoWrapper,
+            startVideoFn = doc.readFunctionMeta(startVideoFnIdx),
+            tapFn = tapFn,
+            resetEnvSlot = resetEnvSlot,
+            isRecordingEnvSlot = isRecordingEnvSlot,
+        )
+    }
+
+    private fun findImperativeHandleEnvSlot(code: ByteArray, propId: Int): Int {
+        var pos = 0
+        var env0Reg = -1
+        val regToSlot = HashMap<Int, Int>()
+        while (pos < code.size) {
+            val op = code[pos]
+            val len = HbcOpcodes.stepInstruction(code, pos, code.size)
+            when (op) {
+                OP_GET_ENVIRONMENT -> {
+                    val dst = code[pos + 1].toInt() and 0xff
+                    val lvl = code[pos + 2].toInt() and 0xff
+                    if (lvl == 0) env0Reg = dst
+                }
+                OP_LOAD_FROM_ENVIRONMENT -> {
+                    val dst = code[pos + 1].toInt() and 0xff
+                    val env = code[pos + 2].toInt() and 0xff
+                    val slot = code[pos + 3].toInt() and 0xff
+                    if (env == env0Reg) regToSlot[dst] = slot
+                }
+                OP_LOAD_FROM_ENVIRONMENT_L -> {
+                    val dst = code[pos + 1].toInt() and 0xff
+                    val env = code[pos + 2].toInt() and 0xff
+                    val slot = HbcOpcodes.readU16Le(code, pos + 3)
+                    if (env == env0Reg) regToSlot[dst] = slot
+                }
+            }
+            val putSid = readPutNewOwnByIdStringId(code, pos)
+            if (putSid == propId) {
+                val valReg = code[pos + 2].toInt() and 0xff
+                return regToSlot[valReg]
+                    ?: throw IllegalArgumentException("ImperativeHandle property $propId did not load from env[0].")
+            }
+            pos += len
+        }
+        throw IllegalArgumentException("Could not locate property $propId in CaptureSendButton useImperativeHandle.")
+    }
+
+    private fun findPhotoTapAfterCaptureCallPc(code: ByteArray, hwTapId: Int): Int {
+        var pos = 0
+        var lastHwTapReg = -1
+        while (pos < code.size) {
+            val op = code[pos]
+            val len = HbcOpcodes.stepInstruction(code, pos, code.size)
+            when (op) {
+                HbcOpcodes.OP_LOAD_CONST_STRING -> {
+                    val dst = code[pos + 1].toInt() and 0xff
+                    val sid = HbcOpcodes.readU16Le(code, pos + 2)
+                    if (sid == hwTapId) lastHwTapReg = dst
+                }
+                HbcOpcodes.OP_LOAD_CONST_STRING_LONG_INDEX -> {
+                    val dst = code[pos + 1].toInt() and 0xff
+                    val sid = HbcOpcodes.readI32Le(code, pos + 2)
+                    if (sid == hwTapId) lastHwTapReg = dst
+                }
+                OP_CALL2 -> {
+                    val arg0 = code[pos + 4].toInt() and 0xff
+                    if (arg0 == lastHwTapReg) {
+                        return pos + len
+                    }
+                }
+            }
+            pos += len
+        }
+        throw IllegalArgumentException("Could not locate handlePhotoCapture('hardware-tap') Call2 in CaptureSendButton.tap.")
+    }
+
+    private fun findPhotoTapHapticsTailPc(code: ByteArray, afterCallPc: Int): Int {
+        // Walk from afterCallPc to the first Ret; the triggerHaptics() call is the LoadFromEnvironment
+        // immediately preceding the final Call1 before that Ret.
+        var pos = afterCallPc
+        var lastLoadPc = -1
+        var lastCall1LoadPc = -1
+        while (pos < code.size) {
+            val op = code[pos]
+            val len = HbcOpcodes.stepInstruction(code, pos, code.size)
+            when (op) {
+                OP_LOAD_FROM_ENVIRONMENT, OP_LOAD_FROM_ENVIRONMENT_L -> lastLoadPc = pos
+                HbcOpcodes.OP_CALL1 -> if (lastLoadPc >= 0) lastCall1LoadPc = lastLoadPc
+                OP_RET -> {
+                    require(lastCall1LoadPc > afterCallPc) {
+                        "Could not locate triggerHaptics() tail before Photo Ret in CaptureSendButton.tap."
+                    }
+                    return lastCall1LoadPc
+                }
+            }
+            pos += len
+        }
+        throw IllegalArgumentException("Could not locate Photo branch Ret in CaptureSendButton.tap.")
     }
 
     private fun collectGeneratorClosureTargets(code: ByteArray): List<Int> {
@@ -2009,21 +2493,31 @@ internal object Wave4Phase2Rewriter {
         return result
     }
 
-    private fun findCaptureTapBlockPc(code: ByteArray, currentId: Int, tapId: Int): Int {
+    private data class CaptureTapBlockSite(
+        val tapBlockPc: Int,
+        val captureButtonRefEnvSlot: Int,
+    )
+
+    private fun findCaptureTapBlockSite(code: ByteArray, currentId: Int, tapId: Int): CaptureTapBlockSite {
         var pos = 0
         var lastLoadFromEnvPc = -1
+        var lastLoadFromEnvSlot = -1
         var sawCurrent = false
         while (pos < code.size) {
             val op = code[pos]
             val len = HbcOpcodes.stepInstruction(code, pos, code.size)
-            if (op == OP_LOAD_FROM_ENVIRONMENT || op == OP_LOAD_FROM_ENVIRONMENT_L) {
+            if (op == OP_LOAD_FROM_ENVIRONMENT) {
                 lastLoadFromEnvPc = pos
+                lastLoadFromEnvSlot = code[pos + 3].toInt() and 0xff
+            } else if (op == OP_LOAD_FROM_ENVIRONMENT_L) {
+                lastLoadFromEnvPc = pos
+                lastLoadFromEnvSlot = HbcOpcodes.readU16Le(code, pos + 3)
             }
             val sid = readGetByIdStringId(code, pos)
             if (sid == currentId) {
                 sawCurrent = true
-            } else if (sid == tapId && sawCurrent && lastLoadFromEnvPc >= 0) {
-                return lastLoadFromEnvPc
+            } else if (sid == tapId && sawCurrent && lastLoadFromEnvPc >= 0 && lastLoadFromEnvSlot >= 0) {
+                return CaptureTapBlockSite(lastLoadFromEnvPc, lastLoadFromEnvSlot)
             }
             pos += len
         }

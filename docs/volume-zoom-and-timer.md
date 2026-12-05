@@ -11,11 +11,13 @@ Repurposes the hardware Volume Up / Down keys on the live camera viewfinder into
    - **Smooth zoom (±0.5×)** — Volume Up / Down steps zoom smoothly by `±0.5×` (supports holding the key to keep stepping).
    - **Stock shutter** — Restores stock Locket tap-photo / hold-video volume shutter behavior.
    - **System volume** — Stops Locket from consuming volume keys so Android controls media volume normally.
-2. **Camera self-timer (`Home` capture wrapper + `LocketGridDrawable`):**
-   - Relocates `Home`'s capture wrapper (`fn#52298`) to an isolated tail (leaving the shared bytecode untouched for other callers).
-   - Syncs the selected timer duration live via `VolumeKeyEvent` (`{ type: "timer", value: sec }`).
+2. **Camera self-timer (`CaptureSendButton` + `Home` + `LocketBridgeDispatcher` + `LocketGridDrawable`):**
+   - Works in both **Photo mode** and **Video mode** (tap-to-record):
+     - In **Photo mode**, tapping the shutter (or Volume shutter) runs the `3 / 5 / 10 s` countdown while keeping the viewfinder live (`PRECAPTURE`) and fires the latest photo capture at `0`.
+     - In **Video mode**, tapping the shutter when idle runs the `3 / 5 / 10 s` countdown before morphing the shutter to the red recording square and starting the border progress bar for the **full** `maximumDuration` (`15 / 30 / 60 s`). Tapping while recording stops immediately with zero delay, and press-and-hold (`>= 300 ms`) records immediately while held.
+   - Syncs the selected timer duration live via `VolumeKeyEvent` (`{ type: "timer", value: sec }`), and drives the countdown fire from Android's monotonic `Handler` synchronized with `LocketGridDrawable` so the latest zoom/lens/flash state is always used.
    - Appears inside the unified collapsible `^` viewfinder drawer in the bottom-right corner (`right: 24dp, bottom: 17dp`, expanding upward along the right edge below the Zoom pill): tap the Timer icon to cycle `Off → 3s → 5s → 10s → Off` live (bold gold duration badge when active), hold (`450 ms`) to reset straight to Off. Controlled live by both **Viewfinder timer button** and the master **Viewfinder icons** toggle.
-   - Draws a 60 fps gold countdown ring and bold centered digit on `PreviewView.getOverlay()` (never appears in photos, works even when grid lines are off). Tapping the shutter again mid-countdown cancels the capture cleanly.
+   - Draws a 60 fps gold countdown ring and bold centered digit on `PreviewView.getOverlay()` (never appears in photos or videos, works even when grid lines are off). Re-tapping the shutter, switching Photo ↔ Video, tapping the viewfinder Timer icon, scrolling to History, or backgrounding cancels both the countdown timer and HUD cleanly.
 
 ## Options
 

@@ -822,9 +822,9 @@ class HermesHbc96Test {
         // Multi-site mutations: EnableCameraRollVideoUpload (+3), UpgradeCameraQualityAndVideoConfig (+1),
         // UnlockMomentSavingAndSharing (+2), GuardChatReadReceipts (+1), UnlockUnsendAndDelete (+6),
         // UnlockUnlimitedCaptions (+3), UnmirrorFrontCameraSelfie (+3), UnlockCatchUpPreview (+1),
-        // ExactTimestamps (+3), AntiUnsend (+3), CopyText (+1), VolumeZoomAndTimer (+2),
-        // StreakNudgeSilencer (+1) = +30 extra sites over productionMutations.size.
-        assertEquals(productionMutations.size + 30, fullResult.appliedSites.size)
+        // ExactTimestamps (+3), AntiUnsend (+3), CopyText (+1), VolumeZoomAndTimer (+5),
+        // StreakNudgeSilencer (+1) = +33 extra sites over productionMutations.size.
+        assertEquals(productionMutations.size + 33, fullResult.appliedSites.size)
 
         // Verify all 18 Hermes-wired runtime option value keys + quick-reaction split strings resolve in the real bundle.
         val stockDoc = HbcDocument.parse(rawBundle)
