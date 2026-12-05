@@ -477,6 +477,7 @@ public final class LocketAppLock {
             updateShieldCopy(existing, chatOnly);
             existing.setVisibility(View.VISIBLE);
             existing.bringToFront();
+            existing.requestLayout();
             synchronized (LOCK) {
                 shieldedActivityRef = new WeakReference<>(activity);
                 shieldViewRef = new WeakReference<>(existing);
@@ -512,7 +513,7 @@ public final class LocketAppLock {
         center.setGravity(Gravity.CENTER_HORIZONTAL);
         center.setPadding(theme.dp(32), theme.dp(32), theme.dp(32), theme.dp(32));
         FrameLayout.LayoutParams centerLp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
         center.setLayoutParams(centerLp);
 
         LocketSheetComponents ui = new LocketSheetComponents(theme);
@@ -529,6 +530,9 @@ public final class LocketAppLock {
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
         title.setTypeface(theme.fontBold);
         title.setGravity(Gravity.CENTER_HORIZONTAL);
+        title.setMaxLines(2);
+        title.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         center.addView(title);
 
         TextView subtitle = new TextView(activity);
@@ -537,7 +541,10 @@ public final class LocketAppLock {
         subtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
         subtitle.setTypeface(theme.fontMedium);
         subtitle.setGravity(Gravity.CENTER_HORIZONTAL);
+        subtitle.setMaxLines(3);
         subtitle.setPadding(0, theme.dp(6), 0, theme.dp(24));
+        subtitle.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         center.addView(subtitle);
 
         TextView unlockBtn = new TextView(activity);
@@ -546,6 +553,8 @@ public final class LocketAppLock {
         unlockBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
         unlockBtn.setTypeface(theme.fontBold);
         unlockBtn.setGravity(Gravity.CENTER);
+        unlockBtn.setSingleLine(true);
+        unlockBtn.setMinWidth(theme.dp(156));
         unlockBtn.setPadding(theme.dp(34), theme.dp(12), theme.dp(34), theme.dp(12));
         GradientDrawable unlockBg = new GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT,
@@ -553,6 +562,8 @@ public final class LocketAppLock {
         );
         unlockBg.setCornerRadius(theme.dp(22));
         unlockBtn.setBackground(unlockBg);
+        unlockBtn.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         unlockBtn.setOnClickListener(v -> {
             boolean isChatOnly;
             synchronized (LOCK) {
@@ -570,7 +581,12 @@ public final class LocketAppLock {
         backBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
         backBtn.setTypeface(theme.fontSemibold);
         backBtn.setGravity(Gravity.CENTER);
+        backBtn.setSingleLine(true);
         backBtn.setPadding(theme.dp(20), theme.dp(14), theme.dp(20), theme.dp(8));
+        LinearLayout.LayoutParams backLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        backLp.topMargin = theme.dp(4);
+        backBtn.setLayoutParams(backLp);
         backBtn.setOnClickListener(v -> onChatLockCancelledOnUi(activity));
         center.addView(backBtn);
 
