@@ -415,7 +415,7 @@ public final class LocketPatchesSettings {
         }
         if (option.feature == LocketPatchFeature.CAMERA_GRID_OVERLAY) {
             LocketGridDrawable.refreshAll();
-        } else if (option.feature == LocketPatchFeature.WIDGET_CONTROL) {
+        } else if (option == LocketPatchOption.WIDGET_REFRESH_MINUTES) {
             LocketWidgetController.rescheduleNow(appContext);
         } else if (option == LocketPatchOption.CAMERA_SELF_TIMER_SEC) {
             LocketBridgeDispatcher.pushTimerConfigFromSettings();
@@ -551,6 +551,16 @@ public final class LocketPatchesSettings {
             }
             case TIMER_QUICK_TOGGLE:
                 return getOptionBoolean(option) ? "Timer btn ON" : "Timer btn OFF";
+            case AMOLED_PITCH_BLACK_CARDS:
+                return getOptionBoolean(option) ? "Pitch-black cards" : "Elevated cards";
+            case SILENCE_DAILY_STREAK_REMINDERS:
+                return getOptionBoolean(option) ? "Reminders muted" : "Reminders on";
+            case SILENCE_ROLLCALL_PROMPTS:
+                return getOptionBoolean(option) ? "Rollcall prompts muted" : "Prompts on";
+            case HIDE_STREAK_COUNTERS_UI:
+                return getOptionBoolean(option) ? "Counters hidden" : "Counters visible";
+            case WIDGET_STEALTH_OPEN:
+                return getOptionBoolean(option) ? "Stealth open ON" : "Stealth open OFF";
             default:
                 return formatOptionValue(option);
         }

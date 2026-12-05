@@ -18,5 +18,6 @@ class WidgetControlPatchTest {
         assertTrue(spoofSignaturePatch in widgetControlPatch.dependencies)
         assertTrue(locketSettingsMenuPatch in widgetControlPatch.dependencies)
         assertEquals(15, widgetControlPatch.options["refreshIntervalMinutes"]?.default)
+        assertEquals(false, widgetControlPatch.options["stealthOpen"]?.default)
     }
 }

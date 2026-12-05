@@ -7,6 +7,7 @@ import app.morphe.patcher.Fingerprint
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.extensions.InstructionExtensions.instructions
 import app.morphe.patcher.patch.PatchException
+import app.morphe.patcher.patch.booleanOption
 import app.morphe.patcher.patch.intOption
 import app.morphe.patcher.patch.mutableClassDefBy
 import app.morphe.patcher.patch.patch
@@ -21,16 +22,21 @@ import io.github.ryuuseiakira.locket.patches.locket.settings.locketSettingsMenuP
 import io.github.ryuuseiakira.locket.patches.shared.Constants.CATEGORY_SYSTEM_TOOLS
 import io.github.ryuuseiakira.locket.patches.shared.Constants.COMPATIBILITY_LOCKET
 import io.github.ryuuseiakira.locket.patches.shared.LOCKET_WIDGET_CONTROLLER_CLASS
+import io.github.ryuuseiakira.locket.patches.shared.MAIN_ACTIVITY_CLASS
 import io.github.ryuuseiakira.locket.patches.shared.PatchFeatureId
 import io.github.ryuuseiakira.locket.patches.shared.PatchOptionId
 import io.github.ryuuseiakira.locket.patches.shared.applyPatchDefaultInMainApplication
 import io.github.ryuuseiakira.locket.patches.shared.indexAfterSuperCall
 import io.github.ryuuseiakira.locket.patches.shared.localRegisterCount
+import io.github.ryuuseiakira.locket.patches.shared.mainActivityOnNewIntentFingerprint
 import io.github.ryuuseiakira.locket.patches.shared.mainApplicationOnCreateFingerprint
 import io.github.ryuuseiakira.locket.patches.shared.markFeatureAppliedInMainApplication
 import io.github.ryuuseiakira.locket.patches.shared.smaliRegisterName
 
 private const val CONTEXT_TYPE = "Landroid/content/Context;"
+private const val ACTIVITY_TYPE = "Landroid/app/Activity;"
+private const val BUNDLE_TYPE = "Landroid/os/Bundle;"
+private const val INTENT_TYPE = "Landroid/content/Intent;"
 private const val STOCK_ALARM_MS = 480_000L
 private const val STOCK_WORK_MIN = 15L
 
@@ -52,6 +58,19 @@ private val widgetWorkScheduleFingerprint = Fingerprint(
     returnType = "V",
     parameters = listOf(CONTEXT_TYPE),
     strings = listOf("periodic", "widget_refresh_periodic"),
+)
+
+private val logOpenedFromWidgetFingerprint = Fingerprint(
+    returnType = "V",
+    parameters = emptyList(),
+    strings = listOf("opened_from_widget", "Error setting badge_count in logOpenedFromWidget"),
+)
+
+private val cameraSplashOnCreateFingerprint = Fingerprint(
+    name = "onCreate",
+    returnType = "V",
+    parameters = listOf(BUNDLE_TYPE),
+    strings = listOf("CameraSplash", "Sending opened-from-widget-event"),
 )
 
 /**
@@ -82,13 +101,26 @@ val widgetControlPatch = patch(
         required = false,
     ) { value -> value in 0..720 }
 
+    val stealthOpen by booleanOption(
+        key = "stealthOpen",
+        default = false,
+        title = "Stealth widget open",
+        description = "Open directly to the camera when tapping the home-screen widget without auto-launching Catch Up or logging opened_from_widget analytics (live toggleable in settings).",
+        required = false,
+    )
+
     execute {
         markFeatureAppliedInMainApplication(PatchFeatureId.WIDGET_CONTROL)
 
         val resolvedMinutes = (refreshIntervalMinutes ?: 15).coerceIn(0, 720)
+        val resolvedStealthOpen = stealthOpen ?: false
         applyPatchDefaultInMainApplication(
             PatchOptionId.WIDGET_REFRESH_MINUTES,
             resolvedMinutes.toString(),
+        )
+        applyPatchDefaultInMainApplication(
+            PatchOptionId.WIDGET_STEALTH_OPEN,
+            resolvedStealthOpen.toString(),
         )
 
         // 1. Resolve AlarmManager & WorkManager helper classes/methods dynamically.
@@ -259,6 +291,45 @@ val widgetControlPatch = patch(
                 return-void
                 :cond_work_stock
             """.trimIndent(),
+        )
+
+        // 6. Widget Stealth Open (100% LIVE): suppress opened_from_widget analytics & strip ?type=catchup on tap.
+        val logWidgetOpenMethod = logOpenedFromWidgetFingerprint.method
+        if (logWidgetOpenMethod.localRegisterCount() < 1) {
+            throw PatchException("${logWidgetOpenMethod.definingClass}->${logWidgetOpenMethod.name} needs >= 1 local register.")
+        }
+        logWidgetOpenMethod.addInstructions(
+            0,
+            """
+                invoke-static {}, $LOCKET_WIDGET_CONTROLLER_CLASS->isStealthOpenActive()Z
+                move-result v0
+                if-eqz v0, :cond_widget_log_stock
+                return-void
+                :cond_widget_log_stock
+            """.trimIndent(),
+        )
+
+        val mainActivity = mutableClassDefBy(MAIN_ACTIVITY_CLASS)
+        val mainOnCreate = mainActivity.methods.firstOrNull { method ->
+            method.name == "onCreate" &&
+                method.returnType == "V" &&
+                method.parameterTypes.size == 1 &&
+                method.parameterTypes[0].toString() == BUNDLE_TYPE &&
+                method.implementation != null
+        } ?: throw PatchException("Could not locate onCreate(Bundle)V on $MAIN_ACTIVITY_CLASS.")
+        mainOnCreate.addInstructions(
+            0,
+            "invoke-static {p0}, $LOCKET_WIDGET_CONTROLLER_CLASS->sanitizeActivityWidgetIntent($ACTIVITY_TYPE)V",
+        )
+
+        mainActivityOnNewIntentFingerprint.method.addInstructions(
+            0,
+            "invoke-static {p1}, $LOCKET_WIDGET_CONTROLLER_CLASS->sanitizeWidgetIntent($INTENT_TYPE)V",
+        )
+
+        cameraSplashOnCreateFingerprint.method.addInstructions(
+            0,
+            "invoke-static {p0}, $LOCKET_WIDGET_CONTROLLER_CLASS->sanitizeActivityWidgetIntent($ACTIVITY_TYPE)V",
         )
     }
 }

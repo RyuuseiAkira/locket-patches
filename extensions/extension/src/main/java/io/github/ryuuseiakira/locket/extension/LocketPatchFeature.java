@@ -78,6 +78,19 @@ public enum LocketPatchFeature {
             "Disable haptic feedback",
             "Turns off vibration feedback on camera, tabs, and UI buttons"
     ),
+    AMOLED_BLACK(
+            "amoled_black",
+            "amoled_black",
+            "lp_amoled_black",
+            "BOTTOM_SHEET_SURFACE",
+            false,
+            Section.GOLD_APPEARANCE,
+            ToggleMode.RESTART,
+            "ic_twilight",
+            false,
+            "AMOLED Pure Black",
+            "Replaces Locket's dark-gray surfaces, chrome ramps, and patch sheets with true #000000 black"
+    ),
     FAST_CAMERA(
             "fast_camera",
             "fast_camera",
@@ -285,6 +298,19 @@ public enum LocketPatchFeature {
             false,
             "Volume zoom & self-timer",
             "Use volume keys to zoom (or restore stock shutter / system volume) and add a 3–10 s capture countdown"
+    ),
+    FORCE_SILENT_SHUTTER(
+            "force_silent_shutter",
+            "force_silent_shutter",
+            "lp_force_silent_shutter",
+            null,
+            true,
+            Section.CAMERA_MEDIA,
+            ToggleMode.LIVE,
+            "ic_mute",
+            false,
+            "Force-silent shutter",
+            "Suppresses camera shutter sound even under shutterSound=\"on\" overrides or JP/KR regional defaults"
     ),
     GHOST_MODE(
             "ghost_mode",
@@ -518,7 +544,20 @@ public enum LocketPatchFeature {
             "ic_widget_preview_static",
             false,
             "Widget refresh control",
-            "Adjust home-screen widget refresh interval or pause polling (Doze may defer <15 min)"
+            "Adjust home-screen widget refresh interval, pause polling, or stealth-open to camera"
+    ),
+    STREAK_NUDGE_SILENCER(
+            "streak_nudge_silencer",
+            "streak_nudge_silencer",
+            "lp_streak_nudge_silencer",
+            "streak_count",
+            true,
+            Section.SYSTEM_TOOLS,
+            ToggleMode.LIVE,
+            "ic_notifications",
+            false,
+            "Streak & nudge silencer",
+            "Unlocks Locket's Notifications sheet and silences daily streak reminders & Rollcall prompts live"
     );
 
     public enum Section {

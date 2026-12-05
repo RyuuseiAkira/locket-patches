@@ -3,7 +3,10 @@
 
 package io.github.ryuuseiakira.locket.extension;
 
+import android.app.Activity;
 import android.content.Context;
+import android.content.Intent;
+import android.net.Uri;
 
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
@@ -71,6 +74,69 @@ public final class LocketWidgetController {
     public static boolean isFeatureActive() {
         return LocketPatchesSettings.isApplied(LocketPatchFeature.WIDGET_CONTROL)
                 && LocketPatchesSettings.isActive(LocketPatchFeature.WIDGET_CONTROL);
+    }
+
+    /** Returns {@code true} when Widget Stealth Open is live-enabled under Widget Control. */
+    public static boolean isStealthOpenActive() {
+        return isFeatureActive()
+                && LocketPatchesSettings.getOptionBoolean(LocketPatchOption.WIDGET_STEALTH_OPEN);
+    }
+
+    /**
+     * Live-sanitizes {@code activity.getIntent()} when Widget Stealth Open is active so widget taps
+     * open directly to the camera instead of auto-launching the Catch Up deck.
+     */
+    public static void sanitizeActivityWidgetIntent(Activity activity) {
+        if (activity == null) {
+            return;
+        }
+        try {
+            sanitizeWidgetIntent(activity.getIntent());
+        } catch (RuntimeException ignored) {
+            // Safe fallback if invoked on an unattached activity.
+        }
+    }
+
+    /**
+     * Strips {@code ?type=catchup...} from incoming {@code locket://widget} intents and
+     * {@code CameraSplashActivity} {@code launch_uri} extras when Widget Stealth Open is active.
+     */
+    public static void sanitizeWidgetIntent(Intent intent) {
+        if (intent == null || !isStealthOpenActive()) {
+            return;
+        }
+        try {
+            Uri data = intent.getData();
+            if (data != null) {
+                String origUri = data.toString();
+                String sanitized = sanitizeWidgetUriString(origUri);
+                if (sanitized != null && !sanitized.equals(origUri)) {
+                    intent.setData(Uri.parse(sanitized));
+                    LocketPatchesLogger.info("Widget", "Stealth open stripped Catch Up query from widget URI");
+                }
+            }
+            String launchUri = intent.getStringExtra("launch_uri");
+            if (launchUri != null) {
+                String sanitizedLaunch = sanitizeWidgetUriString(launchUri);
+                if (sanitizedLaunch != null && !sanitizedLaunch.equals(launchUri)) {
+                    intent.putExtra("launch_uri", sanitizedLaunch);
+                    LocketPatchesLogger.info("Widget", "Stealth open stripped Catch Up query from launch_uri");
+                }
+            }
+        } catch (RuntimeException ignored) {
+            // Never crash activity startup on malformed third-party intents.
+        }
+    }
+
+    /** Pure URI sanitizer shared by live hooks and unit verification. */
+    public static String sanitizeWidgetUriString(String uri) {
+        if (uri == null) {
+            return null;
+        }
+        if (uri.startsWith("locket://widget") && uri.indexOf("type=catchup") >= 0) {
+            return "locket://widget";
+        }
+        return uri;
     }
 
     /**

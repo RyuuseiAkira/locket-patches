@@ -807,6 +807,14 @@ class HermesHbc96Test {
             // Wave-4 Phase 1 patches (Zoom tap stops, Exact timestamps)
             HermesMutation.ZoomTapStops("neutralZoom", defaultStops = listOf(0.5, 1.0, 2.0, 3.0)),
             HermesMutation.ExactTimestamps("createdAtString", use24Hour = false, alwaysShowInChat = false),
+            // Wave-4 Phase 2 patches (Anti-unsend, Copy text, Full-res avatar save, Volume zoom & timer)
+            HermesMutation.AntiUnsend("deletedMessageUids", showBadge = true),
+            HermesMutation.CopyText("getBodyText"),
+            HermesMutation.FullResAvatarSave,
+            HermesMutation.VolumeZoomAndTimer(defaultStops = listOf(0.5, 1.0, 2.0, 3.0)),
+            // Wave-4 Phase 3 patches (AMOLED Pure Black, Streak & nudge silencer)
+            HermesMutation.AmoledBlack("BOTTOM_SHEET_SURFACE", pitchBlackCardsDefault = false),
+            HermesMutation.StreakNudgeSilencer("streak_count", hideStreakCountersDefault = false),
         )
 
         // Single-pass patch matching real Morphe finalize execution!
@@ -815,10 +823,11 @@ class HermesHbc96Test {
         // Multi-site mutations: EnableCameraRollVideoUpload (+3), UpgradeCameraQualityAndVideoConfig (+1),
         // UnlockMomentSavingAndSharing (+2), GuardChatReadReceipts (+1), UnlockUnsendAndDelete (+6),
         // UnlockUnlimitedCaptions (+3), UnmirrorFrontCameraSelfie (+3), UnlockCatchUpPreview (+1),
-        // ExactTimestamps (+3) = +23 extra sites over productionMutations.size.
-        assertEquals(productionMutations.size + 23, fullResult.appliedSites.size)
+        // ExactTimestamps (+3), AntiUnsend (+3), CopyText (+1), VolumeZoomAndTimer (+2),
+        // StreakNudgeSilencer (+1) = +30 extra sites over productionMutations.size.
+        assertEquals(productionMutations.size + 30, fullResult.appliedSites.size)
 
-        // Verify all 16 Hermes-wired runtime option value keys + quick-reaction split strings resolve in the real bundle.
+        // Verify all 19 Hermes-wired runtime option value keys + quick-reaction split strings resolve in the real bundle.
         val stockDoc = HbcDocument.parse(rawBundle)
         val runtimeValueKeys = setOf(
             "android_upload_thumbnail_image_size",
@@ -837,6 +846,9 @@ class HermesHbc96Test {
             "maxZoom",
             "hour12",
             "showsTimestamp",
+            "deletedAt",
+            "DARK_GRAY",
+            "enableStreakRecord",
             "split",
             "|",
         )
