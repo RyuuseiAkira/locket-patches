@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-05T17:08:04",
-  "description": "## [1.5.0-dev.3](https://github.com/RyuuseiAkira/locket-patches/compare/v1.5.0-dev.2...v1.5.0-dev.3) (2026-12-05)\n\n### 🐛 Bug Fixes\n\n* **app-lock,camera:** fix lock shield layout width and preserve front-camera register for flash ([33d884d](https://github.com/RyuuseiAkira/locket-patches/commit/33d884d0b927aca06e04efa1486f83fbb585502d))",
-  "download_url": "https://github.com/RyuuseiAkira/locket-patches/releases/download/v1.5.0-dev.3/patches-1.5.0-dev.3.mpp",
+  "created_at": "2026-12-05T17:47:01",
+  "description": "## [1.5.0-dev.4](https://github.com/RyuuseiAkira/locket-patches/compare/v1.5.0-dev.3...v1.5.0-dev.4) (2026-12-05)\n\n### ✨ New Features\n\n* **camera:** add Always-on flash (hold icon) patch ([a34974e](https://github.com/RyuuseiAkira/locket-patches/commit/a34974e8f08c9488f126197842ec716d4f0b7276))",
+  "download_url": "https://github.com/RyuuseiAkira/locket-patches/releases/download/v1.5.0-dev.4/patches-1.5.0-dev.4.mpp",
   "signature_download_url": "",
-  "version": "1.5.0-dev.3"
+  "version": "1.5.0-dev.4"
 }
