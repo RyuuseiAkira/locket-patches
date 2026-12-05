@@ -135,6 +135,7 @@ internal object PatchOptionId {
     const val DEFAULT_START_TAB_TARGET = "default_start_tab_target"
     const val SELFIE_FLASH_TONE = "selfie_flash_tone"
     const val SELFIE_FLASH_PEAK_BRIGHTNESS = "selfie_flash_peak_brightness"
+    const val SELFIE_FLASH_SETTLE_MS = "selfie_flash_settle_ms"
     const val TORCH_HOLD_DELAY_MS = "torch_hold_delay_ms"
     const val TORCH_AUTO_OFF_AFTER_CAPTURE = "torch_auto_off_after_capture"
 }

@@ -637,6 +637,26 @@ public enum LocketPatchOption {
             new Preset[0],
             true
     ),
+    SELFIE_FLASH_SETTLE_MS(
+            "selfie_flash_settle_ms",
+            LocketPatchFeature.SELFIE_SCREEN_FLASH,
+            "lp_opt_selfie_flash_settle_ms",
+            "brightness",
+            Type.INT_CHOICE,
+            200,
+            1000,
+            "500",
+            "ms",
+            "Flash warm-up delay",
+            "Wait time after screen lights up before snapping so OLED brightness & front-camera exposure settle (200–1000 ms)",
+            new Preset[]{
+                    new Preset("200 ms (Stock — fastest)", "200"),
+                    new Preset("350 ms (Fast)", "350"),
+                    new Preset("500 ms (Default — balanced)", "500"),
+                    new Preset("700 ms (Slow OLED / low-light)", "700"),
+            },
+            false
+    ),
     TORCH_HOLD_DELAY_MS(
             "torch_hold_delay_ms",
             LocketPatchFeature.ALWAYS_ON_TORCH,

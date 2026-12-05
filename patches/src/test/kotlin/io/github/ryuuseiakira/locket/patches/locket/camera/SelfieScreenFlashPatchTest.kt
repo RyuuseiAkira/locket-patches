@@ -23,10 +23,11 @@ class SelfieScreenFlashPatchTest {
         assertTrue(locketSettingsMenuPatch in selfieScreenFlashPatch.dependencies)
         assertEquals("white", selfieScreenFlashPatch.options["defaultTone"]?.default)
         assertEquals(true, selfieScreenFlashPatch.options["peakBrightness"]?.default)
+        assertEquals(500, selfieScreenFlashPatch.options["settleDelayMs"]?.default)
     }
 
     @Test
-    fun `SelfieScreenFlash relocates HomeFauxFlash tone and front flash capture triggers on real bundle`() {
+    fun `SelfieScreenFlash relocates HomeFauxFlash tone, showFauxFlash bypass, and front flash capture triggers on real bundle`() {
         val bundlePath = System.getenv("LOCKET_BUNDLE_PATH")?.let(::File)?.takeIf(File::isFile) ?: return
         val rawBundle = bundlePath.readBytes()
 
@@ -35,6 +36,6 @@ class SelfieScreenFlashPatchTest {
             HermesMutation.SelfieScreenFlash(),
         )
         assertValidSha1Footer(result.bytes)
-        assertEquals(3, result.appliedSites.size, "Expected 3 SelfieScreenFlash sites (tone + flashOn + flashOff).")
+        assertEquals(4, result.appliedSites.size, "Expected 4 SelfieScreenFlash sites (tone + skipExpoBrightness + flashOn + flashOff).")
     }
 }

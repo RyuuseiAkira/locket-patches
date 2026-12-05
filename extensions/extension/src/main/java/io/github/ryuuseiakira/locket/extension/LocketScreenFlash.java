@@ -30,8 +30,9 @@ public final class LocketScreenFlash {
     public static final String HEX_ROSE = "#FFE6EE";
     public static final String HEX_GOLD = "#FFE0B2";
 
-    static final long WATCHDOG_TIMEOUT_MS = 2500L;
-    static final long FADE_TAIL_RESTORE_DELAY_MS = 650L;
+    static final long WATCHDOG_TIMEOUT_MS = 3500L;
+    static final long FADE_TAIL_RESTORE_DELAY_MS = 150L;
+    static final float MAX_SAVABLE_BRIGHTNESS = 0.99f;
 
     private static final Object LOCK = new Object();
     private static volatile Handler mainHandler;
@@ -42,6 +43,18 @@ public final class LocketScreenFlash {
     private static Runnable delayedRestoreTask;
 
     private LocketScreenFlash() {
+    }
+
+    /**
+     * Sanitizes a captured or restored window brightness value so a boosted {@code 1.0f}
+     * (for example, written earlier by stock {@code ExpoBrightness.setBrightnessAsync(1)})
+     * can never be saved as the "original" brightness and permanently lock the screen at max.
+     */
+    static float sanitizeSavedBrightness(float rawBrightness) {
+        if (Float.isNaN(rawBrightness) || rawBrightness < 0.0f || rawBrightness >= MAX_SAVABLE_BRIGHTNESS) {
+            return WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
+        }
+        return rawBrightness;
     }
 
     /** Resolves a persisted tone preset ID to its RGB hex string for {@code HomeFauxFlash}. */
@@ -71,10 +84,11 @@ public final class LocketScreenFlash {
             }
             postMain(LocketScreenFlash::applyPeakBrightnessOnUi);
         } else {
-            if (!isBoosted()) {
-                return;
+            if (isBoosted()) {
+                postMain(LocketScreenFlash::scheduleFadeTailRestoreOnUi);
+            } else {
+                postMain(LocketScreenFlash::clearStuckPeakBrightnessIfAnyOnUi);
             }
-            postMain(LocketScreenFlash::scheduleFadeTailRestoreOnUi);
         }
     }
 
@@ -114,9 +128,10 @@ public final class LocketScreenFlash {
             cancelPendingTasksLocked(h);
             WindowManager.LayoutParams lp = window.getAttributes();
             if (!boosted) {
-                savedBrightness = lp != null
+                float current = lp != null
                         ? lp.screenBrightness
                         : WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
+                savedBrightness = sanitizeSavedBrightness(current);
             }
             if (lp != null) {
                 lp.screenBrightness = 1.0f;
@@ -160,7 +175,7 @@ public final class LocketScreenFlash {
                 return;
             }
             boosted = false;
-            restoreValue = savedBrightness;
+            restoreValue = sanitizeSavedBrightness(savedBrightness);
             savedBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
             target = preferredActivity != null ? preferredActivity : boostedActivityRef.get();
             boostedActivityRef = new WeakReference<>(null);
@@ -183,6 +198,32 @@ public final class LocketScreenFlash {
             LocketPatchesLogger.debug("ScreenFlash", "Restored screenBrightness=" + restoreValue + " (" + reason + ")");
         } catch (RuntimeException ex) {
             LocketPatchesLogger.warn("ScreenFlash", "Failed restoring screenBrightness: " + ex.getMessage());
+        }
+    }
+
+    /**
+     * Belt-and-suspenders guard: if {@code locket:flash:0} arrives while {@link #boosted} is false
+     * (e.g., peak boost disabled or a stock writer raised brightness), clear any stuck {@code 1.0f}
+     * window override back to {@link WindowManager.LayoutParams#BRIGHTNESS_OVERRIDE_NONE}.
+     */
+    private static void clearStuckPeakBrightnessIfAnyOnUi() {
+        Activity target = LocketPatchesEntry.getCurrentActivity();
+        if (target == null || target.isDestroyed()) {
+            return;
+        }
+        try {
+            Window window = target.getWindow();
+            if (window == null) {
+                return;
+            }
+            WindowManager.LayoutParams lp = window.getAttributes();
+            if (lp != null && lp.screenBrightness >= MAX_SAVABLE_BRIGHTNESS) {
+                lp.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
+                window.setAttributes(lp);
+                LocketPatchesLogger.debug("ScreenFlash", "Cleared stuck peak screenBrightness to system default");
+            }
+        } catch (RuntimeException ex) {
+            LocketPatchesLogger.warn("ScreenFlash", "Failed clearing stuck screenBrightness: " + ex.getMessage());
         }
     }
 

@@ -5,6 +5,7 @@ package io.github.ryuuseiakira.locket.patches.locket.camera
 
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.booleanOption
+import app.morphe.patcher.patch.intOption
 import app.morphe.patcher.patch.patch
 import app.morphe.patcher.patch.stringOption
 import app.morphe.patches.all.misc.fix.spoofsignature.spoofSignaturePatch
@@ -19,21 +20,29 @@ import io.github.ryuuseiakira.locket.patches.shared.markFeatureAppliedInMainAppl
 import io.github.ryuuseiakira.locket.patches.shared.queueBundleMutations
 
 internal val VALID_SELFIE_FLASH_TONES = setOf("white", "warm", "rose", "gold")
+internal const val SELFIE_FLASH_SETTLE_MIN_MS = 200
+internal const val SELFIE_FLASH_SETTLE_MAX_MS = 1000
+internal const val SELFIE_FLASH_SETTLE_DEFAULT_MS = 500
 
 /**
  * Attachment:
- * - HBC (`HomeFauxFlash` `fn#54282` + `Home` flash triggers `fn#52301` / `fn#52304`): replaces
- *   `styles.fauxFlash.backgroundColor` with the configured tone hex string and emits
- *   `locket:flash:1` / `locket:flash:0` around front-camera faux-flash capture.
+ * - HBC (`HomeFauxFlash` `fn#54282`, `showFauxFlash` `fn#52273`, and `Home` flash capture triggers
+ *   `fn#52301` / `fn#52304`): replaces `styles.fauxFlash.backgroundColor` with the configured tone hex,
+ *   bypasses stock `ExpoBrightness.setBrightnessAsync(1)` so `LocketScreenFlash` is the sole brightness
+ *   owner, emits `locket:flash:1` BEFORE `showFauxFlash()`, scales pre-capture warm-up delay (`500 ms`
+ *   default) + fallback restore timer, tightens post-capture overlay fade (`80 ms` hold + `250 ms` fade),
+ *   and emits `locket:flash:0` on both normal completion and error exit.
  * - Extension (`LocketScreenFlash` + `LocketLifecycle` + `LocketGridDrawable.detach`): boosts
- *   window `screenBrightness` to `1.0f` during capture with guaranteed restore on `:0`,
- *   `onActivityPaused`, preview detach, and a 2.5 s watchdog timer.
- * Constraint: Peak brightness boost toggles live; tone tint reads the startup `RNFBConfigModule` snapshot.
+ *   window `screenBrightness` to `1.0f` during capture with sanitized `savedBrightness` (never saves
+ *   or restores `1.0f`), restoring immediately on `:0` (+150 ms), `onActivityPaused`, preview detach,
+ *   and a 3.5 s watchdog timer.
+ * Constraint: Peak brightness boost toggles live; tone tint and warm-up delay read the startup
+ * `RNFBConfigModule` snapshot.
  */
 @Suppress("unused")
 val selfieScreenFlashPatch = patch(
     name = "Selfie screen-flash boost",
-    description = "Boosts display brightness to 100% during front-camera flash (with guaranteed restore) and lets you customize the softbox flash color tone. [Toggle in Settings: Live (peak brightness) / Restart (tone)]",
+    description = "Boosts display brightness to 100% before front-camera capture (with configurable warm-up delay and guaranteed restore) and lets you customize the softbox flash color tone. [Toggle in Settings: Live (peak brightness) / Restart (tone & delay)]",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_LOCKET)
@@ -59,9 +68,23 @@ val selfieScreenFlashPatch = patch(
         key = "peakBrightness",
         default = true,
         title = "Boost screen brightness to 100%",
-        description = "Temporarily sets window screenBrightness to 1.0 during front-camera faux flash and restores immediately afterward.",
+        description = "Temporarily sets window screenBrightness to 1.0 before front-camera faux flash and restores immediately afterward.",
         required = false,
     )
+
+    val settleDelayMs by intOption(
+        key = "settleDelayMs",
+        default = SELFIE_FLASH_SETTLE_DEFAULT_MS,
+        values = mapOf(
+            "200 ms (Stock — fastest)" to 200,
+            "350 ms (Fast)" to 350,
+            "500 ms (Default — balanced)" to 500,
+            "700 ms (Slow OLED / low-light)" to 700,
+        ),
+        title = "Flash warm-up delay (ms)",
+        description = "Wait time after screen lights up before snapping so OLED brightness and front-camera exposure settle (200–1000 ms).",
+        required = false,
+    ) { value -> value != null && value in SELFIE_FLASH_SETTLE_MIN_MS..SELFIE_FLASH_SETTLE_MAX_MS }
 
     execute {
         val resolvedTone = defaultTone ?: "white"
@@ -69,16 +92,24 @@ val selfieScreenFlashPatch = patch(
             throw PatchException("defaultTone must be one of $VALID_SELFIE_FLASH_TONES (got '$resolvedTone').")
         }
         val resolvedBoost = peakBrightness ?: true
+        val resolvedSettleDelayMs = settleDelayMs ?: SELFIE_FLASH_SETTLE_DEFAULT_MS
+        if (resolvedSettleDelayMs !in SELFIE_FLASH_SETTLE_MIN_MS..SELFIE_FLASH_SETTLE_MAX_MS) {
+            throw PatchException(
+                "settleDelayMs must be within $SELFIE_FLASH_SETTLE_MIN_MS..$SELFIE_FLASH_SETTLE_MAX_MS ms (got $resolvedSettleDelayMs).",
+            )
+        }
 
         markFeatureAppliedInMainApplication(PatchFeatureId.SELFIE_SCREEN_FLASH)
         applyPatchDefaultInMainApplication(PatchOptionId.SELFIE_FLASH_TONE, resolvedTone)
         applyPatchDefaultInMainApplication(PatchOptionId.SELFIE_FLASH_PEAK_BRIGHTNESS, resolvedBoost.toString())
+        applyPatchDefaultInMainApplication(PatchOptionId.SELFIE_FLASH_SETTLE_MS, resolvedSettleDelayMs.toString())
 
         queueBundleMutations(
             "Selfie screen-flash boost",
             HermesMutation.SelfieScreenFlash(
                 configKey = "HomeFauxFlash",
                 toneValueKey = "fauxFlash",
+                settleDelayValueKey = "brightness",
             ),
         )
     }

@@ -350,9 +350,10 @@ sealed interface HermesMutation {
     data class SelfieScreenFlash(
         val configKey: String = "HomeFauxFlash",
         val toneValueKey: String = "fauxFlash",
+        val settleDelayValueKey: String = "brightness",
     ) : HermesMutation {
         override val label: String
-            get() = "SelfieScreenFlash($configKey,$toneValueKey)"
+            get() = "SelfieScreenFlash($configKey,$toneValueKey,$settleDelayValueKey)"
     }
 
     data class AlwaysOnTorch(
@@ -1052,12 +1053,13 @@ object HermesPatcher {
                 }
                 is HermesMutation.SelfieScreenFlash -> {
                     add(""); add("?anon_0_"); add("HomeFauxFlash"); add("fauxFlash")
-                    add("WHITE"); add("backgroundColor"); add("StyleSheet"); add("string")
+                    add("WHITE"); add("backgroundColor"); add("StyleSheet"); add("string"); add("number")
+                    add("setBrightnessAsync"); add("set")
                     add("capture_with_flash"); add("CAPTURE_BUTTON_SHOULD_RESET"); add("setTimeout")
-                    add("withDelay"); add("withTiming"); add("capture-preview"); add("value")
+                    add("withDelay"); add("withTiming"); add("duration"); add("capture-preview"); add("value")
                     add("locket"); add(":"); add("flash"); add("1"); add("0")
                     add("VolumeKeyModule"); add("addListener")
-                    add(m.configKey); add(m.toneValueKey)
+                    add(m.configKey); add(m.toneValueKey); add(m.settleDelayValueKey)
                     add("__turboModuleProxy"); add("nativeModuleProxy"); add("RNFBConfigModule")
                     add("getConstants")
                 }

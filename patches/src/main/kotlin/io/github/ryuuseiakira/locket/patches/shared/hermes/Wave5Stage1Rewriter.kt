@@ -10,6 +10,7 @@ import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.CALL_HEADE
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_CALL1
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_CALL2
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_CALL3
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_COMPLETE_GENERATOR
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_CREATE_CLOSURE
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_CREATE_CLOSURE_LONG_INDEX
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_GET_BY_ID
@@ -17,9 +18,11 @@ import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_GET_BY_
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_GET_BY_ID_SHORT
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_GET_ENVIRONMENT
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_JMP_LONG
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_INT
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_STRING
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_STRING_LONG_INDEX
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_TRUE
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_UINT8
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_UNDEFINED
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_FROM_ENVIRONMENT
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_FROM_ENVIRONMENT_L
@@ -29,6 +32,7 @@ import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_PUT_BY_
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_PUT_NEW_OWN_BY_ID
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_PUT_NEW_OWN_BY_ID_LONG
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_PUT_NEW_OWN_BY_ID_SHORT
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_RESUME_GENERATOR
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_STRICT_EQ
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_STORE_TO_ENVIRONMENT
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_STORE_TO_ENVIRONMENT_L
@@ -855,8 +859,9 @@ internal object Wave5Stage1Rewriter {
         stringIds: Map<String, Int>,
         mutation: HermesMutation.SelfieScreenFlash,
     ): RelocationResult {
-        val sites = ArrayList<AppliedSite>(3)
+        val sites = ArrayList<AppliedSite>(4)
         sites.addAll(patchHomeFauxFlashTone(doc, stringIds, mutation).sites)
+        sites.addAll(patchShowFauxFlashBypassExpoBrightness(doc, stringIds, mutation).sites)
         sites.addAll(patchFauxFlashStartSignal(doc, stringIds, mutation).sites)
         sites.addAll(patchFauxFlashEndSignal(doc, stringIds, mutation).sites)
         return RelocationResult(sites)
@@ -972,8 +977,123 @@ internal object Wave5Stage1Rewriter {
     }
 
     /**
-     * Hooks `Home` capture trigger (`fn#52301`) immediately after `startTrace('capture_with_flash')`
-     * + `showFauxFlash()` to emit `locket:flash:1` for live native peak brightness boost.
+     * Hooks `showFauxFlash` (`fn#52273`) right before `Brightness.setBrightnessAsync(1)` to skip
+     * stock `ExpoBrightness` when `SelfieScreenFlash` is active so `LocketScreenFlash` is the sole
+     * authoritative brightness owner (preventing the dual-writer race that could capture `1.0f` as
+     * `savedBrightness` and leave the screen stuck at max brightness).
+     */
+    private fun patchShowFauxFlashBypassExpoBrightness(
+        doc: HbcDocument,
+        stringIds: Map<String, Int>,
+        mutation: HermesMutation.SelfieScreenFlash,
+    ): RelocationResult {
+        val orig = RNFBConfigGuardRewriter.findUniqueTarget(
+            doc = doc,
+            stringIds = stringIds,
+            functionName = "?anon_0_",
+            requiredStrings = listOf("setBrightnessAsync", "set"),
+        )
+        require(!orig.overflowed) { "showFauxFlash generator fn#${orig.index} uses overflowed header." }
+        require((orig.flags and FLAG_HAS_DEBUG_INFO) == 0) { "showFauxFlash generator fn#${orig.index} carries debug info." }
+        val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
+        val setBrightnessId = stringIds.getValue("setBrightnessAsync")
+        val configKeyId = stringIds.getValue(mutation.configKey)
+
+        var pos = 0
+        var lastGetEnvPc = -1
+        var insertPc = -1
+        var sawSecondResume = false
+        var resumeCount = 0
+        var lastLoadUndefPc = -1
+        var completePc = -1
+        while (pos < origCode.size) {
+            val op = origCode[pos]
+            val len = HbcOpcodes.stepInstruction(origCode, pos, origCode.size)
+            if (op == OP_GET_ENVIRONMENT) {
+                lastGetEnvPc = pos
+            } else if (insertPc < 0 && readGetByIdStringId(origCode, pos) == setBrightnessId && lastGetEnvPc >= 0) {
+                insertPc = lastGetEnvPc
+            }
+            if (op == OP_RESUME_GENERATOR) {
+                resumeCount++
+                if (resumeCount >= 2) sawSecondResume = true
+            } else if (sawSecondResume && op == OP_LOAD_CONST_UNDEFINED) {
+                lastLoadUndefPc = pos
+            } else if (sawSecondResume && op == OP_COMPLETE_GENERATOR && lastLoadUndefPc >= 0 && completePc < 0) {
+                completePc = lastLoadUndefPc
+            }
+            pos += len
+        }
+        require(insertPc > 0 && completePc > insertPc) {
+            "Could not locate setBrightnessAsync / CompleteGenerator anchors in showFauxFlash fn#${orig.index} (insert=$insertPc, complete=$completePc)."
+        }
+
+        val (s0, s1, s2, _, newFrameSize) = allocateFreshScratchRegs(orig, origCode, count = 4, callSlots = CALL2_OUTGOING_SLOTS)
+
+        val placeholderJmp = byteArrayOf(OP_JMP_LONG, 0, 0, 0, 0)
+        val inserted = HbcRelocator.insertAndAdjustJumpsWithMap(
+            origCode = origCode,
+            insertOff = insertPc,
+            insertedBlock = placeholderJmp,
+            label = "${mutation.label}:skipExpoBrightness",
+        )
+        val newBody = inserted.code
+        val jmpSitePc = inserted.insertedAtPc
+        val resumeOrigPc = inserted.origToNewPc.getValue(insertPc)
+        val skipCompletePc = inserted.origToNewPc.getValue(completePc)
+
+        val baseCache = maxOf(orig.highestReadCacheIndex, HbcDecoder.maxUsedReadCacheIndex(newBody)) + 1
+        val asm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = newBody.size + 180)
+        asm.emitRaw(newBody)
+
+        val trampStartPc = asm.pc
+        val lblSkip = asm.createLabel("skipExpoBrightness")
+        val lblOrig = asm.createLabel("runExpoBrightness")
+
+        RNFBConfigGuardRewriter.emitCachedConfigCheck(
+            asm = asm,
+            doc = doc,
+            stringIds = stringIds,
+            r0 = s0,
+            r1 = s1,
+            r2 = s2,
+            configKeyId = configKeyId,
+            onTrue = lblSkip,
+            onFalse = lblOrig,
+        )
+
+        asm.bind(lblSkip)
+        val skipJmpPc = asm.pc
+        asm.emitByte(OP_JMP_LONG)
+        asm.emitI32Le(skipCompletePc - skipJmpPc)
+
+        asm.bind(lblOrig)
+        val origJmpPc = asm.pc
+        asm.emitByte(OP_JMP_LONG)
+        asm.emitI32Le(resumeOrigPc - origJmpPc)
+
+        val finalCode = asm.finish()
+        HbcOpcodes.writeU32Le(finalCode, jmpSitePc + 1, (trampStartPc - jmpSitePc).toLong() and 0xffffffffL)
+
+        return HbcRelocator.relocateSmallFunction(
+            doc = doc,
+            orig = orig,
+            newCode = finalCode,
+            newFrameSize = newFrameSize,
+            newHighestReadCacheIndex = maxOf(orig.highestReadCacheIndex, asm.highestReadCacheIndex),
+            siteLabel = "${mutation.label}:skipExpoBrightness",
+            exceptionHandlerMap = inserted.origToNewPc,
+        )
+    }
+
+    /**
+     * Hooks `Home` capture trigger (`fn#52301`):
+     * 1. Emits `locket:flash:1` immediately BEFORE `showFauxFlash()` so native peak brightness
+     *    ramps up as early as possible.
+     * 2. Replaces stock `setTimeout(capture, 200)` with the configured warm-up settle delay from
+     *    `RNFBConfigModule[settleDelayValueKey]` (clamped `200..1000`, default `500 ms`).
+     * 3. Scales stock `setTimeout(restoreSystemBrightness, 800)` to `settleDelay + 1200 ms` so
+     *    the fallback restore timer never cuts off brightness mid-capture.
      */
     private fun patchFauxFlashStartSignal(
         doc: HbcDocument,
@@ -990,41 +1110,106 @@ internal object Wave5Stage1Rewriter {
         require((orig.flags and FLAG_HAS_DEBUG_INFO) == 0) { "Home flash-start generator fn#${orig.index} carries debug info." }
         val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
         val captureWithFlashId = stringIds.getValue("capture_with_flash")
+        val configKeyId = stringIds.getValue(mutation.configKey)
+        val settleKeyId = stringIds.getValue(mutation.settleDelayValueKey)
+        val numberWordId = stringIds.getValue("number")
 
         var pos = 0
         var sawStr = false
-        var insertPc = -1
+        var flashOnInsertPc = -1
+        var sawShowCall = false
+        var captureDelayInsertPc = -1
+        var captureDelayReg = -1
+        var restoreDelayInsertPc = -1
+        var restoreDelayReg = -1
         while (pos < origCode.size) {
             val op = origCode[pos]
             val len = HbcOpcodes.stepInstruction(origCode, pos, origCode.size)
             if (readLoadConstStringId(origCode, pos) == captureWithFlashId) {
                 sawStr = true
-            } else if (sawStr && op == OP_CALL1) {
-                insertPc = pos + len
-                break
+            } else if (sawStr && flashOnInsertPc < 0 && op == OP_CALL2) {
+                // Immediately after startTrace('capture_with_flash'), BEFORE showFauxFlash().
+                flashOnInsertPc = pos + len
+            } else if (flashOnInsertPc > 0 && !sawShowCall && op == OP_CALL1) {
+                sawShowCall = true
+            } else if (sawShowCall && captureDelayInsertPc < 0 &&
+                (op == OP_LOAD_CONST_UINT8 || op == OP_LOAD_CONST_INT)
+            ) {
+                val valNum = if (op == OP_LOAD_CONST_UINT8) origCode[pos + 2].toInt() and 0xff else HbcOpcodes.readI32Le(origCode, pos + 2)
+                if (valNum == 200) {
+                    captureDelayReg = origCode[pos + 1].toInt() and 0xff
+                    captureDelayInsertPc = pos + len
+                }
+            } else if (captureDelayInsertPc > 0 && restoreDelayInsertPc < 0 &&
+                (op == OP_LOAD_CONST_INT || op == OP_LOAD_CONST_UINT8)
+            ) {
+                val valNum = if (op == OP_LOAD_CONST_UINT8) origCode[pos + 2].toInt() and 0xff else HbcOpcodes.readI32Le(origCode, pos + 2)
+                if (valNum == 800) {
+                    restoreDelayReg = origCode[pos + 1].toInt() and 0xff
+                    restoreDelayInsertPc = pos + len
+                    break
+                }
             }
             pos += len
         }
-        require(insertPc > 0) { "Could not locate capture_with_flash showFauxFlash Call1 in fn#${orig.index}." }
+        require(flashOnInsertPc > 0 && captureDelayInsertPc > flashOnInsertPc && restoreDelayInsertPc > captureDelayInsertPc) {
+            "Could not locate capture_with_flash / 200ms / 800ms timer anchors in fn#${orig.index} " +
+                "(on=$flashOnInsertPc, cap=$captureDelayInsertPc, rst=$restoreDelayInsertPc)."
+        }
 
-        val (s0, s1, s2, s3, newFrameSize) = allocateFreshScratchRegs(orig, origCode, count = 4, callSlots = CALL2_OUTGOING_SLOTS)
+        val maxExisting = maxReferencedReg(origCode, orig.frameSize)
+        val s0 = maxExisting + 1
+        val s1 = maxExisting + 2
+        val s2 = maxExisting + 3
+        val s3 = maxExisting + 4
+        val sDelay = maxExisting + 5
+        val newFrameSize = maxOf(orig.frameSize, sDelay + 1 + CALL2_OUTGOING_SLOTS)
+        require(newFrameSize <= MAX_SMALL_FRAME_SIZE) {
+            "Expanded frameSize=$newFrameSize for fn#${orig.index} exceeds SmallFuncHeader limit ($MAX_SMALL_FRAME_SIZE)."
+        }
 
         val placeholderJmp = byteArrayOf(OP_JMP_LONG, 0, 0, 0, 0)
-        val inserted = HbcRelocator.insertAndAdjustJumpsWithMap(
+        // Insert bottom-to-top so earlier offsets remain valid while composing PC maps.
+        val ins3 = HbcRelocator.insertAndAdjustJumpsWithMap(
             origCode = origCode,
-            insertOff = insertPc,
+            insertOff = restoreDelayInsertPc,
+            insertedBlock = placeholderJmp,
+            label = "${mutation.label}:flashRestoreDelay",
+        )
+        val ins2 = HbcRelocator.insertAndAdjustJumpsWithMap(
+            origCode = ins3.code,
+            insertOff = ins3.origToNewPc.getValue(captureDelayInsertPc),
+            insertedBlock = placeholderJmp,
+            label = "${mutation.label}:flashCaptureDelay",
+        )
+        val ins1 = HbcRelocator.insertAndAdjustJumpsWithMap(
+            origCode = ins2.code,
+            insertOff = ins2.origToNewPc.getValue(ins3.origToNewPc.getValue(flashOnInsertPc)),
             insertedBlock = placeholderJmp,
             label = "${mutation.label}:flashOn",
         )
-        val newBody = inserted.code
-        val jmpSitePc = inserted.insertedAtPc
-        val resumePc = inserted.origToNewPc.getValue(insertPc)
+
+        val composedMap = HashMap<Int, Int>(origCode.size)
+        for ((k, v3) in ins3.origToNewPc) {
+            val v2 = ins2.origToNewPc[v3] ?: continue
+            val v1 = ins1.origToNewPc[v2] ?: continue
+            composedMap[k] = v1
+        }
+
+        val newBody = ins1.code
+        val jmp1Pc = ins1.insertedAtPc
+        val resume1Pc = composedMap.getValue(flashOnInsertPc)
+        val jmp2Pc = ins1.origToNewPc.getValue(ins2.insertedAtPc)
+        val resume2Pc = composedMap.getValue(captureDelayInsertPc)
+        val jmp3Pc = ins1.origToNewPc.getValue(ins2.origToNewPc.getValue(ins3.insertedAtPc))
+        val resume3Pc = composedMap.getValue(restoreDelayInsertPc)
 
         val baseCache = maxOf(orig.highestReadCacheIndex, HbcDecoder.maxUsedReadCacheIndex(newBody)) + 1
-        val asm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = newBody.size + 180)
+        val asm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = newBody.size + 420)
         asm.emitRaw(newBody)
 
-        val trampStartPc = asm.pc
+        // Trampoline 1: emit locket:flash:1 BEFORE showFauxFlash().
+        val tramp1Pc = asm.pc
         emitVolumeBridgeSignal(
             asm = asm,
             doc = doc,
@@ -1035,12 +1220,98 @@ internal object Wave5Stage1Rewriter {
             rTmp2 = s3,
             parts = listOf("locket", ":", "flash", ":", "1"),
         )
-        val backPc = asm.pc
+        val back1Pc = asm.pc
         asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(resumePc - backPc)
+        asm.emitI32Le(resume1Pc - back1Pc)
+
+        // Trampoline 2: override 200ms pre-capture delay with RNFBConfigModule["brightness"] (default 500ms, clamped 200..1000).
+        val tramp2Pc = asm.pc
+        val lblOverrideDelay = asm.createLabel("sfOverrideDelay")
+        val lblDefaultDelay = asm.createLabel("sfDefaultDelay")
+        val lblClampMin = asm.createLabel("sfClampMin")
+        val lblClampMax = asm.createLabel("sfClampMax")
+        val lblApplyDelay = asm.createLabel("sfApplyDelay")
+        val lblStockDelay = asm.createLabel("sfStockDelay")
+        val lblDone2 = asm.createLabel("sfDelayDone")
+
+        RNFBConfigGuardRewriter.emitCachedConfigCheck(
+            asm = asm,
+            doc = doc,
+            stringIds = stringIds,
+            r0 = s0,
+            r1 = s1,
+            r2 = s2,
+            configKeyId = configKeyId,
+            onTrue = lblOverrideDelay,
+            onFalse = lblStockDelay,
+        )
+
+        asm.bind(lblOverrideDelay)
+        asm.loadConstString(s2, settleKeyId)
+        asm.getByVal(s0, s1, s2)
+        asm.typeOf(s2, s0)
+        asm.loadConstString(s3, numberWordId)
+        asm.jStrictNotEqual(s2, s3, lblDefaultDelay)
+        asm.loadConstInt(s2, 200)
+        asm.jLess(s0, s2, lblClampMin)
+        asm.loadConstInt(s2, 1000)
+        asm.jGreater(s0, s2, lblClampMax)
+        asm.jmp(lblApplyDelay)
+
+        asm.bind(lblDefaultDelay)
+        asm.loadConstInt(s0, 500)
+        asm.jmp(lblApplyDelay)
+
+        asm.bind(lblClampMin)
+        asm.loadConstInt(s0, 200)
+        asm.jmp(lblApplyDelay)
+
+        asm.bind(lblClampMax)
+        asm.loadConstInt(s0, 1000)
+
+        asm.bind(lblApplyDelay)
+        asm.mov(captureDelayReg, s0)
+        asm.mov(sDelay, s0)
+        asm.jmp(lblDone2)
+
+        asm.bind(lblStockDelay)
+        asm.mov(sDelay, captureDelayReg)
+
+        asm.bind(lblDone2)
+        val back2Pc = asm.pc
+        asm.emitByte(OP_JMP_LONG)
+        asm.emitI32Le(resume2Pc - back2Pc)
+
+        // Trampoline 3: scale 800ms restore fallback timer to sDelay + 1200ms when active.
+        val tramp3Pc = asm.pc
+        val lblOverrideRestore = asm.createLabel("sfOverrideRestore")
+        val lblDone3 = asm.createLabel("sfRestoreDone")
+
+        RNFBConfigGuardRewriter.emitCachedConfigCheck(
+            asm = asm,
+            doc = doc,
+            stringIds = stringIds,
+            r0 = s0,
+            r1 = s1,
+            r2 = s2,
+            configKeyId = configKeyId,
+            onTrue = lblOverrideRestore,
+            onFalse = lblDone3,
+        )
+
+        asm.bind(lblOverrideRestore)
+        asm.loadConstInt(s0, 1200)
+        asm.add(restoreDelayReg, sDelay, s0)
+
+        asm.bind(lblDone3)
+        val back3Pc = asm.pc
+        asm.emitByte(OP_JMP_LONG)
+        asm.emitI32Le(resume3Pc - back3Pc)
 
         val finalCode = asm.finish()
-        HbcOpcodes.writeU32Le(finalCode, jmpSitePc + 1, (trampStartPc - jmpSitePc).toLong() and 0xffffffffL)
+        HbcOpcodes.writeU32Le(finalCode, jmp1Pc + 1, (tramp1Pc - jmp1Pc).toLong() and 0xffffffffL)
+        HbcOpcodes.writeU32Le(finalCode, jmp2Pc + 1, (tramp2Pc - jmp2Pc).toLong() and 0xffffffffL)
+        HbcOpcodes.writeU32Le(finalCode, jmp3Pc + 1, (tramp3Pc - jmp3Pc).toLong() and 0xffffffffL)
 
         return HbcRelocator.relocateSmallFunction(
             doc = doc,
@@ -1049,13 +1320,16 @@ internal object Wave5Stage1Rewriter {
             newFrameSize = newFrameSize,
             newHighestReadCacheIndex = maxOf(orig.highestReadCacheIndex, asm.highestReadCacheIndex),
             siteLabel = "${mutation.label}:flashOn",
-            exceptionHandlerMap = inserted.origToNewPc,
+            exceptionHandlerMap = composedMap,
         )
     }
 
     /**
-     * Hooks `Home` flash-capture completion (`fn#52304`) right after scheduling the faux-flash fade
-     * (`fauxFlashOpacity.value = withDelay(500, withTiming(0, ...))`) to emit `locket:flash:0`.
+     * Hooks `Home` flash-capture completion (`fn#52304`):
+     * 1. Tightens stock `withDelay(500, withTiming(0, { duration: 650 }))` to `80 ms` hold + `250 ms`
+     *    fade when `SelfieScreenFlash` is active so the white overlay clears promptly after capture.
+     * 2. Emits `locket:flash:0` on BOTH normal completion and generator error/reject exit so peak
+     *    brightness always restores immediately.
      */
     private fun patchFauxFlashEndSignal(
         doc: HbcDocument,
@@ -1072,53 +1346,173 @@ internal object Wave5Stage1Rewriter {
         require((orig.flags and FLAG_HAS_DEBUG_INFO) == 0) { "Home flash-end generator fn#${orig.index} carries debug info." }
         val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
         val valueId = stringIds.getValue("value")
+        val durationId = stringIds.getValue("duration")
+        val configKeyId = stringIds.getValue(mutation.configKey)
 
         var pos = 0
-        var insertPc = -1
+        var resumeCount = 0
+        var errorExitPc = -1
+        var lastLoadIntPc = -1
+        var lastLoadIntEndPc = -1
+        var lastLoadIntReg = -1
+        var lastLoadIntVal = -1
+        var durationInsertPc = -1
+        var durationReg = -1
+        var delayInsertPc = -1
+        var delayReg = -1
+        var normalOffInsertPc = -1
+
         while (pos < origCode.size) {
+            val op = origCode[pos]
             val len = HbcOpcodes.stepInstruction(origCode, pos, origCode.size)
-            if (readPutByIdStringId(origCode, pos) == valueId) {
-                insertPc = pos + len
-                break
+            if (op == OP_RESUME_GENERATOR) {
+                resumeCount++
+            } else if (resumeCount == 2 && errorExitPc < 0) {
+                val jmp = HbcDecoder.decodeJump(origCode, pos, origCode.size)
+                if (jmp != null && origCode[jmp.targetRelPc] == OP_COMPLETE_GENERATOR) {
+                    errorExitPc = jmp.targetRelPc
+                }
+            }
+            if (op == OP_LOAD_CONST_INT) {
+                lastLoadIntPc = pos
+                lastLoadIntEndPc = pos + len
+                lastLoadIntReg = origCode[pos + 1].toInt() and 0xff
+                lastLoadIntVal = HbcOpcodes.readI32Le(origCode, pos + 2)
+                if (durationInsertPc > 0 && delayInsertPc < 0 && lastLoadIntVal == 500) {
+                    delayInsertPc = pos + len
+                    delayReg = lastLoadIntReg
+                }
+            } else if (durationInsertPc < 0 && readPutNewOwnByIdStringId(origCode, pos) == durationId && lastLoadIntPc >= 0) {
+                durationInsertPc = lastLoadIntEndPc
+                durationReg = lastLoadIntReg
+            } else if (normalOffInsertPc < 0 && readPutByIdStringId(origCode, pos) == valueId) {
+                normalOffInsertPc = pos + len
             }
             pos += len
         }
-        require(insertPc > 0) { "Could not locate fauxFlashOpacity.value PutById in fn#${orig.index}." }
+        require(
+            durationInsertPc > 0 && delayInsertPc > durationInsertPc &&
+                normalOffInsertPc > delayInsertPc && errorExitPc > normalOffInsertPc,
+        ) {
+            "Could not locate fade/error anchors in fn#${orig.index} " +
+                "(dur=$durationInsertPc, dly=$delayInsertPc, off=$normalOffInsertPc, err=$errorExitPc)."
+        }
 
         val (s0, s1, s2, s3, newFrameSize) = allocateFreshScratchRegs(orig, origCode, count = 4, callSlots = CALL2_OUTGOING_SLOTS)
 
         val placeholderJmp = byteArrayOf(OP_JMP_LONG, 0, 0, 0, 0)
-        val inserted = HbcRelocator.insertAndAdjustJumpsWithMap(
+        // Insert bottom-to-top: errorExitPc (redirectTargetsAtInsertOff=true), normalOff, delay, duration.
+        val insErr = HbcRelocator.insertAndAdjustJumpsWithMap(
             origCode = origCode,
-            insertOff = insertPc,
+            insertOff = errorExitPc,
+            insertedBlock = placeholderJmp,
+            label = "${mutation.label}:flashOffErr",
+            redirectTargetsAtInsertOff = true,
+        )
+        val insOff = HbcRelocator.insertAndAdjustJumpsWithMap(
+            origCode = insErr.code,
+            insertOff = insErr.origToNewPc.getValue(normalOffInsertPc),
             insertedBlock = placeholderJmp,
             label = "${mutation.label}:flashOff",
         )
-        val newBody = inserted.code
-        val jmpSitePc = inserted.insertedAtPc
-        val resumePc = inserted.origToNewPc.getValue(insertPc)
+        val insDelay = HbcRelocator.insertAndAdjustJumpsWithMap(
+            origCode = insOff.code,
+            insertOff = insOff.origToNewPc.getValue(insErr.origToNewPc.getValue(delayInsertPc)),
+            insertedBlock = placeholderJmp,
+            label = "${mutation.label}:fadeDelay",
+        )
+        val insDur = HbcRelocator.insertAndAdjustJumpsWithMap(
+            origCode = insDelay.code,
+            insertOff = insDelay.origToNewPc.getValue(insOff.origToNewPc.getValue(insErr.origToNewPc.getValue(durationInsertPc))),
+            insertedBlock = placeholderJmp,
+            label = "${mutation.label}:fadeDur",
+        )
+
+        fun mapOrig(pc: Int): Int {
+            val p1 = insErr.origToNewPc.getValue(pc)
+            val p2 = insOff.origToNewPc.getValue(p1)
+            val p3 = insDelay.origToNewPc.getValue(p2)
+            return insDur.origToNewPc.getValue(p3)
+        }
+
+        val composedMap = HashMap<Int, Int>(origCode.size)
+        for (k in insErr.origToNewPc.keys) {
+            composedMap[k] = mapOrig(k)
+        }
+
+        val newBody = insDur.code
+        val jmpDurPc = insDur.insertedAtPc
+        val resumeDurPc = mapOrig(durationInsertPc)
+        val jmpDelayPc = insDur.origToNewPc.getValue(insDelay.insertedAtPc)
+        val resumeDelayPc = mapOrig(delayInsertPc)
+        val jmpOffPc = insDur.origToNewPc.getValue(insDelay.origToNewPc.getValue(insOff.insertedAtPc))
+        val resumeOffPc = mapOrig(normalOffInsertPc)
+        val jmpErrPc = insDur.origToNewPc.getValue(insDelay.origToNewPc.getValue(insOff.origToNewPc.getValue(insErr.insertedAtPc)))
+        val resumeErrPc = mapOrig(errorExitPc)
 
         val baseCache = maxOf(orig.highestReadCacheIndex, HbcDecoder.maxUsedReadCacheIndex(newBody)) + 1
-        val asm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = newBody.size + 180)
+        val asm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = newBody.size + 420)
         asm.emitRaw(newBody)
 
-        val trampStartPc = asm.pc
+        // Trampoline 1: withTiming duration 650ms -> 250ms when active.
+        val trampDurPc = asm.pc
+        val lblSetDur = asm.createLabel("sfSetFadeDur")
+        val lblBackDur = asm.createLabel("sfBackFadeDur")
+        RNFBConfigGuardRewriter.emitCachedConfigCheck(
+            asm = asm, doc = doc, stringIds = stringIds,
+            r0 = s0, r1 = s1, r2 = s2,
+            configKeyId = configKeyId, onTrue = lblSetDur, onFalse = lblBackDur,
+        )
+        asm.bind(lblSetDur)
+        asm.loadConstInt(durationReg, 250)
+        asm.bind(lblBackDur)
+        val backDurPc = asm.pc
+        asm.emitByte(OP_JMP_LONG)
+        asm.emitI32Le(resumeDurPc - backDurPc)
+
+        // Trampoline 2: withDelay hold 500ms -> 80ms when active.
+        val trampDelayPc = asm.pc
+        val lblSetDelay = asm.createLabel("sfSetFadeDelay")
+        val lblBackDelay = asm.createLabel("sfBackFadeDelay")
+        RNFBConfigGuardRewriter.emitCachedConfigCheck(
+            asm = asm, doc = doc, stringIds = stringIds,
+            r0 = s0, r1 = s1, r2 = s2,
+            configKeyId = configKeyId, onTrue = lblSetDelay, onFalse = lblBackDelay,
+        )
+        asm.bind(lblSetDelay)
+        asm.loadConstInt(delayReg, 80)
+        asm.bind(lblBackDelay)
+        val backDelayPc = asm.pc
+        asm.emitByte(OP_JMP_LONG)
+        asm.emitI32Le(resumeDelayPc - backDelayPc)
+
+        // Trampoline 3: emit locket:flash:0 on normal completion.
+        val trampOffPc = asm.pc
         emitVolumeBridgeSignal(
-            asm = asm,
-            doc = doc,
-            stringIds = stringIds,
-            rMod = s0,
-            rTmp0 = s1,
-            rTmp1 = s2,
-            rTmp2 = s3,
+            asm = asm, doc = doc, stringIds = stringIds,
+            rMod = s0, rTmp0 = s1, rTmp1 = s2, rTmp2 = s3,
             parts = listOf("locket", ":", "flash", ":", "0"),
         )
-        val backPc = asm.pc
+        val backOffPc = asm.pc
         asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(resumePc - backPc)
+        asm.emitI32Le(resumeOffPc - backOffPc)
+
+        // Trampoline 4: emit locket:flash:0 on error/reject exit before CompleteGenerator; Ret r1.
+        val trampErrPc = asm.pc
+        emitVolumeBridgeSignal(
+            asm = asm, doc = doc, stringIds = stringIds,
+            rMod = s0, rTmp0 = s1, rTmp1 = s2, rTmp2 = s3,
+            parts = listOf("locket", ":", "flash", ":", "0"),
+        )
+        val backErrPc = asm.pc
+        asm.emitByte(OP_JMP_LONG)
+        asm.emitI32Le(resumeErrPc - backErrPc)
 
         val finalCode = asm.finish()
-        HbcOpcodes.writeU32Le(finalCode, jmpSitePc + 1, (trampStartPc - jmpSitePc).toLong() and 0xffffffffL)
+        HbcOpcodes.writeU32Le(finalCode, jmpDurPc + 1, (trampDurPc - jmpDurPc).toLong() and 0xffffffffL)
+        HbcOpcodes.writeU32Le(finalCode, jmpDelayPc + 1, (trampDelayPc - jmpDelayPc).toLong() and 0xffffffffL)
+        HbcOpcodes.writeU32Le(finalCode, jmpOffPc + 1, (trampOffPc - jmpOffPc).toLong() and 0xffffffffL)
+        HbcOpcodes.writeU32Le(finalCode, jmpErrPc + 1, (trampErrPc - jmpErrPc).toLong() and 0xffffffffL)
 
         return HbcRelocator.relocateSmallFunction(
             doc = doc,
@@ -1127,7 +1521,7 @@ internal object Wave5Stage1Rewriter {
             newFrameSize = newFrameSize,
             newHighestReadCacheIndex = maxOf(orig.highestReadCacheIndex, asm.highestReadCacheIndex),
             siteLabel = "${mutation.label}:flashOff",
-            exceptionHandlerMap = inserted.origToNewPc,
+            exceptionHandlerMap = composedMap,
         )
     }
 

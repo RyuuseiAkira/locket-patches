@@ -833,8 +833,8 @@ class HermesHbc96Test {
         // UnlockUnsendAndDelete (+6), UnlockUnlimitedCaptions (+3), UnmirrorFrontCameraSelfie (+3),
         // UnlockCatchUpPreview (+1), ExactTimestamps (+3), AntiUnsend (+6), CopyText (+1),
         // VolumeZoomAndTimer (+5), StreakNudgeSilencer (+1), CommandChannel (+1), AppChatLock (+1),
-        // DefaultStartTab (+1), SelfieScreenFlash (+2), AlwaysOnTorch (+9) = +59 extra sites over productionMutations.size.
-        assertEquals(productionMutations.size + 59, fullResult.appliedSites.size)
+        // DefaultStartTab (+1), SelfieScreenFlash (+3), AlwaysOnTorch (+9) = +60 extra sites over productionMutations.size.
+        assertEquals(productionMutations.size + 60, fullResult.appliedSites.size)
 
         // Verify all Hermes-wired runtime option value keys + Wave-5/torch keys + quick-reaction split strings resolve in the real bundle.
         val stockDoc = HbcDocument.parse(rawBundle)
@@ -864,6 +864,7 @@ class HermesHbc96Test {
             "initialPage",
             "HomeFauxFlash",
             "fauxFlash",
+            "brightness",
             "torchMode",
             "delayLongPress",
             "enableTorch",
@@ -1251,7 +1252,7 @@ class HermesHbc96Test {
         )
         val forwardStacked = HermesPatcher.patch(rawBundle, cameraHomeStack + torchMutation)
         assertValidSha1Footer(forwardStacked.bytes)
-        assertEquals(1 + 2 + 3 + 1 + 1 + 6 + 10, forwardStacked.appliedSites.size)
+        assertEquals(1 + 2 + 4 + 1 + 1 + 6 + 10, forwardStacked.appliedSites.size)
 
         // 3. Reverse stacked composition: AlwaysOnTorch BEFORE all other camera/Home patches!
         val reverseStacked = HermesPatcher.patch(rawBundle, listOf(torchMutation) + cameraHomeStack)
