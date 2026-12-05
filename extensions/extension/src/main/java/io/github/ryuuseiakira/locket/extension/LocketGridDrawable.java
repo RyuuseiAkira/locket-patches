@@ -10,8 +10,10 @@ import android.graphics.Paint;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.graphics.RectF;
+import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
+import android.os.SystemClock;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.SurfaceView;
@@ -81,11 +83,20 @@ public final class LocketGridDrawable extends Drawable {
     private static boolean longPressTriggered;
     private static Runnable pendingLongPress;
 
+    // Self-timer countdown HUD state (monotonic uptimeMillis; 0 = inactive).
+    private static volatile long timerStartMs;
+    private static volatile long timerDurationMs;
+
     private final Paint linePaint;
     private final Paint shadowPaint;
     private final Paint btnFillPaint;
     private final Paint btnStrokePaint;
     private final Paint btnIconPaint;
+    private final Paint timerBgPaint;
+    private final Paint timerTrackPaint;
+    private final Paint timerRingPaint;
+    private final Paint timerTextPaint;
+    private final Paint timerTextShadowPaint;
     private final float density;
     private volatile boolean pressed;
 
@@ -118,6 +129,29 @@ public final class LocketGridDrawable extends Drawable {
         this.btnIconPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         this.btnIconPaint.setStyle(Paint.Style.STROKE);
         this.btnIconPaint.setStrokeCap(Paint.Cap.ROUND);
+
+        this.timerBgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        this.timerBgPaint.setStyle(Paint.Style.FILL);
+        this.timerBgPaint.setColor(0x99000000);
+
+        this.timerTrackPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        this.timerTrackPaint.setStyle(Paint.Style.STROKE);
+        this.timerTrackPaint.setColor(0x38FFFFFF);
+
+        this.timerRingPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        this.timerRingPaint.setStyle(Paint.Style.STROKE);
+        this.timerRingPaint.setStrokeCap(Paint.Cap.ROUND);
+        this.timerRingPaint.setColor(0xFFFFB800);
+
+        this.timerTextPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        this.timerTextPaint.setColor(0xFFFFFFFF);
+        this.timerTextPaint.setTextAlign(Paint.Align.CENTER);
+        this.timerTextPaint.setTypeface(Typeface.DEFAULT_BOLD);
+
+        this.timerTextShadowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        this.timerTextShadowPaint.setColor(0x88000000);
+        this.timerTextShadowPaint.setTextAlign(Paint.Align.CENTER);
+        this.timerTextShadowPaint.setTypeface(Typeface.DEFAULT_BOLD);
     }
 
     /**
@@ -196,6 +230,99 @@ public final class LocketGridDrawable extends Drawable {
                 d.setBounds(0, 0, v.getWidth(), v.getHeight());
                 d.invalidateSelf();
                 v.invalidate();
+            });
+        }
+    }
+
+    /**
+     * Starts a live self-timer countdown HUD over every attached viewfinder ({@code seconds <= 0}
+     * cancels any active countdown). Works even when the composition grid itself is OFF.
+     */
+    public static void startTimerCountdown(int seconds) {
+        if (seconds <= 0) {
+            cancelTimerCountdown();
+            return;
+        }
+        int clamped = Math.min(seconds, 60);
+        timerDurationMs = clamped * 1000L;
+        timerStartMs = SystemClock.uptimeMillis();
+        scheduleTimerTickAll();
+    }
+
+    /** Immediately clears any active self-timer countdown overlay. */
+    public static void cancelTimerCountdown() {
+        timerStartMs = 0L;
+        timerDurationMs = 0L;
+        refreshAll();
+    }
+
+    /**
+     * Computes countdown display state {@code [remainingSecondsInt, progressFraction0to1]} for
+     * {@code nowMs}, or empty array when inactive/expired. Pure helper for deterministic unit tests.
+     */
+    public static float[] computeCountdownState(long startMs, long durationMs, long nowMs) {
+        if (startMs <= 0L || durationMs <= 0L) {
+            return new float[0];
+        }
+        long elapsed = nowMs - startMs;
+        if (elapsed < 0L) {
+            elapsed = 0L;
+        }
+        long remaining = durationMs - elapsed;
+        if (remaining <= 0L) {
+            return new float[0];
+        }
+        int secCeil = (int) ((remaining + 999L) / 1000L);
+        float fraction = (float) remaining / (float) durationMs;
+        return new float[]{(float) secCeil, Math.max(0f, Math.min(1f, fraction))};
+    }
+
+    private static boolean isTimerActiveNow() {
+        long start = timerStartMs;
+        long dur = timerDurationMs;
+        if (start <= 0L || dur <= 0L) {
+            return false;
+        }
+        long elapsed = SystemClock.uptimeMillis() - start;
+        if (elapsed >= dur) {
+            timerStartMs = 0L;
+            timerDurationMs = 0L;
+            return false;
+        }
+        return true;
+    }
+
+    private static void scheduleTimerTickAll() {
+        List<View> views;
+        List<LocketGridDrawable> drawables;
+        synchronized (LOCK) {
+            if (ATTACHED.isEmpty()) {
+                return;
+            }
+            views = new ArrayList<>(ATTACHED.size());
+            drawables = new ArrayList<>(ATTACHED.size());
+            for (WeakHashMap.Entry<View, Attachment> entry : ATTACHED.entrySet()) {
+                View v = entry.getKey();
+                Attachment att = entry.getValue();
+                if (v != null && att != null) {
+                    views.add(v);
+                    drawables.add(att.drawable);
+                }
+            }
+        }
+        for (int i = 0; i < views.size(); i++) {
+            final View v = views.get(i);
+            final LocketGridDrawable d = drawables.get(i);
+            v.postOnAnimation(new Runnable() {
+                @Override
+                public void run() {
+                    d.setBounds(0, 0, v.getWidth(), v.getHeight());
+                    d.invalidateSelf();
+                    v.invalidate();
+                    if (isTimerActiveNow() && v.isAttachedToWindow()) {
+                        v.postOnAnimation(this);
+                    }
+                }
             });
         }
     }
@@ -566,8 +693,7 @@ public final class LocketGridDrawable extends Drawable {
 
     @Override
     public void draw(Canvas canvas) {
-        if (!LocketPatchesSettings.isApplied(LocketPatchFeature.CAMERA_GRID_OVERLAY)
-                || LocketPatchesSettings.isPaused()) {
+        if (LocketPatchesSettings.isPaused()) {
             return;
         }
         Rect bounds = getBounds();
@@ -577,13 +703,20 @@ public final class LocketGridDrawable extends Drawable {
             return;
         }
 
-        boolean gridEnabled = LocketPatchesSettings.isEnabled(LocketPatchFeature.CAMERA_GRID_OVERLAY);
-        boolean showButton = LocketPatchesSettings.getOptionBoolean(LocketPatchOption.GRID_QUICK_TOGGLE);
-        if (!gridEnabled && !showButton) {
+        boolean gridApplied = LocketPatchesSettings.isApplied(LocketPatchFeature.CAMERA_GRID_OVERLAY);
+        boolean gridEnabled = gridApplied
+                && LocketPatchesSettings.isEnabled(LocketPatchFeature.CAMERA_GRID_OVERLAY);
+        boolean showButton = gridApplied
+                && LocketPatchesSettings.getOptionBoolean(LocketPatchOption.GRID_QUICK_TOGGLE);
+        float[] timerState = computeCountdownState(timerStartMs, timerDurationMs, SystemClock.uptimeMillis());
+        boolean showTimer = timerState.length == 2;
+        if (!gridEnabled && !showButton && !showTimer) {
             return;
         }
 
-        String style = LocketPatchesSettings.getOptionString(LocketPatchOption.GRID_STYLE);
+        String style = gridApplied
+                ? LocketPatchesSettings.getOptionString(LocketPatchOption.GRID_STYLE)
+                : STYLE_THIRDS;
 
         canvas.save();
         canvas.translate(bounds.left, bounds.top);
@@ -608,7 +741,47 @@ public final class LocketGridDrawable extends Drawable {
             drawQuickToggleButton(canvas, (float) w, (float) h, gridEnabled, style);
         }
 
+        if (showTimer) {
+            drawTimerCountdown(canvas, (float) w, (float) h, Math.round(timerState[0]), timerState[1]);
+        }
+
         canvas.restore();
+    }
+
+    private void drawTimerCountdown(
+            Canvas canvas,
+            float width,
+            float height,
+            int remainingSec,
+            float fraction
+    ) {
+        float cx = width * 0.5f;
+        float cy = height * 0.5f;
+        float radius = Math.min(Math.min(width, height) * 0.20f, 54f * density);
+        float stroke = Math.max(3.5f * density, radius * 0.11f);
+
+        canvas.drawCircle(cx, cy, radius, timerBgPaint);
+
+        RectF arc = new RectF(
+                cx - radius + stroke * 0.5f,
+                cy - radius + stroke * 0.5f,
+                cx + radius - stroke * 0.5f,
+                cy + radius - stroke * 0.5f
+        );
+        timerTrackPaint.setStrokeWidth(stroke);
+        canvas.drawOval(arc, timerTrackPaint);
+
+        timerRingPaint.setStrokeWidth(stroke);
+        canvas.drawArc(arc, -90f, 360f * fraction, false, timerRingPaint);
+
+        String label = Integer.toString(Math.max(1, remainingSec));
+        float textSize = radius * 1.05f;
+        timerTextPaint.setTextSize(textSize);
+        timerTextShadowPaint.setTextSize(textSize);
+        Paint.FontMetrics fm = timerTextPaint.getFontMetrics();
+        float baseline = cy - (fm.ascent + fm.descent) * 0.5f;
+        canvas.drawText(label, cx, baseline + 2f * density, timerTextShadowPaint);
+        canvas.drawText(label, cx, baseline, timerTextPaint);
     }
 
     private void drawQuickToggleButton(

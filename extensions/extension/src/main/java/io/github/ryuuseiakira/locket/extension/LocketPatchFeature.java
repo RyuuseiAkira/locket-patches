@@ -273,6 +273,19 @@ public enum LocketPatchFeature {
             "Extended zoom tap stops",
             "Customize the zoom pill stop cycle (e.g. 0.5× · 1× · 3× or 0.5× · 1× · 2× · 3×)"
     ),
+    VOLUME_ZOOM_AND_TIMER(
+            "volume_zoom_and_timer",
+            "volume_zoom_and_timer",
+            "lp_volume_zoom_timer",
+            null,
+            true,
+            Section.CAMERA_MEDIA,
+            ToggleMode.LIVE,
+            "ic_photo_camera",
+            false,
+            "Volume zoom & self-timer",
+            "Use volume keys to zoom (or restore stock shutter / system volume) and add a 3–10 s capture countdown"
+    ),
     GHOST_MODE(
             "ghost_mode",
             "ghost_mode",
@@ -311,6 +324,45 @@ public enum LocketPatchFeature {
             true,
             "Unsend & delete",
             "Unlocks Group Chat unsend, removes the 24h DM unsend limit, and enables deleting any moment"
+    ),
+    ANTI_UNSEND(
+            "anti_unsend",
+            "anti_unsend",
+            "lp_anti_unsend",
+            "deletedMessageUids",
+            true,
+            Section.FEED_PRIVACY,
+            ToggleMode.RESTART,
+            "ic_eye_slash",
+            true,
+            "Anti-unsend (keep retracted messages)",
+            "Keeps DM and Group Chat messages when the other person unsends them (your own deletes stay normal)"
+    ),
+    COPY_TEXT(
+            "copy_text",
+            "copy_text",
+            "lp_copy_text",
+            "getBodyText",
+            true,
+            Section.FEED_PRIVACY,
+            ToggleMode.LIVE,
+            "ic_copy_link",
+            false,
+            "Long-press copy captions",
+            "Long-press any moment caption to copy it live, and copy group moment captions from the chat menu"
+    ),
+    FULL_RES_AVATAR_SAVE(
+            "full_res_avatar_save",
+            "full_res_avatar_save",
+            "lp_full_res_avatar_save",
+            null,
+            true,
+            Section.FEED_PRIVACY,
+            ToggleMode.LIVE,
+            "ic_save",
+            false,
+            "Full-res avatar viewer & save",
+            "Long-press any profile avatar to preview in full resolution and save to your gallery"
     ),
     UNLOCK_CATCH_UP(
             "unlock_catch_up",

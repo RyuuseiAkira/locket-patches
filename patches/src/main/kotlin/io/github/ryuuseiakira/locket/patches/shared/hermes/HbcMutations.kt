@@ -279,6 +279,34 @@ sealed interface HermesMutation {
             get() = "ExactTimestamps($configKey,24h=$use24Hour,chat=$alwaysShowInChat)"
     }
 
+    data class AntiUnsend(
+        val configKey: String = "deletedMessageUids",
+        val showBadge: Boolean = true,
+        val badgeValueKey: String = "deletedAt",
+    ) : HermesMutation {
+        override val label: String
+            get() = "AntiUnsend($configKey,badge=$showBadge)"
+    }
+
+    data class CopyText(
+        val configKey: String = "getBodyText",
+    ) : HermesMutation {
+        override val label: String
+            get() = "CopyText($configKey)"
+    }
+
+    data object FullResAvatarSave : HermesMutation {
+        override val label: String
+            get() = "FullResAvatarSave"
+    }
+
+    data class VolumeZoomAndTimer(
+        val defaultStops: List<Double> = listOf(0.5, 1.0, 2.0, 3.0),
+    ) : HermesMutation {
+        override val label: String
+            get() = "VolumeZoomAndTimer(stops=${defaultStops.joinToString(",")})"
+    }
+
     companion object {
         const val DEFAULT_VIDEO_PICKER_MAX_FILE_BYTES: Int = 536_870_912 // 512 MiB
     }
@@ -447,6 +475,21 @@ object HermesPatcher {
                         add(stringIds.getValue("getShortDateString"))
                         add(stringIds.getValue("conversationsStateReducer"))
                     }
+                    is HermesMutation.AntiUnsend -> {
+                        add(stringIds.getValue("conversationsStateReducer"))
+                        add(stringIds.getValue("?anon_0_"))
+                    }
+                    is HermesMutation.CopyText -> {
+                        add(stringIds.getValue("DynamicAnimatedText"))
+                        add(stringIds.getValue("getBodyText"))
+                    }
+                    is HermesMutation.FullResAvatarSave -> {
+                        add(stringIds.getValue("AvatarV2InnerCircle"))
+                    }
+                    is HermesMutation.VolumeZoomAndTimer -> {
+                        add(stringIds.getValue("useVolumeKeys"))
+                        add(stringIds.getValue("Home"))
+                    }
                 }
             }
         }
@@ -515,6 +558,14 @@ object HermesPatcher {
                         appliedSites.addAll(Wave4HermesRewriter.applyZoomTapStops(doc, stringIds, m).sites)
                     is HermesMutation.ExactTimestamps ->
                         appliedSites.addAll(Wave4HermesRewriter.applyExactTimestamps(doc, stringIds, m).sites)
+                    is HermesMutation.AntiUnsend ->
+                        appliedSites.addAll(Wave4Phase2Rewriter.applyAntiUnsend(doc, stringIds, m).sites)
+                    is HermesMutation.CopyText ->
+                        appliedSites.addAll(Wave4Phase2Rewriter.applyCopyText(doc, stringIds, m).sites)
+                    is HermesMutation.FullResAvatarSave ->
+                        appliedSites.addAll(Wave4Phase2Rewriter.applyAvatarSave(doc, stringIds, m).sites)
+                    is HermesMutation.VolumeZoomAndTimer ->
+                        appliedSites.addAll(Wave4Phase2Rewriter.applyVolumeZoomAndTimer(doc, stringIds, m).sites)
                 }
             } catch (ex: RuntimeException) {
                 // Keep going so one patch run reports every incompatible patch at once; the partially
@@ -758,6 +809,51 @@ object HermesPatcher {
                     add(m.hour12ValueKey); add(m.alwaysShowInChatValueKey)
                     add("__turboModuleProxy"); add("nativeModuleProxy"); add("RNFBConfigModule")
                     add("getConstants"); add(m.configKey)
+                }
+                is HermesMutation.AntiUnsend -> {
+                    add("conversationsStateReducer"); add("?anon_0_")
+                    add("deletedMessageUids"); add("showsTimestamp"); add("pendingDeletions")
+                    add("findIndex"); add("splice"); add("body"); add("string"); add("startsWith")
+                    add("select"); add("from"); add("messages"); add("where"); add("and"); add("eq")
+                    add("groupId"); add("isNull"); add("deletedAt"); add("orderBy"); add("desc")
+                    add("sentAt"); add("limit"); add("reachedBeginning"); add("bodyJson")
+                    add("JSON"); add("parse"); add("stringify"); add("type"); add("text"); add("content")
+                    add("["); add("removed"); add("]"); add(" "); add("")
+                    add(m.badgeValueKey)
+                    add("__turboModuleProxy"); add("nativeModuleProxy"); add("RNFBConfigModule")
+                    add("getConstants"); add(m.configKey)
+                }
+                is HermesMutation.CopyText -> {
+                    add("DynamicAnimatedText"); add("getBodyText")
+                    add("isAnimated"); add("children"); add("Text"); add("FadeIn"); add("FadeOut")
+                    add("type"); add("text"); add("content"); add("moment"); add("caption"); add("")
+                    add("string"); add("onLongPress"); add("locket"); add(":"); add("copy")
+                    add("VolumeKeyModule"); add("addListener"); add("bind")
+                    add("__turboModuleProxy"); add("nativeModuleProxy"); add("RNFBConfigModule")
+                    add("getConstants"); add(m.configKey)
+                }
+                is HermesMutation.FullResAvatarSave -> {
+                    add("AvatarV2InnerCircle")
+                    add("contactOrUser"); add("profile_picture_url"); add("LocketVectorDrawable")
+                    add("Image"); add("uri"); add("source"); add("jsx"); add("Pressable")
+                    add("onLongPress"); add("children"); add("string"); add("locket"); add(":"); add("avatar")
+                    add("VolumeKeyModule"); add("addListener"); add("bind")
+                    add("__turboModuleProxy"); add("nativeModuleProxy")
+                }
+                is HermesMutation.VolumeZoomAndTimer -> {
+                    add("useVolumeKeys"); add("Home")
+                    add("onPress"); add("onLongPressStart"); add("onLongPressEnd"); add("useEffect")
+                    add("VolumeKeyEvent"); add("press"); add("longPressStart"); add("longPressEnd")
+                    add("type"); add("key"); add("value"); add("timer"); add("zoom"); add("countdown")
+                    add("useZoom"); add("useCameraDevice"); add("useSharedValue"); add("CameraZoomOverlay")
+                    add("Camera ref is null in captureButtonOnPress"); add("current"); add("tap")
+                    add("up"); add("down"); add("minZoom"); add("maxZoom"); add("set"); add("withTiming")
+                    add("duration"); add("string"); add("JSON"); add("parse"); add("Array"); add("isArray")
+                    add("length"); add("Date"); add("now"); add("id"); add("end")
+                    add("setTimeout"); add("clearTimeout"); add("apply"); add("bind")
+                    add("locket"); add(":"); add("VolumeKeyModule"); add("addListener")
+                    add("__turboModuleProxy"); add("nativeModuleProxy"); add("RNFBConfigModule")
+                    add("getConstants")
                 }
             }
         }

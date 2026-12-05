@@ -46,6 +46,7 @@ Open **Locket → Profile / Settings → Locket Patches** (Support section) — 
 | **Prevent double shutter firing** | ON | **Toggleable (`Restart`)** | Only triggers slow `capturePhoto` fallback when preview truly had no frame ready |
 | **Camera grid overlay** | ON | **Toggleable (`Live`)** | Draws live Rule of Thirds / 4×4 / Golden / Crosshair guide + quick bottom-right viewfinder toggle button (tap to toggle, hold to cycle style) — never appears in photos (**lines default OFF in Settings**) |
 | **Extended zoom tap stops** | ON | **Toggleable (`Restart`)** | Customizable zoom pill stop cycle (presets like `0.5× · 1× · 3×`, `0.5× · 1× · 2× · 3×`, or any custom list `0.5×–10×`) clamped to lens hardware range |
+| **Volume zoom & self-timer** | ON | **Toggleable (`Live`)** | Repurposes volume keys into zoom stops / smooth `±0.5×` (or restores stock shutter / system volume) plus live `3 / 5 / 10 s` self-timer with countdown HUD |
 | **Save & share any moment** | ON | **Toggleable (`Restart`)** | Unlocks History sharing on restricted/celebrity accounts, exports raw `.mp4` video Memories, and removes Rewind watermarks |
 | **Unlimited captions** | ON | **Toggleable (`Restart`)** | Configurable caps (`12` lines, `1,000` multiline chars, `240` single-line chars) + full-length History caption display |
 | **Unmirror front camera** | ON | **Toggleable (`Restart`)** | Zero-lag `scaleX` preview + single-pass `ImageManipulator.flip("horizontal")` (**default OFF in Settings**) |
@@ -58,6 +59,9 @@ Open **Locket → Profile / Settings → Locket Patches** (Support section) — 
 | **Ghost mode** | ON | **Toggleable (`Restart`)** | Stops marking viewed History moments as seen (**default OFF in Settings**) |
 | **Chat ghost mode** | ON | **Toggleable (`Restart`)** | Suppresses 1-on-1 DM & Group Chat read receipts while still clearing your local unread badge (**default OFF in Settings**) |
 | **Unsend & delete** | ON | **Toggleable (`Restart`)** | Unlocks Group Chat message unsend, removes the 24h DM unsend limit, enables deleting unmerged History moments, plus optional `skipConfirmation` |
+| **Anti-unsend (keep retracted messages)** | ON | **Toggleable (`Restart`)** | Keeps DM & Group Chat messages when the other person unsends them (your own deletes stay normal), with optional `[unsent]` badge |
+| **Long-press copy captions** | ON | **Toggleable (`Live`)** | Long-press any moment caption to copy it live, and copy Group Chat moment captions from the chat menu |
+| **Full-res avatar viewer & save** | ON | **Toggleable (`Live`)** | Long-press any profile avatar to preview in full resolution and save to `Pictures/Locket` |
 | **Screenshot & recording privacy** | ON | **Toggleable (`Live`)** | Blocks Android 14+ `ScreenCaptureCallback`, clears `FLAG_SECURE`, and disables Sentry UI bitmap capture |
 | **Account export & copy link** | ON | **Toggleable (`Restart`)** | Unlocks Account Data Export in Privacy settings and 1-tap Copy Profile Link in the Invite sheet |
 | **Remove ads** | ON | **Toggleable (`Restart`)** | Toggles History feed ads, ad reporting, eligibility gates, and Nimbus SDK init |
@@ -86,6 +90,7 @@ Technical notes, Hermes HBC v96 / DEX patching layout, defaults, and client/serv
 - [Prevent double shutter firing](docs/prevent-double-shutter.md) — filters `takeSnapshot` fallback so errors never fire the shutter twice (`default: true`)
 - [Camera grid overlay](docs/camera-grid-overlay.md) — live non-captured ViewOverlay composition grid + bottom-right viewfinder quick toggle button (`default: true`, lines OFF by default in Settings, Live)
 - [Extended zoom tap stops](docs/zoom-tap-stops.md) — customizable zoom pill stop cycle (`0.5× · 1× · 3×`, `0.5× · 1× · 2× · 3×`, or custom lists) with DEX lens range clamp (`default: true`)
+- [Volume zoom & self-timer](docs/volume-zoom-and-timer.md) — live volume-rocker zoom (`zoom stops` / `smooth ±0.5×` / `stock shutter` / `system volume`) and `3 / 5 / 10 s` camera self-timer countdown HUD (`default: true`, Live)
 - [Save & share any moment](docs/save-moments.md) — celebrity/restricted share unlock, raw MP4 video Memory shares, and watermark-free Rewinds (`default: true`)
 - [Unlimited captions](docs/unlimited-captions.md) — configurable multi-line & single-line caption limits + uncapped History caption display (`default: true`)
 - [Unmirror front camera](docs/unmirror-selfie.md) — horizontal front-camera selfie unmirroring on preview & upload (`default: true`, toggle OFF by default in Settings)
@@ -98,6 +103,9 @@ Technical notes, Hermes HBC v96 / DEX patching layout, defaults, and client/serv
 - [Ghost mode](docs/ghost-mode.md) — prevents marking viewed History moments as seen (`default: true`, toggle OFF by default in Settings)
 - [Chat ghost mode](docs/chat-ghost-mode.md) — suppresses 1-on-1 DM & Group Chat read receipts while clearing local badges (`default: true`, toggle OFF by default in Settings)
 - [Unsend & delete](docs/unsend-delete.md) — Group Chat message unsend, >24h DM unsend, unmerged moment delete & optional 1-tap skip-confirm (`default: true`)
+- [Anti-unsend (keep retracted messages)](docs/anti-unsend.md) — preserves remotely unsent DM & Group Chat messages with optional `[unsent]` badge (`default: true`)
+- [Long-press copy captions](docs/copy-text.md) — live long-press copy on moment captions + Group Chat moment caption copy (`default: true`, Live)
+- [Full-res avatar viewer & save](docs/full-res-avatar-save.md) — live long-press full-resolution avatar modal with gallery save & URL copy (`default: true`, Live)
 - [Screenshot & recording privacy](docs/screenshot-privacy.md) — blocks Android 14+ screenshot callbacks, strips `FLAG_SECURE`, and disables Sentry UI capture (`default: true`, Live)
 - [Account export & copy link](docs/account-export-link.md) — Account Data Export workflow & 1-tap Copy Profile Link (`default: true`)
 - [Remove ads](docs/remove-ads.md) — history feed ads, reporting, ad eligibility gates, and Nimbus SDK startup (`default: true`)

@@ -16,9 +16,13 @@ object HbcOpcodes {
     const val OP_TYPEOF: Byte = 0x0d
     const val OP_STRICT_EQ: Byte = 0x0f
     const val OP_ADD: Byte = 0x16
+    const val OP_MUL: Byte = 0x18
     const val OP_SUB: Byte = 0x1d
     const val OP_INC: Byte = 0x25
+    const val OP_DEC: Byte = 0x26
     const val OP_GET_ENVIRONMENT: Byte = 0x29
+    const val OP_STORE_TO_ENVIRONMENT: Byte = 0x2a
+    const val OP_STORE_TO_ENVIRONMENT_L: Byte = 0x2b
     const val OP_LOAD_FROM_ENVIRONMENT: Byte = 0x2e
     const val OP_LOAD_FROM_ENVIRONMENT_L: Byte = 0x2f
     const val OP_GET_GLOBAL_OBJECT: Byte = 0x30
@@ -70,6 +74,7 @@ object HbcOpcodes {
     const val OP_LOAD_CONST_TRUE: Byte = 0x78
     const val OP_LOAD_CONST_FALSE: Byte = 0x79
     const val OP_LOAD_CONST_ZERO: Byte = 0x7a
+    const val OP_REIFY_ARGUMENTS: Byte = 0x83.toByte()
     const val OP_START_GENERATOR: Byte = 0x86.toByte()
     const val OP_RESUME_GENERATOR: Byte = 0x87.toByte()
     const val OP_COMPLETE_GENERATOR: Byte = 0x88.toByte()

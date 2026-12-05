@@ -92,6 +92,11 @@ public final class LocketPatchesRuntime {
                 return Integer.valueOf((int) ((long) LocketPatchesSettings.getOptionInt(option) * 1024L * 1024L));
             case BOOL: {
                 boolean enabled = LocketPatchesSettings.getOptionBoolean(option);
+                // ANTI_UNSEND_SHOW_BADGE publishes the wire badge prefix string directly so Hermes
+                // can prepend "[unsent] " without adding any new strings to the HBC string table.
+                if (option == LocketPatchOption.ANTI_UNSEND_SHOW_BADGE) {
+                    return enabled ? "[unsent] " : "";
+                }
                 // QUICK_REACTIONS_PIN_ORDER maps onto `suggestions_enabled = !pinOrder`,
                 // and TIMESTAMPS_24_HOUR maps onto `hour12 = !use24Hour`.
                 if (option == LocketPatchOption.QUICK_REACTIONS_PIN_ORDER

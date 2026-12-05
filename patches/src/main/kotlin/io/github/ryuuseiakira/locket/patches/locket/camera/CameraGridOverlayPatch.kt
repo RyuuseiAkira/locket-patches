@@ -23,17 +23,15 @@ import io.github.ryuuseiakira.locket.patches.locket.settings.locketSettingsMenuP
 import io.github.ryuuseiakira.locket.patches.shared.Constants.CATEGORY_CAMERA_MEDIA
 import io.github.ryuuseiakira.locket.patches.shared.Constants.COMPATIBILITY_LOCKET
 import io.github.ryuuseiakira.locket.patches.shared.LOCKET_GRID_DRAWABLE_CLASS
+import io.github.ryuuseiakira.locket.patches.shared.PREVIEW_VIEW_MANAGER_CLASS
 import io.github.ryuuseiakira.locket.patches.shared.PatchFeatureId
 import io.github.ryuuseiakira.locket.patches.shared.PatchOptionId
 import io.github.ryuuseiakira.locket.patches.shared.applyPatchDefaultInMainApplication
+import io.github.ryuuseiakira.locket.patches.shared.ensurePreviewGridDrawableHooked
 import io.github.ryuuseiakira.locket.patches.shared.localRegisterCount
 import io.github.ryuuseiakira.locket.patches.shared.markFeatureAppliedInMainApplication
-import io.github.ryuuseiakira.locket.patches.shared.smaliRegisterName
 
-private const val PREVIEW_VIEW_MANAGER_CLASS =
-    "Lcom/margelo/nitro/camera/views/HybridPreviewViewManager;"
 private const val MAIN_ACTIVITY_CLASS = "Lcom/locket/Locket/MainActivity;"
-private const val ANDROID_VIEW_TYPE = "Landroid/view/View;"
 private const val MOTION_EVENT_TYPE = "Landroid/view/MotionEvent;"
 
 /**
@@ -99,49 +97,8 @@ val cameraGridOverlayPatch = patch(
         applyPatchDefaultInMainApplication(PatchOptionId.GRID_OPACITY_PCT, resolvedOpacity.toString())
         applyPatchDefaultInMainApplication(PatchOptionId.GRID_QUICK_TOGGLE, resolvedQuickToggle.toString())
 
-        // 1. Attach & detach LocketGridDrawable on HybridPreviewViewManager.
-        val managerClass = mutableClassDefBy(PREVIEW_VIEW_MANAGER_CLASS)
-
-        val createMethod = managerClass.methods.firstOrNull { method ->
-            method.name == "createViewInstance" &&
-                method.returnType == ANDROID_VIEW_TYPE &&
-                method.parameterTypes.size == 1 &&
-                method.implementation != null
-        } ?: throw PatchException(
-            "Could not locate createViewInstance(...)View on $PREVIEW_VIEW_MANAGER_CLASS.",
-        )
-
-        val returnIndices = createMethod.instructions.withIndex()
-            .filter { it.value.opcode == Opcode.RETURN_OBJECT }
-            .map { it.index }
-            .reversed()
-        if (returnIndices.isEmpty()) {
-            throw PatchException("Expected return-object in $PREVIEW_VIEW_MANAGER_CLASS->createViewInstance.")
-        }
-        for (retIdx in returnIndices) {
-            val reg = (createMethod.instructions[retIdx] as? OneRegisterInstruction)?.registerA
-                ?: throw PatchException("Unable to inspect return register in createViewInstance.")
-            val regName = createMethod.smaliRegisterName(reg)
-            createMethod.addInstructions(
-                retIdx,
-                "invoke-static {$regName}, $LOCKET_GRID_DRAWABLE_CLASS->attach($ANDROID_VIEW_TYPE)V",
-            )
-        }
-
-        // Reverse path: detach grid overlay and layout listener when RN drops the PreviewView.
-        val dropMethod = managerClass.methods.firstOrNull { method ->
-            method.name == "onDropViewInstance" &&
-                method.returnType == "V" &&
-                method.parameterTypes.size == 1 &&
-                method.parameterTypes[0].toString() == ANDROID_VIEW_TYPE &&
-                method.implementation != null
-        } ?: throw PatchException(
-            "Could not locate onDropViewInstance(View)V on $PREVIEW_VIEW_MANAGER_CLASS.",
-        )
-        dropMethod.addInstructions(
-            0,
-            "invoke-static {p1}, $LOCKET_GRID_DRAWABLE_CLASS->detach($ANDROID_VIEW_TYPE)V",
-        )
+        // 1. Attach & detach LocketGridDrawable on HybridPreviewViewManager (idempotent).
+        ensurePreviewGridDrawableHooked(mutableClassDefBy(PREVIEW_VIEW_MANAGER_CLASS))
 
         // 2. Intercept viewfinder quick-toggle button touches in MainActivity.dispatchTouchEvent
         //    before RNGestureHandlerRootView so taps never trigger tap-to-focus or double-tap flip.

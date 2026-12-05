@@ -1,0 +1,78 @@
+// patches/src/test/kotlin/io/github/ryuuseiakira/locket/patches/locket/camera/VolumeZoomAndTimerPatchTest.kt
+// Kotlin / kotlin.test + JUnit (JVM 11) / Volume zoom & self-timer patch metadata & real-bundle HBC verification
+
+package io.github.ryuuseiakira.locket.patches.locket.camera
+
+import io.github.ryuuseiakira.locket.patches.shared.Constants
+import io.github.ryuuseiakira.locket.patches.shared.HbcTestFixtures
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcDocument
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HermesMutation
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HermesPatcher
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
+import kotlin.test.assertTrue
+
+class VolumeZoomAndTimerPatchTest {
+
+    @Test
+    fun `patch declares metadata and volumeKeyAction + selfTimerSec options`() {
+        assertEquals("Volume zoom & self-timer", volumeZoomAndTimerPatch.name)
+        assertEquals(Constants.CATEGORY_CAMERA_MEDIA, volumeZoomAndTimerPatch.category)
+        assertTrue(volumeZoomAndTimerPatch.default)
+        assertTrue("volumeKeyAction" in volumeZoomAndTimerPatch.options)
+        assertTrue("selfTimerSec" in volumeZoomAndTimerPatch.options)
+    }
+
+    @Test
+    fun `VolumeZoomAndTimer rewrites listener, Home onPress, and isolates capture wrapper from shared body`() {
+        val bundle = HbcTestFixtures.readRealBundleIfAvailable() ?: return
+        val origDoc = HbcDocument.parse(bundle)
+
+        val result = HermesPatcher.patch(
+            bundle,
+            listOf(
+                HermesMutation.ZoomTapStops(),
+                HermesMutation.VolumeZoomAndTimer(),
+            ),
+        )
+        val sites = result.appliedSites.filter { it.label.startsWith("VolumeZoomAndTimer") }
+        assertEquals(3, sites.size, "Expected 3 sites (useVolumeKeysListener, HomeVolumeOnPress, HomeSelfTimer).")
+        assertTrue(sites.any { it.label.endsWith(":useVolumeKeysListener") })
+        assertTrue(sites.any { it.label.endsWith(":HomeVolumeOnPress") })
+
+        val timerSite = sites.single { it.label.endsWith(":HomeSelfTimer") }
+        val patchedDoc = HbcDocument.parse(result.bytes)
+        val origMeta = origDoc.readFunctionMeta(timerSite.functionIndex)
+        val newMeta = patchedDoc.readFunctionMeta(timerSite.functionIndex)
+        assertNotEquals(
+            origMeta.codeOffset,
+            newMeta.codeOffset,
+            "Capture wrapper must be relocated away from its shared bytecode body.",
+        )
+        // Verify original shared bytes at origMeta.codeOffset were NOT modified in place.
+        val origSlice = origDoc.copySlice(origMeta.codeOffset, origMeta.codeSize)
+        val untouchedSlice = patchedDoc.copySlice(origMeta.codeOffset, origMeta.codeSize)
+        assertTrue(origSlice.contentEquals(untouchedSlice), "Shared bytecode at original offset must remain untouched.")
+    }
+
+    @Test
+    fun `all Wave-4 Phase 1 and Phase 2 Hermes mutations compose cleanly on the real bundle`() {
+        val bundle = HbcTestFixtures.readRealBundleIfAvailable() ?: return
+        val result = HermesPatcher.patch(
+            bundle,
+            listOf(
+                HermesMutation.ZoomTapStops(),
+                HermesMutation.ExactTimestamps(),
+                HermesMutation.UnlockUnlimitedCaptions(),
+                HermesMutation.ForceGoldAvatarRing(),
+                HermesMutation.AntiUnsend(showBadge = true),
+                HermesMutation.CopyText(),
+                HermesMutation.FullResAvatarSave,
+                HermesMutation.VolumeZoomAndTimer(),
+            ),
+        )
+        assertTrue(result.appliedSites.size >= 15, "Expected >= 15 combined Wave-4 sites, got ${result.appliedSites.size}.")
+        HbcTestFixtures.assertValidSha1Footer(result.bytes)
+    }
+}

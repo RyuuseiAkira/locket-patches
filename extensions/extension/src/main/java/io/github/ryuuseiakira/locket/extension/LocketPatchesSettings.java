@@ -147,7 +147,11 @@ public final class LocketPatchesSettings {
     public static void setPaused(Context context, boolean paused) {
         setBoolean(context, KEY_PAUSED, paused);
         LocketGridDrawable.refreshAll();
+        if (paused) {
+            LocketGridDrawable.cancelTimerCountdown();
+        }
         LocketWidgetController.rescheduleNow(appContext);
+        LocketBridgeDispatcher.pushTimerConfigFromSettings();
     }
 
     public static boolean isEnabled(LocketPatchFeature feature) {
@@ -170,6 +174,11 @@ public final class LocketPatchesSettings {
             LocketGridDrawable.refreshAll();
         } else if (feature == LocketPatchFeature.WIDGET_CONTROL) {
             LocketWidgetController.rescheduleNow(appContext);
+        } else if (feature == LocketPatchFeature.VOLUME_ZOOM_AND_TIMER) {
+            LocketBridgeDispatcher.pushTimerConfigFromSettings();
+            if (!enabled) {
+                LocketGridDrawable.cancelTimerCountdown();
+            }
         }
     }
 
@@ -389,6 +398,8 @@ public final class LocketPatchesSettings {
             LocketGridDrawable.refreshAll();
         } else if (option.feature == LocketPatchFeature.WIDGET_CONTROL) {
             LocketWidgetController.rescheduleNow(appContext);
+        } else if (option == LocketPatchOption.CAMERA_SELF_TIMER_SEC) {
+            LocketBridgeDispatcher.pushTimerConfigFromSettings();
         }
     }
 
@@ -497,6 +508,25 @@ public final class LocketPatchesSettings {
                 int min = getOptionInt(option);
                 return min == 0 ? "Manual only" : ("Every " + min + " min");
             }
+            case ANTI_UNSEND_SHOW_BADGE:
+                return getOptionBoolean(option) ? "[unsent] badge ON" : "No badge";
+            case VOLUME_KEY_ACTION: {
+                String mode = getOptionString(option);
+                if ("zoom_smooth".equals(mode)) {
+                    return "Vol: Smooth ±0.5×";
+                }
+                if ("shutter".equals(mode)) {
+                    return "Vol: Stock shutter";
+                }
+                if ("system".equals(mode)) {
+                    return "Vol: System";
+                }
+                return "Vol: Zoom stops";
+            }
+            case CAMERA_SELF_TIMER_SEC: {
+                String sec = getOptionString(option);
+                return "0".equals(sec) ? "Timer OFF" : ("Timer " + sec + "s");
+            }
             default:
                 return formatOptionValue(option);
         }
@@ -582,7 +612,9 @@ public final class LocketPatchesSettings {
         }
         LocketPatchesLogger.applyMode(getLogMode());
         LocketGridDrawable.refreshAll();
+        LocketGridDrawable.cancelTimerCountdown();
         LocketWidgetController.rescheduleNow(appContext);
+        LocketBridgeDispatcher.pushTimerConfigFromSettings();
         markPendingRestart();
         LocketPatchesLogger.info("Settings", "Reset all toggles to defaults");
     }

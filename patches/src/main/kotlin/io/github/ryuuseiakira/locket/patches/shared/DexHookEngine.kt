@@ -28,6 +28,12 @@ internal const val LOCKET_REMOTE_CONFIG_STORE_CLASS =
     "Lio/github/ryuuseiakira/locket/extension/LocketRemoteConfigStore;"
 internal const val LOCKET_WIDGET_CONTROLLER_CLASS =
     "Lio/github/ryuuseiakira/locket/extension/LocketWidgetController;"
+internal const val LOCKET_BRIDGE_DISPATCHER_CLASS =
+    "Lio/github/ryuuseiakira/locket/extension/LocketBridgeDispatcher;"
+internal const val VOLUME_BUTTON_MODULE_CLASS =
+    "Lcom/locket/Locket/Volume/VolumeButtonModule;"
+internal const val PREVIEW_VIEW_MANAGER_CLASS =
+    "Lcom/margelo/nitro/camera/views/HybridPreviewViewManager;"
 
 private const val REACT_PROMISE_TYPE = "Lcom/facebook/react/bridge/Promise;"
 
@@ -53,9 +59,13 @@ internal object PatchFeatureId {
     const val PREVENT_DOUBLE_SHUTTER = "prevent_double_shutter"
     const val CAMERA_GRID_OVERLAY = "camera_grid_overlay"
     const val ZOOM_TAP_STOPS = "zoom_tap_stops"
+    const val VOLUME_ZOOM_AND_TIMER = "volume_zoom_and_timer"
     const val GHOST_MODE = "ghost_mode"
     const val CHAT_GHOST_MODE = "chat_ghost_mode"
     const val UNSEND_DELETE = "unsend_delete"
+    const val ANTI_UNSEND = "anti_unsend"
+    const val COPY_TEXT = "copy_text"
+    const val FULL_RES_AVATAR_SAVE = "full_res_avatar_save"
     const val UNLOCK_CATCH_UP = "unlock_catch_up"
     const val CUSTOM_QUICK_REACTIONS = "custom_quick_reactions"
     const val ACCOUNT_EXPORT_LINK = "account_export_link"
@@ -92,6 +102,9 @@ internal object PatchOptionId {
     const val TIMESTAMPS_24_HOUR = "timestamps_24_hour"
     const val TIMESTAMPS_ALWAYS_IN_CHAT = "timestamps_always_in_chat"
     const val WIDGET_REFRESH_MINUTES = "widget_refresh_minutes"
+    const val ANTI_UNSEND_SHOW_BADGE = "anti_unsend_show_badge"
+    const val VOLUME_KEY_ACTION = "volume_key_action"
+    const val CAMERA_SELF_TIMER_SEC = "camera_self_timer_sec"
 }
 
 internal val mainApplicationOnCreateFingerprint = Fingerprint(
@@ -368,4 +381,64 @@ internal fun MutableMethod.guardReturnFirstObjectArgEarly(featureId: String) {
             :cond_stock
         """.trimIndent(),
     )
+}
+
+/**
+ * Idempotently hooks `HybridPreviewViewManager.createViewInstance(...)View` and
+ * `onDropViewInstance(View)V` to attach/detach `LocketGridDrawable` on `PreviewView.getOverlay()`.
+ * Safe to invoke from both `cameraGridOverlayPatch` and `volumeZoomAndTimerPatch`.
+ */
+internal fun ensurePreviewGridDrawableHooked(managerClass: app.morphe.patcher.util.proxy.mutableTypes.MutableClassDef) {
+    val androidViewType = "Landroid/view/View;"
+    val createMethod = managerClass.methods.firstOrNull { method ->
+        method.name == "createViewInstance" &&
+            method.returnType == androidViewType &&
+            method.parameterTypes.size == 1 &&
+            method.implementation != null
+    } ?: throw PatchException(
+        "Could not locate createViewInstance(...)View on $PREVIEW_VIEW_MANAGER_CLASS.",
+    )
+
+    val alreadyAttached = createMethod.instructions.any { insn ->
+        val ref = (insn as? ReferenceInstruction)?.reference as? MethodReference
+        ref != null && ref.definingClass == LOCKET_GRID_DRAWABLE_CLASS && ref.name == "attach"
+    }
+    if (!alreadyAttached) {
+        val returnIndices = createMethod.instructions.withIndex()
+            .filter { it.value.opcode == Opcode.RETURN_OBJECT }
+            .map { it.index }
+            .reversed()
+        if (returnIndices.isEmpty()) {
+            throw PatchException("Expected return-object in $PREVIEW_VIEW_MANAGER_CLASS->createViewInstance.")
+        }
+        for (retIdx in returnIndices) {
+            val reg = (createMethod.instructions[retIdx] as? com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction)?.registerA
+                ?: throw PatchException("Unable to inspect return register in createViewInstance.")
+            val regName = createMethod.smaliRegisterName(reg)
+            createMethod.addInstructions(
+                retIdx,
+                "invoke-static {$regName}, $LOCKET_GRID_DRAWABLE_CLASS->attach($androidViewType)V",
+            )
+        }
+    }
+
+    val dropMethod = managerClass.methods.firstOrNull { method ->
+        method.name == "onDropViewInstance" &&
+            method.returnType == "V" &&
+            method.parameterTypes.size == 1 &&
+            method.parameterTypes[0].toString() == androidViewType &&
+            method.implementation != null
+    } ?: throw PatchException(
+        "Could not locate onDropViewInstance(View)V on $PREVIEW_VIEW_MANAGER_CLASS.",
+    )
+    val alreadyDetached = dropMethod.instructions.any { insn ->
+        val ref = (insn as? ReferenceInstruction)?.reference as? MethodReference
+        ref != null && ref.definingClass == LOCKET_GRID_DRAWABLE_CLASS && ref.name == "detach"
+    }
+    if (!alreadyDetached) {
+        dropMethod.addInstructions(
+            0,
+            "invoke-static {p1}, $LOCKET_GRID_DRAWABLE_CLASS->detach($androidViewType)V",
+        )
+    }
 }

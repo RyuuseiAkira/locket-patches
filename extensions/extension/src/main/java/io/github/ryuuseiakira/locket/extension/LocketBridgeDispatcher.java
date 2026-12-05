@@ -1,0 +1,360 @@
+// extensions/extension/src/main/java/io/github/ryuuseiakira/locket/extension/LocketBridgeDispatcher.java
+// Java / Android API 26+ / Tagged JS->Native bridge over VolumeButtonModule + live Volume Zoom & Timer emitter
+
+package io.github.ryuuseiakira.locket.extension;
+
+import android.app.Activity;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.KeyEvent;
+import android.widget.Toast;
+
+import java.lang.ref.WeakReference;
+import java.lang.reflect.Method;
+
+/**
+ * Routes tagged JS-to-Native commands arriving on {@code VolumeButtonModule.addListener(String)}
+ * ({@code "locket:copy:<text>"}, {@code "locket:avatar:<url>"}, {@code "locket:timer:<sec>"})
+ * and implements live Volume Zoom / System Volume key interception plus live Self-Timer config
+ * sync over React Native's {@code VolumeKeyEvent} channel.
+ *
+ * <p>Uses cached reflection against React Native's {@code Arguments}, {@code WritableMap},
+ * {@code ReactContext}, and {@code RCTDeviceEventEmitter} so the extension compiles against pure
+ * {@code android.jar} with zero React Native compile-time dependencies.
+ */
+@SuppressWarnings("unused")
+public final class LocketBridgeDispatcher {
+
+    public static final String BRIDGE_PREFIX = "locket:";
+    public static final String TAG_COPY = "locket:copy:";
+    public static final String TAG_AVATAR = "locket:avatar:";
+    public static final String TAG_TIMER = "locket:timer:";
+
+    public static final String VOLUME_MODE_ZOOM_STOPS = "zoom_stops";
+    public static final String VOLUME_MODE_ZOOM_SMOOTH = "zoom_smooth";
+    public static final String VOLUME_MODE_SHUTTER = "shutter";
+    public static final String VOLUME_MODE_SYSTEM = "system";
+
+    /** Return codes for {@link #handleVolumeKeyEvent(Object, KeyEvent, boolean)}. */
+    public static final int KEY_RESULT_STOCK = 0;
+    public static final int KEY_RESULT_PASS_SYSTEM = 1;
+    public static final int KEY_RESULT_CONSUMED_CUSTOM = 2;
+
+    private static final double SMOOTH_ZOOM_STEP = 0.5d;
+
+    private static volatile Handler mainHandler;
+    private static volatile WeakReference<Object> volumeModuleRef = new WeakReference<>(null);
+
+    // Cached reflection handles for RN DeviceEventEmitter emission.
+    private static volatile boolean reflectionInitialized;
+    private static Method mCreateMap;
+    private static Method mPutString;
+    private static Method mPutDouble;
+    private static Method mGetReactAppCtx;
+    private static Method mGetJsModule;
+    private static Class<?> cDeviceEventEmitter;
+    private static Method mEmit;
+
+    private LocketBridgeDispatcher() {
+    }
+
+    /**
+     * Hooked at index 0 of {@code VolumeButtonModule.addListener(String)V} (0 local registers).
+     * Captures the live module reference and dispatches any {@code "locket:..."} tagged message.
+     */
+    public static void onAddListener(Object volumeModule, String eventName) {
+        if (volumeModule != null) {
+            volumeModuleRef = new WeakReference<>(volumeModule);
+        }
+        dispatch(eventName);
+    }
+
+    /**
+     * Hooked at index 0 of {@code VolumeButtonModule.consumeEvents(Z)V} (0 local registers).
+     * Captures the module reference and syncs the live self-timer setting whenever the camera
+     * viewfinder becomes active.
+     */
+    public static void onConsumeEvents(Object volumeModule, boolean consume) {
+        if (volumeModule != null) {
+            volumeModuleRef = new WeakReference<>(volumeModule);
+        }
+        if (consume) {
+            pushTimerConfigFromSettings();
+        } else {
+            LocketGridDrawable.cancelTimerCountdown();
+        }
+    }
+
+    /**
+     * Routes a tagged JS bridge string. Returns {@code true} when recognized as a {@code locket:}
+     * bridge command (even if the corresponding feature toggle is currently OFF), {@code false}
+     * for stock RN event names such as {@code "VolumeKeyEvent"}.
+     */
+    public static boolean dispatch(String raw) {
+        if (raw == null || !raw.startsWith(BRIDGE_PREFIX)) {
+            return false;
+        }
+        if (LocketPatchesSettings.isPaused()) {
+            return true;
+        }
+        if (raw.startsWith(TAG_COPY)) {
+            if (!LocketPatchesSettings.isApplied(LocketPatchFeature.COPY_TEXT)
+                    || !LocketPatchesSettings.isActive(LocketPatchFeature.COPY_TEXT)) {
+                return true;
+            }
+            String text = raw.substring(TAG_COPY.length());
+            if (!text.isEmpty()) {
+                handleCopyText(text);
+            }
+            return true;
+        }
+        if (raw.startsWith(TAG_AVATAR)) {
+            if (!LocketPatchesSettings.isApplied(LocketPatchFeature.FULL_RES_AVATAR_SAVE)
+                    || !LocketPatchesSettings.isActive(LocketPatchFeature.FULL_RES_AVATAR_SAVE)) {
+                return true;
+            }
+            String url = raw.substring(TAG_AVATAR.length());
+            if (!url.isEmpty()) {
+                handleAvatarPreview(url);
+            }
+            return true;
+        }
+        if (raw.startsWith(TAG_TIMER)) {
+            String secStr = raw.substring(TAG_TIMER.length()).trim();
+            int sec = parseNonNegativeInt(secStr);
+            if (sec <= 0) {
+                LocketGridDrawable.cancelTimerCountdown();
+            } else if (LocketPatchesSettings.isApplied(LocketPatchFeature.VOLUME_ZOOM_AND_TIMER)
+                    && LocketPatchesSettings.isActive(LocketPatchFeature.VOLUME_ZOOM_AND_TIMER)) {
+                LocketGridDrawable.startTimerCountdown(sec);
+            }
+            return true;
+        }
+        return true;
+    }
+
+    /**
+     * Hooked at index 0 of {@code VolumeButtonModule.handleKeyEvent(KeyEvent)Z}.
+     *
+     * @return {@link #KEY_RESULT_STOCK} to run stock shutter logic, {@link #KEY_RESULT_PASS_SYSTEM}
+     *         to return {@code false} immediately so Android adjusts media volume, or
+     *         {@link #KEY_RESULT_CONSUMED_CUSTOM} to return {@code shouldConsume} after emitting
+     *         a live {@code { type: "zoom", key: "up"|"down", value: 0.0|0.5 }} event.
+     */
+    public static int handleVolumeKeyEvent(Object volumeModule, KeyEvent event, boolean shouldConsume) {
+        if (volumeModule != null) {
+            volumeModuleRef = new WeakReference<>(volumeModule);
+        }
+        if (event == null) {
+            return KEY_RESULT_STOCK;
+        }
+        int keyCode = event.getKeyCode();
+        if (keyCode != KeyEvent.KEYCODE_VOLUME_UP && keyCode != KeyEvent.KEYCODE_VOLUME_DOWN) {
+            return KEY_RESULT_STOCK;
+        }
+        if (!LocketPatchesSettings.isApplied(LocketPatchFeature.VOLUME_ZOOM_AND_TIMER)
+                || !LocketPatchesSettings.isActive(LocketPatchFeature.VOLUME_ZOOM_AND_TIMER)) {
+            return KEY_RESULT_STOCK;
+        }
+
+        String mode = LocketPatchesSettings.getOptionString(LocketPatchOption.VOLUME_KEY_ACTION);
+        if (VOLUME_MODE_SHUTTER.equals(mode)) {
+            return KEY_RESULT_STOCK;
+        }
+        if (VOLUME_MODE_SYSTEM.equals(mode)) {
+            return KEY_RESULT_PASS_SYSTEM;
+        }
+
+        // Zoom modes only consume keys when Locket's camera viewfinder is active (shouldConsume == true).
+        if (!shouldConsume) {
+            return KEY_RESULT_PASS_SYSTEM;
+        }
+
+        boolean smooth = VOLUME_MODE_ZOOM_SMOOTH.equals(mode);
+        if (event.getAction() == KeyEvent.ACTION_DOWN) {
+            if (smooth || event.getRepeatCount() == 0) {
+                String dir = (keyCode == KeyEvent.KEYCODE_VOLUME_UP) ? "up" : "down";
+                double step = smooth ? SMOOTH_ZOOM_STEP : 0.0d;
+                emitVolumeKeyEvent(volumeModule, "zoom", dir, step);
+            }
+        }
+        return KEY_RESULT_CONSUMED_CUSTOM;
+    }
+
+    /** Pushes the current effective self-timer duration (0 when paused/disabled) to JS live. */
+    public static void pushTimerConfigFromSettings() {
+        Object mod = volumeModuleRef.get();
+        if (mod == null) {
+            return;
+        }
+        int sec = resolveEffectiveTimerSeconds();
+        emitVolumeKeyEvent(mod, "timer", "", (double) sec);
+    }
+
+    /** Pure helper computing effective timer seconds (0..10) from current settings state. */
+    public static int resolveEffectiveTimerSeconds() {
+        if (!LocketPatchesSettings.isApplied(LocketPatchFeature.VOLUME_ZOOM_AND_TIMER)
+                || !LocketPatchesSettings.isActive(LocketPatchFeature.VOLUME_ZOOM_AND_TIMER)) {
+            return 0;
+        }
+        String raw = LocketPatchesSettings.getOptionString(LocketPatchOption.CAMERA_SELF_TIMER_SEC);
+        int parsed = parseNonNegativeInt(raw);
+        return Math.min(parsed, 10);
+    }
+
+    private static void postMain(Runnable action) {
+        Handler h = mainHandler;
+        if (h == null) {
+            Looper looper = Looper.getMainLooper();
+            if (looper == null) {
+                return;
+            }
+            h = new Handler(looper);
+            mainHandler = h;
+        }
+        h.post(action);
+    }
+
+    private static void handleCopyText(final String text) {
+        postMain(() -> {
+            Activity act = LocketPatchesEntry.getCurrentActivity();
+            Context ctx = act != null ? act : resolveAppContext();
+            if (ctx == null) {
+                return;
+            }
+            try {
+                ClipboardManager cm = (ClipboardManager) ctx.getSystemService(Context.CLIPBOARD_SERVICE);
+                if (cm != null) {
+                    cm.setPrimaryClip(ClipData.newPlainText("Locket Caption", text));
+                    Toast.makeText(ctx, "Copied caption", Toast.LENGTH_SHORT).show();
+                    LocketPatchesLogger.debug("Bridge", "Copied caption (" + text.length() + " chars)");
+                }
+            } catch (RuntimeException ex) {
+                LocketPatchesLogger.warn("Bridge", "Clipboard copy failed: " + ex.getMessage());
+            }
+        });
+    }
+
+    private static void handleAvatarPreview(final String url) {
+        postMain(() -> {
+            Activity act = LocketPatchesEntry.getCurrentActivity();
+            if (act == null) {
+                LocketPatchesLogger.warn("Bridge", "No resumed Activity for LocketAvatarDialog");
+                return;
+            }
+            LocketAvatarDialog.showForUrl(act, url);
+        });
+    }
+
+    private static Context resolveAppContext() {
+        Object mod = volumeModuleRef.get();
+        if (mod == null) {
+            return null;
+        }
+        try {
+            ensureReflection(mod);
+            if (mGetReactAppCtx != null) {
+                Object ctx = mGetReactAppCtx.invoke(mod);
+                if (ctx instanceof Context) {
+                    return (Context) ctx;
+                }
+            }
+        } catch (Exception ignored) {
+            // Fall through.
+        }
+        return null;
+    }
+
+    private static void emitVolumeKeyEvent(Object volumeModule, String type, String key, double value) {
+        if (volumeModule == null) {
+            return;
+        }
+        try {
+            ensureReflection(volumeModule);
+            if (mCreateMap == null || mPutString == null || mPutDouble == null
+                    || mGetReactAppCtx == null || mGetJsModule == null
+                    || cDeviceEventEmitter == null || mEmit == null) {
+                return;
+            }
+            Object reactCtx = mGetReactAppCtx.invoke(volumeModule);
+            if (reactCtx == null) {
+                return;
+            }
+            Object emitter = mGetJsModule.invoke(reactCtx, cDeviceEventEmitter);
+            if (emitter == null) {
+                return;
+            }
+            Object map = mCreateMap.invoke(null);
+            mPutString.invoke(map, "type", type);
+            mPutString.invoke(map, "key", key);
+            mPutDouble.invoke(map, "value", Double.valueOf(value));
+            mEmit.invoke(emitter, "VolumeKeyEvent", map);
+        } catch (Exception ex) {
+            LocketPatchesLogger.debug("Bridge", "emitVolumeKeyEvent skipped: " + ex.getMessage());
+        }
+    }
+
+    private static void ensureReflection(Object volumeModule) {
+        if (reflectionInitialized) {
+            return;
+        }
+        synchronized (LocketBridgeDispatcher.class) {
+            if (reflectionInitialized) {
+                return;
+            }
+            try {
+                ClassLoader cl = volumeModule.getClass().getClassLoader();
+                if (cl == null) {
+                    cl = LocketBridgeDispatcher.class.getClassLoader();
+                }
+                Class<?> cArgs = Class.forName("com.facebook.react.bridge.Arguments", false, cl);
+                Class<?> cWMap = Class.forName("com.facebook.react.bridge.WritableMap", false, cl);
+                Class<?> cReactCtx = Class.forName("com.facebook.react.bridge.ReactContext", false, cl);
+                cDeviceEventEmitter = Class.forName(
+                        "com.facebook.react.modules.core.DeviceEventManagerModule$RCTDeviceEventEmitter",
+                        false,
+                        cl
+                );
+                mCreateMap = cArgs.getMethod("createMap");
+                mPutString = cWMap.getMethod("putString", String.class, String.class);
+                mPutDouble = cWMap.getMethod("putDouble", String.class, double.class);
+                mGetReactAppCtx = findNoArgMethod(volumeModule.getClass(), "getReactApplicationContext");
+                mGetJsModule = cReactCtx.getMethod("getJSModule", Class.class);
+                mEmit = cDeviceEventEmitter.getMethod("emit", String.class, Object.class);
+            } catch (Exception ex) {
+                LocketPatchesLogger.warn("Bridge", "RN event emitter reflection unavailable: " + ex.getMessage());
+            } finally {
+                reflectionInitialized = true;
+            }
+        }
+    }
+
+    private static Method findNoArgMethod(Class<?> cls, String name) throws NoSuchMethodException {
+        Class<?> curr = cls;
+        while (curr != null) {
+            try {
+                Method m = curr.getDeclaredMethod(name);
+                m.setAccessible(true);
+                return m;
+            } catch (NoSuchMethodException ignored) {
+                curr = curr.getSuperclass();
+            }
+        }
+        throw new NoSuchMethodException(name);
+    }
+
+    private static int parseNonNegativeInt(String raw) {
+        if (raw == null || raw.isEmpty()) {
+            return 0;
+        }
+        try {
+            int val = Integer.parseInt(raw.trim());
+            return Math.max(0, val);
+        } catch (NumberFormatException ignored) {
+            return 0;
+        }
+    }
+}

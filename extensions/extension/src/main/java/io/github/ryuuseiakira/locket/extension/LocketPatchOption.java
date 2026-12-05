@@ -369,6 +369,61 @@ public enum LocketPatchOption {
                     new Preset("60 min", "60"),
             },
             true
+    ),
+    ANTI_UNSEND_SHOW_BADGE(
+            "anti_unsend_show_badge",
+            LocketPatchFeature.ANTI_UNSEND,
+            "lp_opt_anti_unsend_badge",
+            "deletedAt",
+            Type.BOOL,
+            0,
+            1,
+            "true",
+            "",
+            "Mark kept messages as [unsent]",
+            "Prepends an [unsent] prefix to messages the other person retracted",
+            new Preset[0],
+            false
+    ),
+    VOLUME_KEY_ACTION(
+            "volume_key_action",
+            LocketPatchFeature.VOLUME_ZOOM_AND_TIMER,
+            "lp_opt_volume_key_action",
+            null,
+            Type.PRESET_CHOICE,
+            0,
+            0,
+            "zoom_stops",
+            "",
+            "Volume rocker action",
+            "Controls what Volume Up / Down do while the camera viewfinder is active",
+            new Preset[]{
+                    new Preset("Zoom stops (custom)", "zoom_stops"),
+                    new Preset("Smooth zoom (±0.5×)", "zoom_smooth"),
+                    new Preset("Stock shutter", "shutter"),
+                    new Preset("System volume", "system"),
+            },
+            true
+    ),
+    CAMERA_SELF_TIMER_SEC(
+            "camera_self_timer_sec",
+            LocketPatchFeature.VOLUME_ZOOM_AND_TIMER,
+            "lp_opt_camera_self_timer_sec",
+            null,
+            Type.PRESET_CHOICE,
+            0,
+            10,
+            "0",
+            "s",
+            "Camera self-timer",
+            "Countdown before shutter fires (tap shutter again while counting to cancel)",
+            new Preset[]{
+                    new Preset("Off", "0"),
+                    new Preset("3 seconds", "3"),
+                    new Preset("5 seconds", "5"),
+                    new Preset("10 seconds", "10"),
+            },
+            true
     );
 
     public enum Type {
