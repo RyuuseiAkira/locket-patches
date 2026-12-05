@@ -1,3 +1,9 @@
+## [1.4.0-dev.2](https://github.com/RyuuseiAkira/locket-patches/compare/v1.4.0-dev.1...v1.4.0-dev.2) (2026-12-05)
+
+### ✨ New Features
+
+* custom zoom tap stop lists and viewfinder quick grid toggle button ([2c00d99](https://github.com/RyuuseiAkira/locket-patches/commit/2c00d99f706be52e4d58587e2184f042d8ce6278))
+
 ## [1.4.0-dev.1](https://github.com/RyuuseiAkira/locket-patches/compare/v1.3.0...v1.4.0-dev.1) (2026-12-05)
 
 ### ✨ New Features
