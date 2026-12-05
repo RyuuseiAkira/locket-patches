@@ -1,3 +1,13 @@
+## [1.4.0-dev.6](https://github.com/RyuuseiAkira/locket-patches/compare/v1.4.0-dev.5...v1.4.0-dev.6) (2026-12-05)
+
+### ✨ New Features
+
+* **camera:** add viewfinder self-timer icon and hide/show viewfinder icon toggles ([017638a](https://github.com/RyuuseiAkira/locket-patches/commit/017638ae15b3f958f0e1a10110e6f80be95a7486))
+
+### 🐛 Bug Fixes
+
+* **test:** update ExtensionSyncTest for 24 options and fail loudly when repo root missing ([a114a5c](https://github.com/RyuuseiAkira/locket-patches/commit/a114a5c4ed5173f8bd2030caf07e0e7ce77c03b1))
+
 ## [1.4.0-dev.5](https://github.com/RyuuseiAkira/locket-patches/compare/v1.4.0-dev.4...v1.4.0-dev.5) (2026-12-05)
 
 ### 🐛 Bug Fixes

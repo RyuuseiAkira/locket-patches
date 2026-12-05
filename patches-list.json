@@ -1,6 +1,6 @@
 {
   "NOTE": "Do NOT manually edit this file. This file is automatically updated when semantic release (release.yml) runs. Manually editing this file can break your releases and break third party tools that use this file.",
-  "version": "1.4.0-dev.5",
+  "version": "1.4.0-dev.6",
   "patches": [
     {
       "name": "Account export & copy link",
@@ -1846,6 +1846,15 @@
             "5 seconds": "5",
             "10 seconds": "10"
           }
+        },
+        {
+          "key": "showTimerQuickToggle",
+          "title": "Show viewfinder timer button",
+          "description": "Displays a compact self-timer button in the bottom-left corner of the camera viewfinder (tap to cycle 3s/5s/10s, hold to reset).",
+          "required": false,
+          "type": "kotlin.Boolean",
+          "default": true,
+          "values": null
         }
       ]
     },
