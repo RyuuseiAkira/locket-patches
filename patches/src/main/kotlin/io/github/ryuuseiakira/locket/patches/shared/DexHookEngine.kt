@@ -7,10 +7,12 @@ import app.morphe.patcher.Fingerprint
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.extensions.InstructionExtensions.instructions
 import app.morphe.patcher.patch.PatchException
+import app.morphe.patcher.util.proxy.mutableTypes.MutableClass
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
 import app.morphe.patcher.util.returnEarly
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
+import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 
@@ -388,7 +390,7 @@ internal fun MutableMethod.guardReturnFirstObjectArgEarly(featureId: String) {
  * `onDropViewInstance(View)V` to attach/detach `LocketGridDrawable` on `PreviewView.getOverlay()`.
  * Safe to invoke from both `cameraGridOverlayPatch` and `volumeZoomAndTimerPatch`.
  */
-internal fun ensurePreviewGridDrawableHooked(managerClass: app.morphe.patcher.util.proxy.mutableTypes.MutableClassDef) {
+internal fun ensurePreviewGridDrawableHooked(managerClass: MutableClass) {
     val androidViewType = "Landroid/view/View;"
     val createMethod = managerClass.methods.firstOrNull { method ->
         method.name == "createViewInstance" &&
@@ -412,7 +414,7 @@ internal fun ensurePreviewGridDrawableHooked(managerClass: app.morphe.patcher.ut
             throw PatchException("Expected return-object in $PREVIEW_VIEW_MANAGER_CLASS->createViewInstance.")
         }
         for (retIdx in returnIndices) {
-            val reg = (createMethod.instructions[retIdx] as? com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction)?.registerA
+            val reg = (createMethod.instructions[retIdx] as? OneRegisterInstruction)?.registerA
                 ?: throw PatchException("Unable to inspect return register in createViewInstance.")
             val regName = createMethod.smaliRegisterName(reg)
             createMethod.addInstructions(
