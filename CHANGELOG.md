@@ -1,3 +1,9 @@
+## [1.4.0-dev.5](https://github.com/RyuuseiAkira/locket-patches/compare/v1.4.0-dev.4...v1.4.0-dev.5) (2026-12-05)
+
+### 🐛 Bug Fixes
+
+* **hermes:** bind bridge callbacks via Function.prototype.apply to drop SyntheticEvent arg ([4a5c464](https://github.com/RyuuseiAkira/locket-patches/commit/4a5c46470f777e23bd7c1a941e9851d740dc6d48))
+
 ## [1.4.0-dev.4](https://github.com/RyuuseiAkira/locket-patches/compare/v1.4.0-dev.3...v1.4.0-dev.4) (2026-12-05)
 
 ### 🐛 Bug Fixes
