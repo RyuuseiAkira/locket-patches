@@ -276,12 +276,20 @@ internal class HbcDocument private constructor(
         newFrameSize: Int,
         newHighestReadCacheIndex: Int,
         newInfoOffset: Int = orig.infoOffset,
+        newEnvSize: Int = orig.envSize,
+        newParamCount: Int = orig.paramCount,
     ) {
+        require(newEnvSize in orig.envSize..0xff) {
+            "Relocated fn#$funcIdx newEnvSize ($newEnvSize) out of range [${orig.envSize}, 255]."
+        }
+        require(newParamCount in 1..0x7f) {
+            "Relocated fn#$funcIdx newParamCount ($newParamCount) out of SmallFuncHeader range [1, 127]."
+        }
         val hOff = HEADER_SIZE + funcIdx * SMALL_FUNC_HEADER_SIZE
-        val w0 = (newOffset and 0x1ffffff) or ((orig.paramCount and 0x7f) shl 25)
+        val w0 = (newOffset and 0x1ffffff) or ((newParamCount and 0x7f) shl 25)
         val w1 = (newSize and 0x7fff) or ((orig.nameId and 0x1ffff) shl 15)
         val w2 = (newInfoOffset and 0x1ffffff) or ((newFrameSize and 0x7f) shl 25)
-        val w3 = (orig.envSize and 0xff) or
+        val w3 = (newEnvSize and 0xff) or
             ((newHighestReadCacheIndex and 0xff) shl 8) or
             ((orig.highestWriteCacheIndex and 0xff) shl 16) or
             ((orig.flags and 0xff) shl 24)

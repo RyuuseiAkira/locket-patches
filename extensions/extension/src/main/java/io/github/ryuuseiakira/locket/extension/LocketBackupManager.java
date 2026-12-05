@@ -43,6 +43,7 @@ public final class LocketBackupManager {
         public final Map<String, String> rcOverrides;
         public final boolean hasRcOverrides;
         public final String unsentVaultJson;
+        public final String friendMutesJson;
 
         ImportPlan(
                 int schemaVersion,
@@ -57,6 +58,36 @@ public final class LocketBackupManager {
                 boolean hasRcOverrides,
                 String unsentVaultJson
         ) {
+            this(
+                    schemaVersion,
+                    bundleVersion,
+                    paused,
+                    logMode,
+                    viewfinderIconsVisible,
+                    lastCustomTimerSec,
+                    features,
+                    options,
+                    rcOverrides,
+                    hasRcOverrides,
+                    unsentVaultJson,
+                    null
+            );
+        }
+
+        ImportPlan(
+                int schemaVersion,
+                String bundleVersion,
+                Boolean paused,
+                String logMode,
+                Boolean viewfinderIconsVisible,
+                Integer lastCustomTimerSec,
+                Map<LocketPatchFeature, Boolean> features,
+                Map<LocketPatchOption, Object> options,
+                Map<String, String> rcOverrides,
+                boolean hasRcOverrides,
+                String unsentVaultJson,
+                String friendMutesJson
+        ) {
             this.schemaVersion = schemaVersion;
             this.bundleVersion = bundleVersion;
             this.paused = paused;
@@ -68,6 +99,7 @@ public final class LocketBackupManager {
             this.rcOverrides = rcOverrides;
             this.hasRcOverrides = hasRcOverrides;
             this.unsentVaultJson = unsentVaultJson;
+            this.friendMutesJson = friendMutesJson;
         }
 
         public String summaryLine() {
@@ -79,6 +111,9 @@ public final class LocketBackupManager {
             }
             if (unsentVaultJson != null) {
                 sb.append(", unsent vault");
+            }
+            if (friendMutesJson != null) {
+                sb.append(", friend mutes");
             }
             return sb.toString();
         }
@@ -105,6 +140,8 @@ public final class LocketBackupManager {
         }
         Map<String, String> rcOverrides = LocketRemoteConfigStore.exportOverridesMap();
         String vaultJson = includeUnsentVault ? LocketUnsentStore.exportRawVaultJson() : null;
+        LocketFriendMuteStore.init(context);
+        String friendMutesJson = LocketFriendMuteStore.exportRawJson();
         return buildBackupJson(
                 BuildConfig.BUNDLE_VERSION,
                 formatIsoUtc(System.currentTimeMillis()),
@@ -115,7 +152,8 @@ public final class LocketBackupManager {
                 features,
                 options,
                 rcOverrides,
-                vaultJson
+                vaultJson,
+                friendMutesJson
         );
     }
 
@@ -131,6 +169,35 @@ public final class LocketBackupManager {
             Map<LocketPatchOption, Object> options,
             Map<String, String> rcOverrides,
             String unsentVaultJson
+    ) {
+        return buildBackupJson(
+                bundleVersion,
+                exportedAtIso,
+                paused,
+                logMode,
+                viewfinderIconsVisible,
+                lastCustomTimerSec,
+                features,
+                options,
+                rcOverrides,
+                unsentVaultJson,
+                null
+        );
+    }
+
+    /** Pure deterministic JSON v1 serializer including optional unsent vault and friend mutes. */
+    public static String buildBackupJson(
+            String bundleVersion,
+            String exportedAtIso,
+            boolean paused,
+            String logMode,
+            boolean viewfinderIconsVisible,
+            int lastCustomTimerSec,
+            Map<LocketPatchFeature, Boolean> features,
+            Map<LocketPatchOption, Object> options,
+            Map<String, String> rcOverrides,
+            String unsentVaultJson,
+            String friendMutesJson
     ) {
         try {
             JSONObject root = new JSONObject();
@@ -185,6 +252,16 @@ public final class LocketBackupManager {
                     }
                 } catch (JSONException ignored) {
                     // Skip malformed vault snapshot during export.
+                }
+            }
+            if (friendMutesJson != null && !friendMutesJson.trim().isEmpty()) {
+                try {
+                    JSONObject friendMutesObj = new JSONObject(friendMutesJson.trim());
+                    if (friendMutesObj.length() > 0) {
+                        root.put("friendMutes", friendMutesObj);
+                    }
+                } catch (JSONException ignored) {
+                    // Skip malformed friend-mutes snapshot during export.
                 }
             }
             return root.toString(2);
@@ -300,8 +377,14 @@ public final class LocketBackupManager {
             unsentVaultJson = vaultObj.toString();
         }
 
+        String friendMutesJson = null;
+        JSONObject friendMutesObj = root.optJSONObject("friendMutes");
+        if (friendMutesObj != null && friendMutesObj.length() > 0) {
+            friendMutesJson = friendMutesObj.toString();
+        }
+
         if (features.isEmpty() && options.isEmpty() && !hasRcOverrides
-                && prefsObj == null && unsentVaultJson == null) {
+                && prefsObj == null && unsentVaultJson == null && friendMutesJson == null) {
             throw new IllegalArgumentException("Backup contains no recognized Locket Patches settings.");
         }
 
@@ -316,7 +399,8 @@ public final class LocketBackupManager {
                 options,
                 rcOverrides,
                 hasRcOverrides,
-                unsentVaultJson
+                unsentVaultJson,
+                friendMutesJson
         );
     }
 
@@ -378,7 +462,12 @@ public final class LocketBackupManager {
             LocketUnsentStore.importRawVaultJson(plan.unsentVaultJson);
         }
 
-        // 4. Refresh all live subsystems and mark pending restart for JS-side options.
+        // 4. Optional restore for per-friend feed & notification mutes.
+        if (plan.friendMutesJson != null) {
+            LocketFriendMuteStore.importRawJson(context, plan.friendMutesJson);
+        }
+
+        // 5. Refresh all live subsystems and mark pending restart for JS-side options.
         LocketPatchesLogger.applyMode(LocketPatchesSettings.getLogMode());
         LocketGridDrawable.refreshAll();
         LocketBridgeDispatcher.cancelTimerCountdown();

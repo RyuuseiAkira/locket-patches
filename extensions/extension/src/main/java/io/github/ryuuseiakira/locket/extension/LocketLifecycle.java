@@ -76,6 +76,10 @@ public final class LocketLifecycle implements Application.ActivityLifecycleCallb
         if (!isHostMainActivity(activity)) {
             return;
         }
+        LocketFriendMuteStore.init(activity);
+        if (LocketPatchesSettings.isApplied(LocketPatchFeature.VIDEO_PLAYBACK_CONTROL)) {
+            LocketNetworkMonitor.init(activity);
+        }
         LocketAppLock.onActivityResumed(activity);
     }
 

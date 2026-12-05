@@ -691,6 +691,73 @@ public enum LocketPatchOption {
             "Reset always-on flash back to off after taking a photo or video instead of re-arming on retake",
             new Preset[0],
             false
+    ),
+    FRIEND_MUTE_ALLOW_DMS(
+            "friend_mute_allow_dms",
+            LocketPatchFeature.FRIEND_NOTIF_MUTE,
+            "lp_opt_friend_mute_allow_dms",
+            null,
+            Type.BOOL,
+            0,
+            1,
+            "false",
+            "",
+            "Allow 1-on-1 direct messages",
+            "Still deliver 1-on-1 DM notifications from muted friends while silencing their moments, groups & Rollcalls",
+            new Preset[0],
+            true
+    ),
+    CHAT_EXPORT_FORMAT(
+            "chat_export_format",
+            LocketPatchFeature.CHAT_EXPORT,
+            "lp_opt_chat_export_format",
+            null,
+            Type.PRESET_CHOICE,
+            0,
+            0,
+            "txt",
+            "",
+            "Default export format",
+            "Output file format when exporting DM and Group Chat threads",
+            new Preset[]{
+                    new Preset("Formatted text (.txt)", "txt"),
+                    new Preset("Structured JSON (.json)", "json"),
+            },
+            true
+    ),
+    VIDEO_AUTOPLAY_MODE(
+            "video_autoplay_mode",
+            LocketPatchFeature.VIDEO_PLAYBACK_CONTROL,
+            "lp_opt_video_autoplay_mode",
+            "autoPlay",
+            Type.PRESET_CHOICE,
+            0,
+            0,
+            "always",
+            "",
+            "Video autoplay",
+            "When video moments download and play automatically",
+            new Preset[]{
+                    new Preset("Always autoplay (Stock)", "always"),
+                    new Preset("Wi-Fi / unmetered only", "wifi_only"),
+                    new Preset("Tap to play (Off)", "off"),
+            },
+            false
+    ),
+    VIDEO_START_MUTED(
+            "video_start_muted",
+            LocketPatchFeature.VIDEO_PLAYBACK_CONTROL,
+            "lp_opt_video_start_muted",
+            "VOLUME_MUTED",
+            Type.BOOL,
+            0,
+            1,
+            "false",
+            "",
+            "Start videos muted",
+            "Mute video moments initially until you tap the video to toggle audio",
+            new Preset[0],
+            false
     );
 
     public enum Type {

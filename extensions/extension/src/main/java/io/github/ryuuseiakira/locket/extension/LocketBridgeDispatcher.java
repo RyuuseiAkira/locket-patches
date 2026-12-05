@@ -36,6 +36,9 @@ public final class LocketBridgeDispatcher {
     public static final String TAG_UNSEND = "locket:unsend:";
     public static final String TAG_LOCK = "locket:lock:";
     public static final String TAG_FLASH = "locket:flash:";
+    public static final String TAG_FRIENDS = "locket:friends:";
+    public static final String TAG_MOMENTS = "locket:moments:";
+    public static final String TAG_CHAT = "locket:chat:";
 
     public static final String VOLUME_MODE_ZOOM_STOPS = "zoom_stops";
     public static final String VOLUME_MODE_ZOOM_SMOOTH = "zoom_smooth";
@@ -77,6 +80,9 @@ public final class LocketBridgeDispatcher {
         if (volumeModule != null) {
             volumeModuleRef = new WeakReference<>(volumeModule);
             LocketJsChannel.attachModule(volumeModule);
+            if ("VolumeKeyEvent".equals(eventName)) {
+                LocketNetworkMonitor.pushCurrentStateToJs();
+            }
         }
         dispatch(eventName);
     }
@@ -174,6 +180,33 @@ public final class LocketBridgeDispatcher {
         if (raw.startsWith(TAG_FLASH)) {
             String state = raw.substring(TAG_FLASH.length()).trim();
             LocketScreenFlash.onFlashSignal("1".equals(state));
+            return true;
+        }
+        if (raw.startsWith(TAG_FRIENDS)) {
+            String payload = raw.substring(TAG_FRIENDS.length());
+            if (!payload.isEmpty()) {
+                LocketFriendMuteStore.onFriendsSyncedFromJs(payload);
+            }
+            return true;
+        }
+        if (raw.startsWith(TAG_MOMENTS)) {
+            if (LocketPatchesSettings.isApplied(LocketPatchFeature.BULK_SAVE_MOMENTS)
+                    && LocketPatchesSettings.isActive(LocketPatchFeature.BULK_SAVE_MOMENTS)) {
+                String payload = raw.substring(TAG_MOMENTS.length());
+                if (!payload.isEmpty()) {
+                    LocketBulkSaveManager.onMomentsChunkFromJs(payload);
+                }
+            }
+            return true;
+        }
+        if (raw.startsWith(TAG_CHAT)) {
+            if (LocketPatchesSettings.isApplied(LocketPatchFeature.CHAT_EXPORT)
+                    && LocketPatchesSettings.isActive(LocketPatchFeature.CHAT_EXPORT)) {
+                String payload = raw.substring(TAG_CHAT.length());
+                if (!payload.isEmpty()) {
+                    LocketChatExporter.onDmChunkFromJs(payload);
+                }
+            }
             return true;
         }
         return true;

@@ -38,6 +38,8 @@ internal const val LOCKET_BRIDGE_DISPATCHER_CLASS =
     "Lio/github/ryuuseiakira/locket/extension/LocketBridgeDispatcher;"
 internal const val LOCKET_NUDGE_SILENCER_CLASS =
     "Lio/github/ryuuseiakira/locket/extension/LocketNudgeSilencer;"
+internal const val LOCKET_FRIEND_MUTE_STORE_CLASS =
+    "Lio/github/ryuuseiakira/locket/extension/LocketFriendMuteStore;"
 internal const val LOCKET_RESULT_ACTIVITY_NAME =
     "io.github.ryuuseiakira.locket.extension.LocketResultActivity"
 internal const val VOLUME_BUTTON_MODULE_CLASS =
@@ -96,6 +98,11 @@ internal object PatchFeatureId {
     const val REMOTE_CONFIG_EXPLORER = "remote_config_explorer"
     const val WIDGET_CONTROL = "widget_control"
     const val STREAK_NUDGE_SILENCER = "streak_nudge_silencer"
+    const val LOCAL_FRIEND_MUTE = "local_friend_mute"
+    const val FRIEND_NOTIF_MUTE = "friend_notif_mute"
+    const val BULK_SAVE_MOMENTS = "bulk_save_moments"
+    const val CHAT_EXPORT = "chat_export"
+    const val VIDEO_PLAYBACK_CONTROL = "video_playback_control"
 }
 
 /** Option IDs matching `LocketPatchOption.id` in the Java extension (verified 1:1 by `ExtensionSyncTest`). */
@@ -138,6 +145,10 @@ internal object PatchOptionId {
     const val SELFIE_FLASH_SETTLE_MS = "selfie_flash_settle_ms"
     const val TORCH_HOLD_DELAY_MS = "torch_hold_delay_ms"
     const val TORCH_AUTO_OFF_AFTER_CAPTURE = "torch_auto_off_after_capture"
+    const val FRIEND_MUTE_ALLOW_DMS = "friend_mute_allow_dms"
+    const val CHAT_EXPORT_FORMAT = "chat_export_format"
+    const val VIDEO_AUTOPLAY_MODE = "video_autoplay_mode"
+    const val VIDEO_START_MUTED = "video_start_muted"
 }
 
 internal val mainApplicationOnCreateFingerprint = Fingerprint(

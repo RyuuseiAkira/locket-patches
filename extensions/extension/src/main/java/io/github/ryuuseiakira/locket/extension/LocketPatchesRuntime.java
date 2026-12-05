@@ -64,6 +64,27 @@ public final class LocketPatchesRuntime {
                     detailBuf.append("coldStart=").append(coldLauncher);
                 }
             }
+            if (feature == LocketPatchFeature.LOCAL_FRIEND_MUTE) {
+                String rawMutedJson = LocketFriendMuteStore.buildFeedMutedUidsStartupJson();
+                String mutedJson = rawMutedJson != null ? rawMutedJson : "[]";
+                values.put("friendsMinusHidden", mutedJson);
+                if (detailBuf != null) {
+                    if (detailBuf.length() > 0) {
+                        detailBuf.append(", ");
+                    }
+                    detailBuf.append("friendsMinusHidden=<len=").append(mutedJson.length()).append('>');
+                }
+            }
+            if (feature == LocketPatchFeature.VIDEO_PLAYBACK_CONTROL) {
+                boolean metered = LocketNetworkMonitor.isActiveNetworkMetered();
+                values.put("cellular", Boolean.valueOf(metered));
+                if (detailBuf != null) {
+                    if (detailBuf.length() > 0) {
+                        detailBuf.append(", ");
+                    }
+                    detailBuf.append("cellular=").append(metered);
+                }
+            }
             List<LocketPatchOption> options = LocketPatchOption.forFeature(feature);
             for (LocketPatchOption option : options) {
                 if (option.valueKey == null) {
@@ -120,6 +141,8 @@ public final class LocketPatchesRuntime {
                 if (option == LocketPatchOption.SELFIE_FLASH_TONE) {
                     return LocketScreenFlash.resolveToneHex(LocketPatchesSettings.getOptionString(option));
                 }
+                // DEFAULT_START_TAB_TARGET and VIDEO_AUTOPLAY_MODE publish raw preset strings
+                // ("camera"/"history"/"chat", "always"/"wifi_only"/"off") directly.
                 return LocketPatchesSettings.getOptionString(option);
             }
             case INT_PERCENT_TO_DOUBLE:

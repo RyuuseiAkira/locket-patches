@@ -58,22 +58,29 @@ final class LocketPatchesDialog extends Dialog {
     static final String DISCORD_USERNAME = "_4k1ra1310";
     static final String DISCORD_APP_URI = "discord://-/channels/@me";
 
+    private interface RowGate {
+        boolean isAllowed();
+    }
+
     private static final class SearchEntry {
         final View rowView;
         final LocketSheetComponents.OptionGroupViews optionGroup;
         final String primaryText;
         final String subOptionsText;
+        final RowGate gate;
 
         SearchEntry(
                 View rowView,
                 LocketSheetComponents.OptionGroupViews optionGroup,
                 String primaryText,
-                String subOptionsText
+                String subOptionsText,
+                RowGate gate
         ) {
             this.rowView = rowView;
             this.optionGroup = optionGroup;
             this.primaryText = primaryText;
             this.subOptionsText = subOptionsText;
+            this.gate = gate;
         }
     }
 
@@ -107,6 +114,9 @@ final class LocketPatchesDialog extends Dialog {
     private TextView logModeChip;
     private TextView rcExplorerSubtitle;
     private TextView clearUnsentSubtitle;
+    private TextView friendMuteSubtitle;
+    private TextView bulkSaveSubtitle;
+    private TextView chatExportSubtitle;
     private TextView exportLogSubtitle;
     private View exportLogRow;
     private TextView clearLogsSubtitle;
@@ -160,6 +170,22 @@ final class LocketPatchesDialog extends Dialog {
                     .setDuration(220L)
                     .setInterpolator(new DecelerateInterpolator())
                     .start();
+        }
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) {
+            if (friendMuteSubtitle != null) {
+                friendMuteSubtitle.setText(buildFriendMuteSubtitle());
+            }
+            if (bulkSaveSubtitle != null) {
+                bulkSaveSubtitle.setText(buildBulkSaveSubtitle());
+            }
+            if (restartBanner != null && LocketPatchesSettings.isPendingRestart()) {
+                restartBanner.setVisibility(View.VISIBLE);
+            }
         }
     }
 
@@ -277,6 +303,12 @@ final class LocketPatchesDialog extends Dialog {
         registerSearchSection(ui.addSection(content, "MASTER", masterCard), masterCard);
 
         // 2. Data-driven feature sections from LocketPatchFeature registry
+        final LocketPatchFeature friendMuteAnchor =
+                LocketPatchesSettings.isApplied(LocketPatchFeature.LOCAL_FRIEND_MUTE)
+                        ? LocketPatchFeature.LOCAL_FRIEND_MUTE
+                        : (LocketPatchesSettings.isApplied(LocketPatchFeature.FRIEND_NOTIF_MUTE)
+                        ? LocketPatchFeature.FRIEND_NOTIF_MUTE
+                        : null);
         for (LocketPatchFeature.Section section : LocketPatchFeature.Section.values()) {
             LinearLayout card = ui.buildCard();
             for (LocketPatchFeature feature : LocketPatchFeature.values()) {
@@ -301,6 +333,12 @@ final class LocketPatchesDialog extends Dialog {
                         ? checked -> {
                             LocketPatchesSettings.setEnabled(hostActivity, currentFeature, checked);
                             updateFeatureOptionRowStates(currentFeature);
+                            if (currentFeature == LocketPatchFeature.LOCAL_FRIEND_MUTE
+                                    || currentFeature == LocketPatchFeature.FRIEND_NOTIF_MUTE
+                                    || currentFeature == LocketPatchFeature.BULK_SAVE_MOMENTS
+                                    || currentFeature == LocketPatchFeature.CHAT_EXPORT) {
+                                refreshConditionalActionRows();
+                            }
                             if (currentFeature == LocketPatchFeature.APP_CHAT_LOCK
                                     && checked
                                     && !LocketAppLock.isDeviceSecure(hostActivity)) {
@@ -417,6 +455,67 @@ final class LocketPatchesDialog extends Dialog {
                             ""
                     );
                 }
+                if (feature == friendMuteAnchor) {
+                    LocketFriendMuteStore.init(hostActivity);
+                    friendMuteSubtitle = ui.addActionRow(
+                            card,
+                            "ic_eye_slash",
+                            LocketTheme.COLOR_GOLD,
+                            LocketTheme.COLOR_GOLD_TINT,
+                            "Manage muted friends",
+                            buildFriendMuteSubtitle(),
+                            LocketTheme.COLOR_WHITE,
+                            this::openFriendMuteDialog
+                    );
+                    View friendMuteRow = (View) friendMuteSubtitle.getParent().getParent();
+                    registerSearchEntry(
+                            friendMuteRow,
+                            null,
+                            section.header + " local friend feed mute per-friend notification mute manage muted friends hide silence uid",
+                            "",
+                            this::isFriendMuteLauncherActive
+                    );
+                }
+                if (feature == LocketPatchFeature.BULK_SAVE_MOMENTS) {
+                    bulkSaveSubtitle = ui.addActionRow(
+                            card,
+                            "ic_save",
+                            LocketTheme.COLOR_GOLD,
+                            LocketTheme.COLOR_GOLD_TINT,
+                            "Open bulk moment downloader",
+                            buildBulkSaveSubtitle(),
+                            LocketTheme.COLOR_WHITE,
+                            () -> LocketBulkSaveDialog.show(hostActivity)
+                    );
+                    View bulkSaveRow = (View) bulkSaveSubtitle.getParent().getParent();
+                    registerSearchEntry(
+                            bulkSaveRow,
+                            null,
+                            section.header + " " + feature.title + " open bulk moment downloader batch save photos videos dcim gallery",
+                            "",
+                            this::isBulkSaveLauncherActive
+                    );
+                }
+                if (feature == LocketPatchFeature.CHAT_EXPORT) {
+                    chatExportSubtitle = ui.addActionRow(
+                            card,
+                            "ic_nav_share",
+                            LocketTheme.COLOR_GOLD,
+                            LocketTheme.COLOR_GOLD_TINT,
+                            "Export chat conversations",
+                            "Select 1-on-1 DM and Group Chat threads to export as .txt or .json",
+                            LocketTheme.COLOR_WHITE,
+                            () -> LocketChatExportDialog.show(hostActivity)
+                    );
+                    View chatExportRow = (View) chatExportSubtitle.getParent().getParent();
+                    registerSearchEntry(
+                            chatExportRow,
+                            null,
+                            section.header + " " + feature.title + " export chat conversations dm direct messages group chats txt json unsent",
+                            "",
+                            this::isChatExportLauncherActive
+                    );
+                }
                 if (feature == LocketPatchFeature.REMOTE_CONFIG_EXPLORER) {
                     rcExplorerSubtitle = ui.addActionRow(
                             card,
@@ -529,7 +628,7 @@ final class LocketPatchesDialog extends Dialog {
                 LocketTheme.COLOR_WHITE,
                 LocketTheme.COLOR_WHITE_08,
                 "Backup & restore settings",
-                "Export or import toggles, options, and Remote Config overrides as JSON",
+                "Export or import toggles, options, friend mutes, and Remote Config overrides as JSON",
                 LocketTheme.COLOR_WHITE,
                 () -> new LocketBackupDialog(hostActivity, () -> {
                     dismiss();
@@ -539,7 +638,7 @@ final class LocketPatchesDialog extends Dialog {
         registerSearchEntry(
                 (View) backupSubtitle.getParent().getParent(),
                 null,
-                "actions backup restore export import settings json file clipboard share unsent vault",
+                "actions backup restore export import settings json file clipboard share unsent vault friend mutes",
                 ""
         );
         TextView restartSubtitle = ui.addActionRow(
@@ -803,12 +902,22 @@ final class LocketPatchesDialog extends Dialog {
             String primaryText,
             String subOptionsText
     ) {
+        registerSearchEntry(rowView, optionGroup, primaryText, subOptionsText, null);
+    }
+
+    private void registerSearchEntry(
+            View rowView,
+            LocketSheetComponents.OptionGroupViews optionGroup,
+            String primaryText,
+            String subOptionsText,
+            RowGate gate
+    ) {
         if (rowView == null) {
             return;
         }
         String normPrimary = primaryText == null ? "" : primaryText.toLowerCase(Locale.US);
         String normSub = subOptionsText == null ? "" : subOptionsText.toLowerCase(Locale.US);
-        searchEntries.add(new SearchEntry(rowView, optionGroup, normPrimary, normSub));
+        searchEntries.add(new SearchEntry(rowView, optionGroup, normPrimary, normSub, gate));
     }
 
     private void registerSearchSection(TextView headerView, LinearLayout card) {
@@ -842,7 +951,18 @@ final class LocketPatchesDialog extends Dialog {
         }
     }
 
+    private void refreshConditionalActionRows() {
+        String currentQuery = (searchInput != null && searchInput.getText() != null)
+                ? searchInput.getText().toString()
+                : "";
+        applySearchFilter(currentQuery, false);
+    }
+
     private void applySearchFilter(String rawQuery) {
+        applySearchFilter(rawQuery, true);
+    }
+
+    private void applySearchFilter(String rawQuery, boolean resetScroll) {
         String trimmed = rawQuery == null ? "" : rawQuery.trim().toLowerCase(Locale.US);
         boolean filtering = !trimmed.isEmpty();
         if (searchClearBtn != null) {
@@ -853,6 +973,14 @@ final class LocketPatchesDialog extends Dialog {
         int visibleCount = 0;
 
         for (SearchEntry entry : searchEntries) {
+            if (entry.gate != null && !entry.gate.isAllowed()) {
+                entry.rowView.setVisibility(View.GONE);
+                if (entry.optionGroup != null) {
+                    entry.optionGroup.setSearchExpanded(false);
+                    entry.optionGroup.setGroupVisible(false);
+                }
+                continue;
+            }
             if (!filtering) {
                 entry.rowView.setVisibility(View.VISIBLE);
                 if (entry.optionGroup != null) {
@@ -894,7 +1022,7 @@ final class LocketPatchesDialog extends Dialog {
         if (legendView != null) {
             legendView.setVisibility(filtering ? View.GONE : View.VISIBLE);
         }
-        if (contentScrollView != null) {
+        if (resetScroll && contentScrollView != null) {
             contentScrollView.scrollTo(0, 0);
         }
     }
@@ -1037,6 +1165,62 @@ final class LocketPatchesDialog extends Dialog {
         for (LocketPatchFeature feature : featureOptionGroups.keySet()) {
             updateFeatureOptionRowStates(feature);
         }
+        refreshConditionalActionRows();
+    }
+
+    private boolean isFriendMuteLauncherActive() {
+        return (LocketPatchesSettings.isApplied(LocketPatchFeature.LOCAL_FRIEND_MUTE)
+                && LocketPatchesSettings.isActive(LocketPatchFeature.LOCAL_FRIEND_MUTE))
+                || (LocketPatchesSettings.isApplied(LocketPatchFeature.FRIEND_NOTIF_MUTE)
+                && LocketPatchesSettings.isActive(LocketPatchFeature.FRIEND_NOTIF_MUTE));
+    }
+
+    private boolean isBulkSaveLauncherActive() {
+        return LocketPatchesSettings.isApplied(LocketPatchFeature.BULK_SAVE_MOMENTS)
+                && LocketPatchesSettings.isActive(LocketPatchFeature.BULK_SAVE_MOMENTS);
+    }
+
+    private boolean isChatExportLauncherActive() {
+        return LocketPatchesSettings.isApplied(LocketPatchFeature.CHAT_EXPORT)
+                && LocketPatchesSettings.isActive(LocketPatchFeature.CHAT_EXPORT);
+    }
+
+    private String buildFriendMuteSubtitle() {
+        int feedCount = LocketFriendMuteStore.getFeedMutedCount(hostActivity);
+        int notifCount = LocketFriendMuteStore.getNotifMutedCount(hostActivity);
+        if (feedCount == 0 && notifCount == 0) {
+            return "No friends muted — tap to mute feed moments or notifications";
+        }
+        return feedCount + " feed muted · " + notifCount + " notif muted — tap to manage";
+    }
+
+    private void openFriendMuteDialog() {
+        final int prevFeedCount = LocketFriendMuteStore.getFeedMutedCount(hostActivity);
+        final String prevFeedSnapshot = LocketFriendMuteStore.buildFeedMutedUidsStartupJson();
+        LocketFriendMuteDialog.show(hostActivity, () -> {
+            if (friendMuteSubtitle != null) {
+                friendMuteSubtitle.setText(buildFriendMuteSubtitle());
+            }
+            int newFeedCount = LocketFriendMuteStore.getFeedMutedCount(hostActivity);
+            String newFeedSnapshot = LocketFriendMuteStore.buildFeedMutedUidsStartupJson();
+            boolean feedChanged = newFeedCount != prevFeedCount
+                    || !String.valueOf(prevFeedSnapshot).equals(String.valueOf(newFeedSnapshot));
+            if (LocketPatchesSettings.isPendingRestart()
+                    || (feedChanged
+                    && LocketPatchesSettings.isApplied(LocketPatchFeature.LOCAL_FRIEND_MUTE)
+                    && LocketPatchesSettings.isActive(LocketPatchFeature.LOCAL_FRIEND_MUTE))) {
+                showRestartBanner();
+            }
+        });
+    }
+
+    private String buildBulkSaveSubtitle() {
+        int saved = LocketBulkSaveManager.getSavedCount(hostActivity);
+        if (saved <= 0) {
+            return "No moments saved yet — tap to batch-download to DCIM/Locket";
+        }
+        return saved + (saved == 1 ? " saved moment" : " saved moments")
+                + " in ledger — tap to batch-download";
     }
 
     private void updateFeatureOptionRowStates(LocketPatchFeature feature) {

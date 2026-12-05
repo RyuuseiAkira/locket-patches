@@ -55,7 +55,10 @@ import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_STORE_T
 internal object Wave5Stage1Rewriter {
 
     private const val CALL3_OUTGOING_SLOTS = CALL_HEADER_SLOTS + 3 // 9 slots
+    private const val OP_NOT: Byte = 0x0b
     private const val HISTORY_SCROLL_DELAY_MS = 120
+    private const val MOMENTS_CHUNK_SIZE = 80
+    private const val CONVERSATIONS_CHUNK_SIZE = 25
 
     // =========================================================================
     // 1. SESSION-WIDE NATIVE->JS COMMAND CHANNEL
@@ -215,6 +218,15 @@ internal object Wave5Stage1Rewriter {
         asm.getEnvironment(2, 1) // MainNavigator module env
         asm.loadFromEnv(2, 2, slots.rnModEnvSlot) // react-native module
         asm.jmpFalse(2, lblOrig)
+        val nativeModulesId = stringIds["NativeModules"]
+        if (nativeModulesId != null) {
+            val lblAfterNm = asm.createLabel("cmdAfterNm")
+            asm.getProp(3, 2, 4, nativeModulesId)
+            asm.jmpFalse(3, lblAfterNm)
+            asm.loadConstString(4, nativeModulesId)
+            asm.putByVal(0, 4, 3) // globalThis["NativeModules"] = rnMod.NativeModules
+            asm.bind(lblAfterNm)
+        }
         asm.getProp(3, 2, 4, emitterId) // DeviceEventEmitter
         asm.jmpFalse(3, lblOrig)
         asm.getProp(4, 3, 5, addListenerId) // addListener
@@ -253,19 +265,50 @@ internal object Wave5Stage1Rewriter {
 
         val objectWordId = stringIds.getValue("object")
         val stringWordId = stringIds.getValue("string")
+        val functionWordId = stringIds.getValue("function")
         val typeId = stringIds.getValue("type")
         val keyId = stringIds.getValue("key")
+        val valueId = stringIds.getValue("value")
         val navigateId = stringIds.getValue("navigate")
         val isReadyId = stringIds.getValue("isReady")
+        val cellularId = stringIds.getValue("cellular")
+        val friendsId = stringIds.getValue("friends")
+        val momentsId = stringIds.getValue("moments")
+        val conversationsId = stringIds.getValue("conversations")
+        val chatId = stringIds.getValue("chat")
+        val commandsId = stringIds.getValue("commands")
+        val emptyArrJsonId = stringIds.getValue("[]")
+        val emptyStrId = stringIds.getValue("")
+        val jsonId = stringIds.getValue("JSON")
+        val parseId = stringIds.getValue("parse")
+        val stringifyId = stringIds.getValue("stringify")
+        val objectCtorId = stringIds.getValue("Object")
+        val valuesId = stringIds.getValue("values")
+        val sliceId = stringIds.getValue("slice")
+        val lengthId = stringIds.getValue("length")
+        val authUserIdId = stringIds.getValue("authUserId")
+        val hiddenFriendUidsId = stringIds.getValue("hiddenFriendUids")
+        val indexId = stringIds.getValue("index")
+        val totalId = stringIds.getValue("total")
+        val uidId = stringIds.getValue("uid")
+        val itemsId = stringIds.getValue("items")
 
-        val newFrameSize = maxOf(orig.frameSize, 5 + CALL2_OUTGOING_SLOTS)
+        // Uses r0..r15 (16 locals) + Call3 (9 outgoing slots) = 25 <= 127.
+        val newFrameSize = maxOf(orig.frameSize, 16 + CALL3_OUTGOING_SLOTS)
         require(newFrameSize <= MAX_SMALL_FRAME_SIZE) { "CommandChannel handler frameSize=$newFrameSize exceeds small header." }
 
         val baseCache = maxOf(orig.highestReadCacheIndex, HbcDecoder.maxUsedReadCacheIndex(origCode)) + 1
-        val asm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = origCode.size + 180)
+        val asm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = origCode.size + 640)
 
         val lblOrig = asm.createLabel("cmdHandlerOrig")
         val lblNav = asm.createLabel("cmdHandlerNav")
+        val lblCheckCellular = asm.createLabel("cmdCheckCellular")
+        val lblCheckFriends = asm.createLabel("cmdCheckFriends")
+        val lblParseFriends = asm.createLabel("cmdParseFriends")
+        val lblCheckMoments = asm.createLabel("cmdCheckMoments")
+        val lblCheckConversations = asm.createLabel("cmdCheckConversations")
+        val lblEmitChunked = asm.createLabel("cmdEmitChunked")
+        val lblFallbackCmds = asm.createLabel("cmdFallback")
         val lblRet = asm.createLabel("cmdHandlerRet")
 
         // If param1 is a non-null object, treat as Native->JS CommandChannel event and return early.
@@ -276,10 +319,11 @@ internal object Wave5Stage1Rewriter {
         asm.loadConstString(2, objectWordId)
         asm.jStrictNotEqual(1, 2, lblOrig)
 
-        // Dispatch { type: "navigate", key: "<RouteName>" } -> navigationRef.navigate(key)
         asm.getProp(1, 0, 2, typeId)
+
+        // 1. { type: "navigate", key: "<RouteName>" } -> navigationRef.navigate(key)
         asm.loadConstString(2, navigateId)
-        asm.jStrictNotEqual(1, 2, lblRet)
+        asm.jStrictNotEqual(1, 2, lblCheckCellular)
 
         asm.getProp(1, 0, 2, keyId)
         asm.typeOf(2, 1)
@@ -298,6 +342,150 @@ internal object Wave5Stage1Rewriter {
         asm.getProp(3, 2, 4, navigateId)
         asm.jmpFalse(3, lblRet)
         asm.call2(3, 3, 2, 1)
+        asm.jmp(lblRet)
+
+        // 2. { type: "cellular", value: 0|1 } -> globalThis["cellular"] = Boolean(event.value)
+        asm.bind(lblCheckCellular)
+        asm.loadConstString(2, cellularId)
+        asm.jStrictNotEqual(1, 2, lblCheckFriends)
+        asm.getProp(3, 0, 4, valueId)
+        asm.emitByte(OP_NOT); asm.emitByte(3); asm.emitByte(3)
+        asm.emitByte(OP_NOT); asm.emitByte(3); asm.emitByte(3)
+        asm.getGlobalObject(4)
+        asm.putByVal(4, 2, 3)
+        asm.jmp(lblRet)
+
+        // 3. { type: "friends", key: "[...]" } -> globalThis["hiddenFriendUids"] = JSON.parse(event.key || "[]")
+        asm.bind(lblCheckFriends)
+        asm.loadConstString(2, friendsId)
+        asm.jStrictNotEqual(1, 2, lblCheckMoments)
+        asm.getProp(3, 0, 4, keyId)
+        asm.jmpTrue(3, lblParseFriends)
+        asm.loadConstString(3, emptyArrJsonId) // "[]" (StringKind::String — LoadConstString only)
+        asm.bind(lblParseFriends)
+        asm.getGlobalObject(2)
+        asm.getProp(4, 2, 5, jsonId)
+        asm.jmpFalse(4, lblRet)
+        asm.getProp(5, 4, 6, parseId)
+        asm.jmpFalse(5, lblRet)
+        asm.call2(3, 5, 4, 3)
+        asm.loadConstString(4, hiddenFriendUidsId)
+        asm.putByVal(2, 4, 3)
+        asm.jmp(lblRet)
+
+        // 4. { type: "moments" } -> chunk Object.values(globalThis.moments || {}) by 80 over "locket:moments:"
+        asm.bind(lblCheckMoments)
+        asm.loadConstString(6, momentsId)
+        asm.jStrictNotEqual(1, 6, lblCheckConversations)
+        asm.loadConstInt(7, MOMENTS_CHUNK_SIZE)
+        asm.mov(8, 6) // tag = "moments"
+        asm.jmp(lblEmitChunked)
+
+        // 5. { type: "conversations" } -> chunk Object.values(globalThis.conversations || {}) by 25 over "locket:chat:"
+        asm.bind(lblCheckConversations)
+        asm.loadConstString(6, conversationsId)
+        asm.jStrictNotEqual(1, 6, lblFallbackCmds)
+        asm.loadConstInt(7, CONVERSATIONS_CHUNK_SIZE)
+        asm.loadConstString(8, chatId) // tag = "chat"
+
+        // Shared chunked emitter: r6 = globalPropName, r7 = chunkSize, r8 = bridgeTag
+        asm.bind(lblEmitChunked)
+        val lblHaveMap = asm.createLabel("cmdHaveMap")
+        val lblHaveUid = asm.createLabel("cmdHaveUid")
+        val lblChunkLoopInit = asm.createLabel("cmdChunkLoopInit")
+        val lblChunkLoop = asm.createLabel("cmdChunkLoop")
+
+        asm.getGlobalObject(2)
+        asm.getByVal(3, 2, 6)
+        asm.jmpTrue(3, lblHaveMap)
+        asm.newObject(3)
+        asm.bind(lblHaveMap)
+        asm.getProp(4, 2, 5, objectCtorId)
+        asm.jmpFalse(4, lblRet)
+        asm.getProp(5, 4, 9, valuesId)
+        asm.jmpFalse(5, lblRet)
+        asm.call2(9, 5, 4, 3) // r9 = Object.values(mapObj)
+        asm.jmpFalse(9, lblRet)
+
+        asm.loadConstString(4, authUserIdId)
+        asm.getByVal(10, 2, 4) // r10 = globalThis["authUserId"] || ""
+        asm.jmpTrue(10, lblHaveUid)
+        asm.loadConstString(10, emptyStrId)
+        asm.bind(lblHaveUid)
+
+        asm.getProp(4, 2, 5, jsonId)
+        asm.jmpFalse(4, lblRet)
+        asm.getProp(11, 4, 5, stringifyId)
+        asm.jmpFalse(11, lblRet)
+
+        asm.getProp(12, 9, 5, lengthId) // r12 = total
+        asm.loadConstInt(5, 0)
+        asm.jGreater(12, 5, lblChunkLoopInit)
+
+        // Empty snapshot (total == 0): always emit 1 empty chunk so native never waits on timeout.
+        asm.newObject(13)
+        asm.loadConstInt(5, 0)
+        asm.putNewOwnById(13, 5, indexId)
+        asm.putNewOwnById(13, 5, totalId)
+        asm.putNewOwnById(13, 10, uidId)
+        asm.newArray(5, 0)
+        asm.putNewOwnById(13, 5, itemsId)
+        asm.call2(13, 11, 4, 13)
+        emitVolumeBridgeTaggedPayload(
+            asm = asm,
+            stringIds = stringIds,
+            rTagStr = 8,
+            rPayloadStr = 13,
+            rMod = 2,
+            rTmp0 = 3,
+            rTmp1 = 4,
+            rTmp2 = 5,
+        )
+        asm.jmp(lblRet)
+
+        asm.bind(lblChunkLoopInit)
+        asm.loadConstInt(14, 0) // r14 = index
+
+        asm.bind(lblChunkLoop)
+        asm.jGreaterEqual(14, 12, lblRet)
+        asm.add(15, 14, 7) // r15 = index + chunkSize
+        asm.getProp(5, 9, 3, sliceId)
+        asm.jmpFalse(5, lblRet)
+        asm.call3(15, 5, 9, 14, 15) // r15 = arr.slice(index, index + chunkSize)
+
+        asm.newObject(13)
+        asm.putNewOwnById(13, 14, indexId)
+        asm.putNewOwnById(13, 12, totalId)
+        asm.putNewOwnById(13, 10, uidId)
+        asm.putNewOwnById(13, 15, itemsId)
+        asm.getGlobalObject(2)
+        asm.getProp(4, 2, 5, jsonId)
+        asm.jmpFalse(4, lblRet)
+        asm.call2(13, 11, 4, 13)
+        emitVolumeBridgeTaggedPayload(
+            asm = asm,
+            stringIds = stringIds,
+            rTagStr = 8,
+            rPayloadStr = 13,
+            rMod = 2,
+            rTmp0 = 3,
+            rTmp1 = 4,
+            rTmp2 = 5,
+        )
+        asm.add(14, 14, 7)
+        asm.jmp(lblChunkLoop)
+
+        // 6. Extensible Stage 3+ fallback: globalThis.commands?.[event.type]?.(event)
+        asm.bind(lblFallbackCmds)
+        asm.getGlobalObject(2)
+        asm.getProp(2, 2, 3, commandsId)
+        asm.jmpFalse(2, lblRet)
+        asm.getByVal(3, 2, 1)
+        asm.typeOf(4, 3)
+        asm.loadConstString(5, functionWordId)
+        asm.jStrictNotEqual(4, 5, lblRet)
+        asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, 2)
+        asm.call2(2, 3, 2, 0)
 
         asm.bind(lblRet)
         asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, 0)
@@ -1635,6 +1823,72 @@ internal object Wave5Stage1Rewriter {
             asm.loadConstString(rTmp2, stringIds.getValue(parts[i]))
             asm.add(rTmp1, rTmp1, rTmp2)
         }
+        asm.call2(rTmp2, rTmp0, rMod, rTmp1)
+
+        asm.bind(lblDone)
+    }
+
+    /**
+     * Emits `"locket:" + rTagStr + ":" + rPayloadStr` to `VolumeKeyModule.addListener(...)`,
+     * checking `globalThis.NativeModules`, `__turboModuleProxy`, and `nativeModuleProxy`.
+     * Preserves [rTagStr] and [rPayloadStr] across the call.
+     */
+    internal fun emitVolumeBridgeTaggedPayload(
+        asm: HbcAssembler,
+        stringIds: Map<String, Int>,
+        rTagStr: Int,
+        rPayloadStr: Int,
+        rMod: Int,
+        rTmp0: Int,
+        rTmp1: Int,
+        rTmp2: Int,
+    ) {
+        val nativeModulesId = stringIds["NativeModules"]
+        val turboId = stringIds["__turboModuleProxy"]
+        val nativeProxyId = stringIds["nativeModuleProxy"]
+        val volModId = stringIds.getValue("VolumeKeyModule")
+        val addListenerId = stringIds.getValue("addListener")
+        val locketWordId = stringIds.getValue("locket")
+        val colonId = stringIds.getValue(":")
+
+        val lblTryTurbo = asm.createLabel("vbpTryTurbo")
+        val lblTryLegacy = asm.createLabel("vbpTryLegacy")
+        val lblHaveMod = asm.createLabel("vbpHaveMod")
+        val lblDone = asm.createLabel("vbpDone")
+
+        asm.getGlobalObject(rTmp0)
+        if (nativeModulesId != null) {
+            asm.getProp(rTmp1, rTmp0, rTmp2, nativeModulesId)
+            asm.jmpFalse(rTmp1, lblTryTurbo)
+            asm.getProp(rMod, rTmp1, rTmp2, volModId)
+            asm.jmpTrue(rMod, lblHaveMod)
+        }
+        asm.bind(lblTryTurbo)
+        if (turboId != null) {
+            asm.getProp(rTmp1, rTmp0, rTmp2, turboId)
+            asm.jmpFalse(rTmp1, lblTryLegacy)
+            asm.loadConstString(rTmp2, volModId)
+            asm.call2(rMod, rTmp1, rTmp0, rTmp2)
+            asm.jmpTrue(rMod, lblHaveMod)
+        }
+        asm.bind(lblTryLegacy)
+        if (nativeProxyId != null) {
+            asm.getProp(rTmp1, rTmp0, rTmp2, nativeProxyId)
+            asm.jmpFalse(rTmp1, lblDone)
+            asm.getProp(rMod, rTmp1, rTmp2, volModId)
+            asm.jmpTrue(rMod, lblHaveMod)
+        }
+        asm.jmp(lblDone)
+
+        asm.bind(lblHaveMod)
+        asm.getProp(rTmp0, rMod, rTmp2, addListenerId)
+        asm.jmpFalse(rTmp0, lblDone)
+        asm.loadConstString(rTmp1, locketWordId) // "locket" (StringKind::String — LoadConstString only)
+        asm.loadConstString(rTmp2, colonId)
+        asm.add(rTmp1, rTmp1, rTmp2)
+        asm.add(rTmp1, rTmp1, rTagStr)
+        asm.add(rTmp1, rTmp1, rTmp2)
+        asm.add(rTmp1, rTmp1, rPayloadStr)
         asm.call2(rTmp2, rTmp0, rMod, rTmp1)
 
         asm.bind(lblDone)

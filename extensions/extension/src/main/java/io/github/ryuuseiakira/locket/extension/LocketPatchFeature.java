@@ -338,6 +338,32 @@ public enum LocketPatchFeature {
             "Always-on flash (hold icon)",
             "Hold the camera flash icon to latch continuous LED torch on across preview, photos, and video"
     ),
+    BULK_SAVE_MOMENTS(
+            "bulk_save_moments",
+            "bulk_save_moments",
+            "lp_bulk_save_moments",
+            null,
+            true,
+            Section.CAMERA_MEDIA,
+            ToggleMode.LIVE,
+            "ic_save",
+            true,
+            "Bulk save moments",
+            "Batch-download loaded photos and videos in full quality to DCIM/Locket with original dates & dedup"
+    ),
+    VIDEO_PLAYBACK_CONTROL(
+            "video_playback_control",
+            "video_playback_control",
+            "lp_video_playback_control",
+            "videoPlaybackEnabled",
+            true,
+            Section.CAMERA_MEDIA,
+            ToggleMode.RESTART,
+            "ic_videocam",
+            false,
+            "Video autoplay & data saver",
+            "Control video moment autoplay (Always, Wi-Fi only, or Tap to play), cellular prefetch, and start muted"
+    ),
     GHOST_MODE(
             "ghost_mode",
             "ghost_mode",
@@ -558,6 +584,45 @@ public enum LocketPatchFeature {
             true,
             "App & chat biometric lock",
             "Locks Locket and/or Chat behind fingerprint, face, or device PIN with a recents privacy shield"
+    ),
+    LOCAL_FRIEND_MUTE(
+            "local_friend_mute",
+            "local_friend_mute",
+            "lp_local_friend_mute",
+            "toggleFriendHidden",
+            true,
+            Section.FEED_PRIVACY,
+            ToggleMode.RESTART,
+            "ic_eye_slash",
+            false,
+            "Local friend feed mute",
+            "Hide chosen friends' moments from History and Catch Up locally without unadding or notifying them"
+    ),
+    FRIEND_NOTIF_MUTE(
+            "friend_notif_mute",
+            "friend_notif_mute",
+            "lp_friend_notif_mute",
+            null,
+            true,
+            Section.FEED_PRIVACY,
+            ToggleMode.LIVE,
+            "ic_notifications",
+            false,
+            "Per-friend notification mute",
+            "Silence push notifications from chosen friends live while optionally keeping their 1-on-1 DMs"
+    ),
+    CHAT_EXPORT(
+            "chat_export",
+            "chat_export",
+            "lp_chat_export",
+            null,
+            true,
+            Section.FEED_PRIVACY,
+            ToggleMode.LIVE,
+            "ic_message_bubble",
+            false,
+            "Chat conversation export",
+            "Export 1-on-1 DMs (including kept unsent messages) and Group Chats to formatted .txt or .json"
     ),
     REMOTE_CONFIG_EXPLORER(
             "remote_config_explorer",

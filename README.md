@@ -20,11 +20,11 @@ Provide an unmodified APK / APKM (such as `com.locket.Locket` `1.247.3`).
 ## 🩹 Patches
 
 <!-- PATCHES_START EXPANDED -->
-> **[v1.5.0-dev.5](https://github.com/RyuuseiAkira/locket-patches/releases/tag/v1.5.0-dev.5)**&nbsp;&nbsp;&middot;&nbsp;&nbsp;`dev`&nbsp;&nbsp;&middot;&nbsp;&nbsp;**45 patches** across **1 app**&nbsp;&nbsp;&middot;&nbsp;&nbsp;[Full details](PATCHES.md)
+> **[v1.5.0-dev.5](https://github.com/RyuuseiAkira/locket-patches/releases/tag/v1.5.0-dev.5)**&nbsp;&nbsp;&middot;&nbsp;&nbsp;`dev`&nbsp;&nbsp;&middot;&nbsp;&nbsp;**50 patches** across **1 app**&nbsp;&nbsp;&middot;&nbsp;&nbsp;[Full details](PATCHES.md)
 
 | # | App | Patches | Version | Package |
 |---|---|---|---|---|
-| 1 | [**Locket Widget**](PATCHES.md#locket-widget-comlocketlocket) | 45 | `1.247.3`, `1.247.1` | [`com.locket.Locket`](https://play.google.com/store/apps/details?id=com.locket.Locket) |
+| 1 | [**Locket Widget**](PATCHES.md#locket-widget-comlocketlocket) | 50 | `1.247.3`, `1.247.1` | [`com.locket.Locket`](https://play.google.com/store/apps/details?id=com.locket.Locket) |
 <!-- PATCHES_END -->
 
 ## ⚙️ In-App Settings Toggles
@@ -51,7 +51,9 @@ Open **Locket → Profile / Settings → Locket Patches** (Support section) — 
 | **Force-silent shutter** | ON | **Toggleable (`Live`)** | Suppresses camera shutter clicks even under `shutterSound="on"` Remote Config overrides or JP/KR regional defaults |
 | **Selfie screen-flash boost** | ON | **Toggleable (`Live`)** | Boosts screen brightness to 100% during front-camera flash (with guaranteed restore) and customizes the softbox color tone (White / Warm / Rose / Gold) |
 | **Always-on flash (hold icon)** | ON | **Toggleable (`Restart`)** | Hold the back-camera flash icon to latch continuous LED torch across preview, photos, and video with a 3-state gold pill indicator, configurable hold delay (`200–1000 ms`), and optional auto-off after capture |
+| **Video autoplay & data saver** | ON | **Toggleable (`Restart`)** | Controls video moment autoplay (`Always`, `Wi-Fi / unmetered only`, or `Tap to play`), blocks cellular `.mp4` prefetching until tapped, and optionally starts videos muted with tap-to-unmute |
 | **Save & share any moment** | ON | **Toggleable (`Restart`)** | Unlocks History sharing on restricted/celebrity accounts, exports raw `.mp4` video Memories, and removes Rewind watermarks |
+| **Bulk save moments** | ON | **Toggleable (`Live`)** | Batch-downloads loaded History photos & `.mp4` videos in full resolution to `DCIM/Locket` with original capture dates, friend/scope filters, and duplicate skip tracking |
 | **Unlimited captions** | ON | **Toggleable (`Restart`)** | Configurable caps (`12` lines, `1,000` multiline chars, `240` single-line chars) + full-length History caption display |
 | **Unmirror front camera** | ON | **Toggleable (`Restart`)** | Zero-lag `scaleX` preview + single-pass `ImageManipulator.flip("horizontal")` (**default OFF in Settings**) |
 | **Unlock Catch Up deck** | ON | **Toggleable (`Restart`)** | Enables the swipeable Catch Up card stack for missed moments and its Settings preview row |
@@ -61,7 +63,10 @@ Open **Locket → Profile / Settings → Locket Patches** (Support section) — 
 | **Upload videos from camera roll** | ON | **Patch-time only** | Baked into APK with configurable MiB size option (requires Unlock Gold) |
 | **Default back camera** | ON | **Toggleable (`Restart`)** | Starts main camera on the rear lens instead of the front selfie lens |
 | **Ghost mode** | ON | **Toggleable (`Restart`)** | Stops auto-marking viewed History moments as seen and adds a manual Mark-as-viewed eye button on friend moments (**default OFF in Settings**) |
+| **Local friend feed mute** | ON | **Toggleable (`Restart`)** | Hides chosen friends' moments from History and Catch Up locally without unadding or notifying them, while keeping recipient pickers intact |
+| **Per-friend notification mute** | ON | **Toggleable (`Live`)** | Silences push notifications (moments, Group Chats, reactions, and Rollcalls) from chosen friends live while optionally keeping their 1-on-1 DMs |
 | **Chat ghost mode** | ON | **Toggleable (`Restart`)** | Suppresses automatic 1-on-1 DM & Group Chat read receipts while adding a manual Mark-as-read eye button in chat headers (**default OFF in Settings**) |
+| **Chat conversation export** | ON | **Toggleable (`Live`)** | Exports 1-on-1 DM threads (loaded messages + kept unsent vault) and full Group Chat SQLite histories to formatted `.txt` or structured `.json` |
 | **Unsend & delete** | ON | **Toggleable (`Restart`)** | Unlocks Group Chat message unsend, removes the 24h DM unsend limit, enables deleting unmerged History moments, plus optional `skipConfirmation` |
 | **Anti-unsend (keep retracted messages)** | ON | **Toggleable (`Restart`)** | Keeps DM & Group Chat messages when the other person unsends them, with 1-on-1 DM persistence modes (`Full vault` / `Live unsends` / `Session RAM`), auto-delete interval (`7d` default), clear button, and optional `[unsent]` badge |
 | **Long-press copy captions** | ON | **Toggleable (`Live`)** | Long-press any moment caption to copy it live, and copy Group Chat moment captions from the chat menu |
@@ -101,7 +106,9 @@ Technical notes, Hermes HBC v96 / DEX patching layout, defaults, and client/serv
 - [Force-silent shutter](docs/force-silent-shutter.md) — live callback-safe shutter click silencer overriding `shutterSound="on"` and JP/KR defaults (`default: true`, Live)
 - [Selfie screen-flash boost](docs/selfie-screen-flash.md) — live 100% display brightness boost with guaranteed restore + customizable softbox tint (`default: true`, Live)
 - [Always-on flash (hold icon)](docs/always-on-torch.md) — hold the camera flash icon to latch continuous rear LED torch across live preview, photos, and video (`default: true`, Restart)
+- [Video autoplay & data saver](docs/video-playback-control.md) — video moment autoplay (`Always` / `Wi-Fi only` / `Tap to play`), cellular prefetch gate, and start-muted tap-to-unmute (`default: true`, Restart)
 - [Save & share any moment](docs/save-moments.md) — celebrity/restricted share unlock, raw MP4 video Memory shares, and watermark-free Rewinds (`default: true`)
+- [Bulk save moments](docs/bulk-save-moments.md) — batch full-resolution photo & video downloader to `DCIM/Locket` with scope filters, original timestamps, and duplicate tracking (`default: true`, Live)
 - [Unlimited captions](docs/unlimited-captions.md) — configurable multi-line & single-line caption limits + uncapped History caption display (`default: true`)
 - [Unmirror front camera](docs/unmirror-selfie.md) — horizontal front-camera selfie unmirroring on preview & upload (`default: true`, toggle OFF by default in Settings)
 - [Unlock Catch Up deck](docs/unlock-catch-up.md) — swipeable missed-moments Catch Up deck & Settings preview row (`default: true`)
@@ -111,7 +118,10 @@ Technical notes, Hermes HBC v96 / DEX patching layout, defaults, and client/serv
 - [Upload videos from camera roll](docs/video-upload.md) — gallery video picker, 512 MiB limit, and Media3 transcode routing (`default: true`)
 - [Default back camera](docs/default-back-camera.md) — runtime-toggleable rear-lens camera default (`default: true`)
 - [Ghost mode](docs/ghost-mode.md) — prevents auto-marking viewed History moments as seen and adds a manual Mark-as-viewed eye button (`default: true`, toggle OFF by default in Settings)
+- [Local friend feed mute](docs/local-friend-mute.md) — hides chosen friends' moments from History and Catch Up locally without unadding or notifying them (`default: true`, Restart)
+- [Per-friend notification mute](docs/friend-notif-mute.md) — live per-friend FCM push notification silencer across moments, groups, and Rollcalls with optional 1-on-1 DM allowlist (`default: true`, Live)
 - [Chat ghost mode](docs/chat-ghost-mode.md) — suppresses automatic 1-on-1 DM & Group Chat read receipts and adds a manual Mark-as-read header eye button (`default: true`, toggle OFF by default in Settings)
+- [Chat conversation export](docs/chat-export.md) — exports 1-on-1 DMs (loaded + kept unsent vault) and full Group Chat SQLite histories to `.txt` or `.json` (`default: true`, Live)
 - [Unsend & delete](docs/unsend-delete.md) — Group Chat message unsend, >24h DM unsend, unmerged moment delete & optional 1-tap skip-confirm (`default: true`)
 - [Anti-unsend (keep retracted messages)](docs/anti-unsend.md) — preserves remotely unsent DM & Group Chat messages with restart-persistent 1-on-1 vault modes, auto-delete interval, clear control & optional `[unsent]` badge (`default: true`)
 - [Long-press copy captions](docs/copy-text.md) — live long-press copy on moment captions + Group Chat moment caption copy (`default: true`, Live)

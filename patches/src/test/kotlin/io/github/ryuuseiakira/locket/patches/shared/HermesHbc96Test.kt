@@ -822,6 +822,12 @@ class HermesHbc96Test {
             HermesMutation.SelfieScreenFlash(),
             // Always-on flash (hold icon)
             HermesMutation.AlwaysOnTorch("torchMode", "delayLongPress", "enableTorch"),
+            // Wave-5 Stage 2 patches (FriendDirectorySync, LocalFriendMute, BulkSaveMoments, ChatExport, VideoPlaybackControl)
+            HermesMutation.FriendDirectorySync,
+            HermesMutation.LocalFriendMute("toggleFriendHidden", "friendsMinusHidden"),
+            HermesMutation.BulkSaveMoments,
+            HermesMutation.ChatExport,
+            HermesMutation.VideoPlaybackControl("videoPlaybackEnabled", "autoPlay", "VOLUME_MUTED", "cellular"),
         )
 
         // Single-pass patch matching real Morphe finalize execution!
@@ -833,8 +839,9 @@ class HermesHbc96Test {
         // UnlockUnsendAndDelete (+6), UnlockUnlimitedCaptions (+3), UnmirrorFrontCameraSelfie (+3),
         // UnlockCatchUpPreview (+1), ExactTimestamps (+3), AntiUnsend (+6), CopyText (+1),
         // VolumeZoomAndTimer (+5), StreakNudgeSilencer (+1), CommandChannel (+1), AppChatLock (+1),
-        // DefaultStartTab (+1), SelfieScreenFlash (+3), AlwaysOnTorch (+9) = +60 extra sites over productionMutations.size.
-        assertEquals(productionMutations.size + 60, fullResult.appliedSites.size)
+        // DefaultStartTab (+1), SelfieScreenFlash (+3), AlwaysOnTorch (+9), FriendDirectorySync (+1),
+        // LocalFriendMute (+1), VideoPlaybackControl (+4) = +66 extra sites over productionMutations.size.
+        assertEquals(productionMutations.size + 66, fullResult.appliedSites.size)
 
         // Verify all Hermes-wired runtime option value keys + Wave-5/torch keys + quick-reaction split strings resolve in the real bundle.
         val stockDoc = HbcDocument.parse(rawBundle)
@@ -868,6 +875,12 @@ class HermesHbc96Test {
             "torchMode",
             "delayLongPress",
             "enableTorch",
+            "toggleFriendHidden",
+            "friendsMinusHidden",
+            "videoPlaybackEnabled",
+            "autoPlay",
+            "VOLUME_MUTED",
+            "cellular",
             "split",
             "|",
         )
@@ -1584,5 +1597,154 @@ class HermesHbc96Test {
                 highestReadCacheIndex = meta.highestReadCacheIndex,
             )
         }
+    }
+
+    @Test
+    fun `Wave-5 Stage 2 mutations apply solo, deduplicate singletons, and compose bidirectionally on real bundle`() {
+        val bundlePath = System.getenv("LOCKET_BUNDLE_PATH")?.let(::File)?.takeIf(File::isFile) ?: return
+        val rawBundle = bundlePath.readBytes()
+
+        fun assertAllSitesValid(bytes: ByteArray, siteFunctionIndices: List<Int>) {
+            assertValidSha1Footer(bytes)
+            val doc = HbcDocument.parse(bytes)
+            for (fnIdx in siteFunctionIndices.distinct()) {
+                val meta = doc.readFunctionMeta(fnIdx)
+                val code = doc.copySlice(meta.codeOffset, meta.codeSize)
+                val exc = HbcRelocator.readExceptionHandlers(doc, meta)
+                HbcValidator.validateFunction(
+                    doc = doc,
+                    code = code,
+                    frameSize = meta.frameSize,
+                    highestReadCacheIndex = meta.highestReadCacheIndex,
+                    exceptionHandlers = exc,
+                )
+            }
+        }
+
+        // 1. Solo verification for each of the 5 Stage 2 mutations + CommandChannel.
+        val soloCmd = HermesPatcher.patch(rawBundle, HermesMutation.CommandChannel)
+        assertEquals(2, soloCmd.appliedSites.size)
+        assertAllSitesValid(soloCmd.bytes, soloCmd.appliedSites.map { it.functionIndex })
+
+        val soloFds = HermesPatcher.patch(rawBundle, HermesMutation.FriendDirectorySync)
+        assertEquals(2, soloFds.appliedSites.size)
+        assertEquals(
+            listOf("FriendDirectorySync:nativeModules", "FriendDirectorySync:sync"),
+            soloFds.appliedSites.map { it.label },
+        )
+        assertAllSitesValid(soloFds.bytes, soloFds.appliedSites.map { it.functionIndex })
+
+        val soloLfm = HermesPatcher.patch(rawBundle, HermesMutation.LocalFriendMute())
+        assertEquals(2, soloLfm.appliedSites.size)
+        assertEquals(
+            listOf("LocalFriendMute(toggleFriendHidden):isVisibleInHistory", "LocalFriendMute(toggleFriendHidden):isEligible"),
+            soloLfm.appliedSites.map { it.label },
+        )
+        assertAllSitesValid(soloLfm.bytes, soloLfm.appliedSites.map { it.functionIndex })
+
+        val soloBsm = HermesPatcher.patch(rawBundle, HermesMutation.BulkSaveMoments)
+        assertEquals(1, soloBsm.appliedSites.size)
+        assertEquals(61, soloBsm.appliedSites.single().register, "HistoryProvider frameSize must stay unchanged at 61.")
+        assertAllSitesValid(soloBsm.bytes, soloBsm.appliedSites.map { it.functionIndex })
+
+        val soloCe = HermesPatcher.patch(rawBundle, HermesMutation.ChatExport)
+        assertEquals(1, soloCe.appliedSites.size)
+        assertEquals(25, soloCe.appliedSites.single().register, "ConversationsProvider frameSize must stay unchanged at 25.")
+        assertAllSitesValid(soloCe.bytes, soloCe.appliedSites.map { it.functionIndex })
+
+        val soloVpc = HermesPatcher.patch(rawBundle, HermesMutation.VideoPlaybackControl())
+        assertEquals(5, soloVpc.appliedSites.size)
+        val vpcDoc = HbcDocument.parse(soloVpc.bytes)
+        val vmSite = soloVpc.appliedSites.single { it.label.endsWith(":VideoMoment") }
+        val cacheGenSite = soloVpc.appliedSites.single { it.label.endsWith(":cacheVideoAsync") }
+        val tsSite = soloVpc.appliedSites.single { it.label.endsWith(":onTouchStart") }
+        val teSite = soloVpc.appliedSites.single { it.label.endsWith(":onTouchEnd") }
+        assertEquals(19, vpcDoc.readFunctionMeta(vmSite.functionIndex).envSize, "VideoMoment envSize must expand to 19.")
+        assertEquals(18, vpcDoc.readFunctionMeta(cacheGenSite.functionIndex).frameSize, "_cacheVideoAsync frameSize must stay 18 for Construct.")
+        assertEquals(2, vpcDoc.readFunctionMeta(tsSite.functionIndex).paramCount, "onTouchStart paramCount must be 2.")
+        assertEquals(2, vpcDoc.readFunctionMeta(teSite.functionIndex).paramCount, "onTouchEnd paramCount must be 2.")
+        assertAllSitesValid(soloVpc.bytes, soloVpc.appliedSites.map { it.functionIndex })
+
+        // 2. Singleton deduplication when multiple patches enqueue CommandChannel & FriendDirectorySync.
+        val dedupRes = HermesPatcher.patchTagged(
+            rawBundle,
+            listOf(
+                TaggedMutation("PatchA", HermesMutation.CommandChannel),
+                TaggedMutation("PatchA", HermesMutation.FriendDirectorySync),
+                TaggedMutation("PatchB", HermesMutation.CommandChannel),
+                TaggedMutation("PatchB", HermesMutation.FriendDirectorySync),
+                TaggedMutation("PatchB", HermesMutation.BulkSaveMoments),
+                TaggedMutation("PatchC", HermesMutation.BulkSaveMoments),
+                TaggedMutation("PatchC", HermesMutation.ChatExport),
+                TaggedMutation("PatchD", HermesMutation.ChatExport),
+            ),
+        )
+        assertEquals(2 + 2 + 1 + 1, dedupRes.appliedSites.size)
+        assertAllSitesValid(dedupRes.bytes, dedupRes.appliedSites.map { it.functionIndex })
+
+        // 3. Bidirectional composition on ConversationsProvider (ChatExport <-> AntiUnsend <-> ExactTimestamps).
+        val chatForward = HermesPatcher.patch(
+            rawBundle,
+            listOf(
+                HermesMutation.ExactTimestamps(),
+                HermesMutation.AntiUnsend(),
+                HermesMutation.ChatExport,
+            ),
+        )
+        val chatReverse = HermesPatcher.patch(
+            rawBundle,
+            listOf(
+                HermesMutation.ChatExport,
+                HermesMutation.AntiUnsend(),
+                HermesMutation.ExactTimestamps(),
+            ),
+        )
+        assertEquals(4 + 7 + 1, chatForward.appliedSites.size)
+        assertEquals(chatForward.appliedSites.size, chatReverse.appliedSites.size)
+        for (res in listOf(chatForward, chatReverse)) {
+            assertAllSitesValid(res.bytes, res.appliedSites.map { it.functionIndex })
+            val convSite = res.appliedSites.first { it.label.endsWith(":ConversationsProvider") }
+            val convDoc = HbcDocument.parse(res.bytes)
+            assertEquals(25, convDoc.readFunctionMeta(convSite.functionIndex).frameSize)
+        }
+
+        // 4. Bidirectional composition on HistoryProvider (BulkSaveMoments <-> GhostMomentManualView).
+        val histForward = HermesPatcher.patch(
+            rawBundle,
+            listOf(HermesMutation.GhostMomentManualView(), HermesMutation.BulkSaveMoments),
+        )
+        val histReverse = HermesPatcher.patch(
+            rawBundle,
+            listOf(HermesMutation.BulkSaveMoments, HermesMutation.GhostMomentManualView()),
+        )
+        assertEquals(5 + 1, histForward.appliedSites.size)
+        assertEquals(histForward.appliedSites.size, histReverse.appliedSites.size)
+        for (res in listOf(histForward, histReverse)) {
+            assertAllSitesValid(res.bytes, res.appliedSites.map { it.functionIndex })
+            val hpSite = res.appliedSites.first { it.label.endsWith(":HistoryProvider") }
+            val hpDoc = HbcDocument.parse(res.bytes)
+            assertEquals(61, hpDoc.readFunctionMeta(hpSite.functionIndex).frameSize)
+        }
+
+        // 5. Full CommandChannel + VolumeZoomAndTimer + all 5 Stage 2 mutations (both orders).
+        val stage2All = listOf(
+            HermesMutation.FriendDirectorySync,
+            HermesMutation.LocalFriendMute(),
+            HermesMutation.BulkSaveMoments,
+            HermesMutation.ChatExport,
+            HermesMutation.VideoPlaybackControl(),
+        )
+        val cmdVolStage2A = HermesPatcher.patch(
+            rawBundle,
+            listOf(HermesMutation.CommandChannel, HermesMutation.VolumeZoomAndTimer()) + stage2All,
+        )
+        val cmdVolStage2B = HermesPatcher.patch(
+            rawBundle,
+            stage2All.reversed() + listOf(HermesMutation.VolumeZoomAndTimer(), HermesMutation.CommandChannel),
+        )
+        assertEquals(2 + 6 + 2 + 2 + 1 + 1 + 5, cmdVolStage2A.appliedSites.size)
+        assertEquals(cmdVolStage2A.appliedSites.size, cmdVolStage2B.appliedSites.size)
+        assertAllSitesValid(cmdVolStage2A.bytes, cmdVolStage2A.appliedSites.map { it.functionIndex })
+        assertAllSitesValid(cmdVolStage2B.bytes, cmdVolStage2B.appliedSites.map { it.functionIndex })
     }
 }
