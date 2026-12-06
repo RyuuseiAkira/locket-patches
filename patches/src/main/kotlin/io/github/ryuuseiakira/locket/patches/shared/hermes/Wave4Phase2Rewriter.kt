@@ -789,6 +789,18 @@ internal object Wave4Phase2Rewriter {
         asm.putNewOwnById(3, 17, tId)
         asm.getById(4, 16, pushId)
         asm.call2(4, 4, 16, 3)
+        // Enforce V.data[convUid].length <= 60 (evict oldest !e.u, else index 0).
+        emitCapVaultList(
+            asm = asm,
+            rList = 16,
+            uId = uId,
+            lengthId = lengthId,
+            spliceId = spliceId,
+            rLen = 2,
+            rIdx = 3,
+            rItem = 4,
+            rTmp = 21,
+        )
         asm.getById(4, 10, lengthId)
         asm.loadConstInt(11, 30)
         asm.jGreaterEqual(4, 11, lblB2Next)
@@ -821,17 +833,23 @@ internal object Wave4Phase2Rewriter {
         asm.getByVal(21, 16, 20)
         val lblCNext = asm.createLabel("cNext")
         asm.jmpFalse(21, lblCNext)
-        asm.getById(2, 21, uId)
-        asm.jmpFalse(2, lblCNext) // only rehydrate confirmed unsent messages
-        // TTL filter: if (ttl > 0 && e.t > 0 && (now - e.t) > ttl) continue
+        // TTL filter: if (ttl > 0 && e.t > 0 && (now - e.t) > ttl), splice entry out of V.data[convUid]
+        // and re-check the same index i (equivalent to decrementing i before advancing).
         val lblCTtlOk = asm.createLabel("cTtlOk")
         asm.loadConstInt(2, 0)
         asm.jLessEqual(9, 2, lblCTtlOk)
         asm.getById(3, 21, tId)
         asm.jLessEqual(3, 2, lblCTtlOk)
         asm.sub(3, 17, 3)
-        asm.jGreater(3, 9, lblCNext)
+        asm.jLessEqual(3, 9, lblCTtlOk)
+        asm.getById(2, 16, spliceId)
+        asm.loadConstInt(3, 1)
+        asm.call3(2, 2, 16, 20, 3)
+        asm.dec(20, 20)
+        asm.jmp(lblCNext)
         asm.bind(lblCTtlOk)
+        asm.getById(2, 21, uId)
+        asm.jmpFalse(2, lblCNext) // only rehydrate confirmed unsent messages
 
         asm.getById(0, 21, mId) // r0 = em
         asm.jmpFalse(0, lblCNext)
@@ -1018,6 +1036,18 @@ internal object Wave4Phase2Rewriter {
         asm.putNewOwnById(3, 17, tId)
         asm.getById(4, 16, pushId)
         asm.call2(4, 4, 16, 3)
+        // Enforce V.data[convUid].length <= 60 (evict oldest !e.u, else index 0).
+        emitCapVaultList(
+            asm = asm,
+            rList = 16,
+            uId = uId,
+            lengthId = lengthId,
+            spliceId = spliceId,
+            rLen = 2,
+            rIdx = 3,
+            rItem = 4,
+            rTmp = 21,
+        )
 
         asm.newObject(21)
         asm.loadConstString(2, sId)
@@ -1106,6 +1136,58 @@ internal object Wave4Phase2Rewriter {
             siteLabel = "${mutation.label}:dmClosure#0",
             exceptionHandlerDelta = prefixLen,
         )
+    }
+
+    private const val ANTI_UNSEND_MAX_ENTRIES_PER_CONV = 60
+
+    /**
+     * Enforces `list.length <= ANTI_UNSEND_MAX_ENTRIES_PER_CONV` (60, matching native
+     * `LocketUnsentStore.MAX_PER_CONVERSATION`) after pushing into `V.data[convUid]`,
+     * evicting the oldest unconfirmed (`!e.u`) entry first, or index `0` if all entries
+     * are confirmed unsent (`e.u === true`).
+     */
+    private fun emitCapVaultList(
+        asm: HbcAssembler,
+        rList: Int,
+        uId: Int,
+        lengthId: Int,
+        spliceId: Int,
+        rLen: Int,
+        rIdx: Int,
+        rItem: Int,
+        rTmp: Int,
+    ) {
+        val lblCapLoop = asm.createLabel("capLoop")
+        val lblCapDone = asm.createLabel("capDone")
+        val lblCapScan = asm.createLabel("capScan")
+        val lblCapEvict0 = asm.createLabel("capEvict0")
+        val lblCapEvict = asm.createLabel("capEvict")
+
+        asm.bind(lblCapLoop)
+        asm.getById(rLen, rList, lengthId)
+        asm.loadConstInt(rTmp, ANTI_UNSEND_MAX_ENTRIES_PER_CONV)
+        asm.jLessEqual(rLen, rTmp, lblCapDone)
+
+        asm.loadConstInt(rIdx, 0)
+        asm.bind(lblCapScan)
+        asm.jGreaterEqual(rIdx, rLen, lblCapEvict0)
+        asm.getByVal(rItem, rList, rIdx)
+        asm.jmpFalse(rItem, lblCapEvict)
+        asm.getById(rTmp, rItem, uId)
+        asm.jmpFalse(rTmp, lblCapEvict)
+        asm.inc(rIdx, rIdx)
+        asm.jmp(lblCapScan)
+
+        asm.bind(lblCapEvict0)
+        asm.loadConstInt(rIdx, 0)
+
+        asm.bind(lblCapEvict)
+        asm.getById(rItem, rList, spliceId)
+        asm.loadConstInt(rTmp, 1)
+        asm.call3(rTmp, rItem, rList, rIdx, rTmp)
+        asm.jmp(lblCapLoop)
+
+        asm.bind(lblCapDone)
     }
 
     private fun patchDmClosureDelegate(

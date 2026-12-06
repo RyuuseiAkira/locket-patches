@@ -238,12 +238,13 @@ val widgetControlPatch = patch(
                 invoke-static {}, $LOCKET_WIDGET_CONTROLLER_CLASS->isFeatureActive()Z
                 move-result v0
                 if-eqz v0, :cond_alarm_stock
-                iget-object v0, p0, $alarmClassType->${alarmContextField.name}:$CONTEXT_TYPE
+                move-object/from16 v0, p0
+                iget-object v0, v0, $alarmClassType->${alarmContextField.name}:$CONTEXT_TYPE
                 invoke-static {v0}, $workClassType->${workCancelMethod.name}($CONTEXT_TYPE)V
                 invoke-static {}, $LOCKET_WIDGET_CONTROLLER_CLASS->isManualOnly()Z
                 move-result v0
                 if-eqz v0, :cond_alarm_stock
-                invoke-virtual {p0}, $alarmClassType->${alarmStopMethod.name}()V
+                invoke-virtual/range {p0 .. p0}, $alarmClassType->${alarmStopMethod.name}()V
                 return-void
                 :cond_alarm_stock
             """.trimIndent(),
@@ -275,6 +276,14 @@ val widgetControlPatch = patch(
                 move-result-wide $workRegName
             """.trimIndent(),
         )
+        val alarmInitSmali = if (workScheduleMethod.localRegisterCount() >= 2) {
+            """
+                move-object/from16 v1, p0
+                invoke-direct {v0, v1}, $alarmClassType-><init>($CONTEXT_TYPE)V
+            """.trimIndent()
+        } else {
+            "invoke-direct {v0, p0}, $alarmClassType-><init>($CONTEXT_TYPE)V"
+        }
         workScheduleMethod.addInstructions(
             0,
             """
@@ -282,12 +291,12 @@ val widgetControlPatch = patch(
                 move-result v0
                 if-eqz v0, :cond_work_stock
                 new-instance v0, $alarmClassType
-                invoke-direct {v0, p0}, $alarmClassType-><init>($CONTEXT_TYPE)V
+                $alarmInitSmali
                 invoke-virtual {v0}, $alarmClassType->${alarmStopMethod.name}()V
                 invoke-static {}, $LOCKET_WIDGET_CONTROLLER_CLASS->isManualOnly()Z
                 move-result v0
                 if-eqz v0, :cond_work_stock
-                invoke-static {p0}, $workClassType->${workCancelMethod.name}($CONTEXT_TYPE)V
+                invoke-static/range {p0 .. p0}, $workClassType->${workCancelMethod.name}($CONTEXT_TYPE)V
                 return-void
                 :cond_work_stock
             """.trimIndent(),
@@ -319,17 +328,17 @@ val widgetControlPatch = patch(
         } ?: throw PatchException("Could not locate onCreate(Bundle)V on $MAIN_ACTIVITY_CLASS.")
         mainOnCreate.addInstructions(
             0,
-            "invoke-static {p0}, $LOCKET_WIDGET_CONTROLLER_CLASS->sanitizeActivityWidgetIntent($ACTIVITY_TYPE)V",
+            "invoke-static/range {p0 .. p0}, $LOCKET_WIDGET_CONTROLLER_CLASS->sanitizeActivityWidgetIntent($ACTIVITY_TYPE)V",
         )
 
         mainActivityOnNewIntentFingerprint.method.addInstructions(
             0,
-            "invoke-static {p1}, $LOCKET_WIDGET_CONTROLLER_CLASS->sanitizeWidgetIntent($INTENT_TYPE)V",
+            "invoke-static/range {p1 .. p1}, $LOCKET_WIDGET_CONTROLLER_CLASS->sanitizeWidgetIntent($INTENT_TYPE)V",
         )
 
         cameraSplashOnCreateFingerprint.method.addInstructions(
             0,
-            "invoke-static {p0}, $LOCKET_WIDGET_CONTROLLER_CLASS->sanitizeActivityWidgetIntent($ACTIVITY_TYPE)V",
+            "invoke-static/range {p0 .. p0}, $LOCKET_WIDGET_CONTROLLER_CLASS->sanitizeActivityWidgetIntent($ACTIVITY_TYPE)V",
         )
     }
 }

@@ -20,7 +20,7 @@ import io.github.ryuuseiakira.locket.patches.shared.PatchFeatureId
 import io.github.ryuuseiakira.locket.patches.shared.containsCallToMethod
 import io.github.ryuuseiakira.locket.patches.shared.findRNFBGetAllValuesForAppMethod
 import io.github.ryuuseiakira.locket.patches.shared.hookRNFBGetAllValuesForRemoteConfigOverrides
-import io.github.ryuuseiakira.locket.patches.shared.indexAfterSuperCall
+import io.github.ryuuseiakira.locket.patches.shared.indexAfterSettingsInitOrSuper
 import io.github.ryuuseiakira.locket.patches.shared.localRegisterCount
 import io.github.ryuuseiakira.locket.patches.shared.mainApplicationOnCreateFingerprint
 import io.github.ryuuseiakira.locket.patches.shared.markFeatureAppliedInMainApplication
@@ -86,7 +86,7 @@ val remoteConfigExplorerPatch = patch(
             throw PatchException("MainApplication.onCreate has no spare local register for RC reflection config.")
         }
         onCreate.addInstructions(
-            onCreate.indexAfterSuperCall("onCreate"),
+            onCreate.indexAfterSettingsInitOrSuper(),
             """
                 const-string v0, "$resolvedGetAll|$getSourceName"
                 invoke-static {v0}, $LOCKET_REMOTE_CONFIG_STORE_CLASS->configureReflectionPacked(Ljava/lang/String;)V
@@ -110,24 +110,31 @@ val remoteConfigExplorerPatch = patch(
         // 6. Hook `FirebaseRemoteConfig` (`Lee/o;`): singleton capture + live boolean/string/long overrides.
         val rcClass = mutableClassDefBy(rcClassType)
 
-        // 6a. `getInstance()` (`static ()Lee/o;`)
-        val getInstanceMethod = rcClass.methods.firstOrNull { method ->
+        // 6a. `getInstance()` (`static ()Lee/o;`) AND 1-arg `getInstance(FirebaseApp)` (`static (L...;)Lee/o;`)
+        val getInstanceMethods = rcClass.methods.filter { method ->
             AccessFlags.STATIC.isSet(method.accessFlags) &&
-                method.parameterTypes.isEmpty() &&
                 method.returnType == rcClassType &&
-                method.implementation != null
-        }
-        if (getInstanceMethod != null) {
-            val retIdx = getInstanceMethod.instructions.indexOfLast { it.opcode == Opcode.RETURN_OBJECT }
-            if (retIdx >= 0) {
-                val reg = (getInstanceMethod.instructions[retIdx] as? OneRegisterInstruction)?.registerA
-                if (reg != null) {
-                    val regName = getInstanceMethod.smaliRegisterName(reg)
-                    getInstanceMethod.addInstructions(
-                        retIdx,
-                        "invoke-static {$regName}, $LOCKET_REMOTE_CONFIG_STORE_CLASS->captureInstance(Ljava/lang/Object;)V",
+                method.implementation != null &&
+                (
+                    method.parameterTypes.isEmpty() ||
+                        (method.parameterTypes.size == 1 && method.parameterTypes[0].toString().startsWith("L"))
                     )
-                }
+        }
+        for (getInstanceMethod in getInstanceMethods) {
+            if (getInstanceMethod.containsCallToMethod(LOCKET_REMOTE_CONFIG_STORE_CLASS, "captureInstance")) {
+                continue
+            }
+            val returnIndices = getInstanceMethod.instructions.withIndex()
+                .filter { it.value.opcode == Opcode.RETURN_OBJECT }
+                .map { it.index }
+                .reversed()
+            for (retIdx in returnIndices) {
+                val reg = (getInstanceMethod.instructions[retIdx] as? OneRegisterInstruction)?.registerA ?: continue
+                val regName = getInstanceMethod.smaliRegisterName(reg)
+                getInstanceMethod.addInstructions(
+                    retIdx,
+                    "invoke-static/range {$regName .. $regName}, $LOCKET_REMOTE_CONFIG_STORE_CLASS->captureInstance(Ljava/lang/Object;)V",
+                )
             }
         }
 
@@ -145,7 +152,7 @@ val remoteConfigExplorerPatch = patch(
         getBoolMethod.addInstructions(
             0,
             """
-                invoke-static {p1}, $LOCKET_REMOTE_CONFIG_STORE_CLASS->getBooleanOverride($STRING_TYPE)Ljava/lang/Boolean;
+                invoke-static/range {p1 .. p1}, $LOCKET_REMOTE_CONFIG_STORE_CLASS->getBooleanOverride($STRING_TYPE)Ljava/lang/Boolean;
                 move-result-object v0
                 if-eqz v0, :cond_rc_bool_stock
                 invoke-virtual {v0}, Ljava/lang/Boolean;->booleanValue()Z
@@ -169,7 +176,7 @@ val remoteConfigExplorerPatch = patch(
         getStringMethod.addInstructions(
             0,
             """
-                invoke-static {p1}, $LOCKET_REMOTE_CONFIG_STORE_CLASS->getStringOverride($STRING_TYPE)$STRING_TYPE
+                invoke-static/range {p1 .. p1}, $LOCKET_REMOTE_CONFIG_STORE_CLASS->getStringOverride($STRING_TYPE)$STRING_TYPE
                 move-result-object v0
                 if-eqz v0, :cond_rc_str_stock
                 return-object v0
@@ -191,7 +198,7 @@ val remoteConfigExplorerPatch = patch(
         getLongMethod.addInstructions(
             0,
             """
-                invoke-static {p1}, $LOCKET_REMOTE_CONFIG_STORE_CLASS->getLongOverride($STRING_TYPE)Ljava/lang/Long;
+                invoke-static/range {p1 .. p1}, $LOCKET_REMOTE_CONFIG_STORE_CLASS->getLongOverride($STRING_TYPE)Ljava/lang/Long;
                 move-result-object v0
                 if-eqz v0, :cond_rc_long_stock
                 invoke-virtual {v0}, Ljava/lang/Long;->longValue()J

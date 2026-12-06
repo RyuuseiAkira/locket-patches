@@ -41,6 +41,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -733,6 +734,7 @@ public final class LocketBulkSaveManager {
         }
         synchronized (LEDGER_LOCK) {
             SAVED_UIDS.clear();
+            ledgerFileLineCount = 0;
             ledgerLoaded = true;
             if (ledgerFilesDir != null) {
                 File f = new File(ledgerFilesDir, LEDGER_FILE_NAME);
@@ -777,6 +779,7 @@ public final class LocketBulkSaveManager {
             if (filesDir != null && !filesDir.equals(ledgerFilesDir)) {
                 ledgerFilesDir = filesDir;
                 ledgerLoaded = false;
+                ledgerFileLineCount = 0;
                 SAVED_UIDS.clear();
             }
             ensureLedgerLoadedLocked();
@@ -948,6 +951,18 @@ public final class LocketBulkSaveManager {
         } finally {
             unregisterAndDisconnect(conn);
         }
+    }
+
+    /**
+     * Opens a validated {@code https://} media connection enforcing the strict Locket / Firebase /
+     * Google CDN host allowlist and public IP verification across every redirect hop.
+     */
+    public static HttpURLConnection openValidatedMediaConnection(
+            String urlStr,
+            int connectTimeoutMs,
+            int readTimeoutMs
+    ) throws IOException {
+        return openValidatedMediaConnection(urlStr, connectTimeoutMs, readTimeoutMs, false);
     }
 
     static HttpURLConnection openValidatedMediaConnection(
@@ -1166,6 +1181,77 @@ public final class LocketBulkSaveManager {
         }
     }
 
+    /**
+     * Atomically saves {@code bytes} into {@code Pictures/<subDir>/<fileName>} on Android API 26–28
+     * after verifying {@link Manifest.permission#WRITE_EXTERNAL_STORAGE}, syncing via a {@code .part}
+     * temp file, renaming atomically, and indexing through {@link MediaScannerConnection}.
+     *
+     * @return user-facing gallery path (e.g. {@code "Pictures/Locket/<fileName>"}).
+     * @throws IOException if storage permission is missing or disk I/O fails.
+     */
+    @SuppressWarnings("deprecation")
+    public static String saveBytesToPublicGalleryLegacy(
+            Context context,
+            byte[] bytes,
+            String fileName,
+            String mimeType,
+            String subDir
+    ) throws IOException {
+        if (context == null) {
+            throw new IOException("Missing context");
+        }
+        if (bytes == null || bytes.length == 0) {
+            throw new IOException("Empty media payload");
+        }
+        if (fileName == null || fileName.trim().isEmpty()) {
+            throw new IOException("Missing file name");
+        }
+        if (Build.VERSION.SDK_INT < 29) {
+            if (context.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                    != PackageManager.PERMISSION_GRANTED) {
+                throw new IOException("Storage permission (WRITE_EXTERNAL_STORAGE) not granted");
+            }
+        }
+        String safeSubDir = (subDir == null || subDir.trim().isEmpty()) ? DCIM_SUBFOLDER : subDir.trim();
+        File rootDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES);
+        File targetDir = new File(rootDir, safeSubDir);
+        if (!targetDir.exists() && !targetDir.mkdirs() && !targetDir.isDirectory()) {
+            throw new IOException("Could not create gallery directory");
+        }
+        File finalFile = resolveUniqueLegacyFile(targetDir, fileName.trim());
+        File partFile = new File(targetDir, finalFile.getName() + ".part");
+        boolean committed = false;
+        try {
+            try (FileOutputStream fos = new FileOutputStream(partFile, false)) {
+                fos.write(bytes);
+                fos.flush();
+                fos.getFD().sync();
+            }
+            if (!partFile.renameTo(finalFile)) {
+                if (finalFile.exists() && !finalFile.delete()) {
+                    throw new IOException("Could not replace existing gallery file");
+                }
+                if (!partFile.renameTo(finalFile)) {
+                    throw new IOException("Could not finalize gallery file");
+                }
+            }
+            committed = true;
+            Context scanCtx = context.getApplicationContext() != null ? context.getApplicationContext() : context;
+            MediaScannerConnection.scanFile(
+                    scanCtx,
+                    new String[]{finalFile.getAbsolutePath()},
+                    new String[]{mimeType != null ? mimeType : "image/jpeg"},
+                    null
+            );
+            return Environment.DIRECTORY_PICTURES + "/" + safeSubDir + "/" + finalFile.getName();
+        } finally {
+            if (!committed && partFile.exists()) {
+                //noinspection ResultOfMethodCallIgnored
+                partFile.delete();
+            }
+        }
+    }
+
     private static File resolveUniqueLegacyFile(File dir, String desiredName) {
         File candidate = new File(dir, desiredName);
         if (!candidate.exists()) {
@@ -1266,6 +1352,8 @@ public final class LocketBulkSaveManager {
         }
     }
 
+    private static int ledgerFileLineCount;
+
     private static void ensureLedgerLoaded(File filesDir) {
         synchronized (LEDGER_LOCK) {
             if (filesDir != null && ledgerFilesDir == null) {
@@ -1281,6 +1369,7 @@ public final class LocketBulkSaveManager {
         }
         ledgerLoaded = true;
         SAVED_UIDS.clear();
+        ledgerFileLineCount = 0;
         if (ledgerFilesDir == null) {
             return;
         }
@@ -1288,17 +1377,33 @@ public final class LocketBulkSaveManager {
         if (!file.isFile()) {
             return;
         }
+        int lineCount = 0;
         try (FileInputStream fis = new FileInputStream(file);
              BufferedReader reader = new BufferedReader(new InputStreamReader(fis, StandardCharsets.UTF_8))) {
             String line;
-            while ((line = reader.readLine()) != null && SAVED_UIDS.size() < MAX_INDEXED_MOMENTS * 4) {
+            while ((line = reader.readLine()) != null) {
                 String trimmed = line.trim();
-                if (!trimmed.isEmpty()) {
-                    SAVED_UIDS.add(trimmed);
+                if (trimmed.isEmpty()) {
+                    continue;
                 }
+                lineCount++;
+                if (SAVED_UIDS.contains(trimmed)) {
+                    SAVED_UIDS.remove(trimmed);
+                } else if (SAVED_UIDS.size() >= MAX_INDEXED_MOMENTS) {
+                    Iterator<String> it = SAVED_UIDS.iterator();
+                    if (it.hasNext()) {
+                        it.next();
+                        it.remove();
+                    }
+                }
+                SAVED_UIDS.add(trimmed);
             }
         } catch (IOException ex) {
             LocketPatchesLogger.warn("BulkSave", "Failed reading saved-moments ledger: " + ex.getMessage());
+        }
+        ledgerFileLineCount = lineCount;
+        if (lineCount > MAX_INDEXED_MOMENTS) {
+            compactLedgerLocked();
         }
     }
 
@@ -1318,19 +1423,76 @@ public final class LocketBulkSaveManager {
             if (!SAVED_UIDS.add(uid)) {
                 return;
             }
+            boolean evicted = false;
+            while (SAVED_UIDS.size() > MAX_INDEXED_MOMENTS) {
+                Iterator<String> it = SAVED_UIDS.iterator();
+                if (!it.hasNext()) {
+                    break;
+                }
+                it.next();
+                it.remove();
+                evicted = true;
+            }
             if (ledgerFilesDir == null) {
                 return;
             }
             if (!ledgerFilesDir.exists() && !ledgerFilesDir.mkdirs() && !ledgerFilesDir.isDirectory()) {
                 return;
             }
+            if (evicted || ledgerFileLineCount >= MAX_INDEXED_MOMENTS) {
+                compactLedgerLocked();
+                return;
+            }
             File file = new File(ledgerFilesDir, LEDGER_FILE_NAME);
             try (FileOutputStream fos = new FileOutputStream(file, true)) {
                 fos.write((uid + "\n").getBytes(StandardCharsets.UTF_8));
                 fos.flush();
+                ledgerFileLineCount++;
             } catch (IOException ex) {
                 LocketPatchesLogger.warn("BulkSave", "Failed appending saved moment UID: " + ex.getMessage());
             }
+        }
+    }
+
+    private static void compactLedgerLocked() {
+        if (ledgerFilesDir == null) {
+            return;
+        }
+        if (!ledgerFilesDir.exists() && !ledgerFilesDir.mkdirs() && !ledgerFilesDir.isDirectory()) {
+            return;
+        }
+        File target = new File(ledgerFilesDir, LEDGER_FILE_NAME);
+        File tmp = new File(ledgerFilesDir, LEDGER_FILE_NAME + ".tmp");
+        StringBuilder sb = new StringBuilder(SAVED_UIDS.size() * 24);
+        for (String id : SAVED_UIDS) {
+            sb.append(id).append('\n');
+        }
+        byte[] data = sb.toString().getBytes(StandardCharsets.UTF_8);
+        try (FileOutputStream fos = new FileOutputStream(tmp, false)) {
+            fos.write(data);
+            fos.flush();
+            fos.getFD().sync();
+        } catch (IOException ex) {
+            LocketPatchesLogger.warn("BulkSave", "Failed compacting saved-moments ledger: " + ex.getMessage());
+            return;
+        }
+        if (!tmp.renameTo(target)) {
+            if (target.exists() && target.delete() && tmp.renameTo(target)) {
+                ledgerFileLineCount = SAVED_UIDS.size();
+                return;
+            }
+            try (FileOutputStream fos = new FileOutputStream(target, false)) {
+                fos.write(data);
+                fos.flush();
+                fos.getFD().sync();
+                ledgerFileLineCount = SAVED_UIDS.size();
+            } catch (IOException ex) {
+                LocketPatchesLogger.warn("BulkSave", "Failed replacing compacted ledger: " + ex.getMessage());
+            }
+            //noinspection ResultOfMethodCallIgnored
+            tmp.delete();
+        } else {
+            ledgerFileLineCount = SAVED_UIDS.size();
         }
     }
 

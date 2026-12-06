@@ -6,7 +6,6 @@
 
 package io.github.ryuuseiakira.locket.patches.locket.ui
 
-import app.morphe.patcher.Fingerprint
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.mutableClassDefBy
@@ -20,10 +19,8 @@ import io.github.ryuuseiakira.locket.patches.shared.LOCKET_BACKDROP_THEME_CLASS
 import io.github.ryuuseiakira.locket.patches.shared.PatchFeatureId
 import io.github.ryuuseiakira.locket.patches.shared.PatchOptionId
 import io.github.ryuuseiakira.locket.patches.shared.applyPatchDefaultInMainApplication
-import io.github.ryuuseiakira.locket.patches.shared.localRegisterCount
 import io.github.ryuuseiakira.locket.patches.shared.markFeatureAppliedInMainApplication
 
-private const val BACKDROP_COLOR_MODULE_CLASS = "Lcom/locket/Locket/BackdropColor/BackdropColorModule;"
 private const val CHROME_RAMP_MANAGER_CLASS = "Lcom/locket/Locket/ChromeRamp/ChromeRampViewManager;"
 private const val COLOR_FILL_MANAGER_CLASS = "Lcom/locket/Locket/ColorFill/ColorFillViewManager;"
 
@@ -37,24 +34,17 @@ private val ALLOWED_THEME_PRESETS = setOf(
     "royal_indigo",
 )
 
-private val getBackdropColorFingerprint = Fingerprint(
-    definingClass = BACKDROP_COLOR_MODULE_CLASS,
-    name = "getBackdropColor",
-    parameters = listOf("Ljava/lang/String;", "Lcom/facebook/react/bridge/Promise;"),
-    returnType = "V",
-)
-
 /**
  * Attachment:
- * 1. `BackdropColorModule.getBackdropColor(String, Promise)`
- * 2. `ChromeRampViewManager.setColor(View, Integer)`
- * 3. `ColorFillViewManager.setColor(View, Integer)`
+ * 1. `ChromeRampViewManager.setColor(View, Integer)`
+ * 2. `ColorFillViewManager.setColor(View, Integer)`
  *
  * Mechanism:
- * When enabled live in Locket Patches Settings, immediately resolves `getBackdropColor` with the
- * selected AMOLED / dark palette hex (skipping Glide thumbnail decoding) and overrides `ChromeRamp`
- * and `ColorFill` RGB channels while preserving original alpha.
- * Constraint: Requires `>= 1` local register on `getBackdropColor`; live toggleable (default OFF).
+ * Leaves `BackdropColorModule.getBackdropColor` untouched so JS always computes and caches each
+ * photo's genuine backdrop color, while `LocketBackdropTheme.onManagerSetColor` records each
+ * view's true stock color and paints the selected AMOLED / dark palette RGB channels (preserving
+ * original alpha) live. Toggling OFF or enabling Master Pause immediately repaints real colors.
+ * Constraint: Requires `0` local registers; live toggleable (default OFF).
  */
 @Suppress("unused")
 val amoledBackdropThemePatch = patch(
@@ -90,23 +80,9 @@ val amoledBackdropThemePatch = patch(
             ?: "amoled_black"
         applyPatchDefaultInMainApplication(PatchOptionId.BACKDROP_THEME_PRESET, resolved)
 
-        // 1. Short-circuit BackdropColorModule.getBackdropColor when theme is active.
-        val backdropMethod = getBackdropColorFingerprint.method
-        if (backdropMethod.localRegisterCount() < 1) {
-            throw PatchException("BackdropColorModule.getBackdropColor needs >= 1 local register.")
-        }
-        backdropMethod.addInstructions(
-            0,
-            """
-                invoke-static/range {p2 .. p2}, $LOCKET_BACKDROP_THEME_CLASS->tryResolveOverrideBackdrop(Ljava/lang/Object;)Z
-                move-result v0
-                if-eqz v0, :cond_stock_backdrop
-                return-void
-                :cond_stock_backdrop
-            """.trimIndent(),
-        )
-
-        // 2. Override RGB on ChromeRampViewManager.setColor & ColorFillViewManager.setColor (zero local regs needed).
+        // Override RGB on ChromeRampViewManager.setColor & ColorFillViewManager.setColor (zero local regs needed).
+        // BackdropColorModule.getBackdropColor is intentionally left unhooked so JS caches genuine
+        // photo colors and toggling AMOLED OFF / Master Pause restores real colors live.
         for (managerType in listOf(CHROME_RAMP_MANAGER_CLASS, COLOR_FILL_MANAGER_CLASS)) {
             val managerClass = mutableClassDefBy(managerType)
             val setColorMethod = managerClass.methods.singleOrNull { m ->

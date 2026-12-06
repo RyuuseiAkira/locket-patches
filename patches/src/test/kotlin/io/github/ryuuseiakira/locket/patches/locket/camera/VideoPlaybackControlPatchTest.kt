@@ -121,40 +121,36 @@ class VideoPlaybackControlPatchTest {
 
         val patchedDoc = HbcDocument.parse(result.bytes)
 
-        // 1. Item 5A: HistoryCell (fn#51707) in-place 26-byte patch preserves frameSize == 59 and +0909 -> +0939 jump target!
+        // 1. Item 5A + M6: HistoryCell (fn#51707) guards shouldVideoPlay behind RNFBConfigModule["videoPlaybackEnabled"]
+        //    via a JmpLong trampoline while preserving exact frameSize == 59 (CallBuiltin) and redirecting +0909 -> +0939!
         val historyCellSite = vpSites.single { it.label.endsWith(":HistoryCell") }
         val stockHcMeta = stockDoc.readFunctionMeta(historyCellSite.functionIndex)
         val patchedHcMeta = patchedDoc.readFunctionMeta(historyCellSite.functionIndex)
         assertEquals(59, stockHcMeta.frameSize, "Expected stock HistoryCell frameSize == 59.")
         assertEquals(stockHcMeta.frameSize, patchedHcMeta.frameSize, "HistoryCell frameSize must stay 59 (CallBuiltin).")
-        assertEquals(stockHcMeta.codeOffset, patchedHcMeta.codeOffset, "HistoryCell must be patched in-place (no relocation).")
-        assertEquals(stockHcMeta.codeSize, patchedHcMeta.codeSize, "HistoryCell codeSize must stay unchanged.")
-        assertEquals(26, historyCellSite.byteCount, "HistoryCell replacement block must be exact 26 bytes.")
+        assertTrue(patchedHcMeta.codeSize > stockHcMeta.codeSize, "HistoryCell must relocate with guarded RNFBConfig trampoline (M6).")
 
-        val blockRelPc = historyCellSite.patchOffset - patchedHcMeta.codeOffset
         val hcCode = patchedDoc.copySlice(patchedHcMeta.codeOffset, patchedHcMeta.codeSize)
-        assertEquals(HbcOpcodes.OP_STRICT_EQ, hcCode[blockRelPc], "Block must start with StrictEq rPlay, rIdx, rCurrIdx.")
-        assertEquals(HbcOpcodes.OP_JMP_FALSE, hcCode[blockRelPc + 4], "StrictEq must be followed by JmpFalse.")
-        assertEquals(HbcOpcodes.OP_LOAD_CONST_STRING, hcCode[blockRelPc + 7], "JmpFalse must be followed by LoadConstString 'history'.")
-        assertEquals(HbcOpcodes.OP_STRICT_EQ, hcCode[blockRelPc + 11], "LoadConstString must be followed by StrictEq 'history'.")
-        for (padOff in 15 until 26) {
-            assertEquals(
-                HbcOpcodes.OP_ASYNC_BREAK_CHECK,
-                hcCode[blockRelPc + padOff],
-                "Trailing padding byte +${blockRelPc + padOff} must be OP_ASYNC_BREAK_CHECK.",
-            )
-        }
-        // Verify the preceding JmpFalse (+0909 -> +0939) still targets exact blockRelPc!
-        var foundJumpToBlockStart = false
+        val hcGuardSids = patchedDoc.resolveStringIds(setOf("RNFBConfigModule", "videoPlaybackEnabled"))
+        assertTrue(
+            HbcDecoder.containsAllStringRefs(
+                hcCode,
+                listOf(hcGuardSids.getValue("RNFBConfigModule"), hcGuardSids.getValue("videoPlaybackEnabled")),
+            ),
+            "HistoryCell must guard video focus check on RNFBConfigModule['videoPlaybackEnabled'] (M6).",
+        )
+        // Verify a preceding jump still lands directly on an OP_JMP_LONG trampoline (redirected +0909 -> +0939)!
+        var foundJumpToTrampoline = false
         var pos = 0
-        while (pos < blockRelPc) {
+        while (pos < hcCode.size) {
             val jmp = HbcDecoder.decodeJump(hcCode, pos, hcCode.size)
-            if (jmp != null && jmp.targetRelPc == blockRelPc) {
-                foundJumpToBlockStart = true
+            if (jmp != null && jmp.targetRelPc in 0 until hcCode.size && hcCode[jmp.targetRelPc] == HbcOpcodes.OP_JMP_LONG) {
+                foundJumpToTrampoline = true
+                break
             }
             pos += HbcOpcodes.stepInstruction(hcCode, pos, hcCode.size)
         }
-        assertTrue(foundJumpToBlockStart, "Preceding JmpFalse (+0909 -> +$blockRelPc) must still land on start of replaced shouldVideoPlay block.")
+        assertTrue(foundJumpToTrampoline, "Preceding JmpFalse (+0909 -> +0939) must land on inserted JmpLong trampoline (M6).")
 
         // 2. Item 5B: VideoMoment (envSize == 23), onLoad (paramCount == 2), onTouchEnd, and repurposed "audioTracks" string.
         val vmSite = vpSites.single { it.label.endsWith(":VideoMoment") }

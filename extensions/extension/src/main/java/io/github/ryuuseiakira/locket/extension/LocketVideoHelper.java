@@ -7,6 +7,7 @@ import android.media.MediaExtractor;
 import android.media.MediaFormat;
 import android.media.MediaMetadataRetriever;
 import android.net.Uri;
+import android.os.SystemClock;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -65,8 +66,19 @@ public final class LocketVideoHelper {
     private static final long MAX_SAFE_DURATION_MS = 86_400_000L;
     private static final int COPY_BUFFER_BYTES = 64 * 1024;
     private static final String FILE_URI_PREFIX = "file://";
+    static final long PENDING_BITRATE_TTL_MS = 5_000L;
 
-    private static final ThreadLocal<Integer> PENDING_BITRATE_BPS = new ThreadLocal<>();
+    private static final class StagedBitrate {
+        final int bps;
+        final long stagedAtElapsedMs;
+
+        StagedBitrate(int bps, long stagedAtElapsedMs) {
+            this.bps = bps;
+            this.stagedAtElapsedMs = stagedAtElapsedMs;
+        }
+    }
+
+    private static final ThreadLocal<StagedBitrate> PENDING_BITRATE_BPS = new ThreadLocal<>();
 
     private static volatile Method createMapMethod;
     private static volatile Method putStringMethod;
@@ -137,7 +149,8 @@ public final class LocketVideoHelper {
                 && LocketPatchesSettings.isActive(LocketPatchFeature.VIDEO_PASSTHROUGH);
         boolean adaptiveActive = (LocketPatchesSettings.isApplied(LocketPatchFeature.HIGH_QUALITY_MEDIA)
                 && LocketPatchesSettings.isActive(LocketPatchFeature.HIGH_QUALITY_MEDIA))
-                || LocketPatchesSettings.isApplied(LocketPatchFeature.VIDEO_UPLOAD);
+                || (LocketPatchesSettings.isApplied(LocketPatchFeature.VIDEO_UPLOAD)
+                && LocketPatchesSettings.isActive(LocketPatchFeature.VIDEO_UPLOAD));
         if (!passthroughActive && !adaptiveActive) {
             return false;
         }
@@ -238,7 +251,7 @@ public final class LocketVideoHelper {
                     trackProbe.videoFps
             );
             if (targetBps > 0) {
-                PENDING_BITRATE_BPS.set(targetBps);
+                stageTargetVideoBitrateBps(targetBps, safeElapsedRealtimeMs());
                 LocketPatchesLogger.info("Video", "Staged adaptive bitrate " + (targetBps / 1000) + " kbps for "
                         + effectiveDurationMs + " ms clip (" + (sourceBytes / 1024L) + " KB source, audio="
                         + audioDesc + ", fps=" + Math.round(trackProbe.videoFps) + ")");
@@ -383,15 +396,46 @@ public final class LocketVideoHelper {
         return 0;
     }
 
-    /** Atomically consumes and clears the pending adaptive bitrate on the current thread ({@code 0} if none). */
-    public static int consumeTargetVideoBitrateBps() {
-        Integer pending = PENDING_BITRATE_BPS.get();
-        PENDING_BITRATE_BPS.remove();
-        int bps = (pending != null && pending > 0) ? pending : 0;
-        if (bps > 0 && LocketPatchesLogger.isDetailed()) {
-            LocketPatchesLogger.debug("Video", "Applied staged Media3 encoder target bitrate: " + (bps / 1000) + " kbps");
+    /** Stages a target video bitrate with a monotonic timestamp (expires after 5 s). */
+    static void stageTargetVideoBitrateBps(int targetBps, long stagedAtElapsedMs) {
+        if (targetBps > 0) {
+            PENDING_BITRATE_BPS.set(new StagedBitrate(targetBps, stagedAtElapsedMs));
+        } else {
+            PENDING_BITRATE_BPS.remove();
         }
-        return bps;
+    }
+
+    /** Atomically consumes and clears the pending adaptive bitrate on the current thread ({@code 0} if none or expired). */
+    public static int consumeTargetVideoBitrateBps() {
+        return consumeTargetVideoBitrateBps(safeElapsedRealtimeMs());
+    }
+
+    /** Deterministic TTL-aware consumer shared by live transcodes and JVM unit tests. */
+    static int consumeTargetVideoBitrateBps(long nowElapsedMs) {
+        StagedBitrate pending = PENDING_BITRATE_BPS.get();
+        PENDING_BITRATE_BPS.remove();
+        if (pending == null || pending.bps <= 0) {
+            return 0;
+        }
+        long ageMs = nowElapsedMs - pending.stagedAtElapsedMs;
+        if (ageMs < 0L || ageMs > PENDING_BITRATE_TTL_MS) {
+            if (LocketPatchesLogger.isDetailed()) {
+                LocketPatchesLogger.debug("Video", "Expired stale staged bitrate (" + ageMs + " ms old)");
+            }
+            return 0;
+        }
+        if (LocketPatchesLogger.isDetailed()) {
+            LocketPatchesLogger.debug("Video", "Applied staged Media3 encoder target bitrate: " + (pending.bps / 1000) + " kbps");
+        }
+        return pending.bps;
+    }
+
+    private static long safeElapsedRealtimeMs() {
+        try {
+            return SystemClock.elapsedRealtime();
+        } catch (RuntimeException ignored) {
+            return System.currentTimeMillis();
+        }
     }
 
     /** Clears any staged adaptive bitrate on exit from {@code VideoTransformer.cropVideo}. */

@@ -27,6 +27,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Persists per-friend local feed-mute and push-notification-mute flags alongside synced friend
@@ -53,6 +56,12 @@ public final class LocketFriendMuteStore {
 
     private static final Object LOCK = new Object();
     private static final Object IO_LOCK = new Object();
+    private static final AtomicLong PERSIST_GEN = new AtomicLong(0L);
+    private static final ExecutorService IO_EXECUTOR = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "LocketFriendMuteStoreIO");
+        t.setDaemon(true);
+        return t;
+    });
 
     private static volatile File storeDir;
     private static boolean loaded;
@@ -180,7 +189,7 @@ public final class LocketFriendMuteStore {
                 if (changed) {
                     rebuildSnapshotsLocked();
                     if (hasAnyMutedLocked()) {
-                        persistSyncLocked();
+                        schedulePersistAsyncLocked();
                     }
                 }
             }
@@ -203,7 +212,7 @@ public final class LocketFriendMuteStore {
             ensureLoadedLocked();
             if (mergeFriendsArrayLocked(rawFriendsArrayJson)) {
                 rebuildSnapshotsLocked();
-                persistSyncLocked();
+                schedulePersistAsyncLocked();
                 LocketPatchesLogger.debug("FriendMute",
                         "Synced friend directory (" + ENTRIES.size() + " friends)");
             }
@@ -342,7 +351,7 @@ public final class LocketFriendMuteStore {
                 mf.muteNotif = muteNotif;
             }
             rebuildSnapshotsLocked();
-            persistSyncLocked();
+            schedulePersistAsyncLocked();
             startupJson = feedMutedStartupJsonSnapshot;
             feedCount = feedMutedUidsSnapshot.size();
             notifCount = notifMutedUidsSnapshot.size();
@@ -364,7 +373,7 @@ public final class LocketFriendMuteStore {
                 mf.muteNotif = false;
             }
             rebuildSnapshotsLocked();
-            persistSyncLocked();
+            schedulePersistAsyncLocked();
         }
         LocketJsChannel.emitJson("friends", "[]");
         LocketPatchesLogger.info("FriendMute", "Cleared all friend feed and notification mutes");
@@ -657,7 +666,7 @@ public final class LocketFriendMuteStore {
             LocketPatchesLogger.warn("FriendMute", "Invalid friendMutes backup JSON: " + ex.getMessage());
             return;
         }
-        JSONObject mapObj = (root.has("v") && root.optJSONObject("friends") != null)
+        JSONObject mapObj = ((root.has("v") || root.has("version")) && root.optJSONObject("friends") != null)
                 ? root.optJSONObject("friends")
                 : root;
 
@@ -680,6 +689,9 @@ public final class LocketFriendMuteStore {
         }
 
         String startupJson;
+        final File syncTarget;
+        final boolean syncEmpty;
+        final String syncSnapshot;
         synchronized (LOCK) {
             ensureLoadedLocked();
             for (MutableFriend existing : ENTRIES.values()) {
@@ -702,9 +714,13 @@ public final class LocketFriendMuteStore {
                 }
             }
             rebuildSnapshotsLocked();
-            persistSyncLocked();
+            PERSIST_GEN.incrementAndGet();
+            syncTarget = storeFile();
+            syncEmpty = ENTRIES.isEmpty();
+            syncSnapshot = syncEmpty ? null : serializeLocked();
             startupJson = feedMutedStartupJsonSnapshot;
         }
+        writeSyncSnapshot(syncTarget, syncEmpty, syncSnapshot);
         LocketJsChannel.emitJson("friends", startupJson);
         LocketPatchesLogger.info("FriendMute", "Imported friend mutes (" + imported.size() + " entries)");
     }
@@ -911,14 +927,36 @@ public final class LocketFriendMuteStore {
         }
     }
 
-    private static void persistSyncLocked() {
-        File target = storeFile();
+    private static void schedulePersistAsyncLocked() {
+        final File target = storeFile();
         if (target == null) {
             return;
         }
-        String snapshot = serializeLocked();
+        final long gen = PERSIST_GEN.incrementAndGet();
+        final boolean empty = ENTRIES.isEmpty();
+        final String snapshot = empty ? null : serializeLocked();
+        IO_EXECUTOR.execute(() -> {
+            synchronized (IO_LOCK) {
+                if (gen != PERSIST_GEN.get()) {
+                    return;
+                }
+                if (empty) {
+                    if (target.exists() && !target.delete()) {
+                        LocketPatchesLogger.warn("FriendMute", "Failed to delete empty friend mute file");
+                    }
+                    return;
+                }
+                writeAtomicUtf8Locked(target, snapshot);
+            }
+        });
+    }
+
+    private static void writeSyncSnapshot(File target, boolean empty, String snapshot) {
+        if (target == null) {
+            return;
+        }
         synchronized (IO_LOCK) {
-            if (ENTRIES.isEmpty()) {
+            if (empty) {
                 if (target.exists() && !target.delete()) {
                     LocketPatchesLogger.warn("FriendMute", "Failed to delete empty friend mute file");
                 }

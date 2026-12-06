@@ -59,7 +59,7 @@ class GhostModePatchTest {
         val stockDoc = HbcDocument.parse(rawBundle)
         val result = HermesPatcher.patch(rawBundle, HermesMutation.GhostMomentManualView())
 
-        assertEquals(5, result.appliedSites.size)
+        assertEquals(6, result.appliedSites.size)
         val suffixes = result.appliedSites.map { it.label.substringAfterLast(':') }.toSet()
         assertEquals(
             setOf(
@@ -67,6 +67,7 @@ class GhostModePatchTest {
                 "androidMarkMomentAsViewed",
                 "historyProviderViewedSync",
                 "historyCellMetadataProps",
+                "historyCellMetadataDeps",
                 "historyCellMetadataView",
             ),
             suffixes,
@@ -135,8 +136,8 @@ class GhostModePatchTest {
         val rev = HermesPatcher.patch(rawBundle, listOf(mReact, mChat, mMoments))
         assertValidSha1Footer(fwd.bytes)
         assertValidSha1Footer(rev.bytes)
-        assertEquals(14, fwd.appliedSites.size, "Expected 14 unified Ghost Mode sites in FWD.")
-        assertEquals(14, rev.appliedSites.size, "Expected 14 unified Ghost Mode sites in REV.")
+        assertEquals(15, fwd.appliedSites.size, "Expected 15 unified Ghost Mode sites in FWD (including H1 historyCellMetadataDeps).")
+        assertEquals(15, rev.appliedSites.size, "Expected 15 unified Ghost Mode sites in REV (including H1 historyCellMetadataDeps).")
         assertEquals(1, fwd.appliedSites.count { it.label.endsWith(":ghostActionDispatcher") })
         assertEquals(1, rev.appliedSites.count { it.label.endsWith(":ghostActionDispatcher") })
         validateAllSites(fwd.bytes, fwd.appliedSites.map { it.functionIndex })
@@ -313,8 +314,8 @@ class GhostModePatchTest {
         )
         assertValidSha1Footer(withFixFwd.bytes)
         assertValidSha1Footer(withFixRev.bytes)
-        assertEquals(15, withFixFwd.appliedSites.size)
-        assertEquals(15, withFixRev.appliedSites.size)
+        assertEquals(16, withFixFwd.appliedSites.size)
+        assertEquals(16, withFixRev.appliedSites.size)
         validateAllSites(withFixFwd.bytes, withFixFwd.appliedSites.map { it.functionIndex })
         validateAllSites(withFixRev.bytes, withFixRev.appliedSites.map { it.functionIndex })
     }

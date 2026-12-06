@@ -114,6 +114,11 @@ public final class LocketScreenFlash {
         }
     }
 
+    /** Returns {@code true} while a front-camera screen-flash peak-brightness burst is active. */
+    public static boolean isPeakBrightnessActive() {
+        return isBoosted();
+    }
+
     private static void applyPeakBrightnessOnUi() {
         Activity activity = LocketPatchesEntry.getCurrentActivity();
         if (activity == null) {
@@ -186,45 +191,22 @@ public final class LocketScreenFlash {
         if (target == null || target.isDestroyed()) {
             return;
         }
-        try {
-            Window window = target.getWindow();
-            if (window != null) {
-                WindowManager.LayoutParams lp = window.getAttributes();
-                if (lp != null) {
-                    lp.screenBrightness = restoreValue;
-                    window.setAttributes(lp);
-                }
-            }
-            LocketPatchesLogger.debug("ScreenFlash", "Restored screenBrightness=" + restoreValue + " (" + reason + ")");
-        } catch (RuntimeException ex) {
-            LocketPatchesLogger.warn("ScreenFlash", "Failed restoring screenBrightness: " + ex.getMessage());
-        }
+        LocketLifecycle.syncWindowBrightnessOnUi(target, restoreValue);
+        LocketPatchesLogger.debug("ScreenFlash", "Synced brightness on flash restore (" + reason + ")");
     }
 
     /**
      * Belt-and-suspenders guard: if {@code locket:flash:0} arrives while {@link #boosted} is false
-     * (e.g., peak boost disabled or a stock writer raised brightness), clear any stuck {@code 1.0f}
-     * window override back to {@link WindowManager.LayoutParams#BRIGHTNESS_OVERRIDE_NONE}.
+     * (e.g., peak boost disabled or a stock writer raised brightness), reconcile window brightness
+     * through {@link LocketLifecycle#syncWindowBrightnessOnUi(Activity)} so active
+     * {@code CAMERA_BRIGHTNESS_BOOST} is preserved while stuck flash overrides are cleared.
      */
     private static void clearStuckPeakBrightnessIfAnyOnUi() {
         Activity target = LocketPatchesEntry.getCurrentActivity();
         if (target == null || target.isDestroyed()) {
             return;
         }
-        try {
-            Window window = target.getWindow();
-            if (window == null) {
-                return;
-            }
-            WindowManager.LayoutParams lp = window.getAttributes();
-            if (lp != null && lp.screenBrightness >= MAX_SAVABLE_BRIGHTNESS) {
-                lp.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
-                window.setAttributes(lp);
-                LocketPatchesLogger.debug("ScreenFlash", "Cleared stuck peak screenBrightness to system default");
-            }
-        } catch (RuntimeException ex) {
-            LocketPatchesLogger.warn("ScreenFlash", "Failed clearing stuck screenBrightness: " + ex.getMessage());
-        }
+        LocketLifecycle.syncWindowBrightnessOnUi(target);
     }
 
     private static void cancelPendingTasksLocked(Handler h) {

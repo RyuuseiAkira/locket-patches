@@ -44,6 +44,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Manages the user's VIP / Crush friend UID list and automatically archives incoming Moments
@@ -68,10 +69,19 @@ public final class LocketVipStore {
     private static final int LEDGER_EVICT_BATCH = 1_000;
 
     private static final Object LOCK = new Object();
+    private static final Object IO_LOCK = new Object();
+    private static final AtomicLong VIP_PERSIST_GEN = new AtomicLong(0L);
+    private static final AtomicLong LEDGER_PERSIST_GEN = new AtomicLong(0L);
     private static final LinkedHashSet<String> VIP_UIDS = new LinkedHashSet<>();
     private static final LinkedHashSet<String> SAVED_MOMENT_IDS = new LinkedHashSet<>();
     private static final Set<String> IN_FLIGHT_MOMENT_IDS = ConcurrentHashMap.newKeySet();
     private static final AtomicInteger SESSION_SAVED_COUNT = new AtomicInteger(0);
+
+    private static final ExecutorService IO_EXECUTOR = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "LocketVipStoreIO");
+        t.setDaemon(true);
+        return t;
+    });
 
     private static final ExecutorService DOWNLOAD_EXECUTOR = Executors.newFixedThreadPool(2, new ThreadFactory() {
         @Override
@@ -96,6 +106,23 @@ public final class LocketVipStore {
         File filesDir = (app != null ? app : context).getFilesDir();
         if (filesDir != null) {
             initDir(filesDir);
+        }
+    }
+
+    /** Records the app files directory without triggering synchronous UI-thread disk reads. */
+    static void setStorageDirOnly(Context context) {
+        if (context == null || isIsolatedProcessSafe()) {
+            return;
+        }
+        Context app = context.getApplicationContext();
+        File filesDir = (app != null ? app : context).getFilesDir();
+        if (filesDir == null) {
+            return;
+        }
+        synchronized (LOCK) {
+            if (storageDir == null) {
+                storageDir = filesDir;
+            }
         }
     }
 
@@ -124,9 +151,12 @@ public final class LocketVipStore {
             return;
         }
         if (context != null) {
-            init(context);
+            setStorageDirOnly(context);
         }
         String clean = uid.trim();
+        final File target;
+        final byte[] snapshotBytes;
+        final long gen;
         synchronized (LOCK) {
             ensureLoadedLocked();
             if (vip) {
@@ -134,8 +164,11 @@ public final class LocketVipStore {
             } else {
                 VIP_UIDS.remove(clean);
             }
-            persistVipListLocked();
+            target = vipFile();
+            snapshotBytes = buildVipListBytesLocked();
+            gen = VIP_PERSIST_GEN.incrementAndGet();
         }
+        schedulePersistVipAsync(target, snapshotBytes, gen);
     }
 
     public static Set<String> getVipUidsSnapshot() {
@@ -195,11 +228,20 @@ public final class LocketVipStore {
                 }
             }
         }
+        final File target;
+        final byte[] snapshotBytes;
         synchronized (LOCK) {
             ensureLoadedLocked();
             VIP_UIDS.clear();
             VIP_UIDS.addAll(imported);
-            persistVipListLocked();
+            VIP_PERSIST_GEN.incrementAndGet();
+            target = vipFile();
+            snapshotBytes = buildVipListBytesLocked();
+        }
+        if (target != null) {
+            synchronized (IO_LOCK) {
+                writeBytesAtomicallyLocked(target, VIP_FILE_NAME + ".tmp", snapshotBytes, "Persist VIP list");
+            }
         }
     }
 
@@ -212,14 +254,20 @@ public final class LocketVipStore {
 
     public static void clearVipSavedLedger(Context context) {
         if (context != null) {
-            init(context);
+            setStorageDirOnly(context);
         }
+        final File lf;
         synchronized (LOCK) {
             SAVED_MOMENT_IDS.clear();
-            File f = ledgerFile();
-            if (f != null && f.exists()) {
-                //noinspection ResultOfMethodCallIgnored
-                f.delete();
+            LEDGER_PERSIST_GEN.incrementAndGet();
+            lf = ledgerFile();
+        }
+        if (lf != null) {
+            synchronized (IO_LOCK) {
+                if (lf.exists()) {
+                    //noinspection ResultOfMethodCallIgnored
+                    lf.delete();
+                }
             }
         }
     }
@@ -356,7 +404,8 @@ public final class LocketVipStore {
         }
         if ("firebasestorage.googleapis.com".equals(host)
                 || "storage.googleapis.com".equals(host)
-                || "locketcamera.com".equals(host)) {
+                || "locketcamera.com".equals(host)
+                || "lh3.googleusercontent.com".equals(host)) {
             return true;
         }
         return hasSubdomainSuffix(host, ".firebasestorage.app")
@@ -586,7 +635,11 @@ public final class LocketVipStore {
         if (momentUid == null || momentUid.trim().isEmpty()) {
             return;
         }
-        String clean = momentUid.trim();
+        final String clean = momentUid.trim();
+        final File target;
+        final boolean fullRewrite;
+        final byte[] fullData;
+        final long gen;
         synchronized (LOCK) {
             ensureLoadedLocked();
             if (SAVED_MOMENT_IDS.contains(clean)) {
@@ -601,11 +654,39 @@ public final class LocketVipStore {
                     removed++;
                 }
                 SAVED_MOMENT_IDS.add(clean);
-                rewriteLedgerAtomicallyLocked();
+                target = ledgerFile();
+                fullRewrite = true;
+                fullData = buildLedgerBytesLocked();
+                gen = LEDGER_PERSIST_GEN.incrementAndGet();
             } else {
                 SAVED_MOMENT_IDS.add(clean);
-                appendLedgerLocked(clean);
+                target = ledgerFile();
+                fullRewrite = false;
+                fullData = null;
+                gen = LEDGER_PERSIST_GEN.get();
             }
+        }
+        if (target == null) {
+            return;
+        }
+        if (fullRewrite) {
+            IO_EXECUTOR.execute(() -> {
+                synchronized (IO_LOCK) {
+                    if (gen != LEDGER_PERSIST_GEN.get()) {
+                        return;
+                    }
+                    writeBytesAtomicallyLocked(target, LEDGER_FILE_NAME + ".tmp", fullData, "Rewrite VIP ledger");
+                }
+            });
+        } else {
+            IO_EXECUTOR.execute(() -> {
+                synchronized (IO_LOCK) {
+                    if (gen != LEDGER_PERSIST_GEN.get()) {
+                        return;
+                    }
+                    appendLedgerLineLocked(target, clean);
+                }
+            });
         }
     }
 
@@ -669,49 +750,37 @@ public final class LocketVipStore {
         }
     }
 
-    private static void persistVipListLocked() {
-        File vf = vipFile();
-        if (vf == null) {
+    private static byte[] buildVipListBytesLocked() {
+        StringBuilder sb = new StringBuilder();
+        for (String uid : VIP_UIDS) {
+            sb.append(uid).append('\n');
+        }
+        return sb.toString().getBytes(StandardCharsets.UTF_8);
+    }
+
+    private static byte[] buildLedgerBytesLocked() {
+        StringBuilder sb = new StringBuilder(SAVED_MOMENT_IDS.size() * 24);
+        for (String id : SAVED_MOMENT_IDS) {
+            sb.append(id).append('\n');
+        }
+        return sb.toString().getBytes(StandardCharsets.UTF_8);
+    }
+
+    private static void schedulePersistVipAsync(final File target, final byte[] data, final long gen) {
+        if (target == null || data == null) {
             return;
         }
-        try {
-            StringBuilder sb = new StringBuilder();
-            for (String uid : VIP_UIDS) {
-                sb.append(uid).append('\n');
-            }
-            byte[] data = sb.toString().getBytes(StandardCharsets.UTF_8);
-            File tmp = new File(vf.getParentFile(), VIP_FILE_NAME + ".tmp");
-            try (FileOutputStream fos = new FileOutputStream(tmp)) {
-                fos.write(data);
-                fos.flush();
-            }
-            if (!tmp.renameTo(vf)) {
-                try (FileOutputStream fos = new FileOutputStream(vf)) {
-                    fos.write(data);
-                    fos.flush();
+        IO_EXECUTOR.execute(() -> {
+            synchronized (IO_LOCK) {
+                if (gen != VIP_PERSIST_GEN.get()) {
+                    return;
                 }
-                //noinspection ResultOfMethodCallIgnored
-                tmp.delete();
+                writeBytesAtomicallyLocked(target, VIP_FILE_NAME + ".tmp", data, "Persist VIP list");
             }
-        } catch (Throwable t) {
-            LocketPatchesLogger.warn("VipAutoSave", "Persist VIP list failed: " + t.getMessage());
-        }
+        });
     }
 
-    private static void appendLedgerLocked(String momentUid) {
-        File lf = ledgerFile();
-        if (lf == null) {
-            return;
-        }
-        try (FileOutputStream fos = new FileOutputStream(lf, true)) {
-            fos.write((momentUid + "\n").getBytes(StandardCharsets.UTF_8));
-            fos.flush();
-        } catch (Throwable ignored) {
-        }
-    }
-
-    private static void rewriteLedgerAtomicallyLocked() {
-        File lf = ledgerFile();
+    private static void appendLedgerLineLocked(File lf, String momentUid) {
         if (lf == null) {
             return;
         }
@@ -720,29 +789,43 @@ public final class LocketVipStore {
             if (parent != null && !parent.exists() && !parent.mkdirs() && !parent.isDirectory()) {
                 return;
             }
-            StringBuilder sb = new StringBuilder(SAVED_MOMENT_IDS.size() * 24);
-            for (String id : SAVED_MOMENT_IDS) {
-                sb.append(id).append('\n');
+            try (FileOutputStream fos = new FileOutputStream(lf, true)) {
+                fos.write((momentUid + "\n").getBytes(StandardCharsets.UTF_8));
+                fos.flush();
             }
-            byte[] data = sb.toString().getBytes(StandardCharsets.UTF_8);
-            File tmp = new File(parent, LEDGER_FILE_NAME + ".tmp");
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void writeBytesAtomicallyLocked(File target, String tmpName, byte[] data, String opLabel) {
+        if (target == null || data == null) {
+            return;
+        }
+        try {
+            File parent = target.getParentFile();
+            if (parent != null && !parent.exists() && !parent.mkdirs() && !parent.isDirectory()) {
+                return;
+            }
+            File tmp = new File(parent, tmpName);
             try (FileOutputStream fos = new FileOutputStream(tmp, false)) {
                 fos.write(data);
                 fos.flush();
+                fos.getFD().sync();
             }
-            if (!tmp.renameTo(lf)) {
-                if (lf.exists() && lf.delete() && tmp.renameTo(lf)) {
+            if (!tmp.renameTo(target)) {
+                if (target.exists() && target.delete() && tmp.renameTo(target)) {
                     return;
                 }
-                try (FileOutputStream fos = new FileOutputStream(lf, false)) {
+                try (FileOutputStream fos = new FileOutputStream(target, false)) {
                     fos.write(data);
                     fos.flush();
+                    fos.getFD().sync();
                 }
                 //noinspection ResultOfMethodCallIgnored
                 tmp.delete();
             }
         } catch (Throwable t) {
-            LocketPatchesLogger.warn("VipAutoSave", "Rewrite VIP ledger failed: " + t.getMessage());
+            LocketPatchesLogger.warn("VipAutoSave", opLabel + " failed: " + t.getMessage());
         }
     }
 
@@ -757,6 +840,8 @@ public final class LocketVipStore {
     /** Test helper resetting in-memory VIP state. */
     static void resetForTesting() {
         synchronized (LOCK) {
+            VIP_PERSIST_GEN.incrementAndGet();
+            LEDGER_PERSIST_GEN.incrementAndGet();
             VIP_UIDS.clear();
             SAVED_MOMENT_IDS.clear();
             IN_FLIGHT_MOMENT_IDS.clear();

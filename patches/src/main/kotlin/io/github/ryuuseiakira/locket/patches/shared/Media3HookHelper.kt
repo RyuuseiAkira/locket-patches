@@ -14,12 +14,8 @@ import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.instruction.FiveRegisterInstruction
-import com.android.tools.smali.dexlib2.iface.instruction.OffsetInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
-import com.android.tools.smali.dexlib2.iface.instruction.RegisterRangeInstruction
-import com.android.tools.smali.dexlib2.iface.instruction.ThreeRegisterInstruction
-import com.android.tools.smali.dexlib2.iface.instruction.TwoRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.reference.FieldReference
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 import com.android.tools.smali.dexlib2.iface.reference.StringReference
@@ -141,13 +137,14 @@ private fun hookCropVideoNoCropLayout(cropMethod: MutableMethod) {
         )
     }
 
-    val layoutReadLater = isRegisterReadFrom(insns, presIdx + 1, layoutRawReg)
+    val layoutReadLater = cropMethod.isRegisterReadFrom(presIdx + 1, layoutRawReg)
     val mustPreserveLayoutReg = layoutReadLater || layoutRawReg == wRawReg || layoutRawReg == hRawReg
     val deadLayoutScratchReg = if (mustPreserveLayoutReg) {
-        val maxLocal = cropMethod.localRegisterCount().coerceAtMost(16)
-        (0 until maxLocal).firstOrNull { r ->
-            r != wRawReg && r != hRawReg && r != layoutRawReg && !isRegisterReadFrom(insns, presIdx, r)
-        } ?: throw PatchException(
+        cropMethod.findDeadLocalRegister(
+            startIndex = presIdx,
+            excludedRegs = setOf(wRawReg, hRawReg, layoutRawReg),
+            maxRegisterExclusive = 16,
+        ) ?: throw PatchException(
             "Layout register r$layoutRawReg must be preserved across Presentation(III) and no dead local < 16 is available in VideoTransformer.cropVideo.",
         )
     } else {
@@ -223,9 +220,11 @@ private fun hookVideoTransformerCropVideo(cropMethod: MutableMethod) {
     val uriRawReg = locals + 1 // p1: String uri
     val promiseRawReg = locals + 6 // p6: Promise promise
     val liveLocalRegs = setOf(outputFileRawReg, targetWRawReg, targetHRawReg)
-    val scratchRawReg = (0 until locals).firstOrNull { r ->
-        r !in liveLocalRegs && !isRegisterReadFrom(insns, insertIndex, r)
-    } ?: throw PatchException(
+    val scratchRawReg = cropMethod.findDeadLocalRegister(
+        startIndex = insertIndex,
+        excludedRegs = liveLocalRegs,
+        maxRegisterExclusive = locals,
+    ) ?: throw PatchException(
         "No spare local scratch register in VideoTransformer.cropVideo (locals=$locals, live=$liveLocalRegs).",
     )
 
@@ -499,113 +498,6 @@ private fun MutableMethod.invokesPromiseResolve(): Boolean =
             ref.parameterTypes[0].toString() == OBJECT_TYPE &&
             ref.returnType == "V"
     }
-
-private fun isRegisterReadFrom(
-    insns: List<com.android.tools.smali.dexlib2.iface.instruction.Instruction>,
-    startIndex: Int,
-    reg: Int,
-): Boolean {
-    if (insns.isEmpty() || startIndex >= insns.size) return false
-
-    val unitOffsets = IntArray(insns.size)
-    var unitPos = 0
-    for (idx in insns.indices) {
-        unitOffsets[idx] = unitPos
-        unitPos += insns[idx].codeUnits
-    }
-    val startUnit = if (startIndex >= 0) unitOffsets[startIndex] else 0
-    val hasBackwardBranchBeforeStart = (startIndex.coerceAtLeast(0) until insns.size).any { idx ->
-        val offInsn = insns[idx] as? OffsetInstruction ?: return@any false
-        offInsn.codeOffset < 0 && (unitOffsets[idx] + offInsn.codeOffset) < startUnit
-    }
-    val scanFrom = if (hasBackwardBranchBeforeStart) 0 else startIndex.coerceAtLeast(0)
-
-    fun matchesSlot(baseReg: Int, wide: Boolean): Boolean =
-        reg == baseReg || (wide && reg == baseReg + 1)
-
-    for (i in scanFrom until insns.size) {
-        val insn = insns[i]
-        val op = insn.opcode
-        val opName = op.name
-        when (insn) {
-            is FiveRegisterInstruction -> {
-                val c = insn.registerCount
-                if ((c >= 1 && insn.registerC == reg) ||
-                    (c >= 2 && insn.registerD == reg) ||
-                    (c >= 3 && insn.registerE == reg) ||
-                    (c >= 4 && insn.registerF == reg) ||
-                    (c >= 5 && insn.registerG == reg)
-                ) {
-                    return true
-                }
-            }
-            is RegisterRangeInstruction -> {
-                if (reg in insn.startRegister until (insn.startRegister + insn.registerCount)) {
-                    return true
-                }
-            }
-            is ThreeRegisterInstruction -> {
-                if (!op.setsRegister() && !op.setsWideRegister()) {
-                    val aWide = op == Opcode.APUT_WIDE
-                    if (matchesSlot(insn.registerA, aWide) || insn.registerB == reg || insn.registerC == reg) {
-                        return true
-                    }
-                } else {
-                    val bWide = op == Opcode.CMP_LONG ||
-                        op == Opcode.CMPL_DOUBLE ||
-                        op == Opcode.CMPG_DOUBLE ||
-                        opName.endsWith("_LONG") ||
-                        opName.endsWith("_DOUBLE")
-                    val cWide = bWide &&
-                        op != Opcode.SHL_LONG &&
-                        op != Opcode.SHR_LONG &&
-                        op != Opcode.USHR_LONG
-                    if (matchesSlot(insn.registerB, bWide) || matchesSlot(insn.registerC, cWide)) {
-                        return true
-                    }
-                }
-            }
-            is TwoRegisterInstruction -> {
-                if (opName.endsWith("_2ADDR")) {
-                    val aWide = op.setsWideRegister()
-                    val bWide = aWide &&
-                        op != Opcode.SHL_LONG_2ADDR &&
-                        op != Opcode.SHR_LONG_2ADDR &&
-                        op != Opcode.USHR_LONG_2ADDR
-                    if (matchesSlot(insn.registerA, aWide) || matchesSlot(insn.registerB, bWide)) {
-                        return true
-                    }
-                } else if (!op.setsRegister() && !op.setsWideRegister()) {
-                    val aWide = opName.startsWith("IPUT_WIDE")
-                    if (matchesSlot(insn.registerA, aWide) || insn.registerB == reg) {
-                        return true
-                    }
-                } else {
-                    val bWide = op == Opcode.MOVE_WIDE ||
-                        op == Opcode.MOVE_WIDE_FROM16 ||
-                        op == Opcode.MOVE_WIDE_16 ||
-                        op == Opcode.NEG_LONG ||
-                        op == Opcode.NOT_LONG ||
-                        op == Opcode.NEG_DOUBLE ||
-                        opName.startsWith("LONG_TO_") ||
-                        opName.startsWith("DOUBLE_TO_")
-                    if (matchesSlot(insn.registerB, bWide)) {
-                        return true
-                    }
-                }
-            }
-            is OneRegisterInstruction -> {
-                if (!op.setsRegister() && !op.setsWideRegister()) {
-                    val aWide = op == Opcode.RETURN_WIDE || opName.startsWith("SPUT_WIDE")
-                    if (matchesSlot(insn.registerA, aWide)) {
-                        return true
-                    }
-                }
-            }
-        }
-    }
-    return false
-}
 
 private fun MutableMethod.containsCallTo(targetClass: String): Boolean =
     instructions.any { insn ->

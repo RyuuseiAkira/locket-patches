@@ -124,7 +124,13 @@ internal object CameraEnhancementsRewriter {
         )
 
         val jumpStub = byteArrayOf(OP_JMP_LONG, 0, 0, 0, 0)
-        val insertion = HbcRelocator.insertAndAdjustJumpsWithMap(origCode, insertOff, jumpStub, mutation.label)
+        val insertion = HbcRelocator.insertAndAdjustJumpsWithMap(
+            origCode = origCode,
+            insertOff = insertOff,
+            insertedBlock = jumpStub,
+            label = mutation.label,
+            redirectTargetsAtInsertOff = true,
+        )
         val body = insertion.code
         val stubOff = insertion.insertedAtPc
         val trampolineOff = body.size
@@ -479,7 +485,7 @@ internal object CameraEnhancementsRewriter {
 
         val updatedHandlers = excHandlers.mapIndexed { idx, triple ->
             if (idx == innerIdx) Triple(triple.first, triple.second, filterPc) else triple
-        }
+        } + Triple(filterPc + 2, asm.pc, outerTarget)
 
         return HbcRelocator.relocateSmallFunction(
             doc = doc,

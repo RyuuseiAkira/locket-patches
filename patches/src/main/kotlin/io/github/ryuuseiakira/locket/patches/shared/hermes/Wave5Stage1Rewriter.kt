@@ -272,6 +272,7 @@ internal object Wave5Stage1Rewriter {
         val navigateId = stringIds.getValue("navigate")
         val isReadyId = stringIds.getValue("isReady")
         val cellularId = stringIds.getValue("cellular")
+        val configId = stringIds.getValue("config")
         val friendsId = stringIds.getValue("friends")
         val momentsId = stringIds.getValue("moments")
         val conversationsId = stringIds.getValue("conversations")
@@ -303,6 +304,7 @@ internal object Wave5Stage1Rewriter {
         val lblOrig = asm.createLabel("cmdHandlerOrig")
         val lblNav = asm.createLabel("cmdHandlerNav")
         val lblCheckCellular = asm.createLabel("cmdCheckCellular")
+        val lblCheckConfig = asm.createLabel("cmdCheckConfig")
         val lblCheckFriends = asm.createLabel("cmdCheckFriends")
         val lblParseFriends = asm.createLabel("cmdParseFriends")
         val lblCheckMoments = asm.createLabel("cmdCheckMoments")
@@ -347,12 +349,39 @@ internal object Wave5Stage1Rewriter {
         // 2. { type: "cellular", value: 0|1 } -> globalThis["cellular"] = Boolean(event.value)
         asm.bind(lblCheckCellular)
         asm.loadConstString(2, cellularId)
-        asm.jStrictNotEqual(1, 2, lblCheckFriends)
+        asm.jStrictNotEqual(1, 2, lblCheckConfig)
         asm.getProp(3, 0, 4, valueId)
         asm.emitByte(OP_NOT); asm.emitByte(3); asm.emitByte(3)
         asm.emitByte(OP_NOT); asm.emitByte(3); asm.emitByte(3)
         asm.getGlobalObject(4)
         asm.putByVal(4, 2, 3)
+        asm.jmp(lblRet)
+
+        // 2b. { type: "config", key: "<rnfbKey>", value: 0|1 } -> globalThis["RNFBConfigModule"][key] = (value !== 0)
+        asm.bind(lblCheckConfig)
+        asm.loadConstString(2, configId)
+        asm.jStrictNotEqual(1, 2, lblCheckFriends)
+        val lblCfgSet = asm.createLabel("cmdCfgSet")
+        RNFBConfigGuardRewriter.emitLoadConfigObject(
+            asm = asm,
+            doc = doc,
+            stringIds = stringIds,
+            r0 = 2,
+            r1 = 3,
+            r2 = 4,
+            onLoaded = lblCfgSet,
+            onMissing = lblRet,
+        )
+        asm.bind(lblCfgSet)
+        asm.getProp(4, 0, 2, keyId)
+        asm.typeOf(2, 4)
+        asm.loadConstString(5, stringWordId)
+        asm.jStrictNotEqual(2, 5, lblRet)
+        asm.jmpFalse(4, lblRet)
+        asm.getProp(5, 0, 2, valueId)
+        asm.emitByte(OP_NOT); asm.emitByte(5); asm.emitByte(5)
+        asm.emitByte(OP_NOT); asm.emitByte(5); asm.emitByte(5)
+        asm.putByVal(3, 4, 5)
         asm.jmp(lblRet)
 
         // 3. { type: "friends", key: "[...]" } -> globalThis["hiddenFriendUids"] = JSON.parse(event.key || "[]")

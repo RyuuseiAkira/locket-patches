@@ -10,11 +10,9 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.PorterDuff;
-import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
-import android.os.Build;
 import android.os.Process;
 import android.text.Editable;
 import android.text.InputType;
@@ -25,9 +23,6 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
-import android.view.WindowInsets;
-import android.view.WindowInsetsController;
-import android.view.WindowManager;
 import android.view.animation.DecelerateInterpolator;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
@@ -111,6 +106,7 @@ final class LocketPatchesDialog extends Dialog {
     private final List<SearchEntry> searchEntries = new ArrayList<>();
     private final List<SearchSection> searchSections = new ArrayList<>();
 
+    private View backdropView;
     private View sheetContainer;
     private View restartBanner;
     private ScrollView contentScrollView;
@@ -150,36 +146,26 @@ final class LocketPatchesDialog extends Dialog {
             return;
         }
         super.show();
+        LocketLifecycle.registerDialog(this);
+    }
+
+    @Override
+    public void dismiss() {
+        LocketLifecycle.unregisterDialog(this);
+        try {
+            if (isShowing()) {
+                super.dismiss();
+            }
+        } catch (RuntimeException ignored) {
+        }
     }
 
     @Override
     protected void onStart() {
         super.onStart();
-        Window window = getWindow();
-        if (window != null) {
-            window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
-            window.setBackgroundDrawable(new ColorDrawable(LocketTheme.COLOR_BACKDROP));
-            window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                WindowManager.LayoutParams lp = window.getAttributes();
-                lp.layoutInDisplayCutoutMode =
-                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
-                window.setAttributes(lp);
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                window.setDecorFitsSystemWindows(false);
-                WindowInsetsController controller = window.getInsetsController();
-                if (controller != null) {
-                    controller.setSystemBarsAppearance(
-                            0,
-                            WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
-                                    | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-                    );
-                }
-            } else {
-                applyLegacySystemBarColors(window);
-            }
-        }
+        LocketSheetComponents.applyEdgeToEdgeDialogWindow(getWindow(), true);
+        LocketSheetComponents.applyBottomSheetWindowInsets(
+                backdropView, sheetContainer, theme.dp(28), 0, true);
         if (sheetContainer != null) {
             sheetContainer.setTranslationY(theme.dp(64));
             sheetContainer.setAlpha(0f);
@@ -250,22 +236,6 @@ final class LocketPatchesDialog extends Dialog {
         }
     }
 
-    @SuppressWarnings("deprecation")
-    private static void applyLegacySystemBarColors(Window window) {
-        window.setStatusBarColor(0x00000000);
-        window.setNavigationBarColor(LocketTheme.COLOR_SHEET_BG);
-    }
-
-    @SuppressWarnings("deprecation")
-    private static int legacyTopInset(WindowInsets insets) {
-        return insets.getSystemWindowInsetTop();
-    }
-
-    @SuppressWarnings("deprecation")
-    private static int legacyBottomInset(WindowInsets insets) {
-        return insets.getSystemWindowInsetBottom();
-    }
-
     private void buildUi() {
         pauseAffectedRows.clear();
         featureOptionGroups.clear();
@@ -289,6 +259,7 @@ final class LocketPatchesDialog extends Dialog {
         backdrop.setLayoutParams(new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         backdrop.setOnClickListener(v -> dismiss());
+        this.backdropView = backdrop;
 
         LinearLayout sheet = new LinearLayout(hostActivity);
         sheet.setOrientation(LinearLayout.VERTICAL);
@@ -301,25 +272,6 @@ final class LocketPatchesDialog extends Dialog {
         sheetLp.topMargin = theme.dp(48);
         sheet.setLayoutParams(sheetLp);
         this.sheetContainer = sheet;
-
-        backdrop.setOnApplyWindowInsetsListener((v, insets) -> {
-            int topInset;
-            int bottomInset;
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                android.graphics.Insets sys = insets.getInsets(
-                        WindowInsets.Type.systemBars() | WindowInsets.Type.ime());
-                topInset = sys.top;
-                bottomInset = sys.bottom;
-            } else {
-                topInset = legacyTopInset(insets);
-                bottomInset = legacyBottomInset(insets);
-            }
-            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) sheet.getLayoutParams();
-            lp.topMargin = topInset + theme.dp(28);
-            sheet.setLayoutParams(lp);
-            sheet.setPadding(0, 0, 0, bottomInset);
-            return insets;
-        });
 
         LinearLayout dragHandle = new LinearLayout(hostActivity);
         dragHandle.setOrientation(LinearLayout.VERTICAL);
@@ -775,17 +727,38 @@ final class LocketPatchesDialog extends Dialog {
                         }
                         Runnable restartHook = option.isLive() ? null : this::showRestartBanner;
                         if (option.type == LocketPatchOption.Type.BOOL) {
+                            final View[] optRowRef = new View[1];
                             View optRow = ui.addOptionToggleRow(
                                     createdGroup.trayContainer,
                                     option.title,
                                     option.subtitle,
                                     LocketPatchesSettings.getOptionBoolean(option),
                                     checked -> {
+                                        if (currentFeature == LocketPatchFeature.APP_CHAT_LOCK
+                                                && LocketAppLock.isActionAuthRequired(hostActivity)) {
+                                            LocketToggleView toggle = findToggleView(optRowRef[0]);
+                                            if (toggle != null) {
+                                                toggle.setChecked(!checked, false);
+                                            }
+                                            LocketAppLock.authenticateAction(
+                                                    hostActivity,
+                                                    "Modify App & chat lock",
+                                                    () -> {
+                                                        if (toggle != null) {
+                                                            toggle.setChecked(checked, true);
+                                                        }
+                                                        LocketPatchesSettings.setOptionBoolean(hostActivity, option, checked);
+                                                        createdGroup.refreshSummary(LocketPatchesSettings.formatFeatureOptionsSummary(currentFeature));
+                                                    }
+                                            );
+                                            return;
+                                        }
                                         LocketPatchesSettings.setOptionBoolean(hostActivity, option, checked);
                                         createdGroup.refreshSummary(LocketPatchesSettings.formatFeatureOptionsSummary(currentFeature));
                                     },
                                     restartHook
                             );
+                            optRowRef[0] = optRow;
                             LocketToggleView optToggle = findToggleView(optRow);
                             if (optToggle != null) {
                                 optionToggleViews.put(option, optToggle);
@@ -793,28 +766,40 @@ final class LocketPatchesDialog extends Dialog {
                         } else {
                             final TextView[] chipRef = new TextView[1];
                             boolean isEmoji = option.type == LocketPatchOption.Type.EMOJI_TEXT;
+                            Runnable openPicker = () -> new LocketOptionPickerDialog(
+                                    hostActivity,
+                                    theme,
+                                    option,
+                                    () -> {
+                                        if (chipRef[0] != null) {
+                                            chipRef[0].setText(LocketPatchesSettings.formatOptionValue(option));
+                                        }
+                                        createdGroup.refreshSummary(LocketPatchesSettings.formatFeatureOptionsSummary(currentFeature));
+                                        if (currentFeature == LocketPatchFeature.ANTI_UNSEND && clearUnsentSubtitle != null) {
+                                            clearUnsentSubtitle.setText(buildClearUnsentSubtitle());
+                                        }
+                                        if (restartHook != null) {
+                                            restartHook.run();
+                                        }
+                                    }
+                            ).show();
                             TextView chip = ui.addOptionValueRow(
                                     createdGroup.trayContainer,
                                     option.title,
                                     LocketPatchesSettings.formatOptionValue(option),
                                     isEmoji,
-                                    () -> new LocketOptionPickerDialog(
-                                            hostActivity,
-                                            theme,
-                                            option,
-                                            () -> {
-                                                if (chipRef[0] != null) {
-                                                    chipRef[0].setText(LocketPatchesSettings.formatOptionValue(option));
-                                                }
-                                                createdGroup.refreshSummary(LocketPatchesSettings.formatFeatureOptionsSummary(currentFeature));
-                                                if (currentFeature == LocketPatchFeature.ANTI_UNSEND && clearUnsentSubtitle != null) {
-                                                    clearUnsentSubtitle.setText(buildClearUnsentSubtitle());
-                                                }
-                                                if (restartHook != null) {
-                                                    restartHook.run();
-                                                }
-                                            }
-                                    ).show()
+                                    () -> {
+                                        if (currentFeature == LocketPatchFeature.APP_CHAT_LOCK
+                                                && LocketAppLock.isActionAuthRequired(hostActivity)) {
+                                            LocketAppLock.authenticateAction(
+                                                    hostActivity,
+                                                    "Modify App & chat lock",
+                                                    openPicker
+                                            );
+                                            return;
+                                        }
+                                        openPicker.run();
+                                    }
                             );
                             chipRef[0] = chip;
                             if (chip != null) {

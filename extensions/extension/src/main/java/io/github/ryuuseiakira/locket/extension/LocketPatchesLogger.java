@@ -27,6 +27,7 @@ import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.io.PrintWriter;
 import java.io.StringWriter;
+import java.lang.ref.WeakReference;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -116,7 +117,13 @@ public final class LocketPatchesLogger {
             "(?i)((?:[?&]|\\\\u0026|&amp;)x-amz-(?:signature|credential|security-token)=)[^&\\s\"'<>\\\\)}\\]]+"
     );
     private static final Pattern TOKEN_QUERY_PATTERN = Pattern.compile(
-            "(?i)((?:[?&]|\\\\u0026|&amp;|\\b)(?:access_)?token=)[^&\\s\"'<>\\\\)}\\]]+"
+            "(?i)((?:[?&]|\\\\u0026|&amp;|\\b)(?:access_token|refresh_token|id_token|token|oobCode|api_key|apikey|sig)=)[^&\\s\"'<>\\\\)}\\]]+"
+    );
+    private static final Pattern HEADER_SECRET_PATTERN = Pattern.compile(
+            "(?im)((?:^|[\\r\\n\\s,])(?:set-cookie|cookie|x-firebase-appcheck)\\s*[:=]\\s*)[^\\r\\n\"']+"
+    );
+    private static final Pattern JSON_HEADER_SECRET_PATTERN = Pattern.compile(
+            "(?i)(\"(?:set-cookie|cookie|x-firebase-appcheck|oobCode|api_?key)\"\\s*:\\s*\")[^\"]+(\")"
     );
     private static final Pattern SIGNED_QUERY_PATTERN = Pattern.compile(
             "(?i)((?:[?&]|\\\\u0026|&amp;)(?:signature|googleaccessid|x-goog-signature|x-goog-credential)=)[^&\\s\"'<>\\\\)}\\]]+"
@@ -431,6 +438,7 @@ public final class LocketPatchesLogger {
         }
         info("Export", "Building diagnostic log report (mode=" + currentMode.id + ")");
         final Context app = activity.getApplicationContext();
+        final WeakReference<Activity> activityRef = new WeakReference<>(activity);
 
         Thread exportThread = new Thread(() -> {
             try {
@@ -457,8 +465,15 @@ public final class LocketPatchesLogger {
 
                 final Uri finalUri = savedUri;
                 final String finalHint = savedHint;
-                activity.runOnUiThread(() -> {
-                    if (activity.isFinishing() || activity.isDestroyed()) {
+                final Activity live = activityRef.get();
+                final Activity target = (live != null && !live.isFinishing() && !live.isDestroyed())
+                        ? live
+                        : LocketPatchesEntry.getCurrentActivity();
+                if (target == null) {
+                    return;
+                }
+                target.runOnUiThread(() -> {
+                    if (target.isFinishing() || target.isDestroyed()) {
                         return;
                     }
                     try {
@@ -471,14 +486,14 @@ public final class LocketPatchesLogger {
                         } else {
                             share.putExtra(Intent.EXTRA_TEXT, truncatePreservingHeader(report, MAX_SHARE_TEXT_CHARS));
                         }
-                        activity.startActivity(Intent.createChooser(share, "Export Locket Patches log"));
+                        target.startActivity(Intent.createChooser(share, "Export Locket Patches log"));
                         if (finalHint != null) {
-                            Toast.makeText(activity, "Saved log to " + finalHint, Toast.LENGTH_LONG).show();
+                            Toast.makeText(target, "Saved log to " + finalHint, Toast.LENGTH_LONG).show();
                         }
                         info("Export", "Exported log (" + report.length() + " chars, saved=" + finalHint + ")");
                     } catch (RuntimeException ex) {
                         error("Export", "Share sheet failed; falling back to clipboard", ex);
-                        copyFallback(activity, report, finalHint);
+                        copyFallback(target, report, finalHint);
                     }
                 });
             } finally {
@@ -825,6 +840,8 @@ public final class LocketPatchesLogger {
         out = KV_STORAGE_URL_PATTERN.matcher(out).replaceAll("$1<redacted>");
         out = BEARER_TOKEN_PATTERN.matcher(out).replaceAll("$1<redacted>");
         out = JSON_AUTH_TOKEN_PATTERN.matcher(out).replaceAll("$1<redacted>$2");
+        out = JSON_HEADER_SECRET_PATTERN.matcher(out).replaceAll("$1<redacted>$2");
+        out = HEADER_SECRET_PATTERN.matcher(out).replaceAll("$1<redacted>");
         out = TOKEN_QUERY_PATTERN.matcher(out).replaceAll("$1<redacted>");
         out = SIGNED_QUERY_PATTERN.matcher(out).replaceAll("$1<redacted>");
         out = GOOGLE_API_KEY_PATTERN.matcher(out).replaceAll("$1<redacted>");

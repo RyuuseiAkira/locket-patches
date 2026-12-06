@@ -13,7 +13,7 @@ plugins {
 group = "io.github.ryuuseiakira.locket"
 
 patches {
-    extensionsProjectPath = ":extensions:extension"
+    extensionsProjectPath = ":extensions"
 
     about {
         name = "Locket Patches"

@@ -3,12 +3,7 @@
 
 package io.github.ryuuseiakira.locket.patches.shared.hermes
 
-import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_GET_BY_ID
-import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_GET_BY_ID_LONG
-import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_GET_BY_ID_SHORT
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_TRUE
-import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_FROM_ENVIRONMENT
-import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_FROM_ENVIRONMENT_L
 
 /**
  * Unlocks all supported local caption overlays (Music, Weather, Location, Review, Streak, Time,
@@ -26,7 +21,7 @@ internal object OverlaysRewriter {
             doc = doc,
             stringIds = stringIds,
             functionName = "isItemEnabled",
-            requiredStrings = listOf("parseAndroidOverlayItemsEnabled", "dailyStartHour", "local"),
+            requiredStrings = listOf("parseAndroidOverlayItemsEnabled", "local", "source"),
         )
         val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
         val sourceId = stringIds.getValue("source")
@@ -73,25 +68,20 @@ internal object OverlaysRewriter {
         var foundSlot = -1
         var pos = 0
         while (pos < code.size) {
-            val op = code[pos]
             val step = HbcOpcodes.stepInstruction(code, pos, code.size)
-            val slot = when (op) {
-                OP_LOAD_FROM_ENVIRONMENT -> code[pos + 3].toInt() and 0xff
-                OP_LOAD_FROM_ENVIRONMENT_L -> HbcOpcodes.readU16Le(code, pos + 3)
-                else -> -1
-            }
-            if (slot >= 0) {
+            val envLoad = HbcDecoder.decodeLoadFromEnvironment(code, pos, code.size)
+            if (envLoad != null) {
                 val nextPos = pos + step
                 if (nextPos < code.size) {
-                    val nextOp = code[nextPos]
-                    val isGetById = nextOp == OP_GET_BY_ID_SHORT ||
-                        nextOp == OP_GET_BY_ID ||
-                        nextOp == OP_GET_BY_ID_LONG
-                    if (isGetById && HbcDecoder.extractStringId(code, nextPos, code.size) == hasId) {
-                        require(foundSlot < 0) {
-                            "Ambiguous supportedLocalTypes.has environment slot in isItemEnabled."
+                    val nextGet = HbcDecoder.decodeGetById(code, nextPos, code.size)
+                    if (nextGet != null && nextGet.objReg == envLoad.dstReg && nextGet.stringId == hasId) {
+                        if (foundSlot >= 0) {
+                            require(foundSlot == envLoad.slot) {
+                                "Ambiguous supportedLocalTypes.has environment slots in isItemEnabled ($foundSlot vs ${envLoad.slot})."
+                            }
+                        } else {
+                            foundSlot = envLoad.slot
                         }
-                        foundSlot = slot
                     }
                 }
             }

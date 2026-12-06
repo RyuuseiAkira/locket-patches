@@ -17,8 +17,13 @@ import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.builder.MutableMethodImplementation
 import com.android.tools.smali.dexlib2.iface.Annotation
+import com.android.tools.smali.dexlib2.iface.instruction.FiveRegisterInstruction
+import com.android.tools.smali.dexlib2.iface.instruction.OffsetInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
+import com.android.tools.smali.dexlib2.iface.instruction.RegisterRangeInstruction
+import com.android.tools.smali.dexlib2.iface.instruction.ThreeRegisterInstruction
+import com.android.tools.smali.dexlib2.iface.instruction.TwoRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 import com.android.tools.smali.dexlib2.iface.reference.StringReference
 import com.android.tools.smali.dexlib2.immutable.ImmutableMethod
@@ -290,6 +295,153 @@ internal fun MutableMethod.localRegisterCount(): Int {
 internal fun MutableMethod.smaliRegisterName(rawReg: Int): String {
     val locals = localRegisterCount()
     return if (rawReg < locals) "v$rawReg" else "p${rawReg - locals}"
+}
+
+/**
+ * Returns the raw Dalvik register indices occupied by 64-bit wide (`J`/`D`) parameter register
+ * pairs derived from [parameterTypes] (both low and high halves of each wide parameter).
+ */
+internal fun MutableMethod.wideParameterRegisters(): Set<Int> {
+    var slot = localRegisterCount() + if (AccessFlags.STATIC.isSet(accessFlags)) 0 else 1
+    val wideRegs = mutableSetOf<Int>()
+    for (paramType in parameterTypes) {
+        val typeStr = paramType.toString()
+        if (typeStr == "J" || typeStr == "D") {
+            wideRegs.add(slot)
+            wideRegs.add(slot + 1)
+            slot += 2
+        } else {
+            slot += 1
+        }
+    }
+    return wideRegs
+}
+
+/**
+ * Wide-pair (`J`/`D`) and backward-branch-aware register liveness check: returns `true` if raw
+ * Dalvik register [reg] (`0 until registerCount`) belongs to a wide parameter pair or may be read
+ * at or after [startIndex] (scanning from `0` whenever any branch at or after [startIndex] jumps
+ * backward before [startIndex]).
+ */
+internal fun MutableMethod.isRegisterReadFrom(startIndex: Int, reg: Int): Boolean {
+    if (reg in wideParameterRegisters()) return true
+    val insns = instructions
+    if (insns.isEmpty() || startIndex >= insns.size) return false
+
+    val safeStart = startIndex.coerceAtLeast(0)
+    val unitOffsets = IntArray(insns.size)
+    var unitPos = 0
+    for (idx in insns.indices) {
+        unitOffsets[idx] = unitPos
+        unitPos += insns[idx].codeUnits
+    }
+    val startUnit = unitOffsets[safeStart]
+    val hasBackwardBranchBeforeStart = (safeStart until insns.size).any { idx ->
+        val offInsn = insns[idx] as? OffsetInstruction ?: return@any false
+        offInsn.codeOffset < 0 && (unitOffsets[idx] + offInsn.codeOffset) < startUnit
+    }
+    val scanFrom = if (hasBackwardBranchBeforeStart) 0 else safeStart
+
+    fun matchesSlot(baseReg: Int, wide: Boolean): Boolean =
+        reg == baseReg || (wide && reg == baseReg + 1)
+
+    for (i in scanFrom until insns.size) {
+        val insn = insns[i]
+        val op = insn.opcode
+        val opName = op.name.uppercase().replace('-', '_').replace('/', '_')
+        when (insn) {
+            is FiveRegisterInstruction -> {
+                val c = insn.registerCount
+                if ((c >= 1 && insn.registerC == reg) ||
+                    (c >= 2 && insn.registerD == reg) ||
+                    (c >= 3 && insn.registerE == reg) ||
+                    (c >= 4 && insn.registerF == reg) ||
+                    (c >= 5 && insn.registerG == reg)
+                ) {
+                    return true
+                }
+            }
+            is RegisterRangeInstruction -> {
+                if (reg in insn.startRegister until (insn.startRegister + insn.registerCount)) {
+                    return true
+                }
+            }
+            is ThreeRegisterInstruction -> {
+                if (!op.setsRegister() && !op.setsWideRegister()) {
+                    val aWide = op == Opcode.APUT_WIDE
+                    if (matchesSlot(insn.registerA, aWide) || insn.registerB == reg || insn.registerC == reg) {
+                        return true
+                    }
+                } else {
+                    val bWide = op == Opcode.CMP_LONG ||
+                        op == Opcode.CMPL_DOUBLE ||
+                        op == Opcode.CMPG_DOUBLE ||
+                        opName.endsWith("_LONG") ||
+                        opName.endsWith("_DOUBLE")
+                    val cWide = bWide &&
+                        op != Opcode.SHL_LONG &&
+                        op != Opcode.SHR_LONG &&
+                        op != Opcode.USHR_LONG
+                    if (matchesSlot(insn.registerB, bWide) || matchesSlot(insn.registerC, cWide)) {
+                        return true
+                    }
+                }
+            }
+            is TwoRegisterInstruction -> {
+                if (opName.endsWith("_2ADDR")) {
+                    val aWide = op.setsWideRegister()
+                    val bWide = aWide &&
+                        op != Opcode.SHL_LONG_2ADDR &&
+                        op != Opcode.SHR_LONG_2ADDR &&
+                        op != Opcode.USHR_LONG_2ADDR
+                    if (matchesSlot(insn.registerA, aWide) || matchesSlot(insn.registerB, bWide)) {
+                        return true
+                    }
+                } else if (!op.setsRegister() && !op.setsWideRegister()) {
+                    val aWide = opName.startsWith("IPUT_WIDE")
+                    if (matchesSlot(insn.registerA, aWide) || insn.registerB == reg) {
+                        return true
+                    }
+                } else {
+                    val bWide = op == Opcode.MOVE_WIDE ||
+                        op == Opcode.MOVE_WIDE_FROM16 ||
+                        op == Opcode.MOVE_WIDE_16 ||
+                        op == Opcode.NEG_LONG ||
+                        op == Opcode.NOT_LONG ||
+                        op == Opcode.NEG_DOUBLE ||
+                        opName.startsWith("LONG_TO_") ||
+                        opName.startsWith("DOUBLE_TO_")
+                    if (matchesSlot(insn.registerB, bWide)) {
+                        return true
+                    }
+                }
+            }
+            is OneRegisterInstruction -> {
+                if (!op.setsRegister() && !op.setsWideRegister()) {
+                    val aWide = op == Opcode.RETURN_WIDE || opName.startsWith("SPUT_WIDE")
+                    if (matchesSlot(insn.registerA, aWide)) {
+                        return true
+                    }
+                }
+            }
+        }
+    }
+    return false
+}
+
+/**
+ * Finds the lowest local register in `0 until min(localRegisterCount(), maxRegisterExclusive)`
+ * that is not in [excludedRegs] and is verified dead at [startIndex] via [isRegisterReadFrom].
+ */
+internal fun MutableMethod.findDeadLocalRegister(
+    startIndex: Int,
+    excludedRegs: Set<Int> = emptySet(),
+    maxRegisterExclusive: Int = 16,
+): Int? {
+    val upperBound = localRegisterCount().coerceAtMost(maxRegisterExclusive)
+    return (0 until upperBound).firstOrNull { r ->
+        r !in excludedRegs && !isRegisterReadFrom(startIndex, r)
+    }
 }
 
 /**

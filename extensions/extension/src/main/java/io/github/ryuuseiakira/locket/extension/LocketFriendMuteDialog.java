@@ -9,10 +9,9 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.graphics.Typeface;
-import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
-import android.os.Build;
 import android.text.Editable;
+import android.text.InputFilter;
 import android.text.InputType;
 import android.text.TextUtils;
 import android.text.TextWatcher;
@@ -22,9 +21,6 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
-import android.view.WindowInsets;
-import android.view.WindowInsetsController;
-import android.view.WindowManager;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.EditText;
 import android.widget.FrameLayout;
@@ -65,6 +61,7 @@ public final class LocketFriendMuteDialog extends Dialog {
     private final LocketSheetComponents ui;
     private final Runnable onChanged;
 
+    private View backdropView;
     private View sheetContainer;
     private LinearLayout listCard;
     private LinearLayout chipsRow;
@@ -102,36 +99,26 @@ public final class LocketFriendMuteDialog extends Dialog {
             return;
         }
         super.show();
+        LocketLifecycle.registerDialog(this);
+    }
+
+    @Override
+    public void dismiss() {
+        LocketLifecycle.unregisterDialog(this);
+        try {
+            if (isShowing()) {
+                super.dismiss();
+            }
+        } catch (RuntimeException ignored) {
+        }
     }
 
     @Override
     protected void onStart() {
         super.onStart();
-        Window window = getWindow();
-        if (window != null) {
-            window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
-            window.setBackgroundDrawable(new ColorDrawable(LocketTheme.COLOR_BACKDROP));
-            applySoftInputResize(window);
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                WindowManager.LayoutParams lp = window.getAttributes();
-                lp.layoutInDisplayCutoutMode =
-                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
-                window.setAttributes(lp);
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                applyEdgeToEdge(window);
-                WindowInsetsController controller = window.getInsetsController();
-                if (controller != null) {
-                    controller.setSystemBarsAppearance(
-                            0,
-                            WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
-                                    | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-                    );
-                }
-            } else {
-                applyLegacySystemBarColors(window);
-            }
-        }
+        LocketSheetComponents.applyEdgeToEdgeDialogWindow(getWindow(), true);
+        LocketSheetComponents.applyBottomSheetWindowInsets(
+                backdropView, sheetContainer, theme.dp(24), 0, true);
         if (sheetContainer != null) {
             sheetContainer.setTranslationY(theme.dp(56));
             sheetContainer.setAlpha(0f);
@@ -144,39 +131,12 @@ public final class LocketFriendMuteDialog extends Dialog {
         }
     }
 
-    @SuppressWarnings("deprecation")
-    private static void applySoftInputResize(Window window) {
-        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-    }
-
-    @SuppressWarnings("deprecation")
-    private static void applyEdgeToEdge(Window window) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            window.setDecorFitsSystemWindows(false);
-        }
-    }
-
-    @SuppressWarnings("deprecation")
-    private static void applyLegacySystemBarColors(Window window) {
-        window.setStatusBarColor(0x00000000);
-        window.setNavigationBarColor(LocketTheme.COLOR_SHEET_BG);
-    }
-
-    @SuppressWarnings("deprecation")
-    private static int legacyTopInset(WindowInsets insets) {
-        return insets.getSystemWindowInsetTop();
-    }
-
-    @SuppressWarnings("deprecation")
-    private static int legacyBottomInset(WindowInsets insets) {
-        return insets.getSystemWindowInsetBottom();
-    }
-
     private void buildUi() {
         FrameLayout backdrop = new FrameLayout(hostActivity);
         backdrop.setLayoutParams(new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         backdrop.setOnClickListener(v -> dismiss());
+        this.backdropView = backdrop;
 
         LinearLayout sheet = new LinearLayout(hostActivity);
         sheet.setOrientation(LinearLayout.VERTICAL);
@@ -187,25 +147,6 @@ public final class LocketFriendMuteDialog extends Dialog {
         sheetLp.topMargin = theme.dp(44);
         sheet.setLayoutParams(sheetLp);
         this.sheetContainer = sheet;
-
-        backdrop.setOnApplyWindowInsetsListener((v, insets) -> {
-            int topInset;
-            int bottomInset;
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                android.graphics.Insets sys = insets.getInsets(
-                        WindowInsets.Type.systemBars() | WindowInsets.Type.ime());
-                topInset = sys.top;
-                bottomInset = sys.bottom;
-            } else {
-                topInset = legacyTopInset(insets);
-                bottomInset = legacyBottomInset(insets);
-            }
-            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) sheet.getLayoutParams();
-            lp.topMargin = topInset + theme.dp(24);
-            sheet.setLayoutParams(lp);
-            sheet.setPadding(0, 0, 0, bottomInset);
-            return insets;
-        });
 
         LinearLayout dragHandle = new LinearLayout(hostActivity);
         dragHandle.setOrientation(LinearLayout.VERTICAL);
@@ -665,17 +606,11 @@ public final class LocketFriendMuteDialog extends Dialog {
         if (hostActivity == null || hostActivity.isFinishing() || hostActivity.isDestroyed()) {
             return;
         }
-        final Dialog modal = new Dialog(hostActivity, android.R.style.Theme_Translucent_NoTitleBar);
-        modal.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        modal.setCanceledOnTouchOutside(true);
-
-        FrameLayout backdrop = new FrameLayout(hostActivity);
+        final FrameLayout backdrop = new FrameLayout(hostActivity);
         backdrop.setLayoutParams(new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        backdrop.setBackgroundColor(LocketTheme.COLOR_BACKDROP);
-        backdrop.setOnClickListener(v -> modal.dismiss());
 
-        LinearLayout card = new LinearLayout(hostActivity);
+        final LinearLayout card = new LinearLayout(hostActivity);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setClickable(true);
         card.setBackground(theme.buildSheetBackground());
@@ -684,6 +619,39 @@ public final class LocketFriendMuteDialog extends Dialog {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         cardLp.gravity = Gravity.BOTTOM;
         card.setLayoutParams(cardLp);
+
+        final Dialog modal = new Dialog(hostActivity, android.R.style.Theme_Translucent_NoTitleBar) {
+            @Override
+            public void show() {
+                if (hostActivity == null || hostActivity.isFinishing() || hostActivity.isDestroyed()) {
+                    return;
+                }
+                super.show();
+                LocketLifecycle.registerDialog(this);
+            }
+
+            @Override
+            public void dismiss() {
+                LocketLifecycle.unregisterDialog(this);
+                try {
+                    if (isShowing()) {
+                        super.dismiss();
+                    }
+                } catch (RuntimeException ignored) {
+                }
+            }
+
+            @Override
+            protected void onStart() {
+                super.onStart();
+                LocketSheetComponents.applyEdgeToEdgeDialogWindow(getWindow(), true);
+                LocketSheetComponents.applyBottomSheetWindowInsets(
+                        backdrop, card, theme.dp(48), theme.dp(22), true);
+            }
+        };
+        modal.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        modal.setCanceledOnTouchOutside(true);
+        backdrop.setOnClickListener(v -> modal.dismiss());
 
         card.addView(ui.buildGrabber());
 
@@ -793,12 +761,6 @@ public final class LocketFriendMuteDialog extends Dialog {
         card.addView(btnRow);
         backdrop.addView(card);
         modal.setContentView(backdrop);
-
-        Window w = modal.getWindow();
-        if (w != null) {
-            w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
-            applySoftInputResize(w);
-        }
         modal.show();
     }
 
@@ -834,6 +796,7 @@ public final class LocketFriendMuteDialog extends Dialog {
         input.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
         input.setTypeface(monospace ? Typeface.MONOSPACE : theme.fontMedium);
         input.setSingleLine(true);
+        input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(128)});
         input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         input.setPadding(theme.dp(12), theme.dp(10), theme.dp(12), theme.dp(10));
         GradientDrawable bg = new GradientDrawable();

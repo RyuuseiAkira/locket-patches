@@ -1,6 +1,7 @@
 name: CI
 
 on:
+  workflow_dispatch:
   push:
     branches-ignore:
       - main
@@ -21,7 +22,7 @@ concurrency:
 jobs:
   verify:
     name: Test & Verify Android Compatibility
-    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name != github.repository
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event.pull_request.base.ref == 'main' || github.event.pull_request.head.repo.full_name != github.repository
     permissions:
       contents: read
       packages: read

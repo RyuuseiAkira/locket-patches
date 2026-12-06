@@ -476,7 +476,7 @@ class ExtensionSyncTest {
         assertEquals(70, appliedDefaultConsts.size, "All 70 PatchOptionId constants must register defaults in patches.")
 
         val guardKeyRegex = Regex(
-            """(?:GuardWithRNFBConfig|GuardIntWithRNFBConfig|GuardDoubleWithRNFBConfig|UpgradeCameraQualityAndVideoConfig|UnlockAllCaptionOverlays|UnlockQrCode|UnlockMomentSavingAndSharing|CustomQuickReactions|GuardChatReadReceipts|GhostMomentManualView|UnlockUnsendAndDelete|UnlockUnlimitedCaptions|UnmirrorFrontCameraSelfie|ForceGoldAvatarRing|ForceSelfGoldBadge|BypassCaptureMethodTakePhoto|GuardInitialCameraFacing|FilterSnapshotFallbackCatch|UnlockCatchUpPreview|ZoomTapStops|ExactTimestamps|AntiUnsend|CopyText|StreakNudgeSilencer|DefaultStartTab|SelfieScreenFlash|AlwaysOnTorch|LocalFriendMute|VideoPlaybackControl|UnlockMonthlyRewind247|KeepDeletedLockets|KeepHolidayCaptions)\([^)]*configKey\s*=\s*"([^"]+)"""",
+            """(?:GuardWithRNFBConfig|GuardIntWithRNFBConfig|GuardDoubleWithRNFBConfig|UpgradeCameraQualityAndVideoConfig|UnlockAllCaptionOverlays|UnlockQrCode|UnlockMomentSavingAndSharing|CustomQuickReactions|GuardChatReadReceipts|GhostMomentManualView|UnlockUnsendAndDelete|UnlockUnlimitedCaptions|UnmirrorFrontCameraSelfie|ForceGoldAvatarRing|ForceSelfGoldBadge|BypassCaptureMethodTakePhoto|GuardInitialCameraFacing|FilterSnapshotFallbackCatch|UnlockCatchUpPreview|ZoomTapStops|ExactTimestamps|AntiUnsend|CopyText|StreakNudgeSilencer|DefaultStartTab|SelfieScreenFlash|AlwaysOnTorch|LocalFriendMute|VideoPlaybackControl|UnlockMonthlyRewind247|FasterPhotoFallback|KeepDeletedLockets|KeepHolidayCaptions)\([^)]*configKey\s*=\s*"([^"]+)"""",
             RegexOption.DOT_MATCHES_ALL,
         )
         val ghostReactKeyRegex = Regex(
@@ -704,6 +704,11 @@ class ExtensionSyncTest {
                     showBody.contains("isDestroyed()"),
                 "${dialogFile.name} must override public void show() with an isFinishing() / isDestroyed() lifecycle guard.",
             )
+            assertTrue(
+                source.contains("LocketLifecycle.registerDialog(") &&
+                    source.contains("LocketLifecycle.unregisterDialog("),
+                "${dialogFile.name} must register and unregister with LocketLifecycle for App Lock & FLAG_SECURE sync (C2).",
+            )
 
             if (!source.contains("getInsetsController(")) {
                 continue
@@ -752,8 +757,14 @@ class ExtensionSyncTest {
 
         val backupOnStart = extractJavaMethodBody(backupDialog, onStartRegex)
         assertTrue(
-            backupOnStart != null && backupOnStart.contains("getInsetsController("),
-            "LocketBackupDialog must configure getInsetsController() inside onStart().",
+            backupOnStart != null &&
+                (backupOnStart.contains("getInsetsController(") || backupOnStart.contains("applyEdgeToEdgeDialogWindow(")),
+            "LocketBackupDialog must configure edge-to-edge window insets/controller inside onStart().",
+        )
+        val sheetComponents = File(extRoot, "LocketSheetComponents.java").readText()
+        assertTrue(
+            sheetComponents.contains("applyEdgeToEdgeDialogWindow") && sheetComponents.contains("getInsetsController("),
+            "LocketSheetComponents.applyEdgeToEdgeDialogWindow must configure WindowInsetsController safely.",
         )
 
         val backupShow = extractJavaMethodBody(backupDialog, showRegex)

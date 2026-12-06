@@ -1836,6 +1836,10 @@ internal object AlwaysOnTorchRewriter {
         val insns = ArrayList<Insn>()
         var pos = 0
         while (pos < origCode.size) {
+            val opId = origCode[pos].toInt() and 0xff
+            require(opId != (HbcOpcodes.OP_SWITCH_IMM.toInt() and 0xff)) {
+                "Refusing to relocate function $label containing SwitchImm (0x85) at +$pos."
+            }
             val len = HbcOpcodes.stepInstruction(origCode, pos, origCode.size)
             val jmp = HbcDecoder.decodeJump(origCode, pos, origCode.size)
             insns.add(Insn(pos, origCode.copyOfRange(pos, pos + len), jmp))

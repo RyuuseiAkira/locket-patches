@@ -52,13 +52,13 @@ public final class LocketNudgeSilencer {
      * {@code hasNotification} (never logging user content values).
      */
     public static boolean shouldSuppressRemoteMessage(Map data, boolean hasNotification) {
+        if (!LocketPatchesSettings.isActive(LocketPatchFeature.STREAK_NUDGE_SILENCER)) {
+            return false;
+        }
         if (LocketPatchesLogger.isDetailed()) {
             LocketPatchesLogger.debug("FcmDiag", formatDiagnosticPayloadSummary(data, hasNotification));
         }
         if (data == null || data.isEmpty()) {
-            return false;
-        }
-        if (!LocketPatchesSettings.isActive(LocketPatchFeature.STREAK_NUDGE_SILENCER)) {
             return false;
         }
         Object rawType = data.get("type");

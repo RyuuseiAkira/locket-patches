@@ -6,9 +6,7 @@ package io.github.ryuuseiakira.locket.extension;
 import android.app.Activity;
 import android.app.Dialog;
 import android.graphics.Color;
-import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
-import android.os.Build;
 import android.text.Editable;
 import android.text.InputFilter;
 import android.text.TextUtils;
@@ -18,9 +16,6 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
-import android.view.WindowInsets;
-import android.view.WindowInsetsController;
-import android.view.WindowManager;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.EditText;
 import android.widget.FrameLayout;
@@ -67,6 +62,7 @@ final class LocketCustomCaptionsDialog extends Dialog {
     private final Runnable onChanged;
     private final List<LocketCaptionPresets.CustomCard> cards;
 
+    private View backdropView;
     private View sheetContainer;
     private EditText emojiInput;
     private EditText textInput;
@@ -111,37 +107,26 @@ final class LocketCustomCaptionsDialog extends Dialog {
             return;
         }
         super.show();
+        LocketLifecycle.registerDialog(this);
+    }
+
+    @Override
+    public void dismiss() {
+        LocketLifecycle.unregisterDialog(this);
+        try {
+            if (isShowing()) {
+                super.dismiss();
+            }
+        } catch (RuntimeException ignored) {
+        }
     }
 
     @Override
     protected void onStart() {
         super.onStart();
-        Window window = getWindow();
-        if (window != null) {
-            window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
-            window.setBackgroundDrawable(new ColorDrawable(LocketTheme.COLOR_BACKDROP));
-            setSoftInputAdjustResize(window);
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                WindowManager.LayoutParams lp = window.getAttributes();
-                lp.layoutInDisplayCutoutMode =
-                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
-                window.setAttributes(lp);
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                applyEdgeToEdge(window);
-                window.getDecorView();
-                WindowInsetsController controller = window.getInsetsController();
-                if (controller != null) {
-                    controller.setSystemBarsAppearance(
-                            0,
-                            WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
-                                    | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-                    );
-                }
-            } else {
-                applyLegacySystemBarColors(window);
-            }
-        }
+        LocketSheetComponents.applyEdgeToEdgeDialogWindow(getWindow(), true);
+        LocketSheetComponents.applyBottomSheetWindowInsets(
+                backdropView, sheetContainer, theme.dp(40), theme.dp(12), true);
         if (sheetContainer != null) {
             sheetContainer.setTranslationY(theme.dp(48));
             sheetContainer.setAlpha(0f);
@@ -159,6 +144,7 @@ final class LocketCustomCaptionsDialog extends Dialog {
         backdrop.setLayoutParams(new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         backdrop.setOnClickListener(v -> dismiss());
+        this.backdropView = backdrop;
 
         LinearLayout sheet = new LinearLayout(hostActivity);
         sheet.setOrientation(LinearLayout.VERTICAL);
@@ -170,24 +156,6 @@ final class LocketCustomCaptionsDialog extends Dialog {
         sheetLp.topMargin = theme.dp(72);
         sheet.setLayoutParams(sheetLp);
         this.sheetContainer = sheet;
-
-        backdrop.setOnApplyWindowInsetsListener((v, insets) -> {
-            int topInset;
-            int bottomInset;
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                android.graphics.Insets sys = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.ime());
-                topInset = sys.top;
-                bottomInset = sys.bottom;
-            } else {
-                topInset = legacyTopInset(insets);
-                bottomInset = 0;
-            }
-            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) sheet.getLayoutParams();
-            lp.topMargin = topInset + theme.dp(40);
-            sheet.setLayoutParams(lp);
-            sheet.setPadding(0, 0, 0, Math.max(bottomInset, theme.dp(12)));
-            return insets;
-        });
 
         sheet.addView(ui.buildGrabber());
 
@@ -512,29 +480,6 @@ final class LocketCustomCaptionsDialog extends Dialog {
 
             listContainer.addView(row);
         }
-    }
-
-    private static void applyEdgeToEdge(Window window) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            window.setDecorFitsSystemWindows(false);
-        }
-    }
-
-    @SuppressWarnings("deprecation")
-    private static void setSoftInputAdjustResize(Window window) {
-        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-    }
-
-    @SuppressWarnings("deprecation")
-    private static void applyLegacySystemBarColors(Window window) {
-        window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
-        window.setStatusBarColor(0x00000000);
-        window.setNavigationBarColor(0x00000000);
-    }
-
-    @SuppressWarnings("deprecation")
-    private static int legacyTopInset(WindowInsets insets) {
-        return insets.getSystemWindowInsetTop();
     }
 
     private static String sanitizeField(String raw) {

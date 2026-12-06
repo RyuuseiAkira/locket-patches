@@ -18,11 +18,7 @@ import app.morphe.patches.all.misc.fix.spoofsignature.spoofSignaturePatch
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.instruction.FiveRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.Instruction
-import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
-import com.android.tools.smali.dexlib2.iface.instruction.RegisterRangeInstruction
-import com.android.tools.smali.dexlib2.iface.instruction.ThreeRegisterInstruction
-import com.android.tools.smali.dexlib2.iface.instruction.TwoRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 import io.github.ryuuseiakira.locket.patches.locket.settings.locketSettingsMenuPatch
 import io.github.ryuuseiakira.locket.patches.shared.Constants.CATEGORY_WIDGETS_SYSTEM
@@ -31,7 +27,7 @@ import io.github.ryuuseiakira.locket.patches.shared.LOCKET_CLEAN_WIDGET_CLASS
 import io.github.ryuuseiakira.locket.patches.shared.PatchFeatureId
 import io.github.ryuuseiakira.locket.patches.shared.PatchOptionId
 import io.github.ryuuseiakira.locket.patches.shared.applyPatchDefaultInMainApplication
-import io.github.ryuuseiakira.locket.patches.shared.localRegisterCount
+import io.github.ryuuseiakira.locket.patches.shared.findDeadLocalRegister
 import io.github.ryuuseiakira.locket.patches.shared.markFeatureAppliedInMainApplication
 import io.github.ryuuseiakira.locket.patches.shared.smaliRegisterName
 
@@ -158,21 +154,21 @@ val cleanMinimalWidgetPatch = patch(
             throw PatchException("Widget registers exceed 4-bit invoke limit (rv=$rvReg, renderer=$rendererReg).")
         }
 
-        // Dynamically choose a verified-dead local register (0..15) not referenced by updateAppWidget or anything after it.
-        val liveRegs = mutableSetOf(
+        // Dynamically choose a verified-dead local register (0..15) using the shared wide-pair +
+        // backward-branch-aware liveness analyzer so updateAppWidget and live wide values stay intact.
+        val excludedRegs = setOf(
             updateInsn.registerC,
             updateInsn.registerD,
             updateInsn.registerE,
             rendererReg,
         )
-        for (tailInsn in insns.subList(updateIdx, insns.size)) {
-            collectReferencedRegisters(tailInsn, liveRegs)
-        }
-        val maxLocal = minOf(16, mutableMethod.localRegisterCount())
-        val scratchReg = (0 until maxLocal).firstOrNull { it !in liveRegs }
-            ?: throw PatchException(
-                "No verified-dead local register < 16 available before updateAppWidget in ${mutableMethod.definingClass}->${mutableMethod.name}.",
-            )
+        val scratchReg = mutableMethod.findDeadLocalRegister(
+            startIndex = updateIdx,
+            excludedRegs = excludedRegs,
+            maxRegisterExclusive = 16,
+        ) ?: throw PatchException(
+            "No verified-dead local register < 16 available before updateAppWidget in ${mutableMethod.definingClass}->${mutableMethod.name}.",
+        )
 
         val scratchName = mutableMethod.smaliRegisterName(scratchReg)
         val rvName = mutableMethod.smaliRegisterName(rvReg)
@@ -184,36 +180,6 @@ val cleanMinimalWidgetPatch = patch(
                 invoke-static {$scratchName, $rvName}, $LOCKET_CLEAN_WIDGET_CLASS->apply($CONTEXT_TYPE$REMOTE_VIEWS_TYPE)V
             """.trimIndent(),
         )
-    }
-}
-
-private fun collectReferencedRegisters(insn: Instruction, out: MutableSet<Int>) {
-    when (insn) {
-        is FiveRegisterInstruction -> {
-            val count = insn.registerCount
-            if (count >= 1) out.add(insn.registerC)
-            if (count >= 2) out.add(insn.registerD)
-            if (count >= 3) out.add(insn.registerE)
-            if (count >= 4) out.add(insn.registerF)
-            if (count >= 5) out.add(insn.registerG)
-        }
-        is RegisterRangeInstruction -> {
-            for (r in insn.startRegister until insn.startRegister + insn.registerCount) {
-                out.add(r)
-            }
-        }
-        is ThreeRegisterInstruction -> {
-            out.add(insn.registerA)
-            out.add(insn.registerB)
-            out.add(insn.registerC)
-        }
-        is TwoRegisterInstruction -> {
-            out.add(insn.registerA)
-            out.add(insn.registerB)
-        }
-        is OneRegisterInstruction -> {
-            out.add(insn.registerA)
-        }
     }
 }
 

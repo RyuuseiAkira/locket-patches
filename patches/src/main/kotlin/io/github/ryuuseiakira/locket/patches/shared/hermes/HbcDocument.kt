@@ -3,7 +3,6 @@
 
 package io.github.ryuuseiakira.locket.patches.shared.hermes
 
-import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.util.Arrays
 
@@ -264,10 +263,31 @@ internal class HbcDocument private constructor(
     }
 
     fun writeSmallFuncHighestReadCacheIndex(funcIdx: Int, newCacheIdx: Int) {
+        require(newCacheIdx in 0..0xff) {
+            "fn#$funcIdx highestReadCacheIndex ($newCacheIdx) out of 8-bit range [0, 255]."
+        }
+        val current = readFunctionMeta(funcIdx)
+        require(!current.overflowed) {
+            "Cannot write small highestReadCacheIndex on overflowed fn#$funcIdx."
+        }
         val hOff = HEADER_SIZE + funcIdx * SMALL_FUNC_HEADER_SIZE
         val origW3 = HbcOpcodes.readI32Le(base, hOff + 12)
         val newW3 = (origW3 and 0xffff00ff.toInt()) or ((newCacheIdx and 0xff) shl 8)
         HbcOpcodes.writeU32Le(base, hOff + 12, newW3.toLong() and 0xffffffffL)
+        refreshFunction(readFunctionMeta(funcIdx))
+    }
+
+    fun clearSmallFuncExceptionHandlerFlag(funcIdx: Int) {
+        val current = readFunctionMeta(funcIdx)
+        require(!current.overflowed) {
+            "Cannot clear small exception-handler flag on overflowed fn#$funcIdx."
+        }
+        if ((current.flags and FLAG_HAS_EXCEPTION_HANDLER) == 0) return
+        val hOff = HEADER_SIZE + funcIdx * SMALL_FUNC_HEADER_SIZE
+        val origW3 = HbcOpcodes.readI32Le(base, hOff + 12)
+        val newW3 = origW3 and (FLAG_HAS_EXCEPTION_HANDLER shl 24).inv()
+        HbcOpcodes.writeU32Le(base, hOff + 12, newW3.toLong() and 0xffffffffL)
+        refreshFunction(readFunctionMeta(funcIdx))
     }
 
     fun writeSmallFuncRelocationHeader(
@@ -281,6 +301,9 @@ internal class HbcDocument private constructor(
         newEnvSize: Int = orig.envSize,
         newParamCount: Int = orig.paramCount,
     ) {
+        require(newHighestReadCacheIndex in 0..0xff) {
+            "Relocated fn#$funcIdx newHighestReadCacheIndex ($newHighestReadCacheIndex) out of 8-bit range [0, 255]."
+        }
         require(newEnvSize in orig.envSize..0xff) {
             "Relocated fn#$funcIdx newEnvSize ($newEnvSize) out of range [${orig.envSize}, 255]."
         }
@@ -368,16 +391,20 @@ internal class HbcDocument private constructor(
         )
     }
 
-    /** Resolves exact string IDs for all strings in [targets] in a single linear scan. */
+    /**
+     * Resolves exact string IDs for all strings in [targets] in a single linear scan, preferring
+     * `StringKind::Identifier` entries when duplicate strings exist across `String` and `Identifier`
+     * kinds, and comparing full 16-bit UTF-16LE code units for UTF-16 entries.
+     */
     fun resolveStringIds(targets: Set<String>): Map<String, Int> {
         if (targets.isEmpty()) return emptyMap()
-        val byLength = HashMap<Int, MutableList<Pair<String, ByteArray>>>()
+        val byLength = HashMap<Int, MutableList<String>>()
         for (target in targets) {
-            val bytes = target.toByteArray(StandardCharsets.ISO_8859_1)
-            byLength.getOrPut(target.length) { ArrayList() }.add(target to bytes)
+            byLength.getOrPut(target.length) { ArrayList() }.add(target)
         }
 
         val resolved = HashMap<String, Int>(targets.size)
+        var identResolvedCount = 0
         for (index in 0 until stringCount) {
             val entry = HbcOpcodes.readI32Le(base, smallStrOff + index * 4)
             val isUtf16 = (entry and 1) != 0
@@ -398,12 +425,17 @@ internal class HbcDocument private constructor(
                 "String #$index storage span out of bounds."
             }
             val start = strStorageOff + off
-            for ((name, asciiBytes) in candidates) {
-                if (name !in resolved && matchesCodeUnits(start, isUtf16, asciiBytes)) {
+            val curIsIdent = isIdentifier(index)
+            for (name in candidates) {
+                val prev = resolved[name]
+                if ((prev == null || (!isIdentifier(prev) && curIsIdent)) &&
+                    matchesCodeUnits(start, isUtf16, name)
+                ) {
+                    if (curIsIdent) identResolvedCount++
                     resolved[name] = index
                 }
             }
-            if (resolved.size == targets.size) break
+            if (identResolvedCount == targets.size) break
         }
         return resolved
     }
@@ -454,10 +486,12 @@ internal class HbcDocument private constructor(
         targetValue: String,
         requireIdentifier: Boolean,
     ) {
-        val targetBytes = targetValue.toByteArray(StandardCharsets.ISO_8859_1)
-        require(targetBytes.isNotEmpty()) { "Cannot repurpose an empty string slot." }
+        require(targetValue.isNotEmpty()) { "Cannot repurpose an empty string slot." }
+        require(targetValue.all { it.code <= 0xff }) {
+            "Cannot write non-Latin-1 string '$targetValue' into 8-bit HBC string storage."
+        }
+        val targetBytes = ByteArray(targetValue.length) { targetValue[it].code.toByte() }
         val candidateSpans = HashMap<String, StringStorageSpan>(candidates.size * 2)
-        val candidateBytes = candidates.associateWith { it.toByteArray(StandardCharsets.ISO_8859_1) }
 
         for (index in 0 until stringCount) {
             val entry = HbcOpcodes.readI32Le(base, smallStrOff + index * 4)
@@ -472,17 +506,18 @@ internal class HbcDocument private constructor(
             if (len != targetBytes.size) continue
 
             val absOff = strStorageOff + off
-            if (matchesCodeUnits(absOff, false, targetBytes)) {
+            if (matchesCodeUnits(absOff, false, targetValue)) {
                 if (!requireIdentifier || isIdentifier(index)) {
                     return // Already present with compatible string kind.
                 }
             }
             if (index in repurposedStringIds) continue
+            if (requireIdentifier && !isIdentifier(index)) continue
 
-            for ((candName, candRaw) in candidateBytes) {
+            for (candName in candidates) {
                 if (candName !in candidateSpans &&
-                    candRaw.size == len &&
-                    matchesCodeUnits(absOff, false, candRaw)
+                    candName.length == len &&
+                    matchesCodeUnits(absOff, false, candName)
                 ) {
                     candidateSpans[candName] = StringStorageSpan(index, false, off, len)
                 }
@@ -609,17 +644,19 @@ internal class HbcDocument private constructor(
         return out
     }
 
-    private fun matchesCodeUnits(start: Int, isUtf16: Boolean, asciiBytes: ByteArray): Boolean {
+    private fun matchesCodeUnits(start: Int, isUtf16: Boolean, target: String): Boolean {
         if (!isUtf16) {
-            for (i in asciiBytes.indices) {
-                if (base[start + i] != asciiBytes[i]) return false
+            for (i in target.indices) {
+                val code = target[i].code
+                if (code > 0xff || (base[start + i].toInt() and 0xff) != code) return false
             }
             return true
         }
-        for (i in asciiBytes.indices) {
-            val lo = base[start + i * 2]
-            val hi = base[start + i * 2 + 1]
-            if (lo != asciiBytes[i] || hi != 0.toByte()) return false
+        for (i in target.indices) {
+            val code = target[i].code
+            val lo = base[start + i * 2].toInt() and 0xff
+            val hi = base[start + i * 2 + 1].toInt() and 0xff
+            if ((lo or (hi shl 8)) != code) return false
         }
         return true
     }

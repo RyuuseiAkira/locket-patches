@@ -6,9 +6,14 @@ package io.github.ryuuseiakira.locket.extension;
 import android.app.Activity;
 import android.content.Intent;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.SystemClock;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.Iterator;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -33,10 +38,13 @@ public final class LocketResultActivity extends Activity {
     private static final class PendingRequest {
         final Callback callback;
         final boolean keyguardAuth;
+        final long createdAtElapsedMs;
+        boolean attached;
 
-        PendingRequest(Callback callback, boolean keyguardAuth) {
+        PendingRequest(Callback callback, boolean keyguardAuth, long createdAtElapsedMs) {
             this.callback = callback;
             this.keyguardAuth = keyguardAuth;
+            this.createdAtElapsedMs = createdAtElapsedMs;
         }
     }
 
@@ -49,7 +57,9 @@ public final class LocketResultActivity extends Activity {
     private static final Map<Integer, PendingRequest> REQUESTS = new HashMap<>();
 
     private static final long PROXY_RETURN_GRACE_MS = 1500L;
+    static final long UNATTACHED_WATCHDOG_MS = 10_000L;
 
+    private static volatile Handler mainHandler;
     private static volatile int inFlightCount;
     private static volatile long lastCompletedRealtimeMs;
     private static volatile int keyguardInFlightCount;
@@ -60,6 +70,7 @@ public final class LocketResultActivity extends Activity {
 
     /** Returns {@code true} while any proxy request (SAF or Keyguard) is launching or active. */
     public static boolean isInFlight() {
+        sweepExpiredUnattachedRequests(safeElapsedRealtimeMs());
         return inFlightCount > 0;
     }
 
@@ -68,6 +79,7 @@ public final class LocketResultActivity extends Activity {
      * of completion.
      */
     public static boolean isInFlightOrRecentlyCompleted() {
+        sweepExpiredUnattachedRequests(safeElapsedRealtimeMs());
         if (inFlightCount > 0) {
             return true;
         }
@@ -75,12 +87,8 @@ public final class LocketResultActivity extends Activity {
         if (doneAt <= 0L) {
             return false;
         }
-        try {
-            long elapsed = SystemClock.elapsedRealtime() - doneAt;
-            return elapsed >= 0L && elapsed < PROXY_RETURN_GRACE_MS;
-        } catch (RuntimeException ignored) {
-            return false;
-        }
+        long elapsed = safeElapsedRealtimeMs() - doneAt;
+        return elapsed >= 0L && elapsed < PROXY_RETURN_GRACE_MS;
     }
 
     /**
@@ -89,6 +97,7 @@ public final class LocketResultActivity extends Activity {
      * SAF document/photo pickers never suppress Recents shielding or App Lock timeouts.
      */
     public static boolean isKeyguardAuthInFlightOrRecentlyCompleted() {
+        sweepExpiredUnattachedRequests(safeElapsedRealtimeMs());
         if (keyguardInFlightCount > 0) {
             return true;
         }
@@ -96,12 +105,8 @@ public final class LocketResultActivity extends Activity {
         if (doneAt <= 0L) {
             return false;
         }
-        try {
-            long elapsed = SystemClock.elapsedRealtime() - doneAt;
-            return elapsed >= 0L && elapsed < PROXY_RETURN_GRACE_MS;
-        } catch (RuntimeException ignored) {
-            return false;
-        }
+        long elapsed = safeElapsedRealtimeMs() - doneAt;
+        return elapsed >= 0L && elapsed < PROXY_RETURN_GRACE_MS;
     }
 
     /** Launches [targetIntent] through {@link LocketResultActivity} (general SAF/picker flow). */
@@ -127,13 +132,15 @@ public final class LocketResultActivity extends Activity {
             return;
         }
         int id = NEXT_ID.getAndIncrement();
+        long nowElapsed = safeElapsedRealtimeMs();
         synchronized (LOCK) {
-            REQUESTS.put(Integer.valueOf(id), new PendingRequest(callback, keyguardAuth));
+            REQUESTS.put(Integer.valueOf(id), new PendingRequest(callback, keyguardAuth, nowElapsed));
             inFlightCount++;
             if (keyguardAuth) {
                 keyguardInFlightCount++;
             }
         }
+        scheduleUnattachedWatchdog(id);
         Intent proxy = new Intent(host, LocketResultActivity.class);
         proxy.putExtra(EXTRA_REQUEST_ID, id);
         proxy.putExtra(EXTRA_TARGET_INTENT, targetIntent);
@@ -164,6 +171,14 @@ public final class LocketResultActivity extends Activity {
             return;
         }
         requestId = launchIntent.getIntExtra(EXTRA_REQUEST_ID, -1);
+        if (requestId >= 0) {
+            synchronized (LOCK) {
+                PendingRequest pending = REQUESTS.get(Integer.valueOf(requestId));
+                if (pending != null) {
+                    pending.attached = true;
+                }
+            }
+        }
         Intent target = launchIntent.getParcelableExtra(EXTRA_TARGET_INTENT);
         if (requestId < 0 || target == null) {
             deliverOnce(RESULT_CANCELED, null);
@@ -194,7 +209,7 @@ public final class LocketResultActivity extends Activity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
-        if (isFinishing() && !delivered) {
+        if (!isChangingConfigurations() && !delivered) {
             deliverOnce(RESULT_CANCELED, null);
         }
     }
@@ -240,15 +255,109 @@ public final class LocketResultActivity extends Activity {
             if (keyguardAuth && keyguardInFlightCount > 0) {
                 keyguardInFlightCount--;
             }
-            try {
-                long now = SystemClock.elapsedRealtime();
-                lastCompletedRealtimeMs = now;
-                if (keyguardAuth) {
-                    lastKeyguardCompletedRealtimeMs = now;
-                }
-            } catch (RuntimeException ignored) {
-                // Pure JVM unit tests without Android SystemClock.
+            long now = safeElapsedRealtimeMs();
+            lastCompletedRealtimeMs = now;
+            if (keyguardAuth) {
+                lastKeyguardCompletedRealtimeMs = now;
             }
+        }
+    }
+
+    /**
+     * Sweeps any {@link PendingRequest} whose {@code onCreate} never ran within
+     * {@value #UNATTACHED_WATCHDOG_MS} ms so {@code inFlightCount}/{@code keyguardInFlightCount}
+     * can never stick above zero if Android drops or blocks {@code startActivity}.
+     */
+    static int sweepExpiredUnattachedRequests(long nowElapsedMs) {
+        List<PendingRequest> expired = null;
+        synchronized (LOCK) {
+            if (REQUESTS.isEmpty()) {
+                return 0;
+            }
+            Iterator<Map.Entry<Integer, PendingRequest>> it = REQUESTS.entrySet().iterator();
+            while (it.hasNext()) {
+                PendingRequest req = it.next().getValue();
+                long age = nowElapsedMs - req.createdAtElapsedMs;
+                if (!req.attached && (age < 0L || age >= UNATTACHED_WATCHDOG_MS)) {
+                    it.remove();
+                    if (inFlightCount > 0) {
+                        inFlightCount--;
+                    }
+                    if (req.keyguardAuth && keyguardInFlightCount > 0) {
+                        keyguardInFlightCount--;
+                    }
+                    if (expired == null) {
+                        expired = new ArrayList<>();
+                    }
+                    expired.add(req);
+                }
+            }
+        }
+        if (expired == null || expired.isEmpty()) {
+            return 0;
+        }
+        LocketPatchesLogger.warn("ResultProxy",
+                "Swept " + expired.size() + " unattached proxy request(s) after watchdog timeout");
+        for (PendingRequest req : expired) {
+            if (req.callback != null) {
+                try {
+                    req.callback.onResult(RESULT_CANCELED, null);
+                } catch (RuntimeException ex) {
+                    LocketPatchesLogger.error("ResultProxy", "Watchdog cancel callback threw", ex);
+                }
+            }
+        }
+        return expired.size();
+    }
+
+    private static void scheduleUnattachedWatchdog(final int id) {
+        try {
+            Handler h = mainHandler;
+            if (h == null) {
+                Looper main = Looper.getMainLooper();
+                if (main == null) {
+                    return;
+                }
+                h = new Handler(main);
+                mainHandler = h;
+            }
+            h.postDelayed(() -> {
+                PendingRequest expired = null;
+                synchronized (LOCK) {
+                    PendingRequest req = REQUESTS.get(Integer.valueOf(id));
+                    if (req != null && !req.attached) {
+                        REQUESTS.remove(Integer.valueOf(id));
+                        if (inFlightCount > 0) {
+                            inFlightCount--;
+                        }
+                        if (req.keyguardAuth && keyguardInFlightCount > 0) {
+                            keyguardInFlightCount--;
+                        }
+                        expired = req;
+                    }
+                }
+                if (expired != null) {
+                    LocketPatchesLogger.warn("ResultProxy",
+                            "Unattached proxy request #" + id + " timed out after " + UNATTACHED_WATCHDOG_MS + "ms");
+                    if (expired.callback != null) {
+                        try {
+                            expired.callback.onResult(RESULT_CANCELED, null);
+                        } catch (RuntimeException ex) {
+                            LocketPatchesLogger.error("ResultProxy", "Watchdog cancel callback threw", ex);
+                        }
+                    }
+                }
+            }, UNATTACHED_WATCHDOG_MS);
+        } catch (RuntimeException ignored) {
+            // Pure-JVM unit tests without Android Looper.
+        }
+    }
+
+    private static long safeElapsedRealtimeMs() {
+        try {
+            return SystemClock.elapsedRealtime();
+        } catch (RuntimeException ignored) {
+            return System.currentTimeMillis();
         }
     }
 }

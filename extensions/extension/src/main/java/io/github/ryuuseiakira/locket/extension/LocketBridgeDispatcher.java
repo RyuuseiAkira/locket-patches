@@ -81,7 +81,9 @@ public final class LocketBridgeDispatcher {
         if (volumeModule != null) {
             volumeModuleRef = new WeakReference<>(volumeModule);
             LocketJsChannel.attachModule(volumeModule);
-            if ("VolumeKeyEvent".equals(eventName)) {
+            if ("VolumeKeyEvent".equals(eventName)
+                    && LocketPatchesSettings.isApplied(LocketPatchFeature.VIDEO_PLAYBACK_CONTROL)
+                    && LocketPatchesSettings.isActive(LocketPatchFeature.VIDEO_PLAYBACK_CONTROL)) {
                 LocketNetworkMonitor.pushCurrentStateToJs();
             }
         }

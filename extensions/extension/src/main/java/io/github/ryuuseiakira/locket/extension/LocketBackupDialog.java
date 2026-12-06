@@ -9,9 +9,9 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
-import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
-import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.TransactionTooLargeException;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -19,9 +19,6 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
-import android.view.WindowInsets;
-import android.view.WindowInsetsController;
-import android.view.WindowManager;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -54,10 +51,13 @@ final class LocketBackupDialog extends Dialog {
     });
 
     private final Activity hostActivity;
+    private final Context appContext;
     private final LocketTheme theme;
     private final LocketSheetComponents ui;
     private final Runnable onRestored;
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
+    private View backdropView;
     private View sheetContainer;
     private float dragStartRawY;
     private boolean isDraggingSheet;
@@ -70,12 +70,13 @@ final class LocketBackupDialog extends Dialog {
     LocketBackupDialog(Activity activity, LocketTheme theme, Runnable onRestored) {
         super(activity, android.R.style.Theme_Translucent_NoTitleBar);
         this.hostActivity = activity;
+        this.appContext = activity.getApplicationContext();
         this.theme = theme != null ? theme : new LocketTheme(activity);
         this.ui = new LocketSheetComponents(this.theme);
         this.onRestored = onRestored;
         requestWindowFeature(Window.FEATURE_NO_TITLE);
         setCanceledOnTouchOutside(true);
-        LocketUnsentStore.init(activity);
+        LocketUnsentStore.init(this.appContext);
         buildUi();
     }
 
@@ -85,36 +86,26 @@ final class LocketBackupDialog extends Dialog {
             return;
         }
         super.show();
+        LocketLifecycle.registerDialog(this);
+    }
+
+    @Override
+    public void dismiss() {
+        LocketLifecycle.unregisterDialog(this);
+        try {
+            if (isShowing()) {
+                super.dismiss();
+            }
+        } catch (RuntimeException ignored) {
+        }
     }
 
     @Override
     protected void onStart() {
         super.onStart();
-        Window window = getWindow();
-        if (window != null) {
-            window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
-            window.setBackgroundDrawable(new ColorDrawable(LocketTheme.COLOR_BACKDROP));
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                WindowManager.LayoutParams lp = window.getAttributes();
-                lp.layoutInDisplayCutoutMode =
-                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
-                window.setAttributes(lp);
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                applyEdgeToEdge(window);
-                window.getDecorView();
-                WindowInsetsController controller = window.getInsetsController();
-                if (controller != null) {
-                    controller.setSystemBarsAppearance(
-                            0,
-                            WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
-                                    | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-                    );
-                }
-            } else {
-                applyLegacySystemBarColors(window);
-            }
-        }
+        LocketSheetComponents.applyEdgeToEdgeDialogWindow(getWindow());
+        LocketSheetComponents.applyBottomSheetWindowInsets(
+                backdropView, sheetContainer, theme.dp(32), 0);
         if (sheetContainer != null) {
             sheetContainer.setTranslationY(theme.dp(48));
             sheetContainer.setAlpha(0f);
@@ -132,6 +123,7 @@ final class LocketBackupDialog extends Dialog {
         backdrop.setLayoutParams(new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         backdrop.setOnClickListener(v -> dismiss());
+        this.backdropView = backdrop;
 
         LinearLayout sheet = new LinearLayout(hostActivity);
         sheet.setOrientation(LinearLayout.VERTICAL);
@@ -142,24 +134,6 @@ final class LocketBackupDialog extends Dialog {
         sheetLp.topMargin = theme.dp(32);
         sheet.setLayoutParams(sheetLp);
         this.sheetContainer = sheet;
-
-        backdrop.setOnApplyWindowInsetsListener((v, insets) -> {
-            int topInset;
-            int bottomInset;
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                android.graphics.Insets sys = insets.getInsets(WindowInsets.Type.systemBars());
-                topInset = sys.top;
-                bottomInset = sys.bottom;
-            } else {
-                topInset = legacyTopInset(insets);
-                bottomInset = legacyBottomInset(insets);
-            }
-            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) sheet.getLayoutParams();
-            lp.topMargin = topInset + theme.dp(32);
-            sheet.setLayoutParams(lp);
-            sheet.setPadding(0, 0, 0, bottomInset);
-            return insets;
-        });
 
         // Drag handle + Header (swipe down to dismiss)
         LinearLayout dragHandle = new LinearLayout(hostActivity);
@@ -307,18 +281,22 @@ final class LocketBackupDialog extends Dialog {
     }
 
     private void performExportToSafFile(final boolean withVault) {
+        Activity launchHost = resolveLiveHostActivity();
+        if (launchHost == null) {
+            return;
+        }
         Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
         intent.setType("application/json");
         intent.putExtra(Intent.EXTRA_TITLE, LocketBackupManager.DEFAULT_FILENAME);
-        LocketResultActivity.launch(hostActivity, intent, (resultCode, data) -> {
+        LocketResultActivity.launch(launchHost, intent, (resultCode, data) -> {
             if (resultCode != Activity.RESULT_OK || data == null || data.getData() == null) {
                 return;
             }
             final Uri uri = data.getData();
             IO_EXECUTOR.execute(() -> {
                 try {
-                    String json = LocketBackupManager.exportBackupJson(hostActivity, withVault);
+                    String json = LocketBackupManager.exportBackupJson(appContext, withVault);
                     try (OutputStream os = openOutputStreamCompat(uri)) {
                         if (os == null) {
                             postToast("Could not open file for writing");
@@ -338,9 +316,9 @@ final class LocketBackupDialog extends Dialog {
 
     private OutputStream openOutputStreamCompat(Uri uri) throws IOException {
         try {
-            return hostActivity.getContentResolver().openOutputStream(uri, "wt");
+            return appContext.getContentResolver().openOutputStream(uri, "wt");
         } catch (IllegalArgumentException unsupportedMode) {
-            return hostActivity.getContentResolver().openOutputStream(uri, "w");
+            return appContext.getContentResolver().openOutputStream(uri, "w");
         }
     }
 
@@ -426,17 +404,21 @@ final class LocketBackupDialog extends Dialog {
     }
 
     private void importFromSafFile() {
+        Activity launchHost = resolveLiveHostActivity();
+        if (launchHost == null) {
+            return;
+        }
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
         intent.setType("*/*");
         intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"application/json", "text/plain"});
-        LocketResultActivity.launch(hostActivity, intent, (resultCode, data) -> {
+        LocketResultActivity.launch(launchHost, intent, (resultCode, data) -> {
             if (resultCode != Activity.RESULT_OK || data == null || data.getData() == null) {
                 return;
             }
             final Uri uri = data.getData();
             IO_EXECUTOR.execute(() -> {
-                try (InputStream is = hostActivity.getContentResolver().openInputStream(uri);
+                try (InputStream is = appContext.getContentResolver().openInputStream(uri);
                      ByteArrayOutputStream baos = new ByteArrayOutputStream()) {
                     if (is == null) {
                         postToast("Could not read selected file");
@@ -455,7 +437,7 @@ final class LocketBackupDialog extends Dialog {
                     }
                     final String raw = new String(baos.toByteArray(), StandardCharsets.UTF_8);
                     final LocketBackupManager.ImportPlan plan = LocketBackupManager.parseBackupJson(raw);
-                    runOnUiSafe(() -> confirmAndApplyPlan(plan));
+                    mainHandler.post(() -> confirmAndApplyPlan(plan));
                 } catch (IOException | RuntimeException ex) {
                     LocketPatchesLogger.warn("Backup", "Failed reading SAF backup: " + ex.getMessage());
                     postToast("Import failed: " + ex.getMessage());
@@ -466,7 +448,7 @@ final class LocketBackupDialog extends Dialog {
 
     private void importFromClipboard() {
         try {
-            ClipboardManager cm = (ClipboardManager) hostActivity.getSystemService(Context.CLIPBOARD_SERVICE);
+            ClipboardManager cm = (ClipboardManager) appContext.getSystemService(Context.CLIPBOARD_SERVICE);
             if (cm == null || !cm.hasPrimaryClip()) {
                 toast("Clipboard is empty");
                 return;
@@ -476,7 +458,7 @@ final class LocketBackupDialog extends Dialog {
                 toast("Clipboard is empty");
                 return;
             }
-            CharSequence text = clip.getItemAt(0).coerceToText(hostActivity);
+            CharSequence text = clip.getItemAt(0).coerceToText(appContext);
             if (text != null && text.length() > MAX_IMPORT_BYTES) {
                 toast("Clipboard backup too large (> 2 MB)");
                 return;
@@ -489,7 +471,7 @@ final class LocketBackupDialog extends Dialog {
             IO_EXECUTOR.execute(() -> {
                 try {
                     final LocketBackupManager.ImportPlan plan = LocketBackupManager.parseBackupJson(raw);
-                    runOnUiSafe(() -> confirmAndApplyPlan(plan));
+                    mainHandler.post(() -> confirmAndApplyPlan(plan));
                 } catch (RuntimeException ex) {
                     LocketPatchesLogger.warn("Backup", "Backup validation failed: " + ex.getMessage());
                     postToast(ex.getMessage() != null ? ex.getMessage() : "Invalid backup JSON");
@@ -501,7 +483,13 @@ final class LocketBackupDialog extends Dialog {
     }
 
     private void confirmAndApplyPlan(final LocketBackupManager.ImportPlan plan) {
-        if (hostActivity.isFinishing() || hostActivity.isDestroyed()) {
+        final Activity liveHost = resolveLiveHostActivity();
+        if (liveHost == null) {
+            Toast.makeText(
+                    appContext,
+                    "Return to Locket to confirm settings restore",
+                    Toast.LENGTH_SHORT
+            ).show();
             return;
         }
         StringBuilder msg = new StringBuilder();
@@ -510,73 +498,80 @@ final class LocketBackupDialog extends Dialog {
             msg.append("\n\nSource bundle: v").append(plan.bundleVersion);
         }
         msg.append("\n\nExisting Locket Patches toggles and options will be replaced.");
-        ui.showConfirmSheet(
-                hostActivity,
+        LocketSheetComponents sheetUi = (liveHost == hostActivity)
+                ? ui
+                : new LocketSheetComponents(new LocketTheme(liveHost));
+        sheetUi.showConfirmSheet(
+                liveHost,
                 "Restore settings backup?",
                 msg.toString(),
                 "Restore",
                 false,
                 "Cancel",
-                () -> IO_EXECUTOR.execute(() -> {
-                    try {
-                        LocketBackupManager.applyImportPlan(hostActivity, plan);
-                        runOnUiSafe(() -> {
-                            toast("Restored: " + plan.summaryLine());
-                            if (isShowing()) {
-                                dismiss();
-                            }
-                            if (onRestored != null) {
-                                onRestored.run();
-                            }
-                        });
-                    } catch (RuntimeException ex) {
-                        LocketPatchesLogger.warn("Backup", "Backup restore failed: " + ex.getMessage());
-                        postToast(ex.getMessage() != null ? ex.getMessage() : "Restore failed");
+                () -> {
+                    Activity authHost = resolveLiveHostActivity();
+                    if (authHost == null) {
+                        postToast("Restore cancelled — reopen Locket to confirm");
+                        return;
                     }
-                })
+                    if (LocketAppLock.isActionAuthRequired(authHost)) {
+                        LocketAppLock.authenticateAction(
+                                authHost,
+                                "Restore settings backup",
+                                () -> applyImportPlanAsync(plan)
+                        );
+                    } else {
+                        applyImportPlanAsync(plan);
+                    }
+                }
         );
     }
 
-    private void runOnUiSafe(Runnable action) {
-        if (hostActivity.isFinishing() || hostActivity.isDestroyed()) {
-            return;
-        }
-        hostActivity.runOnUiThread(() -> {
-            if (!hostActivity.isFinishing() && !hostActivity.isDestroyed()) {
-                action.run();
+    private void applyImportPlanAsync(final LocketBackupManager.ImportPlan plan) {
+        IO_EXECUTOR.execute(() -> {
+            try {
+                LocketBackupManager.applyImportPlan(appContext, plan);
+                mainHandler.post(() -> {
+                    Activity liveHost = resolveLiveHostActivity();
+                    Toast.makeText(
+                            liveHost != null ? liveHost : appContext,
+                            "Restored: " + plan.summaryLine(),
+                            Toast.LENGTH_SHORT
+                    ).show();
+                    dismiss();
+                    if (liveHost != null && onRestored != null) {
+                        if (liveHost == hostActivity) {
+                            onRestored.run();
+                        } else {
+                            LocketPatchesEntry.dismissIfShowing();
+                            LocketPatchesEntry.show(liveHost);
+                        }
+                    }
+                });
+            } catch (RuntimeException ex) {
+                LocketPatchesLogger.warn("Backup", "Backup restore failed: " + ex.getMessage());
+                postToast(ex.getMessage() != null ? ex.getMessage() : "Restore failed");
             }
         });
     }
 
-    private void postToast(String message) {
-        runOnUiSafe(() -> toast(message));
+    private Activity resolveLiveHostActivity() {
+        if (hostActivity != null && !hostActivity.isFinishing() && !hostActivity.isDestroyed()) {
+            return hostActivity;
+        }
+        return LocketPatchesEntry.getCurrentActivity();
+    }
+
+    private void postToast(final String message) {
+        mainHandler.post(() -> {
+            Activity liveHost = resolveLiveHostActivity();
+            Toast.makeText(liveHost != null ? liveHost : appContext, message, Toast.LENGTH_SHORT).show();
+        });
     }
 
     private void toast(String message) {
-        Toast.makeText(hostActivity, message, Toast.LENGTH_SHORT).show();
-    }
-
-    @SuppressWarnings("deprecation")
-    private static void applyEdgeToEdge(Window window) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            window.setDecorFitsSystemWindows(false);
-        }
-    }
-
-    @SuppressWarnings("deprecation")
-    private static void applyLegacySystemBarColors(Window window) {
-        window.setStatusBarColor(0x00000000);
-        window.setNavigationBarColor(LocketTheme.COLOR_SHEET_BG);
-    }
-
-    @SuppressWarnings("deprecation")
-    private static int legacyTopInset(WindowInsets insets) {
-        return insets.getSystemWindowInsetTop();
-    }
-
-    @SuppressWarnings("deprecation")
-    private static int legacyBottomInset(WindowInsets insets) {
-        return insets.getSystemWindowInsetBottom();
+        Activity liveHost = resolveLiveHostActivity();
+        Toast.makeText(liveHost != null ? liveHost : appContext, message, Toast.LENGTH_SHORT).show();
     }
 
     private void attachSwipeToDismiss(View handle) {

@@ -20,6 +20,18 @@ public final class LocketPatchesRuntime {
     private LocketPatchesRuntime() {
     }
 
+    /**
+     * Pushes a live boolean config flag update over {@link LocketJsChannel} ({@code type="config"})
+     * so Hermes guards reading {@code globalThis["RNFBConfigModule"][key]} stay synced live on
+     * toggle changes and Master Pause without restarting Locket.
+     */
+    public static void pushLiveConfigFlag(String key, boolean active) {
+        if (key == null || key.isEmpty()) {
+            return;
+        }
+        LocketJsChannel.emit("config", key, active ? 1.0d : 0.0d);
+    }
+
     public static void addConfigConstants(Map values) {
         if (values == null) {
             LocketPatchesLogger.warn("Runtime", "addConfigConstants called with null map");
@@ -28,18 +40,36 @@ public final class LocketPatchesRuntime {
         boolean paused = LocketPatchesSettings.isPaused();
         boolean detailed = LocketPatchesLogger.isDetailed();
         int initialStockKeys = values.size();
-        StringBuilder snapshot = new StringBuilder(256);
-        snapshot.append("paused=").append(paused);
+        int appliedCount = 0;
+        int activeCount = 0;
+        int injectedKeys = 0;
+        StringBuilder snapshot = detailed ? new StringBuilder(256) : null;
+        if (snapshot != null) {
+            snapshot.append("paused=").append(paused);
+        }
         StringBuilder detailBuf = detailed ? new StringBuilder(384) : null;
 
         for (LocketPatchFeature feature : LocketPatchFeature.values()) {
-            boolean active = feature.isToggleable()
-                    ? (!paused && LocketPatchesSettings.isEnabled(feature))
-                    : true;
+            boolean applied = LocketPatchesSettings.isApplied(feature);
+            if (!applied) {
+                if (feature.runtimeConfigKey != null) {
+                    values.put(feature.runtimeConfigKey, Boolean.FALSE);
+                    injectedKeys++;
+                }
+                continue;
+            }
+            appliedCount++;
+            boolean active = LocketPatchesSettings.isActive(feature);
+            if (active) {
+                activeCount++;
+            }
 
             if (feature.runtimeConfigKey != null) {
-                values.put(feature.runtimeConfigKey, active);
-                snapshot.append(", ").append(feature.id).append('=').append(active);
+                values.put(feature.runtimeConfigKey, Boolean.valueOf(active));
+                injectedKeys++;
+                if (snapshot != null) {
+                    snapshot.append(", ").append(feature.id).append('=').append(active);
+                }
             }
 
             if (!active) {
@@ -48,6 +78,7 @@ public final class LocketPatchesRuntime {
             if (feature == LocketPatchFeature.ANTI_UNSEND) {
                 String vaultJson = LocketUnsentStore.buildStartupSnapshotJson();
                 values.put("deletedMoment", vaultJson);
+                injectedKeys++;
                 if (detailBuf != null) {
                     if (detailBuf.length() > 0) {
                         detailBuf.append(", ");
@@ -58,6 +89,7 @@ public final class LocketPatchesRuntime {
             if (feature == LocketPatchFeature.DEFAULT_START_TAB) {
                 boolean coldLauncher = LocketPatchesSettings.isPlainColdLauncherStart();
                 values.put("coldStart", Boolean.valueOf(coldLauncher));
+                injectedKeys++;
                 if (detailBuf != null) {
                     if (detailBuf.length() > 0) {
                         detailBuf.append(", ");
@@ -69,6 +101,7 @@ public final class LocketPatchesRuntime {
                 String rawMutedJson = LocketFriendMuteStore.buildFeedMutedUidsStartupJson();
                 String mutedJson = rawMutedJson != null ? rawMutedJson : "[]";
                 values.put("friendsMinusHidden", mutedJson);
+                injectedKeys++;
                 if (detailBuf != null) {
                     if (detailBuf.length() > 0) {
                         detailBuf.append(", ");
@@ -79,6 +112,7 @@ public final class LocketPatchesRuntime {
             if (feature == LocketPatchFeature.VIDEO_PLAYBACK_CONTROL) {
                 boolean metered = LocketNetworkMonitor.isActiveNetworkMetered();
                 values.put("cellular", Boolean.valueOf(metered));
+                injectedKeys++;
                 if (detailBuf != null) {
                     if (detailBuf.length() > 0) {
                         detailBuf.append(", ");
@@ -89,6 +123,7 @@ public final class LocketPatchesRuntime {
             if (feature == LocketPatchFeature.MONTHLY_REWIND_247) {
                 String rewindScheduleJson = buildMonthlyRewindScheduleJsonNow();
                 values.put("RewindScheduleJsonCodec", rewindScheduleJson);
+                injectedKeys++;
                 if (detailBuf != null) {
                     if (detailBuf.length() > 0) {
                         detailBuf.append(", ");
@@ -104,7 +139,10 @@ public final class LocketPatchesRuntime {
                 Object wire = resolveWireValue(option);
                 if (wire != null) {
                     values.put(option.valueKey, wire);
-                    snapshot.append(", ").append(option.id).append('=').append(wire);
+                    injectedKeys++;
+                    if (snapshot != null) {
+                        snapshot.append(", ").append(option.id).append('=').append(wire);
+                    }
                     if (detailBuf != null) {
                         if (detailBuf.length() > 0) {
                             detailBuf.append(", ");
@@ -120,7 +158,10 @@ public final class LocketPatchesRuntime {
             }
         }
 
-        String summary = snapshot.toString();
+        String summary = snapshot != null
+                ? snapshot.toString()
+                : ("paused=" + paused + ", applied=" + appliedCount
+                        + ", active=" + activeCount + ", keys=" + injectedKeys);
         if (!summary.equals(lastLoggedSnapshot)) {
             lastLoggedSnapshot = summary;
             LocketPatchesLogger.info("Runtime", "Published RNFBConfigModule constants (" + summary + ")");

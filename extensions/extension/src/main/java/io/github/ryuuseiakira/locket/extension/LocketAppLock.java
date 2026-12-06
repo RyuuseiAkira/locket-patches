@@ -53,7 +53,6 @@ public final class LocketAppLock {
 
     private static final int SHIELD_VIEW_ID = 0x4C504C4B; // "LPLK"
     private static final long CANCEL_NAVIGATE_SHIELD_FALLBACK_MS = 220L;
-    private static final long SYSTEM_PERMISSION_PROMPT_GRACE_MS = 15_000L;
 
     private static final Object LOCK = new Object();
     private static volatile Handler mainHandler;
@@ -141,9 +140,7 @@ public final class LocketAppLock {
     }
 
     /**
-     * Records the monotonic start timestamp of an OS runtime permission dialog (e.g. microphone)
-     * so a brief ({@code <= 15s}) system permission prompt does not trigger a {@code 0s}-timeout
-     * App Lock relock when returning immediately.
+     * Records the monotonic start timestamp of an OS runtime permission dialog (e.g. microphone).
      */
     public static void onSystemPermissionPromptStarted() {
         synchronized (LOCK) {
@@ -153,14 +150,6 @@ public final class LocketAppLock {
                 // Pure JVM unit tests without Android SystemClock.
             }
         }
-    }
-
-    private static boolean isWithinSystemPermissionGraceLocked(long nowMs) {
-        if (systemPermissionPromptRealtimeMs <= 0L) {
-            return false;
-        }
-        long elapsed = nowMs - systemPermissionPromptRealtimeMs;
-        return elapsed >= 0L && elapsed <= SYSTEM_PERMISSION_PROMPT_GRACE_MS;
     }
 
     /** Called when settings change live (feature toggled OFF/ON, scope changed, or paused). */
@@ -233,10 +222,6 @@ public final class LocketAppLock {
         }
         long now = SystemClock.elapsedRealtime();
         synchronized (LOCK) {
-            if (isWithinSystemPermissionGraceLocked(now)) {
-                backgroundedAtRealtimeMs = 0L;
-                return;
-            }
             systemPermissionPromptRealtimeMs = 0L;
         }
         if (!isFeatureActive() || !isDeviceSecure(activity)) {
@@ -292,9 +277,6 @@ public final class LocketAppLock {
         }
         long now = SystemClock.elapsedRealtime();
         synchronized (LOCK) {
-            if (isWithinSystemPermissionGraceLocked(now)) {
-                backgroundedAtRealtimeMs = 0L;
-            }
             systemPermissionPromptRealtimeMs = 0L;
         }
         int timeoutSec = getTimeoutSec();
@@ -346,11 +328,33 @@ public final class LocketAppLock {
 
     /** Called by {@link LocketLifecycle} when {@code MainActivity} is destroyed. */
     public static void onActivityDestroyed(Activity activity) {
+        CancellationSignal sig;
+        CancellationSignal actionSig;
         synchronized (LOCK) {
             if (shieldedActivityRef.get() == activity) {
                 shieldedActivityRef.clear();
                 shieldViewRef.clear();
                 addedFlagSecure = false;
+            }
+            sig = activeCancelSignal;
+            activeCancelSignal = null;
+            actionSig = activeActionCancelSignal;
+            activeActionCancelSignal = null;
+            promptInFlight = false;
+            actionPromptInFlight = false;
+        }
+        if (sig != null) {
+            try {
+                sig.cancel();
+            } catch (RuntimeException ignored) {
+                // Ignore cancel race.
+            }
+        }
+        if (actionSig != null) {
+            try {
+                actionSig.cancel();
+            } catch (RuntimeException ignored) {
+                // Ignore cancel race.
             }
         }
     }
@@ -600,6 +604,7 @@ public final class LocketAppLock {
             return;
         }
         LocketPatchesEntry.dismissIfShowing();
+        LocketLifecycle.dismissAllDialogs();
         applyWindowSecureFlag(activity);
         ensureShieldAttachedOnUi(activity, chatOnly);
         synchronized (LOCK) {
@@ -628,6 +633,7 @@ public final class LocketAppLock {
         } catch (RuntimeException ex) {
             LocketPatchesLogger.warn("AppLock", "Failed to apply FLAG_SECURE: " + ex.getMessage());
         }
+        LocketLifecycle.syncSecureFlagOnDialogs(true);
     }
 
     private static void ensureShieldAttachedOnUi(Activity activity, boolean chatOnly) {
@@ -816,6 +822,9 @@ public final class LocketAppLock {
             } catch (RuntimeException ignored) {
                 // Ignore teardown race.
             }
+        }
+        if (clearFlag) {
+            LocketLifecycle.syncSecureFlagOnDialogs(false);
         }
         if (host != null && !host.isDestroyed()) {
             LocketPatchesEntry.enforceScreenshotPrivacy(host);

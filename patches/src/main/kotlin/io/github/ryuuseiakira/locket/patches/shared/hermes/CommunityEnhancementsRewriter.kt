@@ -410,27 +410,35 @@ internal object CommunityEnhancementsRewriter {
     }
 
     /**
-     * Rewrites VisionCamera's `qualityPrioritization` fallback inside `usePhotoOutput()` from
-     * `"balanced"` to `"speed"` in-place so CameraX uses its fastest ZSL capture path whenever
-     * Remote Config leaves `photo.qualityPrioritization` unset.
+     * Guards VisionCamera's `qualityPrioritization` fallback inside `usePhotoOutput()` behind
+     * `RNFBConfigModule[mutation.configKey]` (`"qualityPrioritization"`): when active, overrides the
+     * `"balanced"` default to `"speed"` so CameraX uses its fastest ZSL capture path while keeping
+     * explicit caller overrides intact; when toggled OFF or Master Paused, preserves stock `"balanced"`
+     * live on the next render without restart.
      *
-     * Locates the string literal load structurally via [HbcDecoder.matchLoadConstString] (zero raw
-     * byte patterns) and validates the mutated bytecode with [HbcValidator] before committing.
+     * Composes bidirectionally (`FWD` & `REV`) with [applyCapCameraPhotoResolution] on `usePhotoOutput`.
      */
     fun applyFasterPhotoFallback(
         doc: HbcDocument,
         stringIds: Map<String, Int>,
         mutation: HermesMutation.FasterPhotoFallback,
-    ): AppliedSite {
+    ): RelocationResult {
         val orig = RNFBConfigGuardRewriter.findUniqueTarget(
             doc = doc,
             stringIds = stringIds,
             functionName = "usePhotoOutput",
             requiredStrings = listOf("qualityPrioritization", "balanced"),
         )
+        require(!orig.overflowed && (orig.flags and FLAG_HAS_DEBUG_INFO) == 0) {
+            "usePhotoOutput fn#${orig.index} uses unsupported header/debug flags."
+        }
         val balancedId = stringIds.getValue("balanced")
         val speedId = stringIds.getValue("speed")
+        val configKeyId = stringIds.getValue(mutation.configKey)
         val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
+        require(!HbcDecoder.containsStackTopCallOp(origCode)) {
+            "usePhotoOutput fn#${orig.index} unexpectedly contains a stack-top call/construct op."
+        }
         val insns = decodeAll(origCode)
 
         var matchPc = -1
@@ -449,27 +457,66 @@ internal object CommunityEnhancementsRewriter {
             "Could not locate qualityPrioritization 'balanced' fallback inside usePhotoOutput fn#${orig.index}."
         }
 
-        val idOffset = matchPc + 2
-        val idWidth = if (matchLen == 6) 4 else 2
         val dstReg = origCode[matchPc + 1].toInt() and 0xff
+        val insertOff = matchPc + matchLen
 
-        val patchedCode = origCode.copyOf()
-        writeStringIdToSlice(patchedCode, idOffset, idWidth, speedId, "speed")
-        HbcValidator.validateFunction(
-            doc = doc,
-            code = patchedCode,
-            frameSize = orig.frameSize,
-            highestReadCacheIndex = orig.highestReadCacheIndex,
-        )
+        val maxReg = HbcDecoder.maxUsedLocalRegister(origCode)
+        val s0 = maxReg + 1
+        val s1 = maxReg + 2
+        val s2 = maxReg + 3
+        val newFrameSize = maxOf(orig.frameSize, s2 + 1 + CALL2_OUTGOING_SLOTS)
+        require(newFrameSize <= MAX_SMALL_FRAME_SIZE) {
+            "usePhotoOutput fn#${orig.index} frameSize=$newFrameSize exceeds small header."
+        }
 
-        val patchOffset = orig.codeOffset + idOffset
-        doc.writeStringIdOperand(patchOffset, idWidth, speedId, "speed")
-        return AppliedSite(
+        val jumpStub = byteArrayOf(OP_JMP_LONG, 0, 0, 0, 0)
+        val inserted = HbcRelocator.insertAndAdjustJumpsWithMap(
+            origCode = origCode,
+            insertOff = insertOff,
+            insertedBlock = jumpStub,
             label = mutation.label,
-            functionIndex = orig.index,
-            patchOffset = patchOffset,
-            byteCount = idWidth,
-            register = dstReg,
+            redirectTargetsAtInsertOff = true,
+        )
+        val body = inserted.code
+        val stubOff = inserted.insertedAtPc
+        val resumePc = inserted.origToNewPc.getValue(insertOff)
+
+        val baseCache = maxOf(orig.highestReadCacheIndex, HbcDecoder.maxUsedReadCacheIndex(body)) + 1
+        val asm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = body.size + 140)
+        asm.emitRaw(body)
+
+        val trampPc = asm.pc
+        val lblSetSpeed = asm.createLabel("fasterPhotoSpeed")
+        val lblBack = asm.createLabel("fasterPhotoBack")
+        RNFBConfigGuardRewriter.emitCachedConfigCheck(
+            asm = asm,
+            doc = doc,
+            stringIds = stringIds,
+            r0 = s0,
+            r1 = s1,
+            r2 = s2,
+            configKeyId = configKeyId,
+            onTrue = lblSetSpeed,
+            onFalse = lblBack,
+        )
+        asm.bind(lblSetSpeed)
+        asm.loadConstString(dstReg, speedId)
+        asm.bind(lblBack)
+        val backOff = asm.pc
+        asm.emitByte(OP_JMP_LONG)
+        asm.emitI32Le(resumePc - backOff)
+
+        val finalCode = asm.finish()
+        HbcOpcodes.writeU32Le(finalCode, stubOff + 1, (trampPc - stubOff).toLong() and 0xffffffffL)
+
+        return HbcRelocator.relocateSmallFunction(
+            doc = doc,
+            orig = orig,
+            newCode = finalCode,
+            newFrameSize = newFrameSize,
+            newHighestReadCacheIndex = maxOf(orig.highestReadCacheIndex, asm.highestReadCacheIndex),
+            siteLabel = mutation.label,
+            exceptionHandlerMap = inserted.origToNewPc,
         )
     }
 
@@ -571,11 +618,20 @@ internal object CommunityEnhancementsRewriter {
         }
         val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
         val startDateId = stringIds.getValue("startDate")
+        val localId = stringIds.getValue("local")
         val configKeyId = stringIds.getValue(mutation.configKey)
 
+        // Structurally verify that the `source === "local"` (and preceding enabled/experiment checks)
+        // run BEFORE `startDate`, so returning `true` at `startDatePc` bypasses ONLY the date/hour
+        // comparisons (`startDate`/`endDate`/`startAt`/`endAt`/`dailyStartHour`/`dailyEndHour`)
+        // while keeping earlier enabled/MUSIC/local checks intact when `UnlockAllCaptionOverlays` is OFF.
+        var firstLocalPc = -1
         var startDatePc = -1
         var pos = 0
         while (pos < origCode.size) {
+            if (firstLocalPc < 0 && HbcDecoder.matchLoadConstString(origCode, pos, localId) > 0) {
+                firstLocalPc = pos
+            }
             val g = HbcDecoder.decodeGetById(origCode, pos, origCode.size)
             if (g != null && g.stringId == startDateId) {
                 require(startDatePc < 0) {
@@ -587,6 +643,10 @@ internal object CommunityEnhancementsRewriter {
         }
         require(startDatePc > 0) {
             "Could not locate GetById('startDate') anchor in isItemEnabled fn#${orig.index}."
+        }
+        require(firstLocalPc in 0 until startDatePc) {
+            "Expected source === 'local' check ($firstLocalPc) to precede GetById('startDate') ($startDatePc) " +
+                "in isItemEnabled fn#${orig.index}."
         }
 
         val maxReg = HbcDecoder.maxUsedLocalRegister(origCode)
@@ -604,6 +664,7 @@ internal object CommunityEnhancementsRewriter {
             insertOff = startDatePc,
             insertedBlock = jumpStub,
             label = mutation.label,
+            redirectTargetsAtInsertOff = true,
         )
         val body = inserted.code
         val stubOff = inserted.insertedAtPc

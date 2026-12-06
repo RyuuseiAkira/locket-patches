@@ -34,6 +34,7 @@ internal object HbcTestFixtures {
         strings: List<String>,
         functions: List<SyntheticFunction>,
         nonIdentifierStrings: Set<String> = emptySet(),
+        nonIdentifierIndices: Set<Int> = emptySet(),
         includeStringKindTable: Boolean = true,
         includeDebugTrailer: Boolean = false,
     ): ByteArray {
@@ -52,10 +53,10 @@ internal object HbcTestFixtures {
         val stringKinds = ArrayList<Int>()
         val identifierHashes = ArrayList<Int>()
         if (includeStringKindTable && strings.isNotEmpty()) {
-            var runIsIdent = strings[0] !in nonIdentifierStrings
+            var runIsIdent = (strings[0] !in nonIdentifierStrings) && (0 !in nonIdentifierIndices)
             var runCount = 0
-            for (s in strings) {
-                val isIdent = s !in nonIdentifierStrings
+            for ((idx, s) in strings.withIndex()) {
+                val isIdent = (s !in nonIdentifierStrings) && (idx !in nonIdentifierIndices)
                 if (isIdent) identifierHashes.add(HermesPatcher.hermesIdentifierHash(s))
                 if (isIdent == runIsIdent) {
                     runCount++

@@ -145,13 +145,22 @@ val friendNotificationMutePatch = patch(
             null
         }
 
+        val suppressCallSmali = if (onMessageReceived.localRegisterCount() >= 3) {
+            """
+                move-object/from16 v2, p0
+                invoke-static {v2, v0, v1}, $LOCKET_FRIEND_MUTE_STORE_CLASS->shouldSuppressRemoteMessage(Landroid/content/Context;${MAP_TYPE}${STRING_TYPE})Z
+            """.trimIndent()
+        } else {
+            "invoke-static {p0, v0, v1}, $LOCKET_FRIEND_MUTE_STORE_CLASS->shouldSuppressRemoteMessage(Landroid/content/Context;${MAP_TYPE}${STRING_TYPE})Z"
+        }
+
         if (getNotifMethod != null && getTitleRef != null) {
             onMessageReceived.addInstructions(
                 0,
                 """
-                    invoke-virtual {p1}, ${getDataRef.definingClass}->${getDataRef.name}()$MAP_TYPE
+                    invoke-virtual/range {p1 .. p1}, ${getDataRef.definingClass}->${getDataRef.name}()$MAP_TYPE
                     move-result-object v0
-                    invoke-virtual {p1}, $remoteMessageType->${getNotifMethod.name}()${getNotifMethod.returnType}
+                    invoke-virtual/range {p1 .. p1}, $remoteMessageType->${getNotifMethod.name}()${getNotifMethod.returnType}
                     move-result-object v1
                     if-nez v1, :cond_fcm_friend_has_notif
                     const/4 v1, 0x0
@@ -160,7 +169,7 @@ val friendNotificationMutePatch = patch(
                     invoke-virtual {v1}, ${getTitleRef.definingClass}->${getTitleRef.name}()$STRING_TYPE
                     move-result-object v1
                     :cond_fcm_friend_check
-                    invoke-static {p0, v0, v1}, $LOCKET_FRIEND_MUTE_STORE_CLASS->shouldSuppressRemoteMessage(Landroid/content/Context;${MAP_TYPE}${STRING_TYPE})Z
+                    $suppressCallSmali
                     move-result v0
                     if-eqz v0, :cond_fcm_friend_stock
                     return-void
@@ -171,10 +180,10 @@ val friendNotificationMutePatch = patch(
             onMessageReceived.addInstructions(
                 0,
                 """
-                    invoke-virtual {p1}, ${getDataRef.definingClass}->${getDataRef.name}()$MAP_TYPE
+                    invoke-virtual/range {p1 .. p1}, ${getDataRef.definingClass}->${getDataRef.name}()$MAP_TYPE
                     move-result-object v0
                     const/4 v1, 0x0
-                    invoke-static {p0, v0, v1}, $LOCKET_FRIEND_MUTE_STORE_CLASS->shouldSuppressRemoteMessage(Landroid/content/Context;${MAP_TYPE}${STRING_TYPE})Z
+                    $suppressCallSmali
                     move-result v0
                     if-eqz v0, :cond_fcm_friend_stock
                     return-void

@@ -34,6 +34,7 @@ public final class LocketCameraProController {
     private static final int[] EV_CYCLE_TENTHS = {0, 5, 10, 15, -5, -10};
 
     private static volatile WeakReference<Object> activeControllerRef = new WeakReference<>(null);
+    private static volatile WeakReference<Object> inspectedControllerRef = new WeakReference<>(null);
     private static volatile boolean currentLensIsFront;
     private static volatile double cachedMinEv = -2.0d;
     private static volatile double cachedMaxEv = 2.0d;
@@ -76,13 +77,14 @@ public final class LocketCameraProController {
             return;
         }
         activeControllerRef = new WeakReference<>(controller);
+        if (!isProCameraActive()) {
+            return;
+        }
         inspectDeviceCapabilities(controller);
 
-        if (isProCameraActive()) {
-            int evTenths = LocketPatchesSettings.getOptionInt(LocketPatchOption.CAMERA_EXPOSURE_EV_TENTHS);
-            if (evTenths != 0) {
-                applyExposureBiasToController(controller, evTenths / 10.0d);
-            }
+        int evTenths = LocketPatchesSettings.getOptionInt(LocketPatchOption.CAMERA_EXPOSURE_EV_TENTHS);
+        if (evTenths != 0) {
+            applyExposureBiasToController(controller, evTenths / 10.0d);
         }
         LocketGridDrawable.refreshAll();
     }
@@ -170,7 +172,11 @@ public final class LocketCameraProController {
         if (controller == null) {
             return false;
         }
-        double ev = isProCameraActive()
+        boolean active = isProCameraActive();
+        if (active && inspectedControllerRef.get() != controller) {
+            inspectDeviceCapabilities(controller);
+        }
+        double ev = active
                 ? (LocketPatchesSettings.getOptionInt(LocketPatchOption.CAMERA_EXPOSURE_EV_TENTHS) / 10.0d)
                 : 0.0d;
         return applyExposureBiasToController(controller, ev);
@@ -253,6 +259,7 @@ public final class LocketCameraProController {
     }
 
     private static void inspectDeviceCapabilities(Object controller) {
+        inspectedControllerRef = new WeakReference<>(controller);
         try {
             Method getDevice = resolveMethod(mGetDevice, controller, "getDevice");
             mGetDevice = getDevice;

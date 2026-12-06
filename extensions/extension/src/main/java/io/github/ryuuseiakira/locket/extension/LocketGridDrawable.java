@@ -113,9 +113,9 @@ public final class LocketGridDrawable extends Drawable {
     private static final Object LOCK = new Object();
     private static final WeakHashMap<View, Attachment> ATTACHED = new WeakHashMap<>();
 
-    // UI-thread touch & drawer expansion state.
-    private static View trackingView;
-    private static LocketGridDrawable trackingDrawable;
+    // UI-thread touch & drawer expansion state (WeakReference avoids static View pinning).
+    private static WeakReference<View> trackingViewRef = new WeakReference<>(null);
+    private static WeakReference<LocketGridDrawable> trackingDrawableRef = new WeakReference<>(null);
     private static int trackingButton = BTN_NONE;
     private static float downRawX;
     private static float downRawY;
@@ -172,10 +172,16 @@ public final class LocketGridDrawable extends Drawable {
     private static final class Attachment {
         final LocketGridDrawable drawable;
         final View.OnLayoutChangeListener layoutListener;
+        final View.OnAttachStateChangeListener attachListener;
 
-        Attachment(LocketGridDrawable drawable, View.OnLayoutChangeListener layoutListener) {
+        Attachment(
+                LocketGridDrawable drawable,
+                View.OnLayoutChangeListener layoutListener,
+                View.OnAttachStateChangeListener attachListener
+        ) {
             this.drawable = drawable;
             this.layoutListener = layoutListener;
+            this.attachListener = attachListener;
         }
     }
 
@@ -280,12 +286,26 @@ public final class LocketGridDrawable extends Drawable {
                 drawable.invalidateSelf();
             };
             previewView.addOnLayoutChangeListener(listener);
+            View.OnAttachStateChangeListener attachListener = new View.OnAttachStateChangeListener() {
+                @Override
+                public void onViewAttachedToWindow(View v) {
+                    lastAttachedPreviewUptimeMs = safeUptimeMillis();
+                    LocketLifecycle.syncBrightnessForResumedActivity();
+                }
+
+                @Override
+                public void onViewDetachedFromWindow(View v) {
+                    LocketLifecycle.syncBrightnessForResumedActivity();
+                }
+            };
+            previewView.addOnAttachStateChangeListener(attachListener);
             // NEVER call setOnHierarchyChangeListener on PreviewView: Nitro Camera uses it under
             // Fabric to measure CameraX's child preview surface.
             previewView.getOverlay().add(drawable);
-            ATTACHED.put(previewView, new Attachment(drawable, listener));
+            ATTACHED.put(previewView, new Attachment(drawable, listener, attachListener));
             LocketPatchesLogger.debug("Grid", "Attached LocketGridDrawable to PreviewView");
         }
+        LocketLifecycle.syncBrightnessForResumedActivity();
     }
 
     /**
@@ -296,7 +316,7 @@ public final class LocketGridDrawable extends Drawable {
         if (previewView == null) {
             return;
         }
-        if (trackingView == previewView) {
+        if (trackingViewRef.get() == previewView) {
             cancelTracking();
         }
         Attachment removed;
@@ -315,9 +335,13 @@ public final class LocketGridDrawable extends Drawable {
         if (becameEmpty) {
             LocketBridgeDispatcher.cancelTimerCountdown();
             LocketScreenFlash.restoreImmediate();
+            LocketLifecycle.syncBrightnessForResumedActivity();
         }
         if (removed != null) {
             previewView.removeOnLayoutChangeListener(removed.layoutListener);
+            if (removed.attachListener != null) {
+                previewView.removeOnAttachStateChangeListener(removed.attachListener);
+            }
             previewView.getOverlay().remove(removed.drawable);
             LocketPatchesLogger.debug("Grid", "Detached LocketGridDrawable from PreviewView");
         }
@@ -457,6 +481,11 @@ public final class LocketGridDrawable extends Drawable {
             resetDrawerImmediate();
             refreshAll();
         }
+    }
+
+    /** Clears touch tracking references on Activity pause/destroy to avoid View pinning. */
+    public static void clearTouchTracking() {
+        cancelTrackingOnMainThread();
     }
 
     private static void cancelTrackingOnMainThread() {
@@ -758,7 +787,7 @@ public final class LocketGridDrawable extends Drawable {
         int action = event.getActionMasked();
         int[] visibleIcons = resolveVisibleIcons();
         if (visibleIcons.length == 0) {
-            if (trackingView != null) {
+            if (trackingViewRef.get() != null) {
                 cancelTracking();
             }
             if (drawerExpanded || drawerProgress > 0f) {
@@ -820,8 +849,8 @@ public final class LocketGridDrawable extends Drawable {
             final View targetView = hitView;
             final LocketGridDrawable targetDrawable = hitDrawable;
             final int targetButton = hitButton;
-            trackingView = targetView;
-            trackingDrawable = targetDrawable;
+            trackingViewRef = new WeakReference<>(targetView);
+            trackingDrawableRef = new WeakReference<>(targetDrawable);
             trackingButton = targetButton;
             downRawX = rawX;
             downRawY = rawY;
@@ -832,7 +861,7 @@ public final class LocketGridDrawable extends Drawable {
 
             if (targetButton == BTN_GRID || targetButton == BTN_TIMER || targetButton == BTN_EXPOSURE) {
                 Runnable lp = () -> {
-                    if (trackingView != targetView || targetDrawable.pressedButton != targetButton) {
+                    if (trackingViewRef.get() != targetView || targetDrawable.pressedButton != targetButton) {
                         return;
                     }
                     longPressTriggered = true;
@@ -871,7 +900,9 @@ public final class LocketGridDrawable extends Drawable {
             return true;
         }
 
-        if (trackingView == null || trackingDrawable == null || trackingButton == BTN_NONE) {
+        View trackedView = trackingViewRef.get();
+        LocketGridDrawable trackedDrawable = trackingDrawableRef.get();
+        if (trackedView == null || trackedDrawable == null || trackingButton == BTN_NONE) {
             return false;
         }
 
@@ -881,27 +912,27 @@ public final class LocketGridDrawable extends Drawable {
         }
 
         if (action == MotionEvent.ACTION_MOVE) {
-            float slop = 12f * trackingDrawable.density;
+            float slop = 12f * trackedDrawable.density;
             float dx = rawX - downRawX;
             float dy = rawY - downRawY;
             if ((dx * dx + dy * dy) > (slop * slop)
-                    || !isStillInsideTrackedTarget(trackingView, trackingDrawable, trackingButton, visibleIcons, rawX, rawY)) {
+                    || !isStillInsideTrackedTarget(trackedView, trackedDrawable, trackingButton, visibleIcons, rawX, rawY)) {
                 if (pendingLongPress != null) {
-                    trackingView.removeCallbacks(pendingLongPress);
+                    trackedView.removeCallbacks(pendingLongPress);
                     pendingLongPress = null;
                 }
-                if (trackingDrawable.pressedButton != BTN_NONE) {
-                    trackingDrawable.pressedButton = BTN_NONE;
-                    trackingDrawable.invalidateSelf();
-                    trackingView.invalidate();
+                if (trackedDrawable.pressedButton != BTN_NONE) {
+                    trackedDrawable.pressedButton = BTN_NONE;
+                    trackedDrawable.invalidateSelf();
+                    trackedView.invalidate();
                 }
             }
             return true;
         }
 
         if (action == MotionEvent.ACTION_UP) {
-            View v = trackingView;
-            LocketGridDrawable d = trackingDrawable;
+            View v = trackedView;
+            LocketGridDrawable d = trackedDrawable;
             int btn = trackingButton;
             boolean shouldTap = !longPressTriggered && d.pressedButton == btn
                     && isStillInsideTrackedTarget(v, d, btn, visibleIcons, rawX, rawY);
@@ -982,19 +1013,21 @@ public final class LocketGridDrawable extends Drawable {
     }
 
     private static void cancelTracking() {
-        if (trackingView != null && pendingLongPress != null) {
-            trackingView.removeCallbacks(pendingLongPress);
+        View trackedView = trackingViewRef.get();
+        LocketGridDrawable trackedDrawable = trackingDrawableRef.get();
+        if (trackedView != null && pendingLongPress != null) {
+            trackedView.removeCallbacks(pendingLongPress);
         }
         pendingLongPress = null;
-        if (trackingDrawable != null && trackingDrawable.pressedButton != BTN_NONE) {
-            trackingDrawable.pressedButton = BTN_NONE;
-            trackingDrawable.invalidateSelf();
-            if (trackingView != null) {
-                trackingView.invalidate();
+        if (trackedDrawable != null && trackedDrawable.pressedButton != BTN_NONE) {
+            trackedDrawable.pressedButton = BTN_NONE;
+            trackedDrawable.invalidateSelf();
+            if (trackedView != null) {
+                trackedView.invalidate();
             }
         }
-        trackingView = null;
-        trackingDrawable = null;
+        trackingViewRef.clear();
+        trackingDrawableRef.clear();
         trackingButton = BTN_NONE;
         longPressTriggered = false;
     }

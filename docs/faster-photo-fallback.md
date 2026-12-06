@@ -21,7 +21,7 @@ Switches VisionCamera's `usePhotoOutput()` fallback `qualityPrioritization` to s
 ## How it works
 
 1. **Speed-first ZSL fallback (`HermesMutation.FasterPhotoFallback`):**
-   - Structurally locates the `"balanced"` string load inside `usePhotoOutput` via `HbcDecoder` and replaces it in-place with `"speed"` so CameraX uses its fastest Zero-Shutter-Lag capture path whenever Remote Config leaves `photo.qualityPrioritization` unset.
+   - Structurally locates the `"balanced"` string load inside `usePhotoOutput` via `HbcDecoder` and guards the `"speed"` override behind `RNFBConfigModule["qualityPrioritization"]` (updated live via `CommandChannel` on toggle and Master Pause), so CameraX uses its fastest Zero-Shutter-Lag capture path whenever active and restores stock `"balanced"` immediately when toggled OFF or paused.
 2. **Live JPEG quality control (`PhotoOutputOptions.getQuality`):**
    - Hooks `PhotoOutputOptions.getQuality()D` to check `LocketPatchesSettings.isCameraFallbackJpegQualityOverridden()`.
    - When active, returns `LocketPatchesSettings.getCameraFallbackJpegQuality()` live so you can tune capture JPEG quality (`60–100%`) from **Locket Patches → CAMERA & MEDIA** without restarting.

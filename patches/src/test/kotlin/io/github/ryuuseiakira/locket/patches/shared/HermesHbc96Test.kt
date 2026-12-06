@@ -6,6 +6,8 @@ package io.github.ryuuseiakira.locket.patches.shared
 import io.github.ryuuseiakira.locket.patches.shared.HbcTestFixtures.assertValidSha1Footer
 import io.github.ryuuseiakira.locket.patches.shared.HbcTestFixtures.buildBundle
 import io.github.ryuuseiakira.locket.patches.shared.HbcTestFixtures.i32Le
+import io.github.ryuuseiakira.locket.patches.shared.hermes.ChatGhostRewriter
+import io.github.ryuuseiakira.locket.patches.shared.hermes.FunctionMeta
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcAssembler
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcDecoder
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcDocument
@@ -15,14 +17,18 @@ import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcValidator
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HermesMutation
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HermesPatcher
 import io.github.ryuuseiakira.locket.patches.shared.hermes.MomentSaveShareRewriter
+import io.github.ryuuseiakira.locket.patches.shared.hermes.RNFBConfigGuardRewriter
 import io.github.ryuuseiakira.locket.patches.shared.hermes.TaggedMutation
+import io.github.ryuuseiakira.locket.patches.shared.hermes.UnsendDeleteRewriter
 import io.github.ryuuseiakira.locket.patches.shared.hermes.Wave2FeaturesRewriter
+import io.github.ryuuseiakira.locket.patches.shared.hermes.Wave5Stage2Rewriter
 import java.io.File
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class HermesHbc96Test {
@@ -188,14 +194,14 @@ class HermesHbc96Test {
         val shortGenCode = byteArrayOf(
             HbcOpcodes.OP_START_GENERATOR,
             HbcOpcodes.OP_RESUME_GENERATOR, 0x00, 0x01,
-            HbcOpcodes.OP_JMP_TRUE, 0x10, 0x01,
+            HbcOpcodes.OP_JMP_TRUE, 0x08, 0x01,
             0x73, 0x02, 0x04, 0x00,
             HbcOpcodes.OP_COMPLETE_GENERATOR, 0x5c, 0x00,
         )
         val longGenCode = byteArrayOf(
             HbcOpcodes.OP_START_GENERATOR,
             HbcOpcodes.OP_RESUME_GENERATOR, 0x00, 0x01,
-            HbcOpcodes.OP_JMP_TRUE_LONG, 0x15, 0x00, 0x00, 0x00, 0x01,
+            HbcOpcodes.OP_JMP_TRUE_LONG, 0x0b, 0x00, 0x00, 0x00, 0x01,
             0x73, 0x02, 0x03, 0x00,
             HbcOpcodes.OP_COMPLETE_GENERATOR, 0x5c, 0x00,
         )
@@ -789,7 +795,7 @@ class HermesHbc96Test {
             HermesMutation.GuardChatReadReceipts("read_receipts"),
             HermesMutation.GuardWithRNFBConfig("androidUnsendMessageEnabled", "android_unsend_message_enabled", HbcOpcodes.OP_LOAD_CONST_TRUE),
             HermesMutation.UnlockUnsendAndDelete("android_unsend_message_enabled", skipConfirmation = false),
-            HermesMutation.FunctionEarlyReturn("captureScreenshot", byteArrayOf(HbcOpcodes.OP_LOAD_CONST_NULL, 0x00, HbcOpcodes.OP_RET, 0x00)),
+            HermesMutation.GuardWithRNFBConfig("captureScreenshot", "captureScreenshot", HbcOpcodes.OP_LOAD_CONST_NULL),
             HermesMutation.UnlockUnlimitedCaptions("MULTILINE_MAX_CHARS", 12, 1000, 240, uncapHistoryLines = true),
             HermesMutation.UnmirrorFrontCameraSelfie("is_mirrored"),
             // Wave-2 patches (QR code & scanner, Catch Up deck, Custom quick reactions, Account export & copy link)
@@ -846,7 +852,7 @@ class HermesHbc96Test {
             HermesMutation.ShowUsernamesInFriendLists,
             // Wave C Tier 2 patches (CapCameraPhotoResolution, FasterPhotoFallback, 11 GuardWithRNFBConfig gates)
             HermesMutation.CapCameraPhotoResolution,
-            HermesMutation.FasterPhotoFallback,
+            HermesMutation.FasterPhotoFallback("qualityPrioritization"),
             HermesMutation.GuardWithRNFBConfig("androidUploadUseWebpThumbnail", "android_upload_use_webp_thumbnail", HbcOpcodes.OP_LOAD_CONST_FALSE),
             HermesMutation.GuardWithRNFBConfig("androidOrientationRotationEnabled", "android_orientation_rotation_enabled", HbcOpcodes.OP_LOAD_CONST_TRUE),
             HermesMutation.GuardWithRNFBConfig("androidCameraRollHomePreviewEnabled", "android_camera_roll_home_preview", HbcOpcodes.OP_LOAD_CONST_TRUE),
@@ -863,15 +869,15 @@ class HermesHbc96Test {
         // Single-pass patch matching real Morphe finalize execution!
         val fullResult = HermesPatcher.patch(rawBundle, productionMutations)
         assertValidSha1Footer(fullResult.bytes)
-        // Multi-site mutations: GhostMomentManualView (+4), GhostReactWithoutViewing (+1, sharing dispatcher),
+        // Multi-site mutations: GhostMomentManualView (+5: includes historyCellMetadataDeps H1), GhostReactWithoutViewing (+1, sharing dispatcher),
         // EnableCameraRollVideoUpload (+3), UpgradeCameraQualityAndVideoConfig (+1), UnlockMomentSavingAndSharing (+2),
         // GuardChatReadReceipts (+6, sharing ghostActionDispatcher with GhostMomentManualView),
         // UnlockUnsendAndDelete (+6), UnlockUnlimitedCaptions (+3), UnmirrorFrontCameraSelfie (+3),
-        // UnlockCatchUpPreview (+1), ExactTimestamps (+3), AntiUnsend (+6), CopyText (+1),
+        // UnlockCatchUpPreview (+1), ZoomTapStops (+1: useZoom maxZoom mirror M7), ExactTimestamps (+3), AntiUnsend (+6), CopyText (+1),
         // VolumeZoomAndTimer (+5), StreakNudgeSilencer (+1), CommandChannel (+1), AppChatLock (+1),
         // DefaultStartTab (+1), SelfieScreenFlash (+3), AlwaysOnTorch (+9), FriendDirectorySync (+1),
-        // LocalFriendMute (+1), VideoPlaybackControl (+8: HistoryCell + onLoad + 7) = +71 extra sites.
-        assertEquals(productionMutations.size + 71, fullResult.appliedSites.size)
+        // LocalFriendMute (+1), VideoPlaybackControl (+8: HistoryCell + onLoad + 7) = +73 extra sites.
+        assertEquals(productionMutations.size + 73, fullResult.appliedSites.size)
 
         // Verify all Hermes-wired runtime option value keys + Wave-5/torch keys + quick-reaction split strings resolve in the real bundle.
         val stockDoc = HbcDocument.parse(rawBundle)
@@ -1131,9 +1137,12 @@ class HermesHbc96Test {
     fun `ZoomTapStops relocates getNextZoomValue with customizable JSON stop array loop and passes HbcValidator`() {
         val strings = listOf(
             "getNextZoomValue",
+            "useZoom",
+            "minZoom",
             "neutralZoom",
             "maxZoom",
             "string",
+            "number",
             "JSON",
             "parse",
             "Array",
@@ -1188,8 +1197,8 @@ class HermesHbc96Test {
             ),
         )
         assertValidSha1Footer(result.bytes)
-        // ZoomTapStops (1) + ExactTimestamps (4: shortDateString, createdAtString, getShortDateString, conversationsStateReducer)
-        assertEquals(5, result.appliedSites.size)
+        // ZoomTapStops (2: useZoom maxZoom mirror + getNextZoomValue) + ExactTimestamps (4: shortDateString, createdAtString, getShortDateString, conversationsStateReducer)
+        assertEquals(6, result.appliedSites.size)
     }
 
     @Test
@@ -1772,7 +1781,7 @@ class HermesHbc96Test {
             rawBundle,
             listOf(HermesMutation.BulkSaveMoments, HermesMutation.GhostMomentManualView()),
         )
-        assertEquals(5 + 1, histForward.appliedSites.size)
+        assertEquals(6 + 1, histForward.appliedSites.size)
         assertEquals(histForward.appliedSites.size, histReverse.appliedSites.size)
         for (res in listOf(histForward, histReverse)) {
             assertAllSitesValid(res.bytes, res.appliedSites.map { it.functionIndex })
@@ -1985,7 +1994,7 @@ class HermesHbc96Test {
     }
 
     @Test
-    fun `CapCameraPhotoResolution and FasterPhotoFallback rewrite usePhotoOutput in-place and pass HbcValidator`() {
+    fun `CapCameraPhotoResolution and FasterPhotoFallback rewrite usePhotoOutput with RNFBConfig guard and pass HbcValidator`() {
         val strings = listOf(
             "usePhotoOutput",
             "CommonResolutions",
@@ -1994,6 +2003,10 @@ class HermesHbc96Test {
             "qualityPrioritization",
             "balanced",
             "speed",
+            "__turboModuleProxy",
+            "nativeModuleProxy",
+            "RNFBConfigModule",
+            "getConstants",
         )
         fun sid(s: String): Int = strings.indexOf(s).also { require(it >= 0) { "Missing $s" } }
 
@@ -2008,7 +2021,7 @@ class HermesHbc96Test {
 
         val bundle = buildBundle(
             strings = strings,
-            nonIdentifierStrings = setOf("balanced", "speed"),
+            nonIdentifierStrings = setOf("balanced", "speed", "RNFBConfigModule"),
             functions = listOf(
                 SyntheticFunction(nameId = sid("usePhotoOutput"), code = photoOutputCode, frameSize = 8),
             ),
@@ -2018,7 +2031,7 @@ class HermesHbc96Test {
             bundle,
             listOf(
                 HermesMutation.CapCameraPhotoResolution,
-                HermesMutation.FasterPhotoFallback,
+                HermesMutation.FasterPhotoFallback("qualityPrioritization"),
             ),
         )
         assertValidSha1Footer(res.bytes)
@@ -2028,19 +2041,21 @@ class HermesHbc96Test {
         assertEquals("CapCameraPhotoResolution", capSite.label)
         assertEquals(0, capSite.functionIndex)
         assertEquals(2, capSite.byteCount)
-        assertEquals(sid("FHD_4_3"), HbcOpcodes.readU16Le(res.bytes, capSite.patchOffset))
 
         val speedSite = res.appliedSites[1]
-        assertEquals("FasterPhotoFallback", speedSite.label)
+        assertEquals("FasterPhotoFallback(qualityPrioritization)", speedSite.label)
         assertEquals(0, speedSite.functionIndex)
-        assertEquals(2, speedSite.byteCount)
-        assertEquals(sid("speed"), HbcOpcodes.readU16Le(res.bytes, speedSite.patchOffset))
 
         val doc = HbcDocument.parse(res.bytes)
         val meta = doc.readFunctionMeta(0)
+        val code = doc.copySlice(meta.codeOffset, meta.codeSize)
+        assertTrue(
+            HbcDecoder.containsAllStringRefs(code, listOf(sid("FHD_4_3"), sid("speed"), sid("RNFBConfigModule"), sid("qualityPrioritization"))),
+            "Guarded usePhotoOutput must contain FHD_4_3, speed, RNFBConfigModule, and qualityPrioritization.",
+        )
         HbcValidator.validateFunction(
             doc = doc,
-            code = doc.copySlice(meta.codeOffset, meta.codeSize),
+            code = code,
             frameSize = meta.frameSize,
             highestReadCacheIndex = meta.highestReadCacheIndex,
         )
@@ -2069,7 +2084,7 @@ class HermesHbc96Test {
         }
 
         val stockDoc = HbcDocument.parse(rawBundle)
-        val expectedIds = stockDoc.resolveStringIds(setOf("FHD_4_3", "speed"))
+        val expectedIds = stockDoc.resolveStringIds(setOf("FHD_4_3", "speed", "qualityPrioritization", "RNFBConfigModule"))
         val fhdId = expectedIds.getValue("FHD_4_3")
         val speedId = expectedIds.getValue("speed")
 
@@ -2086,26 +2101,30 @@ class HermesHbc96Test {
         assertEquals(fhdId, patchedFhd, "CapCameraPhotoResolution must rewrite UHD_4_3 operand to FHD_4_3.")
         assertAllSitesValid(soloCap.bytes, listOf(capSite.functionIndex))
 
-        // 2. Solo FasterPhotoFallback on real usePhotoOutput.
-        val soloFaster = HermesPatcher.patch(rawBundle, HermesMutation.FasterPhotoFallback)
+        // 2. Solo FasterPhotoFallback on real usePhotoOutput (runtime-guarded behind RNFBConfigModule["qualityPrioritization"]).
+        val soloFaster = HermesPatcher.patch(rawBundle, HermesMutation.FasterPhotoFallback("qualityPrioritization"))
         val fasterSite = soloFaster.appliedSites.single()
-        assertEquals("FasterPhotoFallback", fasterSite.label)
-        val patchedSpeed = when (fasterSite.byteCount) {
-            2 -> HbcOpcodes.readU16Le(soloFaster.bytes, fasterSite.patchOffset)
-            4 -> HbcOpcodes.readI32Le(soloFaster.bytes, fasterSite.patchOffset)
-            else -> error("Unexpected operand width ${fasterSite.byteCount}")
-        }
-        assertEquals(speedId, patchedSpeed, "FasterPhotoFallback must rewrite 'balanced' operand to 'speed'.")
+        assertEquals("FasterPhotoFallback(qualityPrioritization)", fasterSite.label)
+        val fasterDoc = HbcDocument.parse(soloFaster.bytes)
+        val fasterMeta = fasterDoc.readFunctionMeta(fasterSite.functionIndex)
+        val fasterCode = fasterDoc.copySlice(fasterMeta.codeOffset, fasterMeta.codeSize)
+        assertTrue(
+            HbcDecoder.containsAllStringRefs(
+                fasterCode,
+                listOf(speedId, expectedIds.getValue("qualityPrioritization"), expectedIds.getValue("RNFBConfigModule")),
+            ),
+            "FasterPhotoFallback must guard 'speed' swap behind RNFBConfigModule['qualityPrioritization'].",
+        )
         assertAllSitesValid(soloFaster.bytes, listOf(fasterSite.functionIndex))
 
         // 3. Forward & reverse composition on shared usePhotoOutput.
         val photoFwd = HermesPatcher.patch(
             rawBundle,
-            listOf(HermesMutation.CapCameraPhotoResolution, HermesMutation.FasterPhotoFallback),
+            listOf(HermesMutation.CapCameraPhotoResolution, HermesMutation.FasterPhotoFallback("qualityPrioritization")),
         )
         val photoRev = HermesPatcher.patch(
             rawBundle,
-            listOf(HermesMutation.FasterPhotoFallback, HermesMutation.CapCameraPhotoResolution),
+            listOf(HermesMutation.FasterPhotoFallback("qualityPrioritization"), HermesMutation.CapCameraPhotoResolution),
         )
         assertEquals(2, photoFwd.appliedSites.size)
         assertEquals(2, photoRev.appliedSites.size)
@@ -2137,8 +2156,8 @@ class HermesHbc96Test {
             listOf(
                 TaggedMutation("CapA", HermesMutation.CapCameraPhotoResolution),
                 TaggedMutation("CapB", HermesMutation.CapCameraPhotoResolution),
-                TaggedMutation("FastA", HermesMutation.FasterPhotoFallback),
-                TaggedMutation("FastB", HermesMutation.FasterPhotoFallback),
+                TaggedMutation("FastA", HermesMutation.FasterPhotoFallback("qualityPrioritization")),
+                TaggedMutation("FastB", HermesMutation.FasterPhotoFallback("qualityPrioritization")),
             ) + waveCGuards.map { TaggedMutation("WaveC", it) },
         )
         assertEquals(13, combined.appliedSites.size)
@@ -2184,5 +2203,804 @@ class HermesHbc96Test {
         )
         assertValidSha1Footer(dedup.bytes)
         assertEquals(3, dedup.appliedSites.size, "Identical duplicate GhostReactWithoutViewing entries must apply once (3 sites).")
+    }
+
+    // =========================================================================
+    // M14: ALWAYS-EXECUTING SYNTHETIC HBC v96 FIXTURE TESTS (CI-SAFE)
+    // =========================================================================
+
+    @Test
+    fun `C3 HbcValidator and HbcRelocator reject SwitchImm 0x85 cleanly`() {
+        val bundle = buildBundle(
+            strings = listOf("switchFn"),
+            functions = listOf(SyntheticFunction(nameId = 0, code = byteArrayOf(HbcOpcodes.OP_RET, 0x00))),
+        )
+        val doc = HbcDocument.parse(bundle)
+        // SwitchImm (0x85) is 18 bytes: op + reg + tblOff(4) + defaultOff(4) + minVal(4) + maxVal(4)
+        val switchCode = ByteArray(20)
+        switchCode[0] = HbcOpcodes.OP_SWITCH_IMM
+        switchCode[18] = HbcOpcodes.OP_RET
+        switchCode[19] = 0x00
+
+        val valErr = assertFailsWith<IllegalArgumentException> {
+            HbcValidator.validateFunction(doc, switchCode, frameSize = 4, highestReadCacheIndex = 0)
+        }
+        assertTrue(valErr.message?.contains("SwitchImm") == true, "Expected SwitchImm validator error, got: ${valErr.message}")
+
+        val relocErr = assertFailsWith<IllegalArgumentException> {
+            HbcRelocator.insertAndAdjustJumpsWithMap(
+                origCode = switchCode,
+                insertOff = 0,
+                insertedBlock = byteArrayOf(HbcOpcodes.OP_ASYNC_BREAK_CHECK),
+                label = "switchTest",
+            )
+        }
+        assertTrue(relocErr.message?.contains("SwitchImm") == true, "Expected SwitchImm relocator error, got: ${relocErr.message}")
+    }
+
+    @Test
+    fun `H8 and M3 cover Throw vs DirectEval liveness, ReifyArguments, DelById extraction, and insertOff alignment`() {
+        // 1. H8: Throw (0x5f) does NOT fall through, whereas DirectEval (0x5e) DOES fall through!
+        val afterThrowCode = byteArrayOf(
+            HbcOpcodes.OP_THROW, 0,          // +0 (2B): throws r0, does not fall through
+            HbcOpcodes.OP_RET, 5,            // +2 (2B): unreachable read of r5
+        )
+        assertFalse(
+            HbcDecoder.canReadBeforeWrite(afterThrowCode, roots = listOf(0), targetReg = 5),
+            "OP_THROW (0x5f) must not fall through to post-throw read of r5.",
+        )
+
+        val afterDirectEvalCode = byteArrayOf(
+            0x5e, 1, 0, 0,                   // +0 (4B): DirectEval r1, r0, isStrict=0 (falls through!)
+            HbcOpcodes.OP_RET, 5,            // +4 (2B): reachable read of r5
+        )
+        assertTrue(
+            HbcDecoder.canReadBeforeWrite(afterDirectEvalCode, roots = listOf(0), targetReg = 5),
+            "DirectEval (0x5e) must fall through to subsequent read of r5.",
+        )
+
+        // 2. H8: ReifyArguments (0x83) reads AND writes its Reg8 operand.
+        val reifyCode = byteArrayOf(HbcOpcodes.OP_REIFY_ARGUMENTS, 3, HbcOpcodes.OP_RET, 3)
+        val reifyAccess = HbcOpcodes.instructionRegAccess(reifyCode, 0, reifyCode.size)
+        assertTrue(3 in reifyAccess.reads, "ReifyArguments (0x83) must include r3 in reads.")
+        assertTrue(3 in reifyAccess.writes, "ReifyArguments (0x83) must include r3 in writes.")
+
+        // 3. M3: DelById (0x47) extracted as stringId & required identifierId, and validated by HbcValidator.
+        val delByIdCode = byteArrayOf(
+            HbcOpcodes.OP_DEL_BY_ID, 0, 1, 0x01, 0x00, // DelById r0, r1, stringId=1
+            HbcOpcodes.OP_RET, 0,
+        )
+        assertEquals(1, HbcDecoder.extractStringId(delByIdCode, 0, delByIdCode.size))
+        assertEquals(1, HbcDecoder.extractRequiredIdentifierId(delByIdCode, 0, delByIdCode.size))
+
+        val bundle = buildBundle(
+            strings = listOf("identKey", "nonIdentKey"),
+            nonIdentifierStrings = setOf("nonIdentKey"),
+            functions = listOf(SyntheticFunction(nameId = 0, code = byteArrayOf(HbcOpcodes.OP_RET, 0x00))),
+        )
+        val doc = HbcDocument.parse(bundle)
+        assertFailsWith<IllegalArgumentException> {
+            HbcValidator.validateFunction(doc, delByIdCode, frameSize = 4, highestReadCacheIndex = 0)
+        }
+
+        // 4. M3: HbcRelocator rejects mid-instruction unaligned insertOff.
+        val multiByteCode = byteArrayOf(
+            HbcOpcodes.OP_LOAD_CONST_STRING, 0, 0, 0, // 4B at +0..+3
+            HbcOpcodes.OP_RET, 0,                      // 2B at +4..+5
+        )
+        assertFailsWith<IllegalArgumentException> {
+            HbcRelocator.insertAndAdjustJumpsWithMap(
+                origCode = multiByteCode,
+                insertOff = 2, // mid-instruction!
+                insertedBlock = byteArrayOf(HbcOpcodes.OP_ASYNC_BREAK_CHECK),
+                label = "unalignedTest",
+            )
+        }
+    }
+
+    @Test
+    fun `H9 HbcAssembler caps read-cache allocation at 255 with 0 fallback and HbcValidator rejects over 255`() {
+        val bundle = buildBundle(
+            strings = listOf("propA"),
+            functions = listOf(SyntheticFunction(nameId = 0, code = byteArrayOf(HbcOpcodes.OP_RET, 0x00))),
+        )
+        val doc = HbcDocument.parse(bundle)
+
+        // Start right near the 8-bit ceiling (254): 1st allocates 254, 2nd allocates 255, 3rd falls back to 0 (uncached)!
+        val asm = HbcAssembler(doc, initialReadCacheIndex = 254)
+        asm.getById(0, 1, 0) // cacheIdx = 254
+        asm.getById(0, 1, 0) // cacheIdx = 255
+        asm.getById(0, 1, 0) // cacheIdx = 0 (PROPERTY_CACHING_DISABLED)
+        asm.ret(0)
+        val code = asm.finish()
+
+        assertEquals(255, asm.highestReadCacheIndex)
+        val g0 = checkNotNull(HbcDecoder.decodeGetById(code, 0, code.size))
+        val g1 = checkNotNull(HbcDecoder.decodeGetById(code, g0.len, code.size))
+        val g2 = checkNotNull(HbcDecoder.decodeGetById(code, g0.len + g1.len, code.size))
+        assertEquals(254, g0.cacheIdx)
+        assertEquals(255, g1.cacheIdx)
+        assertEquals(0, g2.cacheIdx, "Read cache allocation past 255 must fall back to 0 (PROPERTY_CACHING_DISABLED).")
+
+        HbcValidator.validateFunction(doc, code, frameSize = 4, highestReadCacheIndex = asm.highestReadCacheIndex)
+
+        assertFailsWith<IllegalArgumentException> {
+            HbcValidator.validateFunction(doc, code, frameSize = 4, highestReadCacheIndex = 256)
+        }
+    }
+
+    @Test
+    fun `H10 resolveStringIds prefers StringKind Identifier over earlier StringKind String duplicate`() {
+        val bundle = buildBundle(
+            strings = listOf("dupProp", "dupProp", "fnName"),
+            nonIdentifierIndices = setOf(0), // index 0 = StringKind::String, index 1 = StringKind::Identifier
+            functions = listOf(SyntheticFunction(nameId = 2, code = byteArrayOf(HbcOpcodes.OP_RET, 0x00))),
+        )
+        val doc = HbcDocument.parse(bundle)
+        assertFalse(doc.isIdentifier(0), "Index 0 must be StringKind::String.")
+        assertTrue(doc.isIdentifier(1), "Index 1 must be StringKind::Identifier.")
+        val resolved = doc.resolveStringIds(setOf("dupProp", "fnName"))
+        assertEquals(1, resolved["dupProp"], "resolveStringIds must prefer StringKind::Identifier (1) over earlier StringKind::String (0).")
+        assertEquals(2, resolved["fnName"])
+    }
+
+    @Test
+    fun `H11 applyFunctionEarlyReturn pads torn instructions, clears exception handlers, and generatorPostResumeOffset skips LoadParam`() {
+        // 1. Torn instruction (6-byte GetById at +0) + exception handler table: early return overwrites 4 bytes -> pads +4,+5 with OP_UNREACHABLE and clears FLAG_HAS_EXCEPTION_HANDLER.
+        val tornCode = byteArrayOf(
+            HbcOpcodes.OP_GET_BY_ID, 0, 1, 0, 0x01, 0x00, // 6B at +0..+5
+            HbcOpcodes.OP_RET, 0,                          // 2B at +6..+7
+        )
+        val bundle = buildBundle(
+            strings = listOf("earlyFn", "propX"),
+            functions = listOf(
+                SyntheticFunction(
+                    nameId = 0,
+                    code = tornCode,
+                    frameSize = 4,
+                    exceptionHandlers = listOf(Triple(0, 6, 6)),
+                ),
+            ),
+        )
+        val res = HermesPatcher.patch(
+            bundle,
+            HermesMutation.FunctionEarlyReturn(
+                functionName = "earlyFn",
+                replacement = byteArrayOf(HbcOpcodes.OP_LOAD_CONST_NULL, 0x00, HbcOpcodes.OP_RET, 0x00),
+                requiredStrings = listOf("propX"),
+            ),
+        )
+        assertValidSha1Footer(res.bytes)
+        val doc = HbcDocument.parse(res.bytes)
+        val meta = doc.readFunctionMeta(0)
+        assertEquals(0, meta.flags and HbcDocument.FLAG_HAS_EXCEPTION_HANDLER, "Unconditional early return must clear FLAG_HAS_EXCEPTION_HANDLER.")
+        val patchedCode = doc.copySlice(meta.codeOffset, meta.codeSize)
+        assertEquals(HbcOpcodes.OP_UNREACHABLE, patchedCode[4], "Torn tail byte +4 must be padded with OP_UNREACHABLE.")
+        assertEquals(HbcOpcodes.OP_UNREACHABLE, patchedCode[5], "Torn tail byte +5 must be padded with OP_UNREACHABLE.")
+        HbcValidator.validateFunction(
+            doc = doc,
+            code = patchedCode,
+            frameSize = meta.frameSize,
+            highestReadCacheIndex = meta.highestReadCacheIndex,
+            exceptionHandlers = HbcRelocator.readExceptionHandlers(doc, meta),
+        )
+
+        // 2. generatorPostResumeOffset steps past LoadParam* preceding ResumeGenerator.
+        val parameterizedGen = byteArrayOf(
+            HbcOpcodes.OP_START_GENERATOR,          // +0 (1B)
+            HbcOpcodes.OP_LOAD_PARAM, 2, 1,         // +1 (3B)
+            HbcOpcodes.OP_LOAD_PARAM, 3, 2,         // +4 (3B)
+            HbcOpcodes.OP_RESUME_GENERATOR, 0, 1,   // +7 (3B) -> doneReg = r1
+            HbcOpcodes.OP_JMP_TRUE, 7, 1,           // +10 (3B) -> +17 (CompleteGenerator)
+            HbcOpcodes.OP_LOAD_CONST_STRING, 0, 0, 0, // +13 (4B)
+            HbcOpcodes.OP_COMPLETE_GENERATOR,       // +17 (1B)
+            HbcOpcodes.OP_RET, 0,                   // +18 (2B)
+        )
+        assertEquals(7, HbcDecoder.findGeneratorResumeOffset(parameterizedGen))
+        assertEquals(13, HbcDecoder.generatorPostResumeOffset(parameterizedGen))
+    }
+
+    @Test
+    fun `H12 RNFBConfigGuardRewriter uses nullish check and avoids caching raw TurboModule on lblTryDirect`() {
+        val strings = listOf(
+            "fnStub",
+            "__turboModuleProxy",
+            "RNFBConfigModule",
+            "getConstants",
+            "maxSize",
+        )
+        val bundle = buildBundle(
+            strings = strings,
+            nonIdentifierStrings = setOf("RNFBConfigModule"),
+            functions = listOf(SyntheticFunction(nameId = 0, code = byteArrayOf(HbcOpcodes.OP_RET, 0x00))),
+        )
+        val doc = HbcDocument.parse(bundle)
+        val sids = doc.resolveStringIds(strings.toSet())
+
+        // 1. emitReadConfigValue uses OP_LOAD_CONST_NULL + OP_JNOT_EQUAL_LONG (nullish `!= null` check, NOT strict `!== undefined`).
+        val asmVal = HbcAssembler(doc)
+        RNFBConfigGuardRewriter.emitReadConfigValue(
+            asm = asmVal,
+            rConst = 1,
+            rDst = 0,
+            rTmp = 2,
+            valueKeyId = sids.getValue("maxSize"),
+        ) { dst -> asmVal.loadConstInt(dst, 512) }
+        asmVal.ret(0)
+        val valCode = asmVal.finish()
+        assertTrue(valCode.contains(HbcOpcodes.OP_LOAD_CONST_NULL), "emitReadConfigValue must emit OP_LOAD_CONST_NULL.")
+        assertTrue(valCode.contains(HbcOpcodes.OP_JNOT_EQUAL_LONG), "emitReadConfigValue must emit JNotEqualLong (!= null).")
+        assertFalse(valCode.contains(HbcOpcodes.OP_LOAD_CONST_UNDEFINED), "emitReadConfigValue must not check !== undefined (which lets null through).")
+        HbcValidator.validateFunction(doc, valCode, frameSize = 8, highestReadCacheIndex = asmVal.highestReadCacheIndex)
+
+        // 2. emitLoadConfigObject with ONLY __turboModuleProxy (no nativeModuleProxy) must jump to onMissing if getConstants() is falsy,
+        //    never emitting a direct Mov fallback that would cache a raw TurboModule HostObject.
+        val asmLoad = HbcAssembler(doc)
+        val lblLoaded = asmLoad.createLabel("loaded")
+        val lblMissing = asmLoad.createLabel("missing")
+        RNFBConfigGuardRewriter.emitLoadConfigObject(
+            asm = asmLoad,
+            doc = doc,
+            stringIds = sids,
+            r0 = 0,
+            r1 = 1,
+            r2 = 2,
+            onLoaded = lblLoaded,
+            onMissing = lblMissing,
+        )
+        asmLoad.bind(lblLoaded)
+        asmLoad.ret(1)
+        asmLoad.bind(lblMissing)
+        asmLoad.loadConstOp(HbcOpcodes.OP_LOAD_CONST_NULL, 1)
+        asmLoad.ret(1)
+        val loadCode = asmLoad.finish()
+        HbcValidator.validateFunction(doc, loadCode, frameSize = 11, highestReadCacheIndex = asmLoad.highestReadCacheIndex)
+
+        // Verify the two JmpFalse branches right after Call1(getConstants) / GetProp(getConstants) land on lblMissing (OP_LOAD_CONST_NULL), NOT on PutByVal!
+        var call1Pc = -1
+        var p = 0
+        while (p < loadCode.size) {
+            if (loadCode[p] == HbcOpcodes.OP_CALL1) {
+                call1Pc = p
+                break
+            }
+            p += HbcOpcodes.stepInstruction(loadCode, p, loadCode.size)
+        }
+        assertTrue(call1Pc >= 0, "Expected Call1 for getConstants() on TurboModule path.")
+        val afterCall1 = call1Pc + HbcOpcodes.stepInstruction(loadCode, call1Pc, loadCode.size)
+        val falsyJmp = checkNotNull(HbcDecoder.decodeJump(loadCode, afterCall1, loadCode.size))
+        assertEquals(
+            HbcOpcodes.OP_LOAD_CONST_NULL,
+            loadCode[falsyJmp.targetRelPc],
+            "Falsy getConstants() on TurboModule must branch to onMissing, never caching raw TurboModule.",
+        )
+    }
+
+    @Test
+    fun `H4 and M1 MomentSaveShareRewriter sets video mp4 mime type and intercepts canShare and canDelete before React Compiler memo check`() {
+        val strings = listOf(
+            "useCurrentHistoryMoment",
+            "",
+            "?anon_0_",
+            "useShareMoment",
+            "Error watermarking memory image",
+            "celebrity",
+            "canShare",
+            "canDelete",
+            "isOwnMoment",
+            "tiktok_watermark",
+            "tikTokWatermark",
+            "moment_uids",
+            "getCdnDownloadUrl",
+            "thumbnail_url",
+            "video_url",
+            "jpg",
+            "mp4",
+            "markImage",
+            "open",
+            "type",
+            "video/mp4",
+            "__turboModuleProxy",
+            "nativeModuleProxy",
+            "RNFBConfigModule",
+            "getConstants",
+            "android_history_share_config",
+            "android_unsend_message_enabled",
+        )
+        fun sid(s: String): Int = strings.indexOf(s).also { require(it >= 0) { "Missing $s" } }
+
+        // fn#0: useCurrentHistoryMoment (with stack-top Call so frameSize=22 is preserved)
+        // Computes canShare (r6) = !contact.celebrity and canDelete (r5) = !flag BEFORE memo check (`JStrictNotEqual`), then builds object { canShare: r6, canDelete: r5 }.
+        val useCurrCode = byteArrayOf(
+            HbcOpcodes.OP_LOAD_PARAM, 0, 1,
+            HbcOpcodes.OP_GET_BY_ID_SHORT, 1, 0, 1, sid("isOwnMoment").toByte(),
+            HbcOpcodes.OP_GET_BY_ID_SHORT, 2, 0, 2, sid("celebrity").toByte(),
+            0x0b, 6, 2, // Not r6, r2 (canShare)
+            0x0b, 5, 1, // Not r5, r1 (canDelete)
+            // Simulated React Compiler memo check comparing r6 & r5 before cache-miss object construction:
+            HbcOpcodes.OP_JSTRICT_NOT_EQUAL, 4, 6, 3,
+            HbcOpcodes.OP_NEW_OBJECT, 4,
+            HbcOpcodes.OP_PUT_NEW_OWN_BY_ID_SHORT, 4, 6, sid("canShare").toByte(),
+            HbcOpcodes.OP_PUT_NEW_OWN_BY_ID_SHORT, 4, 5, sid("canDelete").toByte(),
+            HbcOpcodes.OP_RET, 4,
+        )
+
+        // fn#1: Rewind watermark mapper
+        val rewindCode = byteArrayOf(
+            HbcOpcodes.OP_LOAD_PARAM, 0, 1,
+            HbcOpcodes.OP_GET_BY_ID_SHORT, 1, 0, 1, sid("tiktok_watermark").toByte(),
+            HbcOpcodes.OP_GET_BY_ID_SHORT, 2, 0, 2, sid("moment_uids").toByte(),
+            HbcOpcodes.OP_NEW_OBJECT, 3,
+            HbcOpcodes.OP_PUT_NEW_OWN_BY_ID_SHORT, 3, 1, sid("tikTokWatermark").toByte(),
+            HbcOpcodes.OP_RET, 3,
+        )
+
+        // fn#2: useShareMoment generator (?anon_0_, thumbnail_url -> Call2, "jpg", LoadFromEnv -> markImage, LoadFromEnv -> open -> Call2)
+        val shareCode = byteArrayOf(
+            HbcOpcodes.OP_LOAD_PARAM, 1, 1, // r1 = moment
+            HbcOpcodes.OP_GET_ENVIRONMENT, 0, 0,
+            HbcOpcodes.OP_LOAD_CONST_STRING, 2, sid("useShareMoment").toByte(), 0,
+            HbcOpcodes.OP_LOAD_CONST_STRING, 2, sid("Error watermarking memory image").toByte(), 0,
+            HbcOpcodes.OP_GET_BY_ID_SHORT, 2, 0, 1, sid("getCdnDownloadUrl").toByte(),
+            HbcOpcodes.OP_GET_BY_ID_SHORT, 3, 1, 2, sid("thumbnail_url").toByte(),
+            HbcOpcodes.OP_CALL2, 4, 2, 0, 3,
+            HbcOpcodes.OP_LOAD_CONST_STRING, 5, sid("jpg").toByte(), 0,
+            // markImage block preceded by LoadFromEnvironment
+            HbcOpcodes.OP_LOAD_FROM_ENVIRONMENT, 6, 0, 1,
+            HbcOpcodes.OP_GET_BY_ID_SHORT, 7, 6, 3, sid("markImage").toByte(),
+            HbcOpcodes.OP_CALL2, 4, 7, 6, 5,
+            // Share.open block preceded by LoadFromEnvironment
+            HbcOpcodes.OP_NEW_OBJECT, 8,
+            HbcOpcodes.OP_LOAD_FROM_ENVIRONMENT, 9, 0, 2,
+            HbcOpcodes.OP_GET_BY_ID_SHORT, 10, 9, 4, sid("open").toByte(),
+            HbcOpcodes.OP_CALL2, 4, 10, 9, 8,
+            HbcOpcodes.OP_RET, 4,
+        )
+
+        val bundle = buildBundle(
+            strings = strings,
+            nonIdentifierStrings = setOf(
+                "RNFBConfigModule",
+                "android_history_share_config",
+                "android_unsend_message_enabled",
+                "video/mp4",
+                "Error watermarking memory image",
+            ),
+            functions = listOf(
+                SyntheticFunction(nameId = sid("useCurrentHistoryMoment"), code = useCurrCode, frameSize = 22),
+                SyntheticFunction(nameId = sid(""), code = rewindCode, frameSize = 8),
+                SyntheticFunction(nameId = sid("?anon_0_"), code = shareCode, frameSize = 24),
+            ),
+        )
+
+        val res = HermesPatcher.patch(
+            bundle,
+            HermesMutation.UnlockMomentSavingAndSharing("android_history_share_config"),
+        )
+        assertValidSha1Footer(res.bytes)
+        assertEquals(3, res.appliedSites.size)
+
+        val doc = HbcDocument.parse(res.bytes)
+        // Verify H4: useShareMoment trampoline references both "video/mp4" and "type" and passes HbcValidator.
+        val shareMeta = doc.readFunctionMeta(2)
+        val sharePatched = doc.copySlice(shareMeta.codeOffset, shareMeta.codeSize)
+        assertTrue(
+            HbcDecoder.containsAllStringRefs(sharePatched, listOf(sid("video/mp4"), sid("type"), sid("video_url"), sid("mp4"))),
+            "Patched useShareMoment must set shareOptions['type'] = 'video/mp4' when sharing videos (H4).",
+        )
+        HbcValidator.validateFunction(doc, sharePatched, shareMeta.frameSize, shareMeta.highestReadCacheIndex)
+
+        // Verify M1: canShare JmpLong trampoline is inserted BEFORE the memo check (`JStrictNotEqual`)!
+        val currMeta = doc.readFunctionMeta(0)
+        val currPatched = doc.copySlice(currMeta.codeOffset, currMeta.codeSize)
+        var firstJmpLong = -1
+        var firstMemoCheck = -1
+        var p = 0
+        while (p < currPatched.size) {
+            if (firstJmpLong < 0 && currPatched[p] == HbcOpcodes.OP_JMP_LONG) firstJmpLong = p
+            if (firstMemoCheck < 0 && currPatched[p] == HbcOpcodes.OP_JSTRICT_NOT_EQUAL) firstMemoCheck = p
+            p += HbcOpcodes.stepInstruction(currPatched, p, currPatched.size)
+        }
+        assertTrue(
+            firstJmpLong in 0 until firstMemoCheck,
+            "canShare trampoline (+$firstJmpLong) must execute BEFORE React Compiler memo check (+$firstMemoCheck) (M1).",
+        )
+        HbcValidator.validateFunction(doc, currPatched, currMeta.frameSize, currMeta.highestReadCacheIndex)
+
+        // Also compose M1 canDelete (UnsendDeleteRewriter.patchHistoryCanDelete) on top of canShare on the same fn#0!
+        val patchCanDelete = UnsendDeleteRewriter::class.java.getDeclaredMethod(
+            "patchHistoryCanDelete",
+            HbcDocument::class.java,
+            Map::class.java,
+            Int::class.javaPrimitiveType,
+            String::class.java,
+        )
+        patchCanDelete.isAccessible = true
+        val sids = doc.resolveStringIds(strings.toSet())
+        doc.indexWantedFunctions(setOf(sids.getValue("useCurrentHistoryMoment")))
+        patchCanDelete.invoke(
+            UnsendDeleteRewriter,
+            doc,
+            sids,
+            sids.getValue("android_unsend_message_enabled"),
+            "UnlockUnsendAndDelete",
+        )
+        val currAfterBoth = doc.readFunctionMeta(0)
+        val bothCode = doc.copySlice(currAfterBoth.codeOffset, currAfterBoth.codeSize)
+        var jmpLongCountBeforeMemo = 0
+        p = 0
+        while (p < bothCode.size) {
+            if (bothCode[p] == HbcOpcodes.OP_JSTRICT_NOT_EQUAL) break
+            if (bothCode[p] == HbcOpcodes.OP_JMP_LONG) jmpLongCountBeforeMemo++
+            p += HbcOpcodes.stepInstruction(bothCode, p, bothCode.size)
+        }
+        assertEquals(2, jmpLongCountBeforeMemo, "Both canShare and canDelete trampolines must precede React Compiler memo check (M1).")
+        HbcValidator.validateFunction(doc, bothCode, currAfterBoth.frameSize, currAfterBoth.highestReadCacheIndex)
+    }
+
+    @Test
+    fun `H1 H2 and M6 cover HistoryCell useMemo 12 to 13 deps, videoPlaybackEnabled guard, and M_set cap plus OP_DEL_BY_VAL`() {
+        val strings = listOf(
+            "",
+            "HistoryCellMetadata",
+            "showGoldBadge", "showCelebrityBadge", "senderFirstName", "senderUserId", "itsMe", "captionOverlay",
+            "group_id", "canonical_uid", "momentUid",
+            "currentMomentIndex", "shouldVideoPlay", "VideoMoment", "FadeInFastImage", "androidVideoPlayerEnabled",
+            "capture", "history", "videoPlaybackEnabled",
+            "__turboModuleProxy", "nativeModuleProxy", "RNFBConfigModule", "getConstants",
+            "markAsRead", "read_receipts", "conversations", "conversation_uid", "lastReadAt", "unread",
+            "navigation", "setParams", "createdAt", "actions", "timestamp", "id", "data", "set",
+            "Date", "now", "markMomentAsViewed", "android_mark_moment_as_viewed", "addViewedMoment", "type",
+            "dispatchFn",
+        )
+        fun sid(s: String): Int = strings.indexOf(s).also { require(it >= 0) { "Missing $s" } }
+
+        // fn#0: HistoryCell metadata closure (2 Ret r0 exits, loads item before group_id and itsMe before PutNewOwnById 'itsMe')
+        val metaClosureCode = byteArrayOf(
+            HbcOpcodes.OP_GET_ENVIRONMENT, 1, 0,
+            HbcOpcodes.OP_LOAD_FROM_ENVIRONMENT, 2, 1, 5, // item env slot = 5
+            HbcOpcodes.OP_GET_BY_ID_SHORT, 3, 2, 1, sid("group_id").toByte(),
+            HbcOpcodes.OP_LOAD_FROM_ENVIRONMENT, 2, 1, 7, // itsMe env slot = 7
+            HbcOpcodes.OP_NEW_OBJECT, 0,
+            HbcOpcodes.OP_PUT_NEW_OWN_BY_ID_SHORT, 0, 2, sid("itsMe").toByte(),
+            HbcOpcodes.OP_PUT_NEW_OWN_BY_ID_SHORT, 0, 2, sid("showGoldBadge").toByte(),
+            HbcOpcodes.OP_PUT_NEW_OWN_BY_ID_SHORT, 0, 2, sid("showCelebrityBadge").toByte(),
+            HbcOpcodes.OP_PUT_NEW_OWN_BY_ID_SHORT, 0, 2, sid("senderFirstName").toByte(),
+            HbcOpcodes.OP_PUT_NEW_OWN_BY_ID_SHORT, 0, 2, sid("senderUserId").toByte(),
+            HbcOpcodes.OP_PUT_NEW_OWN_BY_ID_SHORT, 0, 2, sid("captionOverlay").toByte(),
+            HbcOpcodes.OP_JMP_FALSE, 5, 3,
+            HbcOpcodes.OP_RET, 0,
+            HbcOpcodes.OP_RET, 0,
+        )
+
+        // fn#1: HistoryCell (frameSize=59) containing BOTH:
+        //  (a) GetById('canonical_uid') -> StoreToEnvironment r26, 19, ... + NewArray r10, 12 + PutOwnByIndex[0..11] + CreateClosure r11, r26, fn#0 + Call3(..., r11, r10)
+        //  (b) Sub + StrictEq/JmpFalse/'capture'/StrictNeq/JmpTrue/'history'/StrictEq (shouldVideoPlay block)
+        val hcAsmBytes = java.io.ByteArrayOutputStream()
+        hcAsmBytes.write(byteArrayOf(
+            HbcOpcodes.OP_CREATE_ENVIRONMENT, 26,
+            HbcOpcodes.OP_LOAD_PARAM, 1, 1,
+            HbcOpcodes.OP_GET_BY_ID_SHORT, 2, 1, 1, sid("canonical_uid").toByte(),
+            HbcOpcodes.OP_STORE_TO_ENVIRONMENT, 26, 19, 2,
+            // Refs required by patchHistoryCellVideoFocus:
+            HbcOpcodes.OP_GET_BY_ID_SHORT, 3, 1, 2, sid("currentMomentIndex").toByte(),
+            HbcOpcodes.OP_GET_BY_ID_SHORT, 4, 1, 3, sid("shouldVideoPlay").toByte(),
+            HbcOpcodes.OP_GET_BY_ID_SHORT, 5, 1, 4, sid("VideoMoment").toByte(),
+            HbcOpcodes.OP_GET_BY_ID_SHORT, 6, 1, 5, sid("FadeInFastImage").toByte(),
+            HbcOpcodes.OP_GET_BY_ID_SHORT, 7, 1, 6, sid("androidVideoPlayerEnabled").toByte(),
+            // shouldVideoPlay stock block:
+            // Sub r8, r3 (currIdx), r4 (idx)
+            HbcOpcodes.OP_SUB, 8, 3, 4,
+            // 0: StrictEq r12, r4 (idx), r9 (zero)
+            HbcOpcodes.OP_STRICT_EQ, 12, 4, 9,
+            // 1: JmpFalse +11 -> pc4 (len: 3 + 4 + 4 = 11)
+            HbcOpcodes.OP_JMP_FALSE, 11, 12,
+            // 2: LoadConstString r13, "capture" (4B)
+            HbcOpcodes.OP_LOAD_CONST_STRING, 13, sid("capture").toByte(), 0,
+            // 3: StrictNeq r12, r14 (screen), r13 (4B)
+            0x11, 12, 14, 13,
+            // 4: JmpTrue +11 -> blockEndPc (len: 3 + 4 + 4 = 11)
+            HbcOpcodes.OP_JMP_TRUE, 11, 12,
+            // 5: LoadConstString r13, "history" (4B)
+            HbcOpcodes.OP_LOAD_CONST_STRING, 13, sid("history").toByte(), 0,
+            // 6: StrictEq r12, r14 (screen), r13 (4B)
+            HbcOpcodes.OP_STRICT_EQ, 12, 14, 13,
+            // 12-item useMemo dependency array:
+            HbcOpcodes.OP_NEW_ARRAY, 10, 12, 0,
+        ))
+        for (i in 0 until 12) {
+            hcAsmBytes.write(byteArrayOf(HbcOpcodes.OP_DEFINE_OWN_BY_INDEX, 10, 1, i.toByte()))
+        }
+        hcAsmBytes.write(byteArrayOf(
+            HbcOpcodes.OP_CREATE_CLOSURE, 11, 26, 0, 0, // fn#0
+            HbcOpcodes.OP_CALL3, 15, 5, 6, 11, 10,
+            HbcOpcodes.OP_RET, 15,
+        ))
+
+        // fn#2: dummy target for ensureUniversalDispatcher (H2 OP_DEL_BY_VAL verification)
+        val dispTargetCode = byteArrayOf(
+            HbcOpcodes.OP_LOAD_CONST_UNDEFINED, 0,
+            HbcOpcodes.OP_RET, 0,
+        )
+
+        val bundle = buildBundle(
+            strings = strings,
+            nonIdentifierStrings = setOf("RNFBConfigModule", "capture", "history", "android_mark_moment_as_viewed"),
+            functions = listOf(
+                SyntheticFunction(nameId = sid(""), code = metaClosureCode, frameSize = 4, readCacheCount = 1),
+                SyntheticFunction(nameId = sid(""), code = hcAsmBytes.toByteArray(), frameSize = 59, readCacheCount = 6),
+                SyntheticFunction(nameId = sid("dispatchFn"), code = dispTargetCode, frameSize = 4),
+            ),
+        )
+
+        val patchMetaProps = ChatGhostRewriter::class.java.getDeclaredMethod(
+            "patchHistoryCellMetadataProps",
+            HbcDocument::class.java,
+            Map::class.java,
+            String::class.java,
+        )
+        patchMetaProps.isAccessible = true
+
+        val patchVideoFocus = Wave5Stage2Rewriter::class.java.getDeclaredMethod(
+            "patchHistoryCellVideoFocus",
+            HbcDocument::class.java,
+            Map::class.java,
+            HermesMutation.VideoPlaybackControl::class.java,
+        )
+        patchVideoFocus.isAccessible = true
+
+        // Test BOTH FWD (H1 then M6) and REV (M6 then H1) composition on HistoryCell fn#1!
+        for (order in listOf("FWD", "REV")) {
+            val doc = HbcDocument.parse(bundle.copyOf())
+            val sids = doc.resolveStringIds(strings.toSet())
+            doc.indexWantedFunctions(setOf(sids.getValue(""), sids.getValue("dispatchFn")))
+            if (order == "FWD") {
+                patchMetaProps.invoke(ChatGhostRewriter, doc, sids, "GhostTest")
+                patchVideoFocus.invoke(Wave5Stage2Rewriter, doc, sids, HermesMutation.VideoPlaybackControl())
+            } else {
+                patchVideoFocus.invoke(Wave5Stage2Rewriter, doc, sids, HermesMutation.VideoPlaybackControl())
+                patchMetaProps.invoke(ChatGhostRewriter, doc, sids, "GhostTest")
+            }
+
+            val hcMeta = doc.readFunctionMeta(1)
+            assertEquals(59, hcMeta.frameSize, "[$order] HistoryCell frameSize must stay 59.")
+            val hcCode = doc.copySlice(hcMeta.codeOffset, hcMeta.codeSize)
+            HbcValidator.validateFunction(doc, hcCode, hcMeta.frameSize, hcMeta.highestReadCacheIndex)
+
+            // H1: Verify NewArray expanded 12 -> 13 and PutOwnByIndex index 12 exists!
+            var foundNewArray13 = false
+            var foundPutIdx12 = false
+            var p = 0
+            while (p < hcCode.size) {
+                if (hcCode[p] == HbcOpcodes.OP_NEW_ARRAY && HbcOpcodes.readU16Le(hcCode, p + 2) == 13) {
+                    foundNewArray13 = true
+                }
+                if (hcCode[p] == HbcOpcodes.OP_DEFINE_OWN_BY_INDEX && (hcCode[p + 3].toInt() and 0xff) == 12) {
+                    foundPutIdx12 = true
+                }
+                p += HbcOpcodes.stepInstruction(hcCode, p, hcCode.size)
+            }
+            assertTrue(foundNewArray13, "[$order] H1 must expand HistoryCell useMemo deps NewArray 12 -> 13.")
+            assertTrue(foundPutIdx12, "[$order] H1 must store canonical_uid into deps[12].")
+
+            // M6: Verify HistoryCell videoPlaybackEnabled guard references RNFBConfigModule + videoPlaybackEnabled!
+            assertTrue(
+                HbcDecoder.containsAllStringRefs(hcCode, listOf(sids.getValue("RNFBConfigModule"), sids.getValue("videoPlaybackEnabled"))),
+                "[$order] M6 must guard HistoryCell video focus check on RNFBConfigModule['videoPlaybackEnabled'].",
+            )
+        }
+
+        // H2: Verify ensureUniversalDispatcher emits OP_DEL_BY_VAL (0x4b) to release M.set[momentUid].
+        val dispDoc = HbcDocument.parse(bundle.copyOf())
+        val dispSids = dispDoc.resolveStringIds(strings.toSet())
+        val ensureDisp = ChatGhostRewriter::class.java.getDeclaredMethod(
+            "ensureUniversalDispatcher",
+            HbcDocument::class.java,
+            Map::class.java,
+            FunctionMeta::class.java,
+            String::class.java,
+        )
+        ensureDisp.isAccessible = true
+        ensureDisp.invoke(ChatGhostRewriter, dispDoc, dispSids, dispDoc.readFunctionMeta(2), "GhostTest")
+        val dispMeta = dispDoc.readFunctionMeta(2)
+        val dispCode = dispDoc.copySlice(dispMeta.codeOffset, dispMeta.codeSize)
+        assertTrue(dispCode.contains(0x4b.toByte()), "H2 universal dispatcher must emit OP_DEL_BY_VAL (0x4b) to delete M.set[momentUid].")
+        HbcValidator.validateFunction(dispDoc, dispCode, dispMeta.frameSize, dispMeta.highestReadCacheIndex)
+    }
+
+    @Test
+    fun `H7 CommandChannel wires live config sync with PutByVal on synthetic MainNavigator fixture`() {
+        val strings = listOf(
+            "MainNavigator", "",
+            "useNavigationContainerRef", "useAuthState", "useNavigationMode", "main_navigation",
+            "active", "incrementSessionCount", "AppState", "addEventListener",
+            "VolumeKeyEvent", "VolumeKeyModule", "remove", "DeviceEventEmitter", "addListener", "NativeModules",
+            "type", "key", "value", "navigate", "reset", "config", "lock", "fauxFlash",
+            "__turboModuleProxy", "nativeModuleProxy", "RNFBConfigModule", "getConstants",
+            "HomeTabs", "ConversationStack", "Home", "data", "set", "getCurrentRoute", "name",
+            "isReady", "current", "dispatch", "CommonActions", "goBack", "length", "routes", "index",
+            "getRootState", "canGoBack", "params", "object", "string", "boolean", "number", "function",
+            "scrollToHistory", "History", "openSettings", "LocketPatches", "LocketBridge", "emit",
+            "markAsRead", "markMomentAsViewed", "friendsMinusHidden", "deletedMoment", "cellular",
+            "JSON", "parse", "stringify", "globalThis",
+            "friends", "moments", "conversations", "chat", "commands", "locket", ":", "[]",
+            "Object", "values", "slice", "authUserId", "hiddenFriendUids", "total", "uid", "items",
+        )
+        fun sid(s: String): Int = strings.indexOf(s).also { require(it >= 0) { "Missing $s" } }
+
+        // fn#1: AppState handler closure (paramCount=2, contains "active", "incrementSessionCount")
+        val handlerCode = byteArrayOf(
+            HbcOpcodes.OP_LOAD_PARAM, 0, 1,
+            HbcOpcodes.OP_LOAD_CONST_STRING, 1, sid("active").toByte(), 0,
+            HbcOpcodes.OP_GET_ENVIRONMENT, 2, 0,
+            HbcOpcodes.OP_GET_BY_ID_SHORT, 3, 2, 1, sid("incrementSessionCount").toByte(),
+            HbcOpcodes.OP_RET, 3,
+        )
+
+        // fn#2: AppState useEffect closure (paramCount=1, loads env[1][3] -> AppState, addEventListener, and env[0][4] handler)
+        val effectCode = byteArrayOf(
+            HbcOpcodes.OP_GET_ENVIRONMENT, 0, 1,
+            HbcOpcodes.OP_LOAD_FROM_ENVIRONMENT, 1, 0, 3, // rnModEnvSlot = 3
+            HbcOpcodes.OP_GET_BY_ID_SHORT, 2, 1, 1, sid("AppState").toByte(),
+            HbcOpcodes.OP_GET_BY_ID_SHORT, 3, 2, 2, sid("addEventListener").toByte(),
+            HbcOpcodes.OP_GET_ENVIRONMENT, 4, 0,
+            HbcOpcodes.OP_LOAD_FROM_ENVIRONMENT, 5, 4, 4, // handlerEnvSlot = 4
+            HbcOpcodes.OP_CALL3, 0, 3, 2, 5, 5,
+            HbcOpcodes.OP_RET, 0,
+        )
+
+        // fn#0: MainNavigator (useNavigationContainerRef -> Call1 -> StoreToEnv slot 2, CreateClosure fn#1 -> StoreToEnv slot 4, CreateClosure fn#2)
+        val mainNavCode = byteArrayOf(
+            HbcOpcodes.OP_CREATE_ENVIRONMENT, 0,
+            HbcOpcodes.OP_GET_ENVIRONMENT, 1, 0,
+            HbcOpcodes.OP_GET_BY_ID_SHORT, 2, 1, 1, sid("useNavigationContainerRef").toByte(),
+            HbcOpcodes.OP_CALL1, 3, 2, 1,
+            HbcOpcodes.OP_STORE_TO_ENVIRONMENT, 0, 2, 3, // navRefEnvSlot = 2
+            HbcOpcodes.OP_GET_BY_ID_SHORT, 4, 1, 2, sid("useAuthState").toByte(),
+            HbcOpcodes.OP_GET_BY_ID_SHORT, 5, 1, 3, sid("useNavigationMode").toByte(),
+            HbcOpcodes.OP_LOAD_CONST_STRING, 6, sid("main_navigation").toByte(), 0,
+            HbcOpcodes.OP_CREATE_CLOSURE, 7, 0, 1, 0, // fn#1 handler
+            HbcOpcodes.OP_STORE_TO_ENVIRONMENT, 0, 4, 7, // handlerEnvSlot = 4
+            HbcOpcodes.OP_CREATE_CLOSURE, 8, 0, 2, 0, // fn#2 effect
+            HbcOpcodes.OP_RET, 8,
+        )
+
+        val bundle = buildBundle(
+            strings = strings,
+            nonIdentifierStrings = setOf("RNFBConfigModule", "VolumeKeyEvent", "main_navigation", "config"),
+            functions = listOf(
+                SyntheticFunction(nameId = sid("MainNavigator"), code = mainNavCode, paramCount = 1, frameSize = 20),
+                SyntheticFunction(nameId = sid(""), code = handlerCode, paramCount = 2, frameSize = 8),
+                SyntheticFunction(nameId = sid(""), code = effectCode, paramCount = 1, frameSize = 16),
+            ),
+        )
+
+        val res = HermesPatcher.patch(bundle, HermesMutation.CommandChannel)
+        assertValidSha1Footer(res.bytes)
+        assertEquals(2, res.appliedSites.size)
+
+        val doc = HbcDocument.parse(res.bytes)
+        val handlerMeta = doc.readFunctionMeta(1)
+        val handlerPatched = doc.copySlice(handlerMeta.codeOffset, handlerMeta.codeSize)
+        assertTrue(
+            HbcDecoder.containsAllStringRefs(handlerPatched, listOf(sid("config"), sid("RNFBConfigModule"))),
+            "CommandChannel handler must handle live 'config' updates on RNFBConfigModule (H7).",
+        )
+        assertTrue(handlerPatched.contains(HbcOpcodes.OP_PUT_BY_VAL), "CommandChannel 'config' branch must write RNFBConfigModule[key] via PutByVal.")
+        HbcValidator.validateFunction(doc, handlerPatched, handlerMeta.frameSize, handlerMeta.highestReadCacheIndex)
+
+        val effectMeta = doc.readFunctionMeta(2)
+        HbcValidator.validateFunction(doc, doc.copySlice(effectMeta.codeOffset, effectMeta.codeSize), effectMeta.frameSize, effectMeta.highestReadCacheIndex)
+    }
+
+    @Test
+    fun `M4 and M5 cover KeepHolidayCaptions plus UnlockOverlays FWD and REV and StreakNudgeSilencer calendarMinimumStreakVisualizationCount`() {
+        // 1. M4: KeepHolidayCaptions + UnlockAllCaptionOverlays in BOTH FWD and REV orders on synthetic isItemEnabled.
+        val overlayStrings = listOf(
+            "isItemEnabled",
+            "parseAndroidOverlayItemsEnabled", "local", "source", "caption", "type", "has",
+            "startDate", "endDate", "dailyStartHour",
+            "__turboModuleProxy", "nativeModuleProxy", "RNFBConfigModule", "getConstants",
+            "android_overlay_items_enabled",
+        )
+        fun osid(s: String): Int = overlayStrings.indexOf(s).also { require(it >= 0) { "Missing $s" } }
+
+        val isItemEnabledCode = byteArrayOf(
+            HbcOpcodes.OP_LOAD_PARAM, 0, 1,
+            HbcOpcodes.OP_GET_ENVIRONMENT, 1, 0,
+            HbcOpcodes.OP_GET_BY_ID_SHORT, 2, 1, 1, osid("parseAndroidOverlayItemsEnabled").toByte(),
+            HbcOpcodes.OP_GET_BY_ID_SHORT, 3, 0, 2, osid("source").toByte(),
+            HbcOpcodes.OP_LOAD_CONST_STRING, 4, osid("local").toByte(), 0,
+            HbcOpcodes.OP_LOAD_FROM_ENVIRONMENT, 5, 1, 9, // supportedLocalTypes env slot = 9
+            HbcOpcodes.OP_GET_BY_ID_SHORT, 6, 5, 3, osid("has").toByte(),
+            HbcOpcodes.OP_GET_BY_ID_SHORT, 7, 0, 4, osid("caption").toByte(),
+            HbcOpcodes.OP_GET_BY_ID_SHORT, 8, 7, 5, osid("type").toByte(),
+            // Date-window checks strictly AFTER source === "local"
+            HbcOpcodes.OP_GET_BY_ID_SHORT, 9, 0, 6, osid("startDate").toByte(),
+            HbcOpcodes.OP_GET_BY_ID_SHORT, 10, 0, 7, osid("endDate").toByte(),
+            HbcOpcodes.OP_LOAD_CONST_TRUE, 0,
+            HbcOpcodes.OP_RET, 0,
+        )
+        val overlayBundle = buildBundle(
+            strings = overlayStrings,
+            nonIdentifierStrings = setOf("RNFBConfigModule", "android_overlay_items_enabled", "local"),
+            functions = listOf(
+                SyntheticFunction(nameId = osid("isItemEnabled"), code = isItemEnabledCode, paramCount = 2, frameSize = 18),
+            ),
+        )
+        val fwd = HermesPatcher.patch(
+            overlayBundle,
+            listOf(
+                HermesMutation.UnlockAllCaptionOverlays("android_overlay_items_enabled"),
+                HermesMutation.KeepHolidayCaptions("isItemEnabled"),
+            ),
+        )
+        val rev = HermesPatcher.patch(
+            overlayBundle,
+            listOf(
+                HermesMutation.KeepHolidayCaptions("isItemEnabled"),
+                HermesMutation.UnlockAllCaptionOverlays("android_overlay_items_enabled"),
+            ),
+        )
+        for ((tag, res) in listOf("FWD" to fwd, "REV" to rev)) {
+            assertValidSha1Footer(res.bytes)
+            assertEquals(2, res.appliedSites.size, "[$tag] Expected 2 applied sites on isItemEnabled.")
+            val doc = HbcDocument.parse(res.bytes)
+            val meta = doc.readFunctionMeta(0)
+            HbcValidator.validateFunction(doc, doc.copySlice(meta.codeOffset, meta.codeSize), meta.frameSize, meta.highestReadCacheIndex)
+        }
+
+        // 2. M5: StreakNudgeSilencer populates calendarMinimumStreakVisualizationCount in getStreakConfig.
+        val streakStrings = listOf(
+            "getAvailableNotificationSettings", "getStreakConfig",
+            "androidNotificationPreferences", "new_rollcall_posts", "live_activities", "rollcall_prompt",
+            "new_moments", "memory_moments", "daily_reminder",
+            "streak_config", "enabled", "enableStreakRecord", "minimumDisplayCount",
+            "widgetStreakVisibilitySettingEnabled", "calendarMinimumStreakVisualizationCount",
+            "streak_count",
+            "__turboModuleProxy", "nativeModuleProxy", "RNFBConfigModule", "getConstants",
+        )
+        fun ssid(s: String): Int = streakStrings.indexOf(s).also { require(it >= 0) { "Missing $s" } }
+
+        val notifPrefsCode = byteArrayOf(
+            HbcOpcodes.OP_LOAD_CONST_STRING, 0, ssid("androidNotificationPreferences").toByte(), 0,
+            HbcOpcodes.OP_LOAD_CONST_STRING, 1, ssid("new_rollcall_posts").toByte(), 0,
+            HbcOpcodes.OP_LOAD_CONST_STRING, 2, ssid("live_activities").toByte(), 0,
+            HbcOpcodes.OP_LOAD_CONST_STRING, 3, ssid("rollcall_prompt").toByte(), 0,
+            HbcOpcodes.OP_NEW_OBJECT, 0,
+            HbcOpcodes.OP_RET, 0,
+        )
+        val streakCfgCode = byteArrayOf(
+            HbcOpcodes.OP_LOAD_CONST_STRING, 0, ssid("streak_config").toByte(), 0,
+            HbcOpcodes.OP_LOAD_CONST_STRING, 1, ssid("enabled").toByte(), 0,
+            HbcOpcodes.OP_LOAD_CONST_STRING, 2, ssid("enableStreakRecord").toByte(), 0,
+            HbcOpcodes.OP_LOAD_CONST_STRING, 3, ssid("minimumDisplayCount").toByte(), 0,
+            HbcOpcodes.OP_LOAD_CONST_STRING, 4, ssid("widgetStreakVisibilitySettingEnabled").toByte(), 0,
+            HbcOpcodes.OP_LOAD_CONST_STRING, 5, ssid("calendarMinimumStreakVisualizationCount").toByte(), 0,
+            HbcOpcodes.OP_NEW_OBJECT, 0,
+            HbcOpcodes.OP_RET, 0,
+        )
+        val streakBundle = buildBundle(
+            strings = streakStrings,
+            nonIdentifierStrings = setOf("RNFBConfigModule", "streak_config", "streak_count"),
+            functions = listOf(
+                SyntheticFunction(nameId = ssid("getAvailableNotificationSettings"), code = notifPrefsCode, frameSize = 8),
+                SyntheticFunction(nameId = ssid("getStreakConfig"), code = streakCfgCode, frameSize = 8),
+            ),
+        )
+        val streakRes = HermesPatcher.patch(
+            streakBundle,
+            HermesMutation.StreakNudgeSilencer(configKey = "streak_count", hideStreakCountersDefault = true),
+        )
+        assertValidSha1Footer(streakRes.bytes)
+        assertEquals(2, streakRes.appliedSites.size)
+        val streakDoc = HbcDocument.parse(streakRes.bytes)
+        val cfgMeta = streakDoc.readFunctionMeta(1)
+        val cfgCode = streakDoc.copySlice(cfgMeta.codeOffset, cfgMeta.codeSize)
+        assertTrue(
+            HbcDecoder.containsAllStringRefs(cfgCode, listOf(ssid("calendarMinimumStreakVisualizationCount"), ssid("minimumDisplayCount"))),
+            "M5 getStreakConfig stub must populate calendarMinimumStreakVisualizationCount.",
+        )
+        HbcValidator.validateFunction(streakDoc, cfgCode, cfgMeta.frameSize, cfgMeta.highestReadCacheIndex)
     }
 }

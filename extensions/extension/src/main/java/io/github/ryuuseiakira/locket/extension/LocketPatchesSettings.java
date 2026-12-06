@@ -75,7 +75,7 @@ public final class LocketPatchesSettings {
         LocketRemoteConfigStore.init(appContext);
         LocketPatchesLogger.init(appContext);
         LocketUnsentStore.init(appContext);
-        LocketVipStore.init(appContext);
+        LocketVipStore.setStorageDirOnly(appContext);
         LocketLifecycle.ensureRegistered(appContext);
     }
 
@@ -200,8 +200,8 @@ public final class LocketPatchesSettings {
         LocketPatchesLogger.LogMode target = mode != null ? mode : LocketPatchesLogger.LogMode.STANDARD;
         init(context);
         SharedPreferences prefs = preferences();
-        if (prefs != null && !prefs.edit().putString(KEY_LOG_MODE, target.id).commit()) {
-            LocketPatchesLogger.warn("Settings", "Failed to persist " + KEY_LOG_MODE + " = " + target.id);
+        if (prefs != null) {
+            prefs.edit().putString(KEY_LOG_MODE, target.id).apply();
         }
         LocketPatchesLogger.applyMode(target);
     }
@@ -233,7 +233,7 @@ public final class LocketPatchesSettings {
     }
 
     public static void setPaused(Context context, boolean paused) {
-        setBoolean(context, KEY_PAUSED, paused);
+        setBooleanSync(context, KEY_PAUSED, paused);
         LocketGridDrawable.refreshAll();
         if (paused) {
             LocketBridgeDispatcher.cancelTimerCountdown();
@@ -247,8 +247,29 @@ public final class LocketPatchesSettings {
         LocketWidgetController.rescheduleNow(appContext);
         LocketCleanWidget.requestWidgetRefresh(appContext);
         LocketBridgeDispatcher.pushTimerConfigFromSettings();
+        pushAllLiveConfigFlags();
         if (!paused && isVipAutoSaveActive()) {
             LocketBulkSaveManager.maybeAutoSyncForVip();
+        }
+    }
+
+    /** Pushes live {@code RNFBConfigModule} boolean flags for all LIVE features over {@link LocketJsChannel}. */
+    static void pushAllLiveConfigFlags() {
+        for (LocketPatchFeature feature : LocketPatchFeature.values()) {
+            if (feature.mode == LocketPatchFeature.ToggleMode.LIVE
+                    && feature.runtimeConfigKey != null
+                    && isApplied(feature)) {
+                LocketPatchesRuntime.pushLiveConfigFlag(feature.runtimeConfigKey, isActive(feature));
+            }
+        }
+        if (isApplied(LocketPatchFeature.STREAK_NUDGE_SILENCER)
+                && LocketPatchOption.HIDE_STREAK_COUNTERS_UI.valueKey != null) {
+            boolean hideCounters = isActive(LocketPatchFeature.STREAK_NUDGE_SILENCER)
+                    && getOptionBoolean(LocketPatchOption.HIDE_STREAK_COUNTERS_UI);
+            LocketPatchesRuntime.pushLiveConfigFlag(
+                    LocketPatchOption.HIDE_STREAK_COUNTERS_UI.valueKey,
+                    hideCounters
+            );
         }
     }
 
@@ -296,9 +317,7 @@ public final class LocketPatchesSettings {
         SharedPreferences prefs = preferences();
         if (prefs != null) {
             String clean = value == null ? "" : value;
-            if (!prefs.edit().putString(key, clean).commit()) {
-                LocketPatchesLogger.warn("Settings", "Failed to persist extra pref " + key);
-            }
+            prefs.edit().putString(key, clean).apply();
         }
     }
 
@@ -325,9 +344,7 @@ public final class LocketPatchesSettings {
             SharedPreferences.Editor editor = clean.isEmpty()
                     ? prefs.edit().remove(KEY_CUSTOM_CAPTIONS_SPEC)
                     : prefs.edit().putString(KEY_CUSTOM_CAPTIONS_SPEC, clean);
-            if (!editor.commit()) {
-                LocketPatchesLogger.warn("Settings", "Failed to persist " + KEY_CUSTOM_CAPTIONS_SPEC);
-            }
+            editor.apply();
         }
         LocketPatchesLogger.info("Settings", "Saved custom captions spec (len=" + clean.length() + ")");
     }
@@ -409,6 +426,35 @@ public final class LocketPatchesSettings {
             if (!LocketScreenFlash.TONE_WHITE.equals(getOptionString(LocketPatchOption.SELFIE_FLASH_TONE))) {
                 markPendingRestart();
             }
+        } else if (feature == LocketPatchFeature.SCREENSHOT_PRIVACY) {
+            if (enabled && !isPaused() && !LocketAppLock.isLocked()) {
+                Activity cur = LocketPatchesEntry.getCurrentActivity();
+                if (cur != null) {
+                    LocketPatchesEntry.enforceScreenshotPrivacy(cur);
+                } else {
+                    LocketLifecycle.syncSecureFlagOnDialogs(false);
+                }
+            }
+        } else if (feature == LocketPatchFeature.NOTIFICATION_PRIVACY_SHIELD) {
+            if (enabled && appContext != null) {
+                LocketNotificationPrivacy.ensureScreenOffReceiverIfNeeded(appContext);
+            }
+        } else if (feature == LocketPatchFeature.REMOTE_CONFIG_EXPLORER) {
+            if (LocketRemoteConfigStore.getOverrideCount() > 0) {
+                markPendingRestart();
+            }
+        }
+        if (feature.mode == LocketPatchFeature.ToggleMode.LIVE && feature.runtimeConfigKey != null) {
+            LocketPatchesRuntime.pushLiveConfigFlag(feature.runtimeConfigKey, isActive(feature));
+        }
+        if (feature == LocketPatchFeature.STREAK_NUDGE_SILENCER
+                && LocketPatchOption.HIDE_STREAK_COUNTERS_UI.valueKey != null) {
+            boolean hideCounters = isActive(feature)
+                    && getOptionBoolean(LocketPatchOption.HIDE_STREAK_COUNTERS_UI);
+            LocketPatchesRuntime.pushLiveConfigFlag(
+                    LocketPatchOption.HIDE_STREAK_COUNTERS_UI.valueKey,
+                    hideCounters
+            );
         }
     }
 
@@ -608,9 +654,7 @@ public final class LocketPatchesSettings {
                     && clamped > 0 && clamped != 3 && clamped != 5 && clamped != 10) {
                 editor.putInt(KEY_LAST_CUSTOM_TIMER_SEC, clamped);
             }
-            if (!editor.commit()) {
-                LocketPatchesLogger.warn("Settings", "Failed to persist " + option.prefKey + " = " + clamped);
-            }
+            editor.apply();
         }
         LocketPatchesLogger.info("Settings", "Option " + option.id + " = " + clamped);
         if (option == LocketPatchOption.ANTI_UNSEND_RETENTION_HOURS) {
@@ -641,6 +685,10 @@ public final class LocketPatchesSettings {
             return;
         }
         setBoolean(context, option.prefKey, value);
+        if (option == LocketPatchOption.HIDE_STREAK_COUNTERS_UI && option.valueKey != null) {
+            boolean hideCounters = isActive(LocketPatchFeature.STREAK_NUDGE_SILENCER) && value;
+            LocketPatchesRuntime.pushLiveConfigFlag(option.valueKey, hideCounters);
+        }
         notifyLiveOptionChanged(option);
     }
 
@@ -660,8 +708,8 @@ public final class LocketPatchesSettings {
         }
         init(context);
         SharedPreferences prefs = preferences();
-        if (prefs != null && !prefs.edit().putString(option.prefKey, normalized).commit()) {
-            LocketPatchesLogger.warn("Settings", "Failed to persist " + option.prefKey);
+        if (prefs != null) {
+            prefs.edit().putString(option.prefKey, normalized).apply();
         }
         LocketPatchesLogger.info("Settings", "Option " + option.id + " = " + normalized);
         if (option == LocketPatchOption.ANTI_UNSEND_MODE) {
@@ -717,6 +765,10 @@ public final class LocketPatchesSettings {
         } else if (option == LocketPatchOption.SELFIE_FLASH_PEAK_BRIGHTNESS) {
             if (!getOptionBoolean(option)) {
                 LocketScreenFlash.restoreImmediate();
+            }
+        } else if (option == LocketPatchOption.NOTIF_PRIVACY_MODE) {
+            if (appContext != null) {
+                LocketNotificationPrivacy.ensureScreenOffReceiverIfNeeded(appContext);
             }
         }
     }
@@ -781,11 +833,14 @@ public final class LocketPatchesSettings {
             if (option == LocketPatchOption.CAMERA_SELF_TIMER_SEC) {
                 editor.remove(KEY_LAST_CUSTOM_TIMER_SEC);
             }
-            if (!editor.commit()) {
-                LocketPatchesLogger.warn("Settings", "Failed to reset " + option.prefKey);
-            }
+            editor.apply();
         }
         LocketPatchesLogger.info("Settings", "Reset option " + option.id + " to default");
+        if (option == LocketPatchOption.HIDE_STREAK_COUNTERS_UI && option.valueKey != null) {
+            boolean hideCounters = isActive(LocketPatchFeature.STREAK_NUDGE_SILENCER)
+                    && getOptionBoolean(option);
+            LocketPatchesRuntime.pushLiveConfigFlag(option.valueKey, hideCounters);
+        }
         notifyLiveOptionChanged(option);
     }
 
@@ -1066,6 +1121,7 @@ public final class LocketPatchesSettings {
         LocketAppLock.onSettingsChanged();
         LocketLifecycle.refreshWindowFlags();
         LocketScreenFlash.restoreImmediate();
+        pushAllLiveConfigFlags();
         if (isVipAutoSaveActive()) {
             LocketBulkSaveManager.maybeAutoSyncForVip();
         }
@@ -1079,11 +1135,21 @@ public final class LocketPatchesSettings {
     }
 
     /**
-     * Persists synchronously with {@code commit()} (tiny XML, user-initiated only) so the
-     * "Restart Locket" action, which kills the process right after, never drops the last toggle
-     * still queued by {@code apply()}.
+     * Persists asynchronously via {@code apply()} for live UI toggles & options (Android updates
+     * SharedPreferences' in-memory map immediately so subsequent reads observe the new value with
+     * zero main-thread disk-sync jank).
      */
     private static void setBoolean(Context context, String key, boolean value) {
+        init(context);
+        SharedPreferences prefs = preferences();
+        if (prefs != null) {
+            prefs.edit().putBoolean(key, value).apply();
+        }
+        LocketPatchesLogger.info("Settings", "Toggle " + key + " = " + value);
+    }
+
+    /** Synchronous {@code commit()} path reserved for Master Pause before an immediate app restart. */
+    private static void setBooleanSync(Context context, String key, boolean value) {
         init(context);
         SharedPreferences prefs = preferences();
         if (prefs != null && !prefs.edit().putBoolean(key, value).commit()) {

@@ -178,7 +178,7 @@ public final class LocketUnsentStore {
             long retentionMs,
             boolean asyncWrite
     ) {
-        if (jsonPayload == null || jsonPayload.isEmpty() || mode == MODE_MEMORY) {
+        if (jsonPayload == null || jsonPayload.isEmpty()) {
             return;
         }
         JSONObject obj;
@@ -196,7 +196,9 @@ public final class LocketUnsentStore {
 
         boolean mutated = false;
         synchronized (LOCK) {
-            ensureLoadedLocked();
+            if (mode != MODE_MEMORY) {
+                ensureLoadedLocked();
+            }
             if ("u".equals(op)) {
                 JSONObject msg = obj.optJSONObject("m");
                 if (msg != null) {
@@ -232,10 +234,12 @@ public final class LocketUnsentStore {
             }
             if (mutated) {
                 pruneLocked(nowMs, mode, retentionMs);
-                if (asyncWrite) {
-                    schedulePersistLocked();
-                } else {
-                    persistSyncLocked();
+                if (mode != MODE_MEMORY) {
+                    if (asyncWrite) {
+                        schedulePersistLocked();
+                    } else {
+                        persistSyncLocked();
+                    }
                 }
             }
         }
@@ -252,8 +256,8 @@ public final class LocketUnsentStore {
     static void pruneNow(long nowMs, int mode, long retentionMs) {
         synchronized (LOCK) {
             ensureLoadedLocked();
-            if (pruneLocked(nowMs, mode, retentionMs)) {
-                persistSyncLocked();
+            if (pruneLocked(nowMs, mode, retentionMs) && mode != MODE_MEMORY) {
+                schedulePersistLocked();
             }
         }
     }
@@ -269,8 +273,8 @@ public final class LocketUnsentStore {
     static Stats getStats(long nowMs, int mode, long retentionMs) {
         synchronized (LOCK) {
             ensureLoadedLocked();
-            if (pruneLocked(nowMs, mode, retentionMs)) {
-                persistSyncLocked();
+            if (pruneLocked(nowMs, mode, retentionMs) && mode != MODE_MEMORY) {
+                schedulePersistLocked();
             }
             int unsent = 0;
             int cached = 0;
@@ -627,6 +631,35 @@ public final class LocketUnsentStore {
         return root.toString();
     }
 
+    /**
+     * Returns a detached in-memory snapshot of all tracked conversations (including session-only
+     * {@link #MODE_MEMORY} unsent messages) for {@link LocketChatExporter}.
+     */
+    public static Map<String, JSONArray> exportConversationsSnapshot() {
+        synchronized (LOCK) {
+            ensureLoadedLocked();
+            Map<String, JSONArray> snapshot = new LinkedHashMap<>();
+            try {
+                for (Map.Entry<String, List<Entry>> me : CONVERSATIONS.entrySet()) {
+                    JSONArray arr = new JSONArray();
+                    for (Entry e : me.getValue()) {
+                        JSONObject item = new JSONObject();
+                        item.put("m", new JSONObject(e.message.toString()));
+                        item.put("u", e.unsent);
+                        item.put("t", e.timestampMs);
+                        arr.put(item);
+                    }
+                    if (arr.length() > 0) {
+                        snapshot.put(me.getKey(), arr);
+                    }
+                }
+            } catch (JSONException ignored) {
+                // Return best-effort snapshot.
+            }
+            return snapshot;
+        }
+    }
+
     /** Returns the full raw JSON snapshot of the 1-on-1 unsent vault for opt-in backup export. */
     public static String exportRawVaultJson() {
         synchronized (LOCK) {
@@ -663,10 +696,17 @@ public final class LocketUnsentStore {
             return;
         }
         final long gen = PERSIST_GEN.incrementAndGet();
-        final String snapshot = serializeLocked(MODE_VAULT);
+        final boolean empty = CONVERSATIONS.isEmpty();
+        final String snapshot = empty ? null : serializeLocked(MODE_VAULT);
         IO_EXECUTOR.execute(() -> {
             synchronized (IO_LOCK) {
                 if (gen != PERSIST_GEN.get()) {
+                    return;
+                }
+                if (empty) {
+                    if (target.exists() && !target.delete()) {
+                        LocketPatchesLogger.warn("AntiUnsend", "Failed to remove empty vault file");
+                    }
                     return;
                 }
                 writeAtomicUtf8Locked(target, snapshot);

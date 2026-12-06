@@ -1100,8 +1100,20 @@ public final class LocketChatExporter {
 
     private static Map<String, JSONArray> loadVaultConversationsMap(Context context) {
         Map<String, JSONArray> result = new LinkedHashMap<>();
-        String rawVault = LocketUnsentStore.exportRawVaultJson();
-        mergeVaultJsonIntoMap(rawVault, result);
+        Map<String, JSONArray> memSnapshot = LocketUnsentStore.exportConversationsSnapshot();
+        if (memSnapshot != null && !memSnapshot.isEmpty()) {
+            for (Map.Entry<String, JSONArray> entry : memSnapshot.entrySet()) {
+                String convUid = entry.getKey();
+                JSONArray arr = entry.getValue();
+                if (convUid != null && !convUid.isEmpty() && arr != null && arr.length() > 0) {
+                    result.put(convUid, arr);
+                }
+            }
+        }
+        if (result.isEmpty()) {
+            String rawVault = LocketUnsentStore.exportRawVaultJson();
+            mergeVaultJsonIntoMap(rawVault, result);
+        }
 
         if (context != null && context.getFilesDir() != null) {
             if (result.isEmpty()) {

@@ -5,13 +5,13 @@ package io.github.ryuuseiakira.locket.extension;
 
 import android.app.Activity;
 import android.app.Dialog;
+import android.content.Context;
 import android.content.Intent;
-import android.graphics.Color;
-import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
-import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.TextUtils;
@@ -22,8 +22,6 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
-import android.view.WindowInsets;
-import android.view.WindowManager;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.EditText;
 import android.widget.FrameLayout;
@@ -80,9 +78,12 @@ public final class LocketChatExportDialog extends Dialog {
     });
 
     private final Activity hostActivity;
+    private final Context appContext;
     private final LocketTheme theme;
     private final LocketSheetComponents ui;
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
+    private View backdropView;
     private View sheetContainer;
     private float dragStartRawY;
     private boolean isDraggingSheet;
@@ -113,6 +114,7 @@ public final class LocketChatExportDialog extends Dialog {
     public LocketChatExportDialog(Activity hostActivity, LocketTheme theme) {
         super(hostActivity, android.R.style.Theme_Translucent_NoTitleBar);
         this.hostActivity = hostActivity;
+        this.appContext = hostActivity.getApplicationContext();
         this.theme = theme != null ? theme : new LocketTheme(hostActivity);
         this.ui = new LocketSheetComponents(this.theme);
         setCanceledOnTouchOutside(true);
@@ -131,24 +133,30 @@ public final class LocketChatExportDialog extends Dialog {
             return;
         }
         super.show();
+        LocketLifecycle.registerDialog(this);
+    }
+
+    @Override
+    public void dismiss() {
+        LocketLifecycle.unregisterDialog(this);
+        try {
+            if (isShowing()) {
+                super.dismiss();
+            }
+        } catch (RuntimeException ignored) {
+        }
     }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         requestWindowFeature(Window.FEATURE_NO_TITLE);
-        Window window = getWindow();
-        if (window != null) {
-            window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
-            applySystemBarColors(window);
-        }
 
         FrameLayout backdrop = new FrameLayout(hostActivity);
         backdrop.setLayoutParams(new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        backdrop.setBackgroundColor(LocketTheme.COLOR_BACKDROP);
         backdrop.setOnClickListener(v -> dismiss());
+        this.backdropView = backdrop;
 
         LinearLayout sheet = new LinearLayout(hostActivity);
         sheet.setOrientation(LinearLayout.VERTICAL);
@@ -159,25 +167,6 @@ public final class LocketChatExportDialog extends Dialog {
         sheetLp.topMargin = theme.dp(48);
         sheet.setLayoutParams(sheetLp);
         this.sheetContainer = sheet;
-
-        backdrop.setOnApplyWindowInsetsListener((v, insets) -> {
-            int topInset;
-            int bottomInset;
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                android.graphics.Insets sys = insets.getInsets(
-                        WindowInsets.Type.systemBars() | WindowInsets.Type.ime());
-                topInset = sys.top;
-                bottomInset = sys.bottom;
-            } else {
-                topInset = legacyTopInset(insets);
-                bottomInset = 0;
-            }
-            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) sheet.getLayoutParams();
-            lp.topMargin = topInset + theme.dp(28);
-            sheet.setLayoutParams(lp);
-            sheet.setPadding(0, 0, 0, bottomInset);
-            return insets;
-        });
 
         LinearLayout dragRegion = new LinearLayout(hostActivity);
         dragRegion.setOrientation(LinearLayout.VERTICAL);
@@ -237,6 +226,9 @@ public final class LocketChatExportDialog extends Dialog {
     @Override
     protected void onStart() {
         super.onStart();
+        LocketSheetComponents.applyEdgeToEdgeDialogWindow(getWindow(), true);
+        LocketSheetComponents.applyBottomSheetWindowInsets(
+                backdropView, sheetContainer, theme.dp(28), 0, true);
         if (sheetContainer != null) {
             sheetContainer.setTranslationY(theme.dp(56));
             sheetContainer.setAlpha(0f);
@@ -537,13 +529,13 @@ public final class LocketChatExportDialog extends Dialog {
         }
         IO_EXECUTOR.execute(() -> {
             final List<LocketChatExporter.ThreadSummary> localFirst =
-                    LocketChatExporter.loadAvailableThreads(hostActivity);
+                    LocketChatExporter.loadAvailableThreads(appContext);
             runOnUiSafe(() -> applyLoadedThreads(localFirst));
 
             if (requestJsSync) {
                 LocketChatExporter.requestDmSnapshotFromJs(() -> IO_EXECUTOR.execute(() -> {
                     final List<LocketChatExporter.ThreadSummary> refreshed =
-                            LocketChatExporter.loadAvailableThreads(hostActivity);
+                            LocketChatExporter.loadAvailableThreads(appContext);
                     runOnUiSafe(() -> applyLoadedThreads(refreshed));
                 }));
             }
@@ -773,19 +765,29 @@ public final class LocketChatExportDialog extends Dialog {
 
         IO_EXECUTOR.execute(() -> {
             try {
-                final File outFile = LocketChatExporter.exportThreadsToFile(hostActivity, chosen, fmt);
-                runOnUiSafe(() -> {
+                final File outFile = LocketChatExporter.exportThreadsToFile(appContext, chosen, fmt);
+                mainHandler.post(() -> {
                     exporting = false;
-                    refreshActionButtonsUi();
-                    LocketChatExporter.shareExportFile(hostActivity, outFile, fmt);
+                    if (isOriginalHostAlive()) {
+                        refreshActionButtonsUi();
+                    }
+                    Activity liveHost = resolveLiveHostActivity();
+                    if (liveHost != null) {
+                        LocketChatExporter.shareExportFile(liveHost, outFile, fmt);
+                    } else {
+                        Toast.makeText(appContext, "Export ready — return to Locket to share", Toast.LENGTH_SHORT).show();
+                    }
                 });
             } catch (IOException | RuntimeException ex) {
                 LocketPatchesLogger.warn("ChatExport", "Export & share failed: " + ex.getMessage());
-                runOnUiSafe(() -> {
+                mainHandler.post(() -> {
                     exporting = false;
-                    refreshActionButtonsUi();
+                    if (isOriginalHostAlive()) {
+                        refreshActionButtonsUi();
+                    }
+                    Activity liveHost = resolveLiveHostActivity();
                     Toast.makeText(
-                            hostActivity,
+                            liveHost != null ? liveHost : appContext,
                             ex.getMessage() != null ? ex.getMessage() : "Chat export failed",
                             Toast.LENGTH_SHORT
                     ).show();
@@ -811,13 +813,17 @@ public final class LocketChatExportDialog extends Dialog {
         if (exporting || chosen.isEmpty()) {
             return;
         }
+        Activity launchHost = resolveLiveHostActivity();
+        if (launchHost == null) {
+            return;
+        }
         boolean isJson = LocketChatExporter.FORMAT_JSON.equalsIgnoreCase(fmt);
         Intent create = new Intent(Intent.ACTION_CREATE_DOCUMENT);
         create.addCategory(Intent.CATEGORY_OPENABLE);
         create.setType(isJson ? "application/json" : "text/plain");
         create.putExtra(Intent.EXTRA_TITLE, "locket-chat-export." + (isJson ? "json" : "txt"));
 
-        LocketResultActivity.launch(hostActivity, create, (resultCode, data) -> {
+        LocketResultActivity.launch(launchHost, create, (resultCode, data) -> {
             if (resultCode != Activity.RESULT_OK || data == null || data.getData() == null) {
                 return;
             }
@@ -828,7 +834,7 @@ public final class LocketChatExportDialog extends Dialog {
             });
             IO_EXECUTOR.execute(() -> {
                 try {
-                    File staged = LocketChatExporter.exportThreadsToFile(hostActivity, chosen, fmt);
+                    File staged = LocketChatExporter.exportThreadsToFile(appContext, chosen, fmt);
                     try (FileInputStream fis = new FileInputStream(staged);
                          OutputStream os = openOutputStreamCompat(targetUri)) {
                         if (os == null) {
@@ -841,18 +847,28 @@ public final class LocketChatExportDialog extends Dialog {
                         }
                         os.flush();
                     }
-                    runOnUiSafe(() -> {
+                    mainHandler.post(() -> {
                         exporting = false;
-                        refreshActionButtonsUi();
-                        Toast.makeText(hostActivity, "Saved chat export file", Toast.LENGTH_SHORT).show();
+                        if (isOriginalHostAlive()) {
+                            refreshActionButtonsUi();
+                        }
+                        Activity liveHost = resolveLiveHostActivity();
+                        Toast.makeText(
+                                liveHost != null ? liveHost : appContext,
+                                "Saved chat export file",
+                                Toast.LENGTH_SHORT
+                        ).show();
                     });
                 } catch (IOException | RuntimeException ex) {
                     LocketPatchesLogger.warn("ChatExport", "SAF chat export failed: " + ex.getMessage());
-                    runOnUiSafe(() -> {
+                    mainHandler.post(() -> {
                         exporting = false;
-                        refreshActionButtonsUi();
+                        if (isOriginalHostAlive()) {
+                            refreshActionButtonsUi();
+                        }
+                        Activity liveHost = resolveLiveHostActivity();
                         Toast.makeText(
-                                hostActivity,
+                                liveHost != null ? liveHost : appContext,
                                 "Save failed: " + ex.getMessage(),
                                 Toast.LENGTH_SHORT
                         ).show();
@@ -864,38 +880,32 @@ public final class LocketChatExportDialog extends Dialog {
 
     private OutputStream openOutputStreamCompat(Uri uri) throws IOException {
         try {
-            return hostActivity.getContentResolver().openOutputStream(uri, "wt");
+            return appContext.getContentResolver().openOutputStream(uri, "wt");
         } catch (IllegalArgumentException unsupportedMode) {
-            return hostActivity.getContentResolver().openOutputStream(uri, "w");
+            return appContext.getContentResolver().openOutputStream(uri, "w");
         }
+    }
+
+    private boolean isOriginalHostAlive() {
+        return hostActivity != null && !hostActivity.isFinishing() && !hostActivity.isDestroyed();
+    }
+
+    private Activity resolveLiveHostActivity() {
+        if (isOriginalHostAlive()) {
+            return hostActivity;
+        }
+        return LocketPatchesEntry.getCurrentActivity();
     }
 
     private void runOnUiSafe(Runnable action) {
-        if (hostActivity == null || hostActivity.isFinishing() || hostActivity.isDestroyed()) {
+        if (!isOriginalHostAlive()) {
             return;
         }
         hostActivity.runOnUiThread(() -> {
-            if (!hostActivity.isFinishing() && !hostActivity.isDestroyed()) {
+            if (isOriginalHostAlive()) {
                 action.run();
             }
         });
-    }
-
-    @SuppressWarnings("deprecation")
-    private static void applySystemBarColors(Window window) {
-        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-        window.setStatusBarColor(0x00000000);
-        window.setNavigationBarColor(LocketTheme.COLOR_SHEET_BG);
-    }
-
-    @SuppressWarnings("deprecation")
-    private static int legacyTopInset(WindowInsets insets) {
-        return insets.getSystemWindowInsetTop();
-    }
-
-    @SuppressWarnings("deprecation")
-    private static int legacyBottomInset(WindowInsets insets) {
-        return insets.getSystemWindowInsetBottom();
     }
 
     private void attachSwipeToDismiss(View handle) {

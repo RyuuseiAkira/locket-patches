@@ -389,7 +389,7 @@ public final class LocketOverlayFallback {
             if (setTz != null) {
                 setTz.invoke(responseObj, new Object[]{null});
             }
-            LocketPatchesLogger.debug("OverlayFallback", "Spoofed reverseGeocode -> " + cleanName);
+            LocketPatchesLogger.debug("OverlayFallback", "Spoofed reverseGeocode (len=" + cleanName.length() + ")");
             return true;
         } catch (Throwable t) {
             reverseGeocodeReflectionFailed = true;

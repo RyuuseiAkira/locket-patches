@@ -19,11 +19,11 @@ import java.util.concurrent.ConcurrentHashMap;
 /**
  * Runtime controller for {@link LocketPatchFeature#AMOLED_BACKDROP_THEME}.
  *
- * <p>Hooked into {@code BackdropColorModule.getBackdropColor(String, Promise)},
- * {@code ChromeRampViewManager.setColor(View, Integer)}, and
+ * <p>Hooked into {@code ChromeRampViewManager.setColor(View, Integer)} and
  * {@code ColorFillViewManager.setColor(View, Integer)} so Locket's dynamic feed/history
  * background switches live to AMOLED Pure Black or curated dark palettes with zero restart
- * (and skips Glide 48x48 thumbnail decoding when overridden).
+ * while letting {@code BackdropColorModule} compute and cache genuine photo colors for instant
+ * restoration when toggled OFF or paused.
  *
  * <p>Adapted from {@code k4z3x0r/kazexor-patches} (GPL-3.0).
  */
@@ -42,7 +42,6 @@ public final class LocketBackdropTheme {
     private static final WeakHashMap<View, MountedBackdrop> MOUNTED_VIEWS = new WeakHashMap<>();
     private static final ConcurrentHashMap<Class<?>, Method> SET_COLOR_METHODS = new ConcurrentHashMap<>();
 
-    private static volatile Method resolveMethod;
     private static volatile Handler mainHandler;
     private static boolean refreshingViews;
 
@@ -137,38 +136,6 @@ public final class LocketBackdropTheme {
     public static String getActiveHexColor() {
         String preset = LocketPatchesSettings.getOptionString(LocketPatchOption.BACKDROP_THEME_PRESET);
         return formatHexRgb(resolveOpaqueColor(preset));
-    }
-
-    /**
-     * Hooked at instruction 0 of {@code BackdropColorModule.getBackdropColor(String, Promise)}.
-     * Resolves {@code promise} immediately with the active theme hex and returns {@code true}
-     * to short-circuit Glide decoding; returns {@code false} to run stock extraction.
-     */
-    public static boolean tryResolveOverrideBackdrop(Object promise) {
-        if (promise == null || !isThemeActive()) {
-            return false;
-        }
-        try {
-            Method resolve = resolveMethod;
-            if (resolve == null) {
-                Class<?> promiseClass = Class.forName(
-                        "com.facebook.react.bridge.Promise",
-                        false,
-                        promise.getClass().getClassLoader()
-                );
-                resolve = promiseClass.getMethod("resolve", Object.class);
-                resolveMethod = resolve;
-            }
-            String hex = getActiveHexColor();
-            resolve.invoke(promise, hex);
-            if (LocketPatchesLogger.isDetailed()) {
-                LocketPatchesLogger.debug("BackdropTheme", "Resolved backdrop override -> " + hex);
-            }
-            return true;
-        } catch (Throwable t) {
-            LocketPatchesLogger.warn("BackdropTheme", "Backdrop override failed: " + t.getMessage());
-            return false;
-        }
     }
 
     /**

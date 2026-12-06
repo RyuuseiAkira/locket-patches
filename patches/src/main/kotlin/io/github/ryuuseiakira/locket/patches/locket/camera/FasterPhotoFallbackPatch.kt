@@ -38,9 +38,10 @@ private val photoOutputGetQualityFingerprint = Fingerprint(
  * Attachment:
  * - VisionCamera `usePhotoOutput()` fallback `qualityPrioritization` inside HBC v96.
  * - `com.margelo.nitro.camera.PhotoOutputOptions.getQuality()D` (native DEX hook).
- * Mechanism: Switches VisionCamera's fallback `qualityPrioritization` from `"balanced"` to
- * `"speed"` (enabling CameraX ZSL fastest capture) and hooks `PhotoOutputOptions.getQuality()` so
- * camera capture JPEG quality can be tuned live from Locket Patches Settings (60–100%, default 85%).
+ * Mechanism: Guards VisionCamera's fallback `qualityPrioritization` (`"balanced"` -> `"speed"`,
+ * enabling CameraX ZSL fastest capture) behind `RNFBConfigModule["qualityPrioritization"]` (live
+ * synced via `CommandChannel` on toggle / Master Pause) and hooks `PhotoOutputOptions.getQuality()`
+ * so camera capture JPEG quality can be tuned live from Locket Patches Settings (60–100%, default 85%).
  * Constraint: Requires `>= 2` local registers on `PhotoOutputOptions.getQuality()`; live toggleable
  * in Locket Patches Settings (default ON).
  */
@@ -96,7 +97,7 @@ val fasterPhotoFallbackPatch = patch(
 
         queueBundleMutations(
             "Faster photo fallback",
-            HermesMutation.FasterPhotoFallback,
+            HermesMutation.FasterPhotoFallback(configKey = "qualityPrioritization"),
         )
     }
 }

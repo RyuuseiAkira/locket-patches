@@ -425,9 +425,11 @@ sealed interface HermesMutation {
             get() = "CapCameraPhotoResolution"
     }
 
-    data object FasterPhotoFallback : HermesMutation {
+    data class FasterPhotoFallback(
+        val configKey: String = "qualityPrioritization",
+    ) : HermesMutation {
         override val label: String
-            get() = "FasterPhotoFallback"
+            get() = "FasterPhotoFallback($configKey)"
     }
 
     data class KeepDeletedLockets(
@@ -647,7 +649,10 @@ object HermesPatcher {
                     is HermesMutation.GuardInitialCameraFacing -> add(stringIds.getValue("Home"))
                     is HermesMutation.ReturnTrueFromAsyncCaptureOverrides -> add(stringIds.getValue("applyCaptureOverrides"))
                     is HermesMutation.FilterSnapshotFallbackCatch -> add(stringIds.getValue("?anon_0_"))
-                    is HermesMutation.ZoomTapStops -> add(stringIds.getValue("getNextZoomValue"))
+                    is HermesMutation.ZoomTapStops -> {
+                        add(stringIds.getValue("getNextZoomValue"))
+                        stringIds["useZoom"]?.let(::add)
+                    }
                     is HermesMutation.ExactTimestamps -> {
                         add(stringIds.getValue("shortDateString"))
                         add(stringIds.getValue("createdAtString"))
@@ -846,8 +851,8 @@ object HermesPatcher {
                             CommunityEnhancementsRewriter.applyCapCameraPhotoResolution(doc, stringIds, m),
                         )
                     is HermesMutation.FasterPhotoFallback ->
-                        appliedSites.add(
-                            CommunityEnhancementsRewriter.applyFasterPhotoFallback(doc, stringIds, m),
+                        appliedSites.addAll(
+                            CommunityEnhancementsRewriter.applyFasterPhotoFallback(doc, stringIds, m).sites,
                         )
                     is HermesMutation.KeepDeletedLockets ->
                         appliedSites.addAll(
@@ -998,7 +1003,7 @@ object HermesPatcher {
                     add(""); add("tiktok_watermark"); add("tikTokWatermark"); add("moment_uids")
                     add("?anon_0_"); add("Error watermarking memory image"); add("useShareMoment")
                     add("getCdnDownloadUrl"); add("thumbnail_url"); add("video_url"); add("jpg"); add("mp4")
-                    add("markImage"); add("open")
+                    add("video/mp4"); add("type"); add("markImage"); add("open")
                     add("__turboModuleProxy"); add("nativeModuleProxy"); add("RNFBConfigModule")
                     add("getConstants"); add(m.configKey)
                 }
@@ -1043,6 +1048,7 @@ object HermesPatcher {
                     add("jsx"); add("jsxs"); add("View"); add("flexDirection"); add("row")
                     add("alignItems"); add("center"); add("justifyContent"); add("children")
                     add("bind"); add("ic_eye"); add("ic_eye_slash"); add("type"); add("id"); add("set")
+                    add("Object"); add("keys"); add("length")
                     add("__turboModuleProxy"); add("nativeModuleProxy"); add("RNFBConfigModule")
                     add("getConstants"); add(m.configKey)
                 }
@@ -1169,9 +1175,10 @@ object HermesPatcher {
                     add("getConstants"); add(m.configKey)
                 }
                 is HermesMutation.ZoomTapStops -> {
-                    add("getNextZoomValue")
+                    add("getNextZoomValue"); add("useZoom")
+                    add("minZoom"); add("maxZoom"); add("neutralZoom")
                     add(m.stopsValueKey)
-                    add("string"); add("JSON"); add("parse")
+                    add("string"); add("number"); add("JSON"); add("parse")
                     add("Array"); add("isArray"); add("length")
                     add("__turboModuleProxy"); add("nativeModuleProxy"); add("RNFBConfigModule")
                     add("getConstants"); add(m.configKey)
@@ -1268,6 +1275,7 @@ object HermesPatcher {
                     add("object"); add("string"); add("type"); add("key"); add("navigate"); add("isReady")
                     add("NativeModules"); add("VolumeKeyModule")
                     add("__turboModuleProxy"); add("nativeModuleProxy")
+                    add("RNFBConfigModule"); add("getConstants"); add("config")
                     add("value"); add("cellular"); add("friends"); add("moments"); add("conversations")
                     add("chat"); add("commands"); add("function")
                     add("locket"); add(":"); add("[]"); add("")
@@ -1373,7 +1381,8 @@ object HermesPatcher {
                     add("onTouchStart"); add("onTouchEnd"); add("nativeEvent")
                     add("pageX"); add("pageY"); add("locationX"); add("locationY")
                     add("timestamp"); add("number")
-                    add("Math"); add("abs"); add("always"); add("off")
+                    add("Math"); add("abs"); add("round"); add("appWidth"); add("cameraWidth")
+                    add("always"); add("off")
                     add("position"); add("absolute"); add("right"); add("bottom"); add("left"); add("top")
                     add("width"); add("height"); add("borderRadius"); add("backgroundColor")
                     add("borderWidth"); add("borderColor"); add("alignItems"); add("justifyContent")
@@ -1416,6 +1425,9 @@ object HermesPatcher {
                 is HermesMutation.FasterPhotoFallback -> {
                     add("usePhotoOutput")
                     add("qualityPrioritization"); add("balanced"); add("speed")
+                    add(m.configKey)
+                    add("__turboModuleProxy"); add("nativeModuleProxy"); add("RNFBConfigModule")
+                    add("getConstants")
                 }
                 is HermesMutation.KeepDeletedLockets -> {
                     add("addDeletedMoments"); add("setDeletedMoments"); add("deletedMomentsInitTimestamp")

@@ -121,8 +121,25 @@ val volumeZoomAndTimerPatch = patch(
                 "$VOLUME_BUTTON_MODULE_CLASS->handleKeyEvent needs >= 2 local registers.",
             )
         }
-        handleKeyMethod.addInstructions(
-            0,
+        val handleKeySmali = if (handleKeyMethod.localRegisterCount() >= 3) {
+            """
+                move-object/from16 v0, p0
+                iget-boolean v2, v0, $VOLUME_BUTTON_MODULE_CLASS->shouldConsumeEvent:Z
+                move-object/from16 v1, p1
+                invoke-static {v0, v1, v2}, $LOCKET_BRIDGE_DISPATCHER_CLASS->handleVolumeKeyEvent(Ljava/lang/Object;Landroid/view/KeyEvent;Z)I
+                move-result v1
+                if-eqz v1, :cond_vk_stock
+                const/4 v0, 0x1
+                if-ne v1, v0, :cond_vk_consume
+                const/4 v0, 0x0
+                return v0
+                :cond_vk_consume
+                move-object/from16 v0, p0
+                iget-boolean v0, v0, $VOLUME_BUTTON_MODULE_CLASS->shouldConsumeEvent:Z
+                return v0
+                :cond_vk_stock
+            """.trimIndent()
+        } else {
             """
                 iget-boolean v0, p0, $VOLUME_BUTTON_MODULE_CLASS->shouldConsumeEvent:Z
                 invoke-static {p0, p1, v0}, $LOCKET_BRIDGE_DISPATCHER_CLASS->handleVolumeKeyEvent(Ljava/lang/Object;Landroid/view/KeyEvent;Z)I
@@ -136,8 +153,9 @@ val volumeZoomAndTimerPatch = patch(
                 iget-boolean v0, p0, $VOLUME_BUTTON_MODULE_CLASS->shouldConsumeEvent:Z
                 return v0
                 :cond_vk_stock
-            """.trimIndent(),
-        )
+            """.trimIndent()
+        }
+        handleKeyMethod.addInstructions(0, handleKeySmali)
 
         // 3. Hermes bytecode rewrites for live Volume Zoom, timer config sync, self-timer capture, and drawer stage sync.
         queueBundleMutations(

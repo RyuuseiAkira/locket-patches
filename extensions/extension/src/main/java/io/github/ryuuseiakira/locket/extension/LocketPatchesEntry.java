@@ -75,6 +75,7 @@ public final class LocketPatchesEntry {
                 window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
                 LocketPatchesLogger.debug("Entry", "Cleared FLAG_SECURE on MainActivity window");
             }
+            LocketLifecycle.syncSecureFlagOnDialogs(false);
         } catch (RuntimeException ex) {
             LocketPatchesLogger.warn("Entry", "Failed to clear FLAG_SECURE: " + ex.getMessage());
         }
@@ -89,7 +90,8 @@ public final class LocketPatchesEntry {
         Uri data = intent.getData();
         if (LocketPatchesLogger.isDetailed() && data != null) {
             LocketPatchesLogger.debug("Entry", "Inspecting intent URI: scheme=" + data.getScheme()
-                    + ", host=" + data.getHost() + ", path=" + data.getPath());
+                    + ", host=" + data.getHost()
+                    + ", hasPath=" + (data.getPath() != null && !data.getPath().isEmpty()));
         }
         boolean requested = data != null
                 && "com.locket.locket".equals(data.getScheme())

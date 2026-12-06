@@ -74,6 +74,18 @@ final class LocketSheetComponents {
                 return;
             }
             super.show();
+            LocketLifecycle.registerDialog(this);
+        }
+
+        @Override
+        public void dismiss() {
+            LocketLifecycle.unregisterDialog(this);
+            try {
+                if (isShowing()) {
+                    super.dismiss();
+                }
+            } catch (RuntimeException ignored) {
+            }
         }
 
         @Override
@@ -94,6 +106,105 @@ final class LocketSheetComponents {
     }
 
     /**
+     * Configures edge-to-edge system bar appearance and display cutout mode for a bottom-sheet
+     * {@link Dialog} window across API 26–35+ (without IME resizing).
+     */
+    static void applyEdgeToEdgeDialogWindow(Window window) {
+        applyEdgeToEdgeDialogWindow(window, false);
+    }
+
+    /**
+     * Configures edge-to-edge system bar appearance, display cutout mode, and soft-input mode
+     * for a bottom-sheet {@link Dialog} window across API 26–35+.
+     */
+    static void applyEdgeToEdgeDialogWindow(Window window, boolean includeIme) {
+        if (window == null) {
+            return;
+        }
+        window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        window.setBackgroundDrawable(new ColorDrawable(LocketTheme.COLOR_BACKDROP));
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            WindowManager.LayoutParams lp = window.getAttributes();
+            lp.layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            window.setAttributes(lp);
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            window.setSoftInputMode(includeIme
+                    ? WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+                    : WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING);
+            window.setDecorFitsSystemWindows(false);
+            window.getDecorView();
+            WindowInsetsController controller = window.getInsetsController();
+            if (controller != null) {
+                controller.setSystemBarsAppearance(
+                        0,
+                        WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                                | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+                );
+            }
+        } else {
+            applyLegacyEdgeToEdgeWindow(window, includeIme);
+        }
+    }
+
+    /**
+     * Applies non-doubled systemBar insets to a bottom-sheet root/sheet pair across API 26–35+.
+     */
+    static void applyBottomSheetWindowInsets(
+            View root,
+            final View sheet,
+            final int baseTopMargin,
+            final int baseBottomPadding
+    ) {
+        applyBottomSheetWindowInsets(root, sheet, baseTopMargin, baseBottomPadding, false);
+    }
+
+    /**
+     * Applies non-doubled systemBar + optional IME insets to a bottom-sheet root/sheet pair across API 26–35+.
+     */
+    static void applyBottomSheetWindowInsets(
+            View root,
+            final View sheet,
+            final int baseTopMargin,
+            final int baseBottomPadding,
+            final boolean includeIme
+    ) {
+        if (root == null || sheet == null) {
+            return;
+        }
+        final int padLeft = sheet.getPaddingLeft();
+        final int padTop = sheet.getPaddingTop();
+        final int padRight = sheet.getPaddingRight();
+        root.setOnApplyWindowInsetsListener((v, insets) -> {
+            int topInset;
+            int bottomInset;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                int mask = WindowInsets.Type.systemBars()
+                        | WindowInsets.Type.displayCutout()
+                        | (includeIme ? WindowInsets.Type.ime() : 0);
+                android.graphics.Insets sys = insets.getInsets(mask);
+                topInset = sys.top;
+                bottomInset = sys.bottom;
+            } else {
+                topInset = legacyTopInset(insets);
+                bottomInset = includeIme ? legacyBottomInset(insets) : legacyStableBottomInset(insets);
+            }
+            if (baseTopMargin >= 0 && sheet.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
+                ViewGroup.MarginLayoutParams mlp = (ViewGroup.MarginLayoutParams) sheet.getLayoutParams();
+                mlp.topMargin = topInset + baseTopMargin;
+                sheet.setLayoutParams(mlp);
+            }
+            sheet.setPadding(padLeft, padTop, padRight, Math.max(bottomInset, baseBottomPadding));
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                return WindowInsets.CONSUMED;
+            }
+            return consumeLegacySystemInsets(insets);
+        });
+        root.requestApplyInsets();
+    }
+
+    /**
      * Configures edge-to-edge system bar appearance, display cutout mode, and non-doubled
      * systemBar + optional IME insets for any Locket bottom-sheet {@link Dialog} across API 26–35+.
      *
@@ -108,64 +219,8 @@ final class LocketSheetComponents {
             final int minBottomPadPx,
             final boolean includeIme
     ) {
-        if (window != null) {
-            window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
-            window.setBackgroundDrawable(new ColorDrawable(LocketTheme.COLOR_BACKDROP));
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                WindowManager.LayoutParams lp = window.getAttributes();
-                lp.layoutInDisplayCutoutMode =
-                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
-                window.setAttributes(lp);
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                window.setSoftInputMode(includeIme
-                        ? WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
-                        : WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING);
-                window.setDecorFitsSystemWindows(false);
-                window.getDecorView();
-                WindowInsetsController controller = window.getInsetsController();
-                if (controller != null) {
-                    controller.setSystemBarsAppearance(
-                            0,
-                            WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
-                                    | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-                    );
-                }
-            } else {
-                applyLegacyEdgeToEdgeWindow(window, includeIme);
-            }
-        }
-        if (backdrop != null && sheet != null) {
-            final int padLeft = sheet.getPaddingLeft();
-            final int padTop = sheet.getPaddingTop();
-            final int padRight = sheet.getPaddingRight();
-            backdrop.setOnApplyWindowInsetsListener((v, insets) -> {
-                int topInset;
-                int bottomInset;
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    int mask = WindowInsets.Type.systemBars()
-                            | WindowInsets.Type.displayCutout()
-                            | (includeIme ? WindowInsets.Type.ime() : 0);
-                    android.graphics.Insets sys = insets.getInsets(mask);
-                    topInset = sys.top;
-                    bottomInset = sys.bottom;
-                } else {
-                    topInset = legacyTopInset(insets);
-                    bottomInset = includeIme ? legacyBottomInset(insets) : legacyStableBottomInset(insets);
-                }
-                if (topGapPx >= 0 && sheet.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
-                    ViewGroup.MarginLayoutParams mlp = (ViewGroup.MarginLayoutParams) sheet.getLayoutParams();
-                    mlp.topMargin = topInset + topGapPx;
-                    sheet.setLayoutParams(mlp);
-                }
-                sheet.setPadding(padLeft, padTop, padRight, Math.max(bottomInset, minBottomPadPx));
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    return WindowInsets.CONSUMED;
-                }
-                return consumeLegacySystemInsets(insets);
-            });
-            backdrop.requestApplyInsets();
-        }
+        applyEdgeToEdgeDialogWindow(window, includeIme);
+        applyBottomSheetWindowInsets(backdrop, sheet, topGapPx, minBottomPadPx, includeIme);
     }
 
     @SuppressWarnings("deprecation")

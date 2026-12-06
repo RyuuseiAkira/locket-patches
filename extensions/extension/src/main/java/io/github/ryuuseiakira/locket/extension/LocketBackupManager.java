@@ -32,6 +32,7 @@ public final class LocketBackupManager {
     public static final int SCHEMA_VERSION = 1;
     public static final String DEFAULT_FILENAME = "locket-patches-backup.json";
     public static final int MAX_BACKUP_BYTES = 2 * 1024 * 1024;
+    private static final int MAX_SPOOF_LOCATION_LEN = 120;
     private static final String KEY_MIC_PROMPTED = "lp_mic_prompted";
 
     private LocketBackupManager() {
@@ -177,13 +178,26 @@ public final class LocketBackupManager {
             if (unsentVaultJson != null) {
                 sb.append(", unsent vault");
             }
-            if (friendMutesJson != null) {
+            if (hasNonEmptyFriendMutes(friendMutesJson)) {
                 sb.append(", friend mutes");
             }
             if (hasNonEmptyJsonArray(vipUidsJson)) {
                 sb.append(", VIP friends");
             }
             return sb.toString();
+        }
+    }
+
+    private static boolean hasNonEmptyFriendMutes(String rawJson) {
+        if (rawJson == null || rawJson.trim().isEmpty()) {
+            return false;
+        }
+        try {
+            JSONObject obj = new JSONObject(rawJson.trim());
+            JSONObject friends = (obj.has("v") || obj.has("version")) ? obj.optJSONObject("friends") : obj;
+            return friends != null && friends.length() > 0;
+        } catch (JSONException ignored) {
+            return false;
         }
     }
 
@@ -402,16 +416,23 @@ public final class LocketBackupManager {
                     // Skip malformed vault snapshot during export.
                 }
             }
+            JSONObject friendMutesObj = null;
             if (friendMutesJson != null && !friendMutesJson.trim().isEmpty()) {
                 try {
-                    JSONObject friendMutesObj = new JSONObject(friendMutesJson.trim());
-                    if (friendMutesObj.length() > 0) {
-                        root.put("friendMutes", friendMutesObj);
+                    JSONObject parsed = new JSONObject(friendMutesJson.trim());
+                    if (parsed.length() > 0) {
+                        friendMutesObj = parsed;
                     }
                 } catch (JSONException ignored) {
-                    // Skip malformed friend-mutes snapshot during export.
+                    // Fall through to empty explicit friendMutes payload.
                 }
             }
+            if (friendMutesObj == null) {
+                friendMutesObj = new JSONObject();
+                friendMutesObj.put("version", 1);
+                friendMutesObj.put("friends", new JSONObject());
+            }
+            root.put("friendMutes", friendMutesObj);
             if (vipUidsJson != null && !vipUidsJson.trim().isEmpty()) {
                 try {
                     JSONArray vipArr = new JSONArray(vipUidsJson.trim());
@@ -552,10 +573,10 @@ public final class LocketBackupManager {
                 customCaptionsSpec = LocketCaptionPresets.sanitizeCustomSpec(optCleanString(prefsObj, "customCaptionsSpec"));
             }
             if (prefsObj.has("spoofLocationName") && prefsObj.opt("spoofLocationName") instanceof String) {
-                spoofLocationName = optCleanString(prefsObj, "spoofLocationName");
+                spoofLocationName = clampLength(optCleanString(prefsObj, "spoofLocationName"), MAX_SPOOF_LOCATION_LEN);
             }
             if (prefsObj.has("spoofLocationSubtitle") && prefsObj.opt("spoofLocationSubtitle") instanceof String) {
-                spoofLocationSubtitle = optCleanString(prefsObj, "spoofLocationSubtitle");
+                spoofLocationSubtitle = clampLength(optCleanString(prefsObj, "spoofLocationSubtitle"), MAX_SPOOF_LOCATION_LEN);
             }
             if (prefsObj.has("viewfinderIconsVisible") && prefsObj.opt("viewfinderIconsVisible") instanceof Boolean) {
                 viewfinderIconsVisible = Boolean.valueOf(prefsObj.optBoolean("viewfinderIconsVisible"));
@@ -631,7 +652,7 @@ public final class LocketBackupManager {
 
         String friendMutesJson = null;
         JSONObject friendMutesObj = root.optJSONObject("friendMutes");
-        if (friendMutesObj != null && friendMutesObj.length() > 0) {
+        if (friendMutesObj != null) {
             friendMutesJson = friendMutesObj.toString();
         }
 
@@ -729,11 +750,17 @@ public final class LocketBackupManager {
                 }
             }
 
-            String effectiveSpoofName = plan.spoofLocationName != null ? plan.spoofLocationName : preservedSpoofName;
+            String effectiveSpoofName = clampLength(
+                    plan.spoofLocationName != null ? plan.spoofLocationName : preservedSpoofName,
+                    MAX_SPOOF_LOCATION_LEN
+            );
             if (effectiveSpoofName != null && !effectiveSpoofName.isEmpty()) {
                 editor.putString(LocketOverlaySpooferDialog.PREF_SPOOF_LOC_NAME, effectiveSpoofName);
             }
-            String effectiveSpoofSub = plan.spoofLocationSubtitle != null ? plan.spoofLocationSubtitle : preservedSpoofSub;
+            String effectiveSpoofSub = clampLength(
+                    plan.spoofLocationSubtitle != null ? plan.spoofLocationSubtitle : preservedSpoofSub,
+                    MAX_SPOOF_LOCATION_LEN
+            );
             if (effectiveSpoofSub != null
                     && (!effectiveSpoofSub.isEmpty() || (effectiveSpoofName != null && !effectiveSpoofName.isEmpty()))) {
                 editor.putString(LocketOverlaySpooferDialog.PREF_SPOOF_LOC_SUBTITLE, effectiveSpoofSub);
@@ -805,9 +832,17 @@ public final class LocketBackupManager {
         LocketBridgeDispatcher.pushTimerConfigFromSettings();
         LocketAppLock.onSettingsChanged();
         LocketScreenFlash.restoreImmediate();
+        LocketPatchesSettings.pushAllLiveConfigFlags();
         LocketBulkSaveManager.maybeAutoSyncForVip();
         LocketPatchesSettings.markPendingRestart();
         LocketPatchesLogger.info("Backup", "Restored backup (" + plan.summaryLine() + ")");
+    }
+
+    private static String clampLength(String value, int maxLen) {
+        if (value == null || value.length() <= maxLen) {
+            return value;
+        }
+        return value.substring(0, maxLen).trim();
     }
 
     private static Object sanitizeOptionValue(LocketPatchOption option, Object raw) {

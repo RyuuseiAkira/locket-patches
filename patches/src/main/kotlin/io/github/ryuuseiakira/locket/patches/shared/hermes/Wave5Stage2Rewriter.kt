@@ -763,7 +763,7 @@ internal object Wave5Stage2Rewriter {
         sites.addAll(patchUseCatchUpPrefetch(doc, stringIds, mutation).sites)
         sites.addAll(patchVideoMomentSuite(doc, stringIds, mutation).sites)
         sites.addAll(patchRewindVideoCard(doc, stringIds, mutation).sites)
-        sites.add(patchHistoryCellVideoFocus(doc, stringIds, mutation))
+        sites.addAll(patchHistoryCellVideoFocus(doc, stringIds, mutation).sites)
         return RelocationResult(sites)
     }
 
@@ -1008,6 +1008,9 @@ internal object Wave5Stage2Rewriter {
 
         val videoUrlId = stringIds.getValue("videoUrl")
         val sizeId = stringIds.getValue("size")
+        val styleId = stringIds.getValue("style")
+        val cameraWidthId = stringIds.getValue("cameraWidth")
+        val appWidthId = stringIds.getValue("appWidth")
         val shouldVideoPlayId = stringIds.getValue("shouldVideoPlay")
         val isLocalMomentId = stringIds.getValue("isLocalMoment")
         val useStateId = stringIds.getValue("useState")
@@ -1043,6 +1046,9 @@ internal object Wave5Stage2Rewriter {
         var isLocalSlot = -1
         var rawSizeReg = -1
         var rawSizeEndPc = -1
+        var styleReg = -1
+        var dimsObjReg = -1
+        var cameraWidthPc = -1
         var sizeEnvSlot = -1
         var reactReg = -1
         var undefReg = -1
@@ -1090,6 +1096,13 @@ internal object Wave5Stage2Rewriter {
                         rawSizeReg = g.dstReg
                         rawSizeEndPc = pc + g.len
                     }
+                    styleId -> if (styleReg < 0) {
+                        styleReg = g.dstReg
+                    }
+                    cameraWidthId -> if (cameraWidthPc < 0) {
+                        dimsObjReg = g.objReg
+                        cameraWidthPc = pc
+                    }
                     useStateId -> if (reactReg < 0) reactReg = g.objReg
                     useEffectId -> if (firstUseEffectPc < 0) {
                         firstUseEffectPc = pc
@@ -1115,7 +1128,8 @@ internal object Wave5Stage2Rewriter {
             videoUrlReg >= 0 && videoUrlSlot >= 0 &&
                 shouldPlayReg >= 0 && shouldPlaySlot >= 0 &&
                 isLocalReg >= 0 && isLocalSlot >= 0 &&
-                rawSizeReg >= 0 && rawSizeEndPc > 0 && sizeEnvSlot >= 0 &&
+                rawSizeReg >= 0 && rawSizeEndPc > 0 && styleReg >= 0 &&
+                dimsObjReg >= 0 && cameraWidthPc > 0 && sizeEnvSlot >= 0 &&
                 reactReg >= 0 && undefReg >= 0 && firstUseEffectPc > 0 && firstUseEffectIdx >= 0 &&
                 secondUseEffectIdx > 0 && onLoadPropValReg >= 0,
         ) {
@@ -1337,7 +1351,7 @@ internal object Wave5Stage2Rewriter {
             "Could not locate root View / children / Video props anchors in VideoMoment fn#${orig.index}."
         }
 
-        // Allocate 13 dedicated high registers completely disjoint from stock r0..maxReg.
+        // Allocate 14 dedicated high registers completely disjoint from stock r0..maxReg.
         val maxReg = HbcDecoder.maxUsedLocalRegister(origCode)
         val rEnv = maxReg + 1
         val rEnabled = maxReg + 2
@@ -1352,7 +1366,8 @@ internal object Wave5Stage2Rewriter {
         val rS4 = maxReg + 11
         val rS5 = maxReg + 12
         val rS6 = maxReg + 13
-        val newFrameSize = maxOf(orig.frameSize, rS6 + 1 + CALL3_OUTGOING_SLOTS)
+        val rAppWidth = maxReg + 14
+        val newFrameSize = maxOf(orig.frameSize, rAppWidth + 1 + CALL3_OUTGOING_SLOTS)
         require(newFrameSize <= MAX_SMALL_FRAME_SIZE) {
             "VideoMoment fn#${orig.index} frameSize=$newFrameSize exceeds small header."
         }
@@ -1381,6 +1396,10 @@ internal object Wave5Stage2Rewriter {
                 // Capture props.size BEFORE stock null-coalesce overwrites rawSizeReg with cameraWidth.
                 asm.mov(rRawSize, rawSizeReg)
             }
+            if (cursor == cameraWidthPc) {
+                // Capture useDimensions().appWidth BEFORE GetById('cameraWidth') overwrites dimsObjReg.
+                asm.getById(rAppWidth, dimsObjReg, appWidthId)
+            }
             if (cursor == firstUseEffectPc) {
                 emitVideoMomentStateAndGateBlock(
                     asm = asm,
@@ -1392,6 +1411,9 @@ internal object Wave5Stage2Rewriter {
                     undefReg = undefReg,
                     shouldPlayReg = shouldPlayReg,
                     isLocalReg = isLocalReg,
+                    rawSizeReg = rawSizeReg,
+                    styleReg = styleReg,
+                    rAppWidth = rAppWidth,
                     rEnv = rEnv,
                     rEnabled = rEnabled,
                     rCanDl = rCanDl,
@@ -1403,6 +1425,7 @@ internal object Wave5Stage2Rewriter {
                     rS2 = rS2,
                     rS3 = rS3,
                     rS4 = rS4,
+                    rS5 = rS5,
                     useStateId = useStateId,
                 )
             }
@@ -1571,6 +1594,9 @@ internal object Wave5Stage2Rewriter {
         undefReg: Int,
         shouldPlayReg: Int,
         isLocalReg: Int,
+        rawSizeReg: Int,
+        styleReg: Int,
+        rAppWidth: Int,
         rEnv: Int,
         rEnabled: Int,
         rCanDl: Int,
@@ -1582,6 +1608,7 @@ internal object Wave5Stage2Rewriter {
         rS2: Int,
         rS3: Int,
         rS4: Int,
+        rS5: Int,
         useStateId: Int,
     ) {
         val configKeyId = stringIds.getValue(mutation.configKey)
@@ -1590,6 +1617,8 @@ internal object Wave5Stage2Rewriter {
         val cellularKeyId = stringIds.getValue(mutation.cellularValueKey)
         val alwaysId = stringIds.getValue("always") // StringKind::String — LoadConstString only!
         val offId = stringIds.getValue("off")
+        val mathId = stringIds.getValue("Math")
+        val roundId = stringIds.getValue("round")
 
         val lblCfgLoaded = asm.createLabel("vmCfgLoaded")
         val lblStartMutedDone = asm.createLabel("vmStartMutedDone")
@@ -1662,13 +1691,29 @@ internal object Wave5Stage2Rewriter {
         asm.storeToEnv(rEnv, envLayout.setPlayOverrideSlot, rS2)
 
         // Unconditional Hook #2: [mutedState, setMutedState] = React.useState(isChatReply ? true : startMutedInit)
-        // Across all 5 VideoMoment callers, ONLY ReplyMomentMessage omits both props.size and props.isLocalMoment.
+        // Across all 5 VideoMoment callers, ONLY ReplyMomentMessage omits props.size, props.style, and props.isLocalMoment.
+        // When isChatReply is true, update env[sizeEnvSlot] (and rawSizeReg for style useMemo) to Math.round(appWidth - 16)
+        // matching ReplyMomentMessage's replyMomentImageContainer so the top-right speaker badge & 68x68 hit zone align.
+        val lblStoreReplySize = asm.createLabel("vmStoreReplySize")
         asm.loadConstOp(OP_LOAD_CONST_FALSE, rS3)
         asm.loadConstOp(OP_LOAD_CONST_NULL, rS2)
         asm.jNotEqual(rRawSize, rS2, lblNotChatReply)
+        asm.jNotEqual(styleReg, rS2, lblNotChatReply)
         asm.jStrictNotEqual(isLocalReg, undefReg, lblNotChatReply)
         asm.loadConstOp(OP_LOAD_CONST_TRUE, rS3)
         asm.loadConstOp(OP_LOAD_CONST_TRUE, rS4)
+        asm.loadConstInt(rS0, 16)
+        asm.jLessEqual(rAppWidth, rS0, lblNotChatReply)
+        asm.sub(rS2, rAppWidth, rS0)
+        asm.getGlobalObject(rS0)
+        asm.getById(rS0, rS0, mathId)
+        asm.jmpFalse(rS0, lblStoreReplySize)
+        asm.getById(rS5, rS0, roundId)
+        asm.jmpFalse(rS5, lblStoreReplySize)
+        asm.call2(rS2, rS5, rS0, rS2)
+        asm.bind(lblStoreReplySize)
+        asm.mov(rawSizeReg, rS2)
+        asm.storeToEnv(rEnv, envLayout.sizeEnvSlot, rS2)
         asm.bind(lblNotChatReply)
         asm.storeToEnv(rEnv, envLayout.isChatReplySlot, rS3)
         asm.getById(rS0, reactReg, useStateId)
@@ -2642,18 +2687,22 @@ internal object Wave5Stage2Rewriter {
     }
 
     /**
-     * Fixes video audio bleed in `HistoryCell` (`fn#51707`) by replacing the 26-byte
-     * `shouldVideoPlay = (index === 0 && currentScreen !== 'capture') || currentScreen === 'history'`
-     * block **in-place** with `shouldVideoPlay = (index === currentMomentIndex) && (currentScreen === 'history')`.
+     * Fixes video audio bleed in `HistoryCell` (`fn#51707`) behind `RNFBConfigModule[mutation.configKey]`
+     * (`"videoPlaybackEnabled"`): when active, computes
+     * `shouldVideoPlay = (index === currentMomentIndex) && (currentScreen === 'history')` and jumps
+     * directly to `blockEndPc`; when toggled OFF or Master Paused, jumps back to the unmodified stock
+     * `(index === 0 && currentScreen !== 'capture') || currentScreen === 'history'` block.
      *
-     * Preserves `frameSize = 59` (contains `CallBuiltin`), zero relocation, and the exact
-     * `+0909: JmpFalse +30 -> +0939` jump target into the start of the block.
+     * Uses a `JmpLong` trampoline at `blockStartPc` (`+0939`) with `redirectTargetsAtInsertOff = true`
+     * (preserving `+0909: JmpFalse -> +0939`) and reuses 3 provably dead low registers so `orig.frameSize`
+     * (`59`, required for `CallBuiltin`) is preserved. Composes cleanly in both `FWD` and `REV` orders
+     * with `ChatGhostRewriter.patchHistoryCellMetadataDeps` on the same `HistoryCell` function.
      */
     private fun patchHistoryCellVideoFocus(
         doc: HbcDocument,
         stringIds: Map<String, Int>,
         mutation: HermesMutation.VideoPlaybackControl,
-    ): AppliedSite {
+    ): RelocationResult {
         val orig = RNFBConfigGuardRewriter.findUniqueTarget(
             doc = doc,
             stringIds = stringIds,
@@ -2668,10 +2717,14 @@ internal object Wave5Stage2Rewriter {
                 "history",
             ),
         )
+        require(!orig.overflowed && (orig.flags and FLAG_HAS_DEBUG_INFO) == 0) {
+            "HistoryCell fn#${orig.index} uses unsupported header/debug flags."
+        }
         val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
         val insnPcs = collectInsnPcs(origCode)
         val captureId = stringIds.getValue("capture")
         val historyId = stringIds.getValue("history")
+        val configKeyId = stringIds.getValue(mutation.configKey)
 
         var matchCount = 0
         var matchedIdx = -1
@@ -2751,8 +2804,7 @@ internal object Wave5Stage2Rewriter {
             "Expected 1 HistoryCell shouldVideoPlay block in fn#${orig.index}, found $matchCount."
         }
 
-        // Extract (rIdx, rCurrIdx) symmetrically from the preceding `Sub _, rCurrIdx, rIdx`
-        // (handles both `rIdx === rZero` and `rZero === rIdx` operand orders in pc0).
+        // Extract (rIdx, rCurrIdx) symmetrically from the preceding `Sub _, rCurrIdx, rIdx`.
         var rIdx = -1
         var rCurrIdx = -1
         for (j in (matchedIdx - 1) downTo maxOf(0, matchedIdx - 10)) {
@@ -2780,7 +2832,7 @@ internal object Wave5Stage2Rewriter {
             "Register r$rTmp unexpectedly live at +$blockEndPc after HistoryCell shouldVideoPlay block in fn#${orig.index}."
         }
 
-        // Ensure no external jump enters the interior of the replaced block (jumps to blockStartPc are preserved).
+        // Ensure no external jump enters the interior of the stock block (jumps to blockStartPc are redirected).
         for (pc in insnPcs) {
             if (pc in blockStartPc until blockEndPc) continue
             val jmp = HbcDecoder.decodeJump(origCode, pc) ?: continue
@@ -2789,69 +2841,87 @@ internal object Wave5Stage2Rewriter {
             }
         }
 
-        val blockLen = blockEndPc - blockStartPc
-        val loadHistLen = if (historyId <= 0xffff) 4 else 6
-        val coreLen = 4 + 3 + loadHistLen + 4
-        val padLen = blockLen - coreLen
-        require(padLen >= 0) {
-            "HistoryCell shouldVideoPlay block ($blockLen bytes) too small for replacement ($coreLen bytes)."
-        }
-        val jmpFalseRel = 3 + loadHistLen + 4
-        require(jmpFalseRel in Byte.MIN_VALUE..Byte.MAX_VALUE) {
-            "HistoryCell JmpFalse relative offset ($jmpFalseRel) exceeds Addr8 range."
-        }
-
-        val replacement = ByteArray(blockLen)
-        var w = 0
-        // 1. StrictEq rPlay, rIdx, rCurrIdx (4 bytes): index === currentMomentIndex
-        replacement[w++] = OP_STRICT_EQ
-        replacement[w++] = rPlay.toByte()
-        replacement[w++] = rIdx.toByte()
-        replacement[w++] = rCurrIdx.toByte()
-        // 2. JmpFalse +jmpFalseRel, rPlay (3 bytes): if false, skip directly to AsyncBreakCheck pad (rPlay stays false)
-        replacement[w++] = OP_JMP_FALSE
-        replacement[w++] = jmpFalseRel.toByte()
-        replacement[w++] = rPlay.toByte()
-        // 3. LoadConstString[LongIndex] rTmp, 'history' (4 or 6 bytes)
-        if (historyId <= 0xffff) {
-            replacement[w++] = OP_LOAD_CONST_STRING
-            replacement[w++] = rTmp.toByte()
-            HbcOpcodes.writeU16Le(replacement, w, historyId)
-            w += 2
-        } else {
-            replacement[w++] = OP_LOAD_CONST_STRING_LONG_INDEX
-            replacement[w++] = rTmp.toByte()
-            HbcOpcodes.writeU32Le(replacement, w, historyId.toLong() and 0xffffffffL)
-            w += 4
-        }
-        // 4. StrictEq rPlay, rScreen, rTmp (4 bytes): currentScreen === 'history'
-        replacement[w++] = OP_STRICT_EQ
-        replacement[w++] = rPlay.toByte()
-        replacement[w++] = rScreen.toByte()
-        replacement[w++] = rTmp.toByte()
-        // 5. Exact OP_ASYNC_BREAK_CHECK padding to blockEndPc
-        while (w < blockLen) {
-            replacement[w++] = OP_ASYNC_BREAK_CHECK
-        }
-
-        val patchedCode = origCode.copyOf()
-        replacement.copyInto(patchedCode, destinationOffset = blockStartPc)
-        HbcValidator.validateFunction(
-            doc = doc,
-            code = patchedCode,
+        // Reuse 3 provably dead low registers at blockStartPc so orig.frameSize (59, CallBuiltin-safe) is preserved!
+        val excHandlers = HbcRelocator.readExceptionHandlers(doc, orig)
+        val scratch = MomentSaveShareRewriter.findDeadLowRegisters(
+            code = origCode,
+            atPc = blockStartPc,
             frameSize = orig.frameSize,
-            highestReadCacheIndex = orig.highestReadCacheIndex,
-            exceptionHandlers = HbcRelocator.readExceptionHandlers(doc, orig),
+            exclude = setOf(rPlay, rIdx, rCurrIdx, rTmp, rScreen),
+            count = 3,
+            exceptionHandlers = excHandlers,
+        )
+        val (s0, s1, s2) = scratch
+
+        val jumpStub = byteArrayOf(OP_JMP_LONG, 0, 0, 0, 0)
+        val inserted = HbcRelocator.insertAndAdjustJumpsWithMap(
+            origCode = origCode,
+            insertOff = blockStartPc,
+            insertedBlock = jumpStub,
+            label = "${mutation.label}:HistoryCell",
+            redirectTargetsAtInsertOff = true,
+        )
+        val body = inserted.code
+        val stubOff = inserted.insertedAtPc
+        val resumeStockPc = inserted.origToNewPc.getValue(blockStartPc)
+        val afterBlockPc = inserted.origToNewPc.getValue(blockEndPc)
+
+        val baseCache = maxOf(orig.highestReadCacheIndex, HbcDecoder.maxUsedReadCacheIndex(body)) + 1
+        val asm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = body.size + 160)
+        asm.emitRaw(body)
+
+        val trampPc = asm.pc
+        val lblActive = asm.createLabel("hcFocusActive")
+        val lblStock = asm.createLabel("hcFocusStock")
+        val lblDone = asm.createLabel("hcFocusDone")
+
+        RNFBConfigGuardRewriter.emitCachedConfigCheck(
+            asm = asm,
+            doc = doc,
+            stringIds = stringIds,
+            r0 = s0,
+            r1 = s1,
+            r2 = s2,
+            configKeyId = configKeyId,
+            onTrue = lblActive,
+            onFalse = lblStock,
         )
 
-        val patchOffset = orig.codeOffset + blockStartPc
-        doc.writeBytes(patchOffset, replacement)
-        return AppliedSite(
-            label = "${mutation.label}:HistoryCell",
-            functionIndex = orig.index,
-            patchOffset = patchOffset,
-            byteCount = replacement.size,
-            register = rPlay,
+        // Active: shouldVideoPlay = (index === currentMomentIndex) && (currentScreen === 'history')
+        asm.bind(lblActive)
+        asm.emitByte(OP_STRICT_EQ)
+        asm.emitByte(rPlay)
+        asm.emitByte(rIdx)
+        asm.emitByte(rCurrIdx)
+        asm.jmpFalse(rPlay, lblDone)
+        asm.loadConstString(rTmp, historyId)
+        asm.emitByte(OP_STRICT_EQ)
+        asm.emitByte(rPlay)
+        asm.emitByte(rScreen)
+        asm.emitByte(rTmp)
+
+        asm.bind(lblDone)
+        val doneOff = asm.pc
+        asm.emitByte(OP_JMP_LONG)
+        asm.emitI32Le(afterBlockPc - doneOff)
+
+        // Inactive (toggled OFF or Master Paused): jump to stock focus block.
+        asm.bind(lblStock)
+        val stockOff = asm.pc
+        asm.emitByte(OP_JMP_LONG)
+        asm.emitI32Le(resumeStockPc - stockOff)
+
+        val finalCode = asm.finish()
+        HbcOpcodes.writeU32Le(finalCode, stubOff + 1, (trampPc - stubOff).toLong() and 0xffffffffL)
+
+        return HbcRelocator.relocateSmallFunction(
+            doc = doc,
+            orig = orig,
+            newCode = finalCode,
+            newFrameSize = orig.frameSize,
+            newHighestReadCacheIndex = maxOf(orig.highestReadCacheIndex, asm.highestReadCacheIndex),
+            siteLabel = "${mutation.label}:HistoryCell",
+            exceptionHandlerMap = inserted.origToNewPc,
         )
     }
 

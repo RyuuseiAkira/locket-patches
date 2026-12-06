@@ -6,6 +6,7 @@ package io.github.ryuuseiakira.locket.extension;
 import android.app.Activity;
 import android.app.Dialog;
 import android.graphics.drawable.GradientDrawable;
+import android.text.InputFilter;
 import android.text.InputType;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -34,6 +35,7 @@ final class LocketOverlaySpooferDialog extends Dialog {
 
     static final String PREF_SPOOF_LOC_NAME = "lp_spoof_location_name";
     static final String PREF_SPOOF_LOC_SUBTITLE = "lp_spoof_location_subtitle";
+    static final int MAX_LOCATION_FIELD_LENGTH = 120;
 
     private static final String[][] CITY_PRESETS = {
             {"Tokyo", "Shibuya, Japan"},
@@ -93,6 +95,18 @@ final class LocketOverlaySpooferDialog extends Dialog {
             return;
         }
         super.show();
+        LocketLifecycle.registerDialog(this);
+    }
+
+    @Override
+    public void dismiss() {
+        LocketLifecycle.unregisterDialog(this);
+        try {
+            if (isShowing()) {
+                super.dismiss();
+            }
+        } catch (RuntimeException ignored) {
+        }
     }
 
     @Override
@@ -244,8 +258,8 @@ final class LocketOverlaySpooferDialog extends Dialog {
         btnBg.setCornerRadius(theme.dp(14));
         saveBtn.setBackground(btnBg);
         saveBtn.setOnClickListener(v -> {
-            String name = locNameInput.getText().toString().trim();
-            String sub = locSubtitleInput.getText().toString().trim();
+            String name = clampLocationField(locNameInput.getText().toString());
+            String sub = clampLocationField(locSubtitleInput.getText().toString());
             if (name.isEmpty()) {
                 Toast.makeText(
                         hostActivity,
@@ -291,10 +305,21 @@ final class LocketOverlaySpooferDialog extends Dialog {
         et.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
         et.setTypeface(theme.fontMedium);
         et.setSingleLine(true);
+        et.setFilters(new InputFilter[]{new InputFilter.LengthFilter(MAX_LOCATION_FIELD_LENGTH)});
         et.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
         et.setPadding(theme.dp(12), theme.dp(10), theme.dp(12), theme.dp(10));
         et.setBackground(theme.buildSubCardBackground());
         return et;
+    }
+
+    static String clampLocationField(String raw) {
+        if (raw == null) {
+            return "";
+        }
+        String trimmed = raw.trim();
+        return trimmed.length() > MAX_LOCATION_FIELD_LENGTH
+                ? trimmed.substring(0, MAX_LOCATION_FIELD_LENGTH)
+                : trimmed;
     }
 
     private void attachSwipeToDismiss(View handle) {
