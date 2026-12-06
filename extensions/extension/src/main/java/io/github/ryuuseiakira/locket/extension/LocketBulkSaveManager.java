@@ -15,6 +15,7 @@ import android.os.Build;
 import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.provider.MediaStore;
 
 import org.json.JSONArray;
@@ -30,6 +31,7 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
+import java.net.InetAddress;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
@@ -76,6 +78,7 @@ public final class LocketBulkSaveManager {
     private static final int MAX_INDEXED_MOMENTS = 25_000;
     private static final int PERMISSION_REQUEST_WRITE_STORAGE = 0x4C53;
     private static final double EPOCH_MS_THRESHOLD = 100_000_000_000.0d;
+    private static final long VIP_AUTO_SYNC_INTERVAL_MS = 30_000L;
     private static final String USER_AGENT = "Locket/1.247.3 Android";
 
     private static final DateTimeFormatter FILE_TS_FMT =
@@ -144,6 +147,7 @@ public final class LocketBulkSaveManager {
     private static int indexRequestGen;
     private static boolean indexDelivered = true;
     private static IndexListener pendingIndexListener;
+    private static volatile long lastVipAutoSyncUptimeMs;
 
     // Persistent dedup ledger state
     private static File ledgerFilesDir;
@@ -160,6 +164,34 @@ public final class LocketBulkSaveManager {
     private static volatile ProgressListener activeProgressListener;
 
     private LocketBulkSaveManager() {
+    }
+
+    /**
+     * Throttled background trigger (at most once per 30 seconds) requesting a fresh Moment index
+     * from JS whenever VIP Friends Auto-Save is active and at least one VIP friend is configured.
+     */
+    public static void maybeAutoSyncForVip() {
+        if (LocketPatchesSettings.isPaused()
+                || !LocketPatchesSettings.isApplied(LocketPatchFeature.AUTO_SAVE_VIP_MOMENTS)
+                || !LocketPatchesSettings.isActive(LocketPatchFeature.AUTO_SAVE_VIP_MOMENTS)
+                || LocketVipStore.getVipCount() <= 0) {
+            return;
+        }
+        if (jobRunning) {
+            return;
+        }
+        synchronized (INDEX_LOCK) {
+            if (!indexDelivered) {
+                return;
+            }
+        }
+        long now = safeUptimeMillis();
+        long prev = lastVipAutoSyncUptimeMs;
+        if (prev > 0L && (now - prev) >= 0L && (now - prev) < VIP_AUTO_SYNC_INTERVAL_MS) {
+            return;
+        }
+        lastVipAutoSyncUptimeMs = now;
+        requestMomentIndexFromJs(null);
     }
 
     /**
@@ -257,12 +289,16 @@ public final class LocketBulkSaveManager {
 
         IndexListener toDeliver = null;
         IndexSummary summary = null;
+        boolean completedSnapshot = false;
         synchronized (INDEX_LOCK) {
             if (!uid.isEmpty()) {
                 currentAuthUid = uid;
             }
-            if (index == 0 && STAGING_MOMENTS.isEmpty() && total == 0) {
-                SNAPSHOT_MOMENTS.clear();
+            if (index == 0) {
+                STAGING_MOMENTS.clear();
+                if (total == 0) {
+                    SNAPSHOT_MOMENTS.clear();
+                }
             }
             for (MomentItem item : parsedBatch) {
                 if (STAGING_MOMENTS.size() < MAX_INDEXED_MOMENTS) {
@@ -274,6 +310,7 @@ public final class LocketBulkSaveManager {
             }
             boolean complete = total <= 0 || (index >= 0 && (index + itemsLen) >= total);
             if (complete) {
+                completedSnapshot = true;
                 if (total > 0 && !STAGING_MOMENTS.isEmpty()) {
                     SNAPSHOT_MOMENTS.clear();
                     SNAPSHOT_MOMENTS.putAll(STAGING_MOMENTS);
@@ -285,6 +322,12 @@ public final class LocketBulkSaveManager {
                     summary = buildIndexSummaryLocked();
                 }
             }
+        }
+
+        if (completedSnapshot
+                && LocketPatchesSettings.isApplied(LocketPatchFeature.AUTO_SAVE_VIP_MOMENTS)
+                && LocketPatchesSettings.isActive(LocketPatchFeature.AUTO_SAVE_VIP_MOMENTS)) {
+            LocketVipStore.onMomentsSnapshot(getSnapshotMomentsForTesting());
         }
 
         if (toDeliver != null && summary != null) {
@@ -528,6 +571,7 @@ public final class LocketBulkSaveManager {
                 LocketPatchesLogger.warn("BulkSave", "WRITE_EXTERNAL_STORAGE not granted on API " + Build.VERSION.SDK_INT);
                 if (context instanceof Activity) {
                     try {
+                        LocketAppLock.onSystemPermissionPromptStarted();
                         ((Activity) context).requestPermissions(
                                 new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE},
                                 PERMISSION_REQUEST_WRITE_STORAGE
@@ -674,6 +718,7 @@ public final class LocketBulkSaveManager {
             currentAuthUid = "";
             indexDelivered = true;
             pendingIndexListener = null;
+            lastVipAutoSyncUptimeMs = 0L;
         }
     }
 
@@ -835,7 +880,7 @@ public final class LocketBulkSaveManager {
         }
         HttpURLConnection conn = null;
         try {
-            conn = openFollowingRedirects(targetUrl);
+            conn = openValidatedMediaConnection(targetUrl, CONNECT_TIMEOUT_MS, READ_TIMEOUT_MS, true);
             if (conn == null || jobCancelled) {
                 return false;
             }
@@ -845,7 +890,8 @@ public final class LocketBulkSaveManager {
                 return false;
             }
             String contentType = conn.getContentType();
-            String[] extAndMime = resolveExtensionAndMime(item.isVideo(), targetUrl, contentType);
+            String finalUrl = conn.getURL() != null ? conn.getURL().toString() : targetUrl;
+            String[] extAndMime = resolveExtensionAndMime(item.isVideo(), finalUrl, contentType);
             long tsMs = item.timestampMs > 0L ? item.timestampMs : System.currentTimeMillis();
             String fileName = buildMediaFileName(tsMs, item.uid, extAndMime[0]);
 
@@ -866,23 +912,32 @@ public final class LocketBulkSaveManager {
         }
     }
 
-    private static HttpURLConnection openFollowingRedirects(String initialUrl) throws IOException {
+    static HttpURLConnection openValidatedMediaConnection(
+            String initialUrl,
+            int connectTimeoutMs,
+            int readTimeoutMs,
+            boolean trackForBulkJob
+    ) throws IOException {
         String currentUrl = initialUrl;
         for (int hop = 0; hop <= MAX_REDIRECTS; hop++) {
-            if (jobCancelled || Thread.currentThread().isInterrupted()) {
+            if ((trackForBulkJob && jobCancelled) || Thread.currentThread().isInterrupted()) {
                 return null;
             }
-            URL url = new URL(currentUrl);
-            String protocol = url.getProtocol();
-            if (!"https".equalsIgnoreCase(protocol) && !"http".equalsIgnoreCase(protocol)) {
-                throw new IOException("Unsupported protocol: " + protocol);
+            if (!LocketVipStore.isAllowedMediaUrl(currentUrl)) {
+                throw new IOException("Disallowed media URL: " + currentUrl);
             }
+            URL url = new URL(currentUrl.trim());
+            validatePublicHostAddresses(url.getHost());
+
             HttpURLConnection conn = (HttpURLConnection) url.openConnection();
-            conn.setInstanceFollowRedirects(true);
-            conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
-            conn.setReadTimeout(READ_TIMEOUT_MS);
+            conn.setInstanceFollowRedirects(false);
+            conn.setConnectTimeout(connectTimeoutMs);
+            conn.setReadTimeout(readTimeoutMs);
+            conn.setRequestMethod("GET");
             conn.setRequestProperty("User-Agent", USER_AGENT);
-            registerConnection(conn);
+            if (trackForBulkJob) {
+                registerConnection(conn);
+            }
             boolean keepOpen = false;
             try {
                 int code = conn.getResponseCode();
@@ -891,9 +946,12 @@ public final class LocketBulkSaveManager {
                         || code == HttpURLConnection.HTTP_SEE_OTHER
                         || code == 307
                         || code == 308) {
+                    if (hop >= MAX_REDIRECTS) {
+                        throw new IOException("Too many HTTP redirects");
+                    }
                     String loc = conn.getHeaderField("Location");
                     if (loc == null || loc.trim().isEmpty()) {
-                        return conn;
+                        throw new IOException("Redirect missing Location header");
                     }
                     URL next = new URL(url, loc.trim());
                     currentUrl = next.toString();
@@ -903,11 +961,59 @@ public final class LocketBulkSaveManager {
                 return conn;
             } finally {
                 if (!keepOpen) {
-                    unregisterAndDisconnect(conn);
+                    if (trackForBulkJob) {
+                        unregisterAndDisconnect(conn);
+                    } else {
+                        try {
+                            conn.disconnect();
+                        } catch (RuntimeException ignored) {
+                        }
+                    }
                 }
             }
         }
         throw new IOException("Too many HTTP redirects");
+    }
+
+    private static void validatePublicHostAddresses(String host) throws IOException {
+        if (host == null || host.isEmpty()) {
+            throw new IOException("Missing media URL host");
+        }
+        InetAddress[] addrs = InetAddress.getAllByName(host);
+        if (addrs == null || addrs.length == 0) {
+            throw new IOException("Unresolvable host: " + host);
+        }
+        for (InetAddress addr : addrs) {
+            if (isDisallowedAddress(addr)) {
+                throw new IOException("Blocked non-public address for host: " + host);
+            }
+        }
+    }
+
+    static boolean isDisallowedAddress(InetAddress addr) {
+        if (addr == null) {
+            return true;
+        }
+        if (addr.isLoopbackAddress()
+                || addr.isSiteLocalAddress()
+                || addr.isLinkLocalAddress()
+                || addr.isAnyLocalAddress()
+                || addr.isMulticastAddress()) {
+            return true;
+        }
+        byte[] raw = addr.getAddress();
+        if (raw != null && raw.length == 4) {
+            int b0 = raw[0] & 0xFF;
+            int b1 = raw[1] & 0xFF;
+            if (b0 == 0 || (b0 == 100 && (b1 & 0xC0) == 64)) {
+                return true;
+            }
+        } else if (raw != null && raw.length == 16) {
+            if ((raw[0] & 0xFE) == 0xFC) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean saveViaMediaStoreApi29(
@@ -1266,6 +1372,14 @@ public final class LocketBulkSaveManager {
             }
         }
         return "";
+    }
+
+    private static long safeUptimeMillis() {
+        try {
+            return SystemClock.uptimeMillis();
+        } catch (Throwable ignored) {
+            return System.currentTimeMillis();
+        }
     }
 
     private static Handler resolveMainHandler() {

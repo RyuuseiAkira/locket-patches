@@ -58,7 +58,7 @@ val alwaysOnTorchPatch = patch(
         title = "Flash icon hold delay (ms)",
         description = "How long to press and hold the camera flash icon to toggle continuous LED torch (200–1000 ms).",
         required = false,
-    ) { value -> value != null && value in TORCH_HOLD_DELAY_MIN_MS..TORCH_HOLD_DELAY_MAX_MS }
+    ) { value -> value == null || value in TORCH_HOLD_DELAY_MIN_MS..TORCH_HOLD_DELAY_MAX_MS }
 
     val autoOffAfterCapture by booleanOption(
         key = "autoOffAfterCapture",
@@ -66,7 +66,7 @@ val alwaysOnTorchPatch = patch(
         title = "Turn off torch after capture",
         description = "Reset always-on flash back to off after taking a photo or video instead of re-arming automatically on return to the live viewfinder.",
         required = false,
-    )
+    ) { value -> value == null || value == true || value == false }
 
     execute {
         val resolvedHoldDelayMs = holdDelayMs ?: TORCH_HOLD_DELAY_DEFAULT_MS

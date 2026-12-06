@@ -56,7 +56,7 @@ val cameraGridOverlayPatch = patch(
         title = "Default grid layout",
         description = "Composition guide style drawn over the live camera preview (can be changed live in Locket Patches settings).",
         required = false,
-    ) { value -> value in setOf("thirds", "grid4", "golden", "crosshair") }
+    ) { value -> value == null || value in setOf("thirds", "grid4", "golden", "crosshair") }
 
     val gridOpacityPct by intOption(
         key = "gridOpacityPct",
@@ -64,7 +64,7 @@ val cameraGridOverlayPatch = patch(
         title = "Default grid opacity (%)",
         description = "Initial grid line opacity over the camera preview (15-90%, live customizable in settings).",
         required = false,
-    ) { value -> value in 15..90 }
+    ) { value -> value == null || value in 15..90 }
 
     val showQuickToggle by booleanOption(
         key = "showQuickToggle",
@@ -72,7 +72,7 @@ val cameraGridOverlayPatch = patch(
         title = "Show viewfinder quick toggle button",
         description = "Displays a compact grid toggle button in the bottom-right corner of the camera viewfinder (tap to toggle, hold to switch style).",
         required = false,
-    )
+    ) { value -> value == null || value == true || value == false }
 
     execute {
         markFeatureAppliedInMainApplication(PatchFeatureId.CAMERA_GRID_OVERLAY)

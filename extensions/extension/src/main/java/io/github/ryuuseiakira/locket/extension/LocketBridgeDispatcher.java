@@ -121,6 +121,30 @@ public final class LocketBridgeDispatcher {
             LocketGridDrawable.setCaptureStage(stage);
             return true;
         }
+        if (raw.startsWith(TAG_LOCK)) {
+            String target = raw.substring(TAG_LOCK.length()).trim();
+            if ("chat".equals(target)) {
+                LocketAppLock.onChatTabEntered();
+            } else if ("1".equals(target)) {
+                LocketAppLock.onChatThreadEntered();
+            } else if ("0".equals(target)) {
+                LocketAppLock.onChatThreadLeft();
+            } else if ("Home".equals(target)) {
+                LocketAppLock.onHomeTabEntered();
+            }
+            return true;
+        }
+        if (raw.startsWith(TAG_FLASH)) {
+            String state = raw.substring(TAG_FLASH.length()).trim();
+            if (LocketPatchesSettings.isPaused()) {
+                if ("0".equals(state)) {
+                    LocketScreenFlash.onFlashSignal(false);
+                }
+            } else {
+                LocketScreenFlash.onFlashSignal("1".equals(state));
+            }
+            return true;
+        }
         if (LocketPatchesSettings.isPaused()) {
             return true;
         }
@@ -171,24 +195,6 @@ public final class LocketBridgeDispatcher {
             }
             return true;
         }
-        if (raw.startsWith(TAG_LOCK)) {
-            String target = raw.substring(TAG_LOCK.length()).trim();
-            if ("chat".equals(target)) {
-                LocketAppLock.onChatTabEntered();
-            } else if ("1".equals(target)) {
-                LocketAppLock.onChatThreadEntered();
-            } else if ("0".equals(target)) {
-                LocketAppLock.onChatThreadLeft();
-            } else if ("Home".equals(target)) {
-                LocketAppLock.onHomeTabEntered();
-            }
-            return true;
-        }
-        if (raw.startsWith(TAG_FLASH)) {
-            String state = raw.substring(TAG_FLASH.length()).trim();
-            LocketScreenFlash.onFlashSignal("1".equals(state));
-            return true;
-        }
         if (raw.startsWith(TAG_FRIENDS)) {
             String payload = raw.substring(TAG_FRIENDS.length());
             if (!payload.isEmpty()) {
@@ -197,8 +203,13 @@ public final class LocketBridgeDispatcher {
             return true;
         }
         if (raw.startsWith(TAG_MOMENTS)) {
-            if (LocketPatchesSettings.isApplied(LocketPatchFeature.BULK_SAVE_MOMENTS)
-                    && LocketPatchesSettings.isActive(LocketPatchFeature.BULK_SAVE_MOMENTS)) {
+            boolean bulkActive = LocketPatchesSettings.isApplied(LocketPatchFeature.BULK_SAVE_MOMENTS)
+                    && LocketPatchesSettings.isActive(LocketPatchFeature.BULK_SAVE_MOMENTS);
+            boolean wrappedActive = LocketPatchesSettings.isApplied(LocketPatchFeature.LOCKET_WRAPPED_STATS)
+                    && LocketPatchesSettings.isActive(LocketPatchFeature.LOCKET_WRAPPED_STATS);
+            boolean vipActive = LocketPatchesSettings.isApplied(LocketPatchFeature.AUTO_SAVE_VIP_MOMENTS)
+                    && LocketPatchesSettings.isActive(LocketPatchFeature.AUTO_SAVE_VIP_MOMENTS);
+            if (bulkActive || wrappedActive || vipActive) {
                 String payload = raw.substring(TAG_MOMENTS.length());
                 if (!payload.isEmpty()) {
                     LocketBulkSaveManager.onMomentsChunkFromJs(payload);

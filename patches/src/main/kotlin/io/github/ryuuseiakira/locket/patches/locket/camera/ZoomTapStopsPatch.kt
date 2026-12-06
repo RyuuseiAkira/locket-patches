@@ -65,7 +65,7 @@ val zoomTapStopsPatch = patch(
         description = "Comma- or space-separated list of 2-8 zoom multipliers between 0.5x and 10x (also customizable in Locket Patches settings).",
         required = false,
     ) { value ->
-        value != null && runCatching { Wave4HermesRewriter.parseZoomStops(value) }.isSuccess
+        value == null || runCatching { Wave4HermesRewriter.parseZoomStops(value) }.isSuccess
     }
 
     execute {

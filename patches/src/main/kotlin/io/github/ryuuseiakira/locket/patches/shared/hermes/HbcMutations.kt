@@ -386,6 +386,7 @@ sealed interface HermesMutation {
     data class VideoPlaybackControl(
         val configKey: String = "videoPlaybackEnabled",
         val autoplayModeValueKey: String = "autoPlay",
+        val startMutedValueKey: String = "VOLUME_MUTED",
         val cellularValueKey: String = "cellular",
     ) : HermesMutation {
         override val label: String
@@ -394,6 +395,37 @@ sealed interface HermesMutation {
 
     data object ViewfinderDrawerStageSync : HermesMutation {
         override val label: String = "ViewfinderDrawerStageSync"
+    }
+
+    data class UnlockMonthlyRewind247(
+        val configKey: String = "widget_rewind_monthly_schedule",
+        val scheduleValueKey: String = "RewindScheduleJsonCodec",
+    ) : HermesMutation {
+        override val label: String
+            get() = "UnlockMonthlyRewind247($configKey)"
+    }
+
+    data object ShowUsernamesInFriendLists : HermesMutation {
+        override val label: String
+            get() = "ShowUsernamesInFriendLists"
+    }
+
+    data object CapCameraPhotoResolution : HermesMutation {
+        override val label: String
+            get() = "CapCameraPhotoResolution"
+    }
+
+    data object FasterPhotoFallback : HermesMutation {
+        override val label: String
+            get() = "FasterPhotoFallback"
+    }
+
+    data class InjectVietnameseCaptionPresets(
+        val configKey: String = "overlay_items",
+        val payloadValueKey: String = "Invalid JSON in overlay_items",
+    ) : HermesMutation {
+        override val label: String
+            get() = "InjectVietnameseCaptionPresets($configKey)"
     }
 
     companion object {
@@ -634,11 +666,22 @@ object HermesPatcher {
                     is HermesMutation.VideoPlaybackControl -> {
                         add(stringIds.getValue("useCatchUpPrefetch"))
                         add(stringIds.getValue(""))
+                        add(stringIds.getValue("RewindVideoCard"))
                     }
                     is HermesMutation.ViewfinderDrawerStageSync -> {
                         add(stringIds.getValue("Home"))
                         add(stringIds.getValue(""))
                     }
+                    is HermesMutation.UnlockMonthlyRewind247 ->
+                        add(stringIds.getValue("androidWidgetRewindMonthlySchedule"))
+                    is HermesMutation.ShowUsernamesInFriendLists ->
+                        add(stringIds.getValue("AddFriendFromContact"))
+                    is HermesMutation.CapCameraPhotoResolution ->
+                        add(stringIds.getValue("usePhotoOutput"))
+                    is HermesMutation.FasterPhotoFallback ->
+                        add(stringIds.getValue("usePhotoOutput"))
+                    is HermesMutation.InjectVietnameseCaptionPresets ->
+                        add(stringIds.getValue("overlayItems"))
                 }
             }
         }
@@ -741,6 +784,26 @@ object HermesPatcher {
                         appliedSites.addAll(Wave5Stage2Rewriter.applyVideoPlaybackControl(doc, stringIds, m).sites)
                     is HermesMutation.ViewfinderDrawerStageSync ->
                         appliedSites.addAll(Wave4Phase2Rewriter.applyViewfinderDrawerStageSync(doc, stringIds, m).sites)
+                    is HermesMutation.UnlockMonthlyRewind247 ->
+                        appliedSites.addAll(
+                            CommunityEnhancementsRewriter.applyUnlockMonthlyRewind247(doc, stringIds, m).sites,
+                        )
+                    is HermesMutation.ShowUsernamesInFriendLists ->
+                        appliedSites.add(
+                            CommunityEnhancementsRewriter.applyShowUsernamesInFriendLists(doc, stringIds, m),
+                        )
+                    is HermesMutation.CapCameraPhotoResolution ->
+                        appliedSites.add(
+                            CommunityEnhancementsRewriter.applyCapCameraPhotoResolution(doc, stringIds, m),
+                        )
+                    is HermesMutation.FasterPhotoFallback ->
+                        appliedSites.add(
+                            CommunityEnhancementsRewriter.applyFasterPhotoFallback(doc, stringIds, m),
+                        )
+                    is HermesMutation.InjectVietnameseCaptionPresets ->
+                        appliedSites.addAll(
+                            CommunityEnhancementsRewriter.applyInjectVietnameseCaptionPresets(doc, stringIds, m).sites,
+                        )
                 }
             } catch (ex: RuntimeException) {
                 // Keep going so one patch run reports every incompatible patch at once; the partially
@@ -768,7 +831,12 @@ object HermesPatcher {
                 m is HermesMutation.FriendDirectorySync ||
                 m is HermesMutation.BulkSaveMoments ||
                 m is HermesMutation.ChatExport ||
-                m is HermesMutation.ViewfinderDrawerStageSync
+                m is HermesMutation.ViewfinderDrawerStageSync ||
+                m is HermesMutation.ShowUsernamesInFriendLists ||
+                m is HermesMutation.FullResAvatarSave ||
+                m is HermesMutation.ReturnTrueFromAsyncCaptureOverrides ||
+                m is HermesMutation.CapCameraPhotoResolution ||
+                m is HermesMutation.FasterPhotoFallback
             if (isSingleton && !seenSingletons.add(m)) continue
             out.add(entry)
         }
@@ -1215,19 +1283,26 @@ object HermesPatcher {
                     add("isLocalMoment"); add("onPlaybackStateChanged"); add("disableFocus"); add("size")
                     add("useState"); add("useEffect"); add("useMemo"); add("View"); add("Video")
                     add("jsx"); add("jsxs"); add("style"); add("children")
-                    add("uri"); add("paused"); add("Video loading error")
+                    add("uri"); add("paused"); add("muted"); add("Video loading error")
+                    add("RewindVideoCard"); add("videoPath"); add("lastMoment")
+                    add("shrunkProgress"); add("hideShutterView")
                     add("onTouchStart"); add("onTouchEnd"); add("nativeEvent")
-                    add("pageX"); add("pageY"); add("timestamp"); add("number")
+                    add("pageX"); add("pageY"); add("locationX"); add("locationY")
+                    add("timestamp"); add("number")
                     add("Math"); add("abs"); add("always"); add("off")
-                    add("position"); add("absolute"); add("right"); add("bottom")
+                    add("position"); add("absolute"); add("right"); add("bottom"); add("left"); add("top")
                     add("width"); add("height"); add("borderRadius"); add("backgroundColor")
                     add("borderWidth"); add("borderColor"); add("alignItems"); add("justifyContent")
-                    add("center"); add("pointerEvents"); add("none"); add("marginLeft")
-                    add("borderStyle"); add("solid"); add("borderLeftWidth"); add("borderTopWidth")
-                    add("borderBottomWidth"); add("borderLeftColor"); add("borderTopColor")
-                    add("borderBottomColor"); add("transparent")
+                    add("flexDirection"); add("row")
+                    add("center"); add("pointerEvents"); add("none"); add("marginLeft"); add("marginRight")
+                    add("borderStyle"); add("solid"); add("borderLeftWidth"); add("borderRightWidth")
+                    add("borderTopWidth"); add("borderBottomWidth")
+                    add("borderLeftColor"); add("borderRightColor")
+                    add("borderTopColor"); add("borderBottomColor"); add("transparent")
+                    add("transform"); add("rotate"); add("45deg"); add("-45deg")
                     add("rgba(0, 0, 0, 0.6)"); add("rgba(255, 255, 255, 0.25)"); add("#FFFFFF")
-                    add(m.configKey); add(m.autoplayModeValueKey); add(m.cellularValueKey)
+                    add(m.configKey); add(m.autoplayModeValueKey)
+                    add(m.startMutedValueKey); add(m.cellularValueKey)
                     add("__turboModuleProxy"); add("nativeModuleProxy"); add("RNFBConfigModule")
                     add("getConstants")
                 }
@@ -1238,6 +1313,31 @@ object HermesPatcher {
                     add("locket"); add(":"); add("camera"); add("0"); add("1"); add("2")
                     add("VolumeKeyModule"); add("addListener")
                     add("NativeModules"); add("__turboModuleProxy"); add("nativeModuleProxy")
+                }
+                is HermesMutation.UnlockMonthlyRewind247 -> {
+                    add("androidWidgetRewindMonthlySchedule")
+                    add("widget_rewind_monthly_schedule"); add("RewindScheduleJsonCodec"); add("safeParse")
+                    add(m.configKey); add(m.scheduleValueKey)
+                    add("__turboModuleProxy"); add("nativeModuleProxy"); add("RNFBConfigModule")
+                    add("getConstants")
+                }
+                is HermesMutation.ShowUsernamesInFriendLists -> {
+                    add("AddFriendFromContact")
+                    add("username"); add("mutualFriendCount"); add("LocketText"); add("children")
+                }
+                is HermesMutation.CapCameraPhotoResolution -> {
+                    add("usePhotoOutput")
+                    add("CommonResolutions"); add("UHD_4_3"); add("FHD_4_3")
+                }
+                is HermesMutation.FasterPhotoFallback -> {
+                    add("usePhotoOutput")
+                    add("qualityPrioritization"); add("balanced"); add("speed")
+                }
+                is HermesMutation.InjectVietnameseCaptionPresets -> {
+                    add("overlayItems"); add("overlay_items")
+                    add(m.configKey); add(m.payloadValueKey)
+                    add("__turboModuleProxy"); add("nativeModuleProxy"); add("RNFBConfigModule")
+                    add("getConstants")
                 }
             }
         }

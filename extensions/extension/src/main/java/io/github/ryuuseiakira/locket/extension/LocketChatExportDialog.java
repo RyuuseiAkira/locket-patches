@@ -10,6 +10,7 @@ import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.text.Editable;
 import android.text.InputType;
@@ -160,8 +161,17 @@ public final class LocketChatExportDialog extends Dialog {
         this.sheetContainer = sheet;
 
         backdrop.setOnApplyWindowInsetsListener((v, insets) -> {
-            int topInset = legacyTopInset(insets);
-            int bottomInset = legacyBottomInset(insets);
+            int topInset;
+            int bottomInset;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                android.graphics.Insets sys = insets.getInsets(
+                        WindowInsets.Type.systemBars() | WindowInsets.Type.ime());
+                topInset = sys.top;
+                bottomInset = sys.bottom;
+            } else {
+                topInset = legacyTopInset(insets);
+                bottomInset = 0;
+            }
             FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) sheet.getLayoutParams();
             lp.topMargin = topInset + theme.dp(28);
             sheet.setLayoutParams(lp);
@@ -747,6 +757,17 @@ public final class LocketChatExportDialog extends Dialog {
         }
         final List<String> chosen = new ArrayList<>(selectedIds);
         final String fmt = selectedFormat;
+        LocketAppLock.authenticateAction(
+                hostActivity,
+                "Export chat conversations",
+                () -> performExportAndShare(chosen, fmt)
+        );
+    }
+
+    private void performExportAndShare(final List<String> chosen, final String fmt) {
+        if (exporting || chosen.isEmpty()) {
+            return;
+        }
         exporting = true;
         refreshActionButtonsUi();
 
@@ -779,6 +800,17 @@ public final class LocketChatExportDialog extends Dialog {
         }
         final List<String> chosen = new ArrayList<>(selectedIds);
         final String fmt = selectedFormat;
+        LocketAppLock.authenticateAction(
+                hostActivity,
+                "Save chat export",
+                () -> performExportToSafDocument(chosen, fmt)
+        );
+    }
+
+    private void performExportToSafDocument(final List<String> chosen, final String fmt) {
+        if (exporting || chosen.isEmpty()) {
+            return;
+        }
         boolean isJson = LocketChatExporter.FORMAT_JSON.equalsIgnoreCase(fmt);
         Intent create = new Intent(Intent.ACTION_CREATE_DOCUMENT);
         create.addCategory(Intent.CATEGORY_OPENABLE);

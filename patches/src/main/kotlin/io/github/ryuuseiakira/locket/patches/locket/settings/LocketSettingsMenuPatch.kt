@@ -93,25 +93,25 @@ val locketSettingsMenuPatch = patch(
             """
                 const-string v0, "$logMode"
                 invoke-static {v0}, $LOCKET_PATCHES_SETTINGS_CLASS->setDefaultLogMode(Ljava/lang/String;)V
-                invoke-static {p0}, $LOCKET_PATCHES_SETTINGS_CLASS->init(Landroid/content/Context;)V
+                invoke-static/range {p0 .. p0}, $LOCKET_PATCHES_SETTINGS_CLASS->init(Landroid/content/Context;)V
             """.trimIndent(),
         )
 
         val onCreateActivityMethod = mainActivityOnCreateFingerprint.method
         onCreateActivityMethod.addInstructions(
             onCreateActivityMethod.indexAfterSuperCall("onCreate"),
-            "invoke-static {p0, p1}, $LOCKET_PATCHES_SETTINGS_CLASS->recordLaunchIntent(Landroid/app/Activity;Landroid/os/Bundle;)V",
+            "invoke-static/range {p0 .. p1}, $LOCKET_PATCHES_SETTINGS_CLASS->recordLaunchIntent(Landroid/app/Activity;Landroid/os/Bundle;)V",
         )
 
         val onResumeMethod = mainActivityOnResumeFingerprint.method
         onResumeMethod.addInstructions(
             onResumeMethod.indexAfterSuperCall("onResume"),
-            "invoke-static {p0}, $LOCKET_PATCHES_ENTRY_CLASS->install(Landroid/app/Activity;)V",
+            "invoke-static/range {p0 .. p0}, $LOCKET_PATCHES_ENTRY_CLASS->install(Landroid/app/Activity;)V",
         )
 
         mainActivityOnNewIntentFingerprint.method.addInstructions(
             0,
-            "invoke-static {p0, p1}, $LOCKET_PATCHES_ENTRY_CLASS->handleIntent(Landroid/app/Activity;Landroid/content/Intent;)V",
+            "invoke-static/range {p0 .. p1}, $LOCKET_PATCHES_ENTRY_CLASS->handleIntent(Landroid/app/Activity;Landroid/content/Intent;)V",
         )
 
         val getConstantsMethod = rnfbConfigGetConstantsFingerprint.method
@@ -126,7 +126,7 @@ val locketSettingsMenuPatch = patch(
         val regName = getConstantsMethod.smaliRegisterName(returnReg)
         getConstantsMethod.addInstructions(
             returnIndex,
-            "invoke-static {$regName}, $LOCKET_PATCHES_RUNTIME_CLASS->addConfigConstants(Ljava/util/Map;)V",
+            "invoke-static/range {$regName .. $regName}, $LOCKET_PATCHES_RUNTIME_CLASS->addConfigConstants(Ljava/util/Map;)V",
         )
 
         // Tagged JS->Native bridge over VolumeButtonModule (0 local registers required on both methods).
@@ -142,7 +142,7 @@ val locketSettingsMenuPatch = patch(
         )
         addListenerMethod.addInstructions(
             0,
-            "invoke-static {p0, p1}, $LOCKET_BRIDGE_DISPATCHER_CLASS->onAddListener(Ljava/lang/Object;Ljava/lang/String;)V",
+            "invoke-static/range {p0 .. p1}, $LOCKET_BRIDGE_DISPATCHER_CLASS->onAddListener(Ljava/lang/Object;Ljava/lang/String;)V",
         )
 
         val consumeEventsMethod = volumeModuleClass.methods.firstOrNull { method ->
@@ -156,7 +156,7 @@ val locketSettingsMenuPatch = patch(
         )
         consumeEventsMethod.addInstructions(
             0,
-            "invoke-static {p0, p1}, $LOCKET_BRIDGE_DISPATCHER_CLASS->onConsumeEvents(Ljava/lang/Object;Z)V",
+            "invoke-static/range {p0 .. p1}, $LOCKET_BRIDGE_DISPATCHER_CLASS->onConsumeEvents(Ljava/lang/Object;Z)V",
         )
 
         // Passive MainActivity.dispatchTouchEvent observer for avatar long-press + grid quick toggle.

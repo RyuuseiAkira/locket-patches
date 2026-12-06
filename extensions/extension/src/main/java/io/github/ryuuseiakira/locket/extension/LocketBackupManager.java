@@ -6,26 +6,33 @@ package io.github.ryuuseiakira.locket.extension;
 import android.content.Context;
 import android.content.SharedPreferences;
 
+import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.TimeZone;
 
 /**
- * Serializes and atomically restores Locket Patches toggles, sub-options, Remote Config overrides,
- * and (opt-in) the 1-on-1 Anti-unsend DM vault using versioned JSON ({@code schemaVersion: 1}).
+ * Serializes and atomically restores Locket Patches toggles, sub-options, custom captions,
+ * overlay spoofer places, locked custom launcher icon, VIP friends, friend mutes, Remote Config
+ * overrides, and (opt-in) the 1-on-1 Anti-unsend DM vault using versioned JSON ({@code schemaVersion: 1}).
  */
 @SuppressWarnings("unused")
 public final class LocketBackupManager {
 
     public static final int SCHEMA_VERSION = 1;
     public static final String DEFAULT_FILENAME = "locket-patches-backup.json";
+    public static final int MAX_BACKUP_BYTES = 2 * 1024 * 1024;
+    private static final String KEY_MIC_PROMPTED = "lp_mic_prompted";
 
     private LocketBackupManager() {
     }
@@ -36,6 +43,11 @@ public final class LocketBackupManager {
         public final String bundleVersion;
         public final Boolean paused;
         public final String logMode;
+        public final String language;
+        public final String customCaptionsSpec;
+        public final String spoofLocationName;
+        public final String spoofLocationSubtitle;
+        public final String lockedCustomIcon;
         public final Boolean viewfinderIconsVisible;
         public final Integer lastCustomTimerSec;
         public final Map<LocketPatchFeature, Boolean> features;
@@ -44,6 +56,8 @@ public final class LocketBackupManager {
         public final boolean hasRcOverrides;
         public final String unsentVaultJson;
         public final String friendMutesJson;
+        public final boolean hasVipFriends;
+        public final String vipUidsJson;
 
         ImportPlan(
                 int schemaVersion,
@@ -63,6 +77,11 @@ public final class LocketBackupManager {
                     bundleVersion,
                     paused,
                     logMode,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
                     viewfinderIconsVisible,
                     lastCustomTimerSec,
                     features,
@@ -70,6 +89,8 @@ public final class LocketBackupManager {
                     rcOverrides,
                     hasRcOverrides,
                     unsentVaultJson,
+                    null,
+                    false,
                     null
             );
         }
@@ -88,10 +109,98 @@ public final class LocketBackupManager {
                 String unsentVaultJson,
                 String friendMutesJson
         ) {
+            this(
+                    schemaVersion,
+                    bundleVersion,
+                    paused,
+                    logMode,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    viewfinderIconsVisible,
+                    lastCustomTimerSec,
+                    features,
+                    options,
+                    rcOverrides,
+                    hasRcOverrides,
+                    unsentVaultJson,
+                    friendMutesJson,
+                    false,
+                    null
+            );
+        }
+
+        ImportPlan(
+                int schemaVersion,
+                String bundleVersion,
+                Boolean paused,
+                String logMode,
+                String language,
+                String customCaptionsSpec,
+                Boolean viewfinderIconsVisible,
+                Integer lastCustomTimerSec,
+                Map<LocketPatchFeature, Boolean> features,
+                Map<LocketPatchOption, Object> options,
+                Map<String, String> rcOverrides,
+                boolean hasRcOverrides,
+                String unsentVaultJson,
+                String friendMutesJson
+        ) {
+            this(
+                    schemaVersion,
+                    bundleVersion,
+                    paused,
+                    logMode,
+                    language,
+                    customCaptionsSpec,
+                    null,
+                    null,
+                    null,
+                    viewfinderIconsVisible,
+                    lastCustomTimerSec,
+                    features,
+                    options,
+                    rcOverrides,
+                    hasRcOverrides,
+                    unsentVaultJson,
+                    friendMutesJson,
+                    false,
+                    null
+            );
+        }
+
+        ImportPlan(
+                int schemaVersion,
+                String bundleVersion,
+                Boolean paused,
+                String logMode,
+                String language,
+                String customCaptionsSpec,
+                String spoofLocationName,
+                String spoofLocationSubtitle,
+                String lockedCustomIcon,
+                Boolean viewfinderIconsVisible,
+                Integer lastCustomTimerSec,
+                Map<LocketPatchFeature, Boolean> features,
+                Map<LocketPatchOption, Object> options,
+                Map<String, String> rcOverrides,
+                boolean hasRcOverrides,
+                String unsentVaultJson,
+                String friendMutesJson,
+                boolean hasVipFriends,
+                String vipUidsJson
+        ) {
             this.schemaVersion = schemaVersion;
             this.bundleVersion = bundleVersion;
             this.paused = paused;
             this.logMode = logMode;
+            this.language = language;
+            this.customCaptionsSpec = customCaptionsSpec;
+            this.spoofLocationName = spoofLocationName;
+            this.spoofLocationSubtitle = spoofLocationSubtitle;
+            this.lockedCustomIcon = lockedCustomIcon;
             this.viewfinderIconsVisible = viewfinderIconsVisible;
             this.lastCustomTimerSec = lastCustomTimerSec;
             this.features = features;
@@ -100,26 +209,49 @@ public final class LocketBackupManager {
             this.hasRcOverrides = hasRcOverrides;
             this.unsentVaultJson = unsentVaultJson;
             this.friendMutesJson = friendMutesJson;
+            this.hasVipFriends = hasVipFriends;
+            this.vipUidsJson = vipUidsJson;
         }
 
         public String summaryLine() {
-            StringBuilder sb = new StringBuilder(96);
-            sb.append(features.size()).append(" toggles, ")
-                    .append(options.size()).append(" options");
+            StringBuilder sb = new StringBuilder(112);
+            sb.append(features.size()).append(LocketI18n.t(" toggles, ", " công tắc, "))
+                    .append(options.size()).append(LocketI18n.t(" options", " tùy chọn"));
             if (!rcOverrides.isEmpty()) {
-                sb.append(", ").append(rcOverrides.size()).append(" RC overrides");
+                sb.append(", ").append(rcOverrides.size()).append(LocketI18n.t(" RC overrides", " ghi đè RC"));
+            }
+            if (customCaptionsSpec != null && !customCaptionsSpec.isEmpty()) {
+                sb.append(LocketI18n.t(", custom captions", ", caption tùy chỉnh"));
             }
             if (unsentVaultJson != null) {
-                sb.append(", unsent vault");
+                sb.append(LocketI18n.t(", unsent vault", ", kho tin thu hồi"));
             }
             if (friendMutesJson != null) {
-                sb.append(", friend mutes");
+                sb.append(LocketI18n.t(", friend mutes", ", danh sách tắt tiếng"));
+            }
+            if (hasNonEmptyJsonArray(vipUidsJson)) {
+                sb.append(LocketI18n.t(", VIP friends", ", bạn VIP"));
             }
             return sb.toString();
         }
     }
 
-    /** Builds a formatted JSON v1 backup from live settings, RC overrides, and optional unsent vault. */
+    private static boolean hasNonEmptyJsonArray(String rawJson) {
+        if (rawJson == null) {
+            return false;
+        }
+        String trimmed = rawJson.trim();
+        if (trimmed.isEmpty() || "[]".equals(trimmed)) {
+            return false;
+        }
+        try {
+            return new JSONArray(trimmed).length() > 0;
+        } catch (JSONException ignored) {
+            return false;
+        }
+    }
+
+    /** Builds a formatted JSON v1 backup from live settings, RC overrides, VIPs, and optional unsent vault. */
     public static String exportBackupJson(Context context, boolean includeUnsentVault) {
         LocketPatchesSettings.init(context);
         Map<LocketPatchFeature, Boolean> features = new LinkedHashMap<>();
@@ -138,22 +270,40 @@ public final class LocketBackupManager {
                 options.put(option, LocketPatchesSettings.getOptionString(option));
             }
         }
+        SharedPreferences prefs = LocketPatchesSettings.getSharedPreferencesForBackup();
+        String spoofLocName = (prefs != null && prefs.contains(LocketOverlaySpooferDialog.PREF_SPOOF_LOC_NAME))
+                ? prefs.getString(LocketOverlaySpooferDialog.PREF_SPOOF_LOC_NAME, "")
+                : "";
+        String spoofLocSubtitle = (prefs != null && prefs.contains(LocketOverlaySpooferDialog.PREF_SPOOF_LOC_SUBTITLE))
+                ? prefs.getString(LocketOverlaySpooferDialog.PREF_SPOOF_LOC_SUBTITLE, "")
+                : "";
+        String lockedCustomIcon = LocketAppIconManager.getLockedCustomIcon();
+
         Map<String, String> rcOverrides = LocketRemoteConfigStore.exportOverridesMap();
         String vaultJson = includeUnsentVault ? LocketUnsentStore.exportRawVaultJson() : null;
         LocketFriendMuteStore.init(context);
         String friendMutesJson = LocketFriendMuteStore.exportRawJson();
+        LocketVipStore.init(context);
+        String vipUidsJson = LocketVipStore.exportVipUidsJson();
+
         return buildBackupJson(
                 BuildConfig.BUNDLE_VERSION,
                 formatIsoUtc(System.currentTimeMillis()),
                 LocketPatchesSettings.isPaused(),
                 LocketPatchesSettings.getLogMode().id,
+                LocketI18n.getLanguage(),
+                LocketPatchesSettings.getCustomCaptionsSpec(),
+                spoofLocName,
+                spoofLocSubtitle,
+                lockedCustomIcon,
                 LocketPatchesSettings.isViewfinderIconsVisible(),
                 LocketPatchesSettings.getLastCustomTimerSec(),
                 features,
                 options,
                 rcOverrides,
                 vaultJson,
-                friendMutesJson
+                friendMutesJson,
+                vipUidsJson
         );
     }
 
@@ -175,12 +325,18 @@ public final class LocketBackupManager {
                 exportedAtIso,
                 paused,
                 logMode,
+                null,
+                null,
+                null,
+                null,
+                null,
                 viewfinderIconsVisible,
                 lastCustomTimerSec,
                 features,
                 options,
                 rcOverrides,
                 unsentVaultJson,
+                null,
                 null
         );
     }
@@ -199,6 +355,84 @@ public final class LocketBackupManager {
             String unsentVaultJson,
             String friendMutesJson
     ) {
+        return buildBackupJson(
+                bundleVersion,
+                exportedAtIso,
+                paused,
+                logMode,
+                null,
+                null,
+                null,
+                null,
+                null,
+                viewfinderIconsVisible,
+                lastCustomTimerSec,
+                features,
+                options,
+                rcOverrides,
+                unsentVaultJson,
+                friendMutesJson,
+                null
+        );
+    }
+
+    /** Pure deterministic JSON v1 serializer including language, custom captions, unsent vault, and friend mutes. */
+    public static String buildBackupJson(
+            String bundleVersion,
+            String exportedAtIso,
+            boolean paused,
+            String logMode,
+            String language,
+            String customCaptionsSpec,
+            boolean viewfinderIconsVisible,
+            int lastCustomTimerSec,
+            Map<LocketPatchFeature, Boolean> features,
+            Map<LocketPatchOption, Object> options,
+            Map<String, String> rcOverrides,
+            String unsentVaultJson,
+            String friendMutesJson
+    ) {
+        return buildBackupJson(
+                bundleVersion,
+                exportedAtIso,
+                paused,
+                logMode,
+                language,
+                customCaptionsSpec,
+                null,
+                null,
+                null,
+                viewfinderIconsVisible,
+                lastCustomTimerSec,
+                features,
+                options,
+                rcOverrides,
+                unsentVaultJson,
+                friendMutesJson,
+                null
+        );
+    }
+
+    /** Full deterministic JSON v1 serializer including spoofer places, locked app icon, and VIP friends. */
+    public static String buildBackupJson(
+            String bundleVersion,
+            String exportedAtIso,
+            boolean paused,
+            String logMode,
+            String language,
+            String customCaptionsSpec,
+            String spoofLocationName,
+            String spoofLocationSubtitle,
+            String lockedCustomIcon,
+            boolean viewfinderIconsVisible,
+            int lastCustomTimerSec,
+            Map<LocketPatchFeature, Boolean> features,
+            Map<LocketPatchOption, Object> options,
+            Map<String, String> rcOverrides,
+            String unsentVaultJson,
+            String friendMutesJson,
+            String vipUidsJson
+    ) {
         try {
             JSONObject root = new JSONObject();
             root.put("schemaVersion", SCHEMA_VERSION);
@@ -208,6 +442,21 @@ public final class LocketBackupManager {
             JSONObject prefsObj = new JSONObject();
             prefsObj.put("paused", paused);
             prefsObj.put("logMode", logMode != null ? logMode : LocketPatchesLogger.LogMode.STANDARD.id);
+            if (language != null && !language.trim().isEmpty()) {
+                prefsObj.put("language", LocketI18n.normalizeLanguage(language));
+            }
+            // Always serialize customCaptionsSpec (even "") so "" = explicitly empty vs null = legacy backup.
+            String sanitizedCaptions = LocketCaptionPresets.sanitizeCustomSpec(customCaptionsSpec);
+            prefsObj.put("customCaptionsSpec", sanitizedCaptions);
+            if (spoofLocationName != null) {
+                prefsObj.put("spoofLocationName", spoofLocationName.trim());
+            }
+            if (spoofLocationSubtitle != null) {
+                prefsObj.put("spoofLocationSubtitle", spoofLocationSubtitle.trim());
+            }
+            if (lockedCustomIcon != null) {
+                prefsObj.put("lockedCustomIcon", lockedCustomIcon.trim());
+            }
             prefsObj.put("viewfinderIconsVisible", viewfinderIconsVisible);
             if (lastCustomTimerSec > 0 && lastCustomTimerSec <= 60) {
                 prefsObj.put("lastCustomTimerSec", lastCustomTimerSec);
@@ -264,10 +513,94 @@ public final class LocketBackupManager {
                     // Skip malformed friend-mutes snapshot during export.
                 }
             }
-            return root.toString(2);
+            if (vipUidsJson != null && !vipUidsJson.trim().isEmpty()) {
+                try {
+                    JSONArray vipArr = new JSONArray(vipUidsJson.trim());
+                    JSONArray cleanVipArr = new JSONArray();
+                    Set<String> seen = new LinkedHashSet<>();
+                    for (int i = 0; i < vipArr.length(); i++) {
+                        Object item = vipArr.opt(i);
+                        if (item instanceof String) {
+                            String uid = ((String) item).trim();
+                            if (!uid.isEmpty() && seen.add(uid)) {
+                                cleanVipArr.put(uid);
+                            }
+                        }
+                    }
+                    root.put("vipFriends", cleanVipArr);
+                } catch (JSONException ignored) {
+                    // Skip malformed VIP array snapshot during export.
+                }
+            }
+            return escapeJsonControlChars(root.toString(2));
         } catch (JSONException ex) {
             throw new IllegalStateException("Failed serializing backup JSON: " + ex.getMessage(), ex);
         }
+    }
+
+    /**
+     * Escapes any raw ASCII control character ({@code < 0x20}) inside serialized JSON string
+     * literals as {@code \\u00XX} so exported backups remain strictly RFC 8259 compliant even on
+     * runtimes whose {@code org.json} implementation passes control characters through verbatim.
+     */
+    static String escapeJsonControlChars(String json) {
+        if (json == null || json.isEmpty()) {
+            return json;
+        }
+        StringBuilder sb = null;
+        boolean inString = false;
+        boolean escaped = false;
+        int len = json.length();
+        for (int i = 0; i < len; i++) {
+            char c = json.charAt(i);
+            if (inString) {
+                if (escaped) {
+                    escaped = false;
+                    if (sb != null) {
+                        sb.append(c);
+                    }
+                } else if (c == '\\') {
+                    escaped = true;
+                    if (sb != null) {
+                        sb.append(c);
+                    }
+                } else if (c == '"') {
+                    inString = false;
+                    if (sb != null) {
+                        sb.append(c);
+                    }
+                } else if (c < 0x20) {
+                    if (sb == null) {
+                        sb = new StringBuilder(len + 16);
+                        sb.append(json, 0, i);
+                    }
+                    sb.append(String.format(Locale.US, "\\u%04x", (int) c));
+                } else if (sb != null) {
+                    sb.append(c);
+                }
+            } else {
+                if (c == '"') {
+                    inString = true;
+                }
+                if (sb != null) {
+                    sb.append(c);
+                }
+            }
+        }
+        return sb != null ? sb.toString() : json;
+    }
+
+    /** Safely reads a trimmed JSON string, rejecting {@code JSONObject.NULL} and literal {@code "null"}. */
+    static String optCleanString(JSONObject obj, String key) {
+        if (obj == null || key == null || obj.isNull(key)) {
+            return "";
+        }
+        Object raw = obj.opt(key);
+        if (!(raw instanceof String)) {
+            return "";
+        }
+        String trimmed = ((String) raw).trim();
+        return "null".equalsIgnoreCase(trimmed) ? "" : trimmed;
     }
 
     /**
@@ -277,6 +610,10 @@ public final class LocketBackupManager {
     public static ImportPlan parseBackupJson(String rawJson) {
         if (rawJson == null || rawJson.trim().isEmpty()) {
             throw new IllegalArgumentException("Backup file is empty.");
+        }
+        if (rawJson.length() > MAX_BACKUP_BYTES
+                || rawJson.getBytes(StandardCharsets.UTF_8).length > MAX_BACKUP_BYTES) {
+            throw new IllegalArgumentException("Backup JSON too large (> 2 MB).");
         }
         JSONObject root;
         try {
@@ -291,10 +628,18 @@ public final class LocketBackupManager {
                     "Unsupported backup schemaVersion: " + version + " (expected " + SCHEMA_VERSION + ")."
             );
         }
-        String bundleVersion = root.optString("bundleVersion", "unknown");
+        String bundleVersion = optCleanString(root, "bundleVersion");
+        if (bundleVersion.isEmpty()) {
+            bundleVersion = "unknown";
+        }
 
         Boolean paused = null;
         String logMode = null;
+        String language = null;
+        String customCaptionsSpec = null;
+        String spoofLocationName = null;
+        String spoofLocationSubtitle = null;
+        String lockedCustomIcon = null;
         Boolean viewfinderIconsVisible = null;
         Integer lastCustomTimerSec = null;
         JSONObject prefsObj = root.optJSONObject("prefs");
@@ -303,7 +648,22 @@ public final class LocketBackupManager {
                 paused = Boolean.valueOf(prefsObj.optBoolean("paused"));
             }
             if (prefsObj.has("logMode") && prefsObj.opt("logMode") instanceof String) {
-                logMode = LocketPatchesLogger.LogMode.fromId(prefsObj.optString("logMode")).id;
+                logMode = LocketPatchesLogger.LogMode.fromId(optCleanString(prefsObj, "logMode")).id;
+            }
+            if (prefsObj.has("language") && prefsObj.opt("language") instanceof String) {
+                language = LocketI18n.normalizeLanguage(optCleanString(prefsObj, "language"));
+            }
+            if (prefsObj.has("customCaptionsSpec") && prefsObj.opt("customCaptionsSpec") instanceof String) {
+                customCaptionsSpec = LocketCaptionPresets.sanitizeCustomSpec(optCleanString(prefsObj, "customCaptionsSpec"));
+            }
+            if (prefsObj.has("spoofLocationName") && prefsObj.opt("spoofLocationName") instanceof String) {
+                spoofLocationName = optCleanString(prefsObj, "spoofLocationName");
+            }
+            if (prefsObj.has("spoofLocationSubtitle") && prefsObj.opt("spoofLocationSubtitle") instanceof String) {
+                spoofLocationSubtitle = optCleanString(prefsObj, "spoofLocationSubtitle");
+            }
+            if (prefsObj.has("lockedCustomIcon") && prefsObj.opt("lockedCustomIcon") instanceof String) {
+                lockedCustomIcon = optCleanString(prefsObj, "lockedCustomIcon");
             }
             if (prefsObj.has("viewfinderIconsVisible") && prefsObj.opt("viewfinderIconsVisible") instanceof Boolean) {
                 viewfinderIconsVisible = Boolean.valueOf(prefsObj.optBoolean("viewfinderIconsVisible"));
@@ -383,8 +743,27 @@ public final class LocketBackupManager {
             friendMutesJson = friendMutesObj.toString();
         }
 
+        String vipUidsJson = null;
+        JSONArray vipArr = root.optJSONArray("vipFriends");
+        boolean hasVipFriends = vipArr != null;
+        if (vipArr != null) {
+            JSONArray cleanVips = new JSONArray();
+            Set<String> seenVips = new LinkedHashSet<>();
+            for (int i = 0; i < vipArr.length(); i++) {
+                Object entry = vipArr.opt(i);
+                if (entry instanceof String) {
+                    String uid = ((String) entry).trim();
+                    if (!uid.isEmpty() && seenVips.add(uid)) {
+                        cleanVips.put(uid);
+                    }
+                }
+            }
+            vipUidsJson = cleanVips.toString();
+        }
+
         if (features.isEmpty() && options.isEmpty() && !hasRcOverrides
-                && prefsObj == null && unsentVaultJson == null && friendMutesJson == null) {
+                && prefsObj == null && unsentVaultJson == null
+                && friendMutesJson == null && !hasVipFriends) {
             throw new IllegalArgumentException("Backup contains no recognized Locket Patches settings.");
         }
 
@@ -393,6 +772,11 @@ public final class LocketBackupManager {
                 bundleVersion,
                 paused,
                 logMode,
+                language,
+                customCaptionsSpec,
+                spoofLocationName,
+                spoofLocationSubtitle,
+                lockedCustomIcon,
                 viewfinderIconsVisible,
                 lastCustomTimerSec,
                 features,
@@ -400,7 +784,9 @@ public final class LocketBackupManager {
                 rcOverrides,
                 hasRcOverrides,
                 unsentVaultJson,
-                friendMutesJson
+                friendMutesJson,
+                hasVipFriends,
+                vipUidsJson
         );
     }
 
@@ -412,15 +798,72 @@ public final class LocketBackupManager {
         LocketPatchesSettings.init(context);
 
         // 1. Atomic SharedPreferences replace for main settings.
+        String resolvedLanguage = plan.language != null
+                ? LocketI18n.normalizeLanguage(plan.language)
+                : LocketI18n.LANG_EN;
         SharedPreferences prefs = LocketPatchesSettings.getSharedPreferencesForBackup();
         if (prefs != null) {
+            String preservedLang = prefs.getString(LocketPatchesSettings.KEY_LANGUAGE, null);
+            String preservedCustomCaptions = prefs.getString(LocketPatchesSettings.KEY_CUSTOM_CAPTIONS_SPEC, null);
+            String preservedSpoofName = prefs.contains(LocketOverlaySpooferDialog.PREF_SPOOF_LOC_NAME)
+                    ? prefs.getString(LocketOverlaySpooferDialog.PREF_SPOOF_LOC_NAME, null)
+                    : null;
+            String preservedSpoofSub = prefs.contains(LocketOverlaySpooferDialog.PREF_SPOOF_LOC_SUBTITLE)
+                    ? prefs.getString(LocketOverlaySpooferDialog.PREF_SPOOF_LOC_SUBTITLE, null)
+                    : null;
+            String preservedLockedIcon = prefs.contains(LocketAppIconManager.PREF_LOCKED_CUSTOM_ICON)
+                    ? prefs.getString(LocketAppIconManager.PREF_LOCKED_CUSTOM_ICON, null)
+                    : null;
+            boolean preservedMicPrompted = prefs.getBoolean(KEY_MIC_PROMPTED, false);
+
             SharedPreferences.Editor editor = prefs.edit().clear();
+            if (preservedMicPrompted) {
+                editor.putBoolean(KEY_MIC_PROMPTED, true);
+            }
             if (plan.paused != null) {
                 editor.putBoolean(LocketPatchesSettings.KEY_PAUSED, plan.paused.booleanValue());
             }
             if (plan.logMode != null) {
                 editor.putString(LocketPatchesSettings.KEY_LOG_MODE, plan.logMode);
             }
+            if (plan.language != null) {
+                resolvedLanguage = LocketI18n.normalizeLanguage(plan.language);
+                editor.putString(LocketPatchesSettings.KEY_LANGUAGE, resolvedLanguage);
+            } else if (preservedLang != null && !preservedLang.isEmpty()) {
+                resolvedLanguage = LocketI18n.normalizeLanguage(preservedLang);
+                editor.putString(LocketPatchesSettings.KEY_LANGUAGE, resolvedLanguage);
+            } else {
+                resolvedLanguage = LocketI18n.LANG_EN;
+            }
+            if (plan.customCaptionsSpec != null) {
+                String cleanSpec = LocketCaptionPresets.sanitizeCustomSpec(plan.customCaptionsSpec);
+                if (!cleanSpec.isEmpty()) {
+                    editor.putString(LocketPatchesSettings.KEY_CUSTOM_CAPTIONS_SPEC, cleanSpec);
+                }
+            } else if (preservedCustomCaptions != null && !preservedCustomCaptions.isEmpty()) {
+                String cleanPreserved = LocketCaptionPresets.sanitizeCustomSpec(preservedCustomCaptions);
+                if (!cleanPreserved.isEmpty()) {
+                    editor.putString(LocketPatchesSettings.KEY_CUSTOM_CAPTIONS_SPEC, cleanPreserved);
+                }
+            }
+
+            String effectiveSpoofName = plan.spoofLocationName != null ? plan.spoofLocationName : preservedSpoofName;
+            if (effectiveSpoofName != null && !effectiveSpoofName.isEmpty()) {
+                editor.putString(LocketOverlaySpooferDialog.PREF_SPOOF_LOC_NAME, effectiveSpoofName);
+            }
+            String effectiveSpoofSub = plan.spoofLocationSubtitle != null ? plan.spoofLocationSubtitle : preservedSpoofSub;
+            if (effectiveSpoofSub != null
+                    && (!effectiveSpoofSub.isEmpty() || (effectiveSpoofName != null && !effectiveSpoofName.isEmpty()))) {
+                editor.putString(LocketOverlaySpooferDialog.PREF_SPOOF_LOC_SUBTITLE, effectiveSpoofSub);
+            }
+
+            String effectiveLockedIcon = plan.lockedCustomIcon != null ? plan.lockedCustomIcon : preservedLockedIcon;
+            if (effectiveLockedIcon != null
+                    && !effectiveLockedIcon.isEmpty()
+                    && !LocketAppIconManager.DEFAULT_ICON.equalsIgnoreCase(effectiveLockedIcon)) {
+                editor.putString(LocketAppIconManager.PREF_LOCKED_CUSTOM_ICON, effectiveLockedIcon);
+            }
+
             if (plan.viewfinderIconsVisible != null) {
                 editor.putBoolean(
                         LocketPatchesSettings.KEY_VIEWFINDER_ICONS_VISIBLE,
@@ -460,6 +903,7 @@ public final class LocketBackupManager {
         // 3. Optional restore for Anti-unsend DM vault.
         if (plan.unsentVaultJson != null) {
             LocketUnsentStore.importRawVaultJson(plan.unsentVaultJson);
+            LocketUnsentStore.pruneNow();
         }
 
         // 4. Optional restore for per-friend feed & notification mutes.
@@ -467,14 +911,33 @@ public final class LocketBackupManager {
             LocketFriendMuteStore.importRawJson(context, plan.friendMutesJson);
         }
 
-        // 5. Refresh all live subsystems and mark pending restart for JS-side options.
+        // 5. Optional restore for VIP auto-save friends & custom launcher icon.
+        if (plan.vipUidsJson != null) {
+            LocketVipStore.importVipUidsJson(context, plan.vipUidsJson);
+        }
+        if (plan.lockedCustomIcon != null) {
+            String targetIcon = plan.lockedCustomIcon.isEmpty()
+                    ? LocketAppIconManager.DEFAULT_ICON
+                    : plan.lockedCustomIcon;
+            LocketAppIconManager.applyIcon(context, targetIcon);
+        }
+
+        // 6. Sync language and refresh all live subsystems; mark pending restart for JS-side options.
+        LocketI18n.setLanguage(context, resolvedLanguage);
+        Context appCtx = context.getApplicationContext() != null ? context.getApplicationContext() : context;
         LocketPatchesLogger.applyMode(LocketPatchesSettings.getLogMode());
         LocketGridDrawable.refreshAll();
+        LocketCameraProController.applyCurrentEv();
+        LocketOverlayFallback.clearWeatherCache();
         LocketBridgeDispatcher.cancelTimerCountdown();
-        LocketWidgetController.rescheduleNow(context.getApplicationContext());
+        LocketLifecycle.refreshWindowFlags();
+        LocketBackdropTheme.refreshMountedViews();
+        LocketWidgetController.rescheduleNow(appCtx);
+        LocketCleanWidget.requestWidgetRefresh(appCtx);
         LocketBridgeDispatcher.pushTimerConfigFromSettings();
         LocketAppLock.onSettingsChanged();
         LocketScreenFlash.restoreImmediate();
+        LocketBulkSaveManager.maybeAutoSyncForVip();
         LocketPatchesSettings.markPendingRestart();
         LocketPatchesLogger.info("Backup", "Restored backup (" + plan.summaryLine() + ")");
     }

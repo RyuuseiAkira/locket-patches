@@ -61,7 +61,7 @@ public final class LocketPatchesEntry {
     }
 
     /** Strips {@code FLAG_SECURE} from the Activity window when Screenshot Privacy is active. */
-    private static void enforceScreenshotPrivacy(Activity activity) {
+    static void enforceScreenshotPrivacy(Activity activity) {
         if (LocketAppLock.isLocked()) {
             return;
         }

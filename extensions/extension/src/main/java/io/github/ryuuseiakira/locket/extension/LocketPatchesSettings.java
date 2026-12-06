@@ -33,6 +33,8 @@ public final class LocketPatchesSettings {
     private static final String PREFS_NAME = "locket_patches_prefs";
     static final String KEY_PAUSED = "lp_paused";
     static final String KEY_LOG_MODE = "lp_log_mode";
+    static final String KEY_LANGUAGE = "lp_language";
+    static final String KEY_CUSTOM_CAPTIONS_SPEC = "lp_custom_captions_spec";
     static final String KEY_VIEWFINDER_ICONS_VISIBLE = "lp_viewfinder_icons_visible";
     static final String KEY_LAST_CUSTOM_TIMER_SEC = "lp_last_custom_timer_sec";
 
@@ -180,7 +182,6 @@ public final class LocketPatchesSettings {
         pendingRestart = false;
     }
 
-    /** Called from {@code MainApplication.onCreate} by each applied Morphe patch. */
     /** Called from {@code MainApplication.onCreate} before {@link #init(Context)} to set the Morphe default log mode. */
     public static void setDefaultLogMode(String modeId) {
         defaultLogMode = LocketPatchesLogger.LogMode.fromId(modeId);
@@ -237,9 +238,80 @@ public final class LocketPatchesSettings {
             LocketBridgeDispatcher.cancelTimerCountdown();
             LocketScreenFlash.restoreImmediate();
         }
+        LocketCameraProController.applyCurrentEv();
+        LocketOverlayFallback.clearWeatherCache();
         LocketAppLock.onSettingsChanged();
+        LocketLifecycle.refreshWindowFlags();
+        LocketBackdropTheme.refreshMountedViews();
         LocketWidgetController.rescheduleNow(appContext);
+        LocketCleanWidget.requestWidgetRefresh(appContext);
         LocketBridgeDispatcher.pushTimerConfigFromSettings();
+        if (!paused && isEnabled(LocketPatchFeature.AUTO_SAVE_VIP_MOMENTS)) {
+            LocketBulkSaveManager.maybeAutoSyncForVip();
+        }
+    }
+
+    /** Returns the cached application {@link Context}, or {@code null} if not initialized. */
+    public static Context getAppContext() {
+        return appContext;
+    }
+
+    /** Reads an auxiliary string preference stored alongside Locket Patches settings. */
+    public static String getExtraString(String key, String defaultValue) {
+        if (key == null || key.isEmpty()) {
+            return defaultValue == null ? "" : defaultValue;
+        }
+        SharedPreferences prefs = preferences();
+        if (prefs == null) {
+            return defaultValue == null ? "" : defaultValue;
+        }
+        String val = prefs.getString(key, defaultValue);
+        return val == null ? (defaultValue == null ? "" : defaultValue) : val;
+    }
+
+    /** Persists an auxiliary string preference safely into {@code locket_patches_prefs}. */
+    public static void setExtraString(Context context, String key, String value) {
+        if (key == null || key.isEmpty()) {
+            return;
+        }
+        init(context);
+        SharedPreferences prefs = preferences();
+        if (prefs != null) {
+            String clean = value == null ? "" : value;
+            if (!prefs.edit().putString(key, clean).commit()) {
+                LocketPatchesLogger.warn("Settings", "Failed to persist extra pref " + key);
+            }
+        }
+    }
+
+    /** Called from {@code MainApplication.onCreate} by {@code VietnameseCaptionPresetsPatch} to register patch-time custom caption cards. */
+    public static void setPatchCustomPresets(String spec) {
+        LocketCaptionPresets.setPatchCustomPresets(spec);
+    }
+
+    /** Returns sanitized user-created custom caption cards stored via {@link LocketCustomCaptionsDialog}. */
+    public static String getCustomCaptionsSpec() {
+        SharedPreferences prefs = preferences();
+        if (prefs != null && prefs.contains(KEY_CUSTOM_CAPTIONS_SPEC)) {
+            return LocketCaptionPresets.sanitizeCustomSpec(prefs.getString(KEY_CUSTOM_CAPTIONS_SPEC, ""));
+        }
+        return "";
+    }
+
+    /** Persists sanitized user-created custom caption cards into {@code locket_patches_prefs}. */
+    public static void setCustomCaptionsSpec(Context context, String spec) {
+        init(context);
+        String clean = LocketCaptionPresets.sanitizeCustomSpec(spec);
+        SharedPreferences prefs = preferences();
+        if (prefs != null) {
+            SharedPreferences.Editor editor = clean.isEmpty()
+                    ? prefs.edit().remove(KEY_CUSTOM_CAPTIONS_SPEC)
+                    : prefs.edit().putString(KEY_CUSTOM_CAPTIONS_SPEC, clean);
+            if (!editor.commit()) {
+                LocketPatchesLogger.warn("Settings", "Failed to persist " + KEY_CUSTOM_CAPTIONS_SPEC);
+            }
+        }
+        LocketPatchesLogger.info("Settings", "Saved custom captions spec (len=" + clean.length() + ")");
     }
 
     /** Master live visibility toggle for all custom viewfinder overlay icons (grid, timer, etc.). */
@@ -256,7 +328,11 @@ public final class LocketPatchesSettings {
     /** True when at least one patch that renders a viewfinder overlay button is applied. */
     public static boolean hasAnyViewfinderIconFeatureApplied() {
         return isApplied(LocketPatchFeature.CAMERA_GRID_OVERLAY)
-                || isApplied(LocketPatchFeature.VOLUME_ZOOM_AND_TIMER);
+                || isApplied(LocketPatchFeature.VOLUME_ZOOM_AND_TIMER)
+                || isApplied(LocketPatchFeature.MICROPHONE_AUDIO)
+                || isApplied(LocketPatchFeature.CAMERA_EXPOSURE_FOCUS)
+                || isApplied(LocketPatchFeature.CAMERA_BRIGHTNESS_BOOST)
+                || isApplied(LocketPatchFeature.LIVE_CAMERA_FILTERS);
     }
 
     public static boolean isEnabled(LocketPatchFeature feature) {
@@ -275,10 +351,33 @@ public final class LocketPatchesSettings {
             return;
         }
         setBoolean(context, feature.prefKey, enabled);
-        if (feature == LocketPatchFeature.CAMERA_GRID_OVERLAY) {
+        if (feature == LocketPatchFeature.CAMERA_GRID_OVERLAY
+                || feature == LocketPatchFeature.MICROPHONE_AUDIO
+                || feature == LocketPatchFeature.LIVE_CAMERA_FILTERS) {
             LocketGridDrawable.refreshAll();
         } else if (feature == LocketPatchFeature.WIDGET_CONTROL) {
             LocketWidgetController.rescheduleNow(appContext);
+        } else if (feature == LocketPatchFeature.CLEAN_MINIMAL_WIDGET) {
+            LocketWidgetController.rescheduleNow(appContext);
+            LocketCleanWidget.requestWidgetRefresh(appContext);
+        } else if (feature == LocketPatchFeature.AMOLED_BACKDROP_THEME) {
+            LocketBackdropTheme.refreshMountedViews();
+        } else if (feature == LocketPatchFeature.AUTO_SAVE_VIP_MOMENTS) {
+            if (enabled) {
+                LocketBulkSaveManager.maybeAutoSyncForVip();
+            }
+        } else if (feature == LocketPatchFeature.HIGH_REFRESH_RATE
+                || feature == LocketPatchFeature.RECENTS_PRIVACY_SHIELD
+                || feature == LocketPatchFeature.KEEP_SCREEN_AWAKE) {
+            LocketLifecycle.refreshWindowFlags();
+        } else if (feature == LocketPatchFeature.CAMERA_BRIGHTNESS_BOOST) {
+            LocketLifecycle.refreshWindowFlags();
+            LocketGridDrawable.refreshAll();
+        } else if (feature == LocketPatchFeature.CAMERA_EXPOSURE_FOCUS) {
+            LocketCameraProController.applyCurrentEv();
+            LocketGridDrawable.refreshAll();
+        } else if (feature == LocketPatchFeature.WEATHER_LOCATION_SPOOFER) {
+            LocketOverlayFallback.clearWeatherCache();
         } else if (feature == LocketPatchFeature.VOLUME_ZOOM_AND_TIMER) {
             LocketBridgeDispatcher.pushTimerConfigFromSettings();
             if (!enabled) {
@@ -429,43 +528,57 @@ public final class LocketPatchesSettings {
         if (option.isNumeric()) {
             int val = getOptionInt(option);
             if (option == LocketPatchOption.WIDGET_REFRESH_MINUTES && val == 0) {
-                return "Manual";
+                return LocketI18n.t("Manual", "Thủ công");
             }
             if (option == LocketPatchOption.CAMERA_SELF_TIMER_SEC) {
-                return val <= 0 ? "Off" : (val + " s");
+                return val <= 0
+                        ? LocketI18n.t("Off", "Tắt")
+                        : (val + " " + LocketI18n.unitLabel(option));
             }
             if (option == LocketPatchOption.APP_LOCK_TIMEOUT_SEC) {
                 if (val <= 0) {
-                    return "Immediately";
+                    return LocketI18n.t("Immediately", "Ngay lập tức");
                 }
                 if (val >= 60 && (val % 60) == 0) {
-                    return (val / 60) + " min";
+                    return (val / 60) + " " + LocketI18n.unitLabel("min");
                 }
-                return val + " s";
+                return val + " " + LocketI18n.unitLabel(option);
             }
             if (option == LocketPatchOption.ANTI_UNSEND_RETENTION_HOURS) {
                 if (val == 0) {
-                    return "Never";
+                    return LocketI18n.t("Never", "Không bao giờ");
                 }
                 if (val >= 24 && (val % 24) == 0) {
                     int days = val / 24;
-                    return days == 1 ? "24h" : (days + "d");
+                    return days == 1
+                            ? LocketI18n.t("24h", "24 giờ")
+                            : (days + LocketI18n.t("d", " ngày"));
                 }
-                return val + " h";
+                return val + " " + LocketI18n.unitLabel(option);
+            }
+            if (option == LocketPatchOption.CAMERA_EXPOSURE_EV_TENTHS) {
+                return LocketCameraProController.formatEvLabel(val);
             }
             if (option.unit.isEmpty()) {
                 return Integer.toString(val);
             }
-            if ("%".equals(option.unit) || "p".equals(option.unit) || "×".equals(option.unit)) {
-                return val + option.unit;
+            String localizedUnit = LocketI18n.unitLabel(option);
+            if ("%".equals(option.unit) || "p".equals(option.unit) || "×".equals(option.unit) || "°C".equals(option.unit)) {
+                return val + localizedUnit;
             }
-            return val + " " + option.unit;
+            return val + " " + localizedUnit;
         }
         if (option.type == LocketPatchOption.Type.BOOL) {
             return getOptionBoolean(option) ? "ON" : "OFF";
         }
         if (option.type == LocketPatchOption.Type.PRESET_CHOICE) {
-            return option.presetLabelFor(getOptionString(option));
+            String val = getOptionString(option);
+            for (LocketPatchOption.Preset p : option.presets) {
+                if (val.equals(p.value)) {
+                    return LocketI18n.presetLabel(option, val, p.label);
+                }
+            }
+            return LocketI18n.presetLabel(option, val, option.presetLabelFor(val));
         }
         if (option.type == LocketPatchOption.Type.ZOOM_STOPS_TEXT) {
             try {
@@ -571,11 +684,29 @@ public final class LocketPatchesSettings {
             LocketGridDrawable.refreshAll();
         } else if (option == LocketPatchOption.WIDGET_REFRESH_MINUTES) {
             LocketWidgetController.rescheduleNow(appContext);
+        } else if (option.feature == LocketPatchFeature.CLEAN_MINIMAL_WIDGET) {
+            LocketWidgetController.rescheduleNow(appContext);
+            LocketCleanWidget.requestWidgetRefresh(appContext);
+        } else if (option == LocketPatchOption.BACKDROP_THEME_PRESET) {
+            LocketBackdropTheme.refreshMountedViews();
+        } else if (option == LocketPatchOption.HIGH_REFRESH_RATE_MODE) {
+            LocketLifecycle.refreshWindowFlags();
         } else if (option == LocketPatchOption.CAMERA_SELF_TIMER_SEC) {
             LocketBridgeDispatcher.pushTimerConfigFromSettings();
             LocketGridDrawable.refreshAll();
-        } else if (option == LocketPatchOption.TIMER_QUICK_TOGGLE) {
+        } else if (option == LocketPatchOption.TIMER_QUICK_TOGGLE
+                || option == LocketPatchOption.EXPOSURE_QUICK_TOGGLE
+                || option == LocketPatchOption.FOCUS_RING_HUD
+                || option == LocketPatchOption.CAMERA_FILTER_PRESET
+                || option == LocketPatchOption.CAMERA_FILTER_INTENSITY_PCT
+                || option == LocketPatchOption.FILTER_QUICK_TOGGLE
+                || option == LocketPatchOption.FRONT_CAMERA_FILTER_PRESET) {
             LocketGridDrawable.refreshAll();
+        } else if (option == LocketPatchOption.CAMERA_EXPOSURE_EV_TENTHS) {
+            LocketCameraProController.applyCurrentEv();
+            LocketGridDrawable.refreshAll();
+        } else if (option.feature == LocketPatchFeature.WEATHER_LOCATION_SPOOFER) {
+            LocketOverlayFallback.clearWeatherCache();
         } else if (option == LocketPatchOption.APP_LOCK_SCOPE || option == LocketPatchOption.APP_LOCK_TIMEOUT_SEC) {
             LocketAppLock.onSettingsChanged();
         } else if (option == LocketPatchOption.SELFIE_FLASH_PEAK_BRIGHTNESS) {
@@ -583,6 +714,18 @@ public final class LocketPatchesSettings {
                 LocketScreenFlash.restoreImmediate();
             }
         }
+    }
+
+    /** Live predicate for {@code PhotoOutputOptions.getQuality()} in Faster Photo Fallback. */
+    public static boolean isCameraFallbackJpegQualityOverridden() {
+        return isApplied(LocketPatchFeature.FASTER_PHOTO_FALLBACK)
+                && isActive(LocketPatchFeature.FASTER_PHOTO_FALLBACK);
+    }
+
+    /** Live camera JPEG quality (0.60..1.00) returned to {@code PhotoOutputOptions.getQuality()}. */
+    public static double getCameraFallbackJpegQuality() {
+        int pct = getOptionInt(LocketPatchOption.CAMERA_JPEG_QUALITY_PCT);
+        return Math.max(60, Math.min(100, pct)) / 100.0d;
     }
 
     /** Returns {@code true} when the user has overridden [option] away from its effective default. */
@@ -658,88 +801,124 @@ public final class LocketPatchesSettings {
         return sb.toString();
     }
 
+    private static String stripDefaultAnnotations(String text) {
+        if (text == null || text.isEmpty()) {
+            return "";
+        }
+        return text
+                .replace(" (Default)", "")
+                .replace(" (Mặc định)", "")
+                .replace(" — Default", "")
+                .replace(" — Mặc định", "")
+                .trim();
+    }
+
     private static String formatCompactOptionToken(LocketPatchOption option) {
         switch (option) {
             case CAPTIONS_UNCAP_HISTORY:
-                return getOptionBoolean(option) ? "Full History" : "Capped History";
+                return getOptionBoolean(option)
+                        ? LocketI18n.t("Full History", "Đủ chữ Lịch sử")
+                        : LocketI18n.t("Capped History", "Cắt dòng Lịch sử");
             case QUICK_REACTIONS_PIN_ORDER:
-                return getOptionBoolean(option) ? "Pinned" : "Smart sort";
+                return getOptionBoolean(option)
+                        ? LocketI18n.t("Pinned", "Cố định")
+                        : LocketI18n.t("Smart sort", "Tự sắp xếp");
             case CATCH_UP_ALWAYS_OPEN:
-                return "Always open: " + (getOptionBoolean(option) ? "ON" : "OFF");
+                return LocketI18n.t("Always open: ", "Luôn mở: ") + (getOptionBoolean(option) ? "ON" : "OFF");
             case UNSEND_SKIP_CONFIRMATION:
-                return "Skip prompts: " + (getOptionBoolean(option) ? "ON" : "OFF");
+                return LocketI18n.t("Skip prompts: ", "Bỏ hỏi: ") + (getOptionBoolean(option) ? "ON" : "OFF");
             case VIDEO_MAX_SIZE_MIB:
-                return "Max " + formatOptionValue(option);
+                return LocketI18n.t("Max ", "Tối đa ") + formatOptionValue(option);
             case GRID_STYLE: {
                 String style = getOptionString(option);
                 if (LocketGridDrawable.STYLE_GRID4.equals(style)) {
                     return "4×4";
                 }
                 if (LocketGridDrawable.STYLE_GOLDEN.equals(style)) {
-                    return "Golden";
+                    return LocketI18n.t("Golden", "Tỷ lệ vàng");
                 }
                 if (LocketGridDrawable.STYLE_CROSSHAIR.equals(style)) {
-                    return "Crosshair";
+                    return LocketI18n.t("Crosshair", "Tâm ngắm");
                 }
                 return "3×3";
             }
             case GRID_QUICK_TOGGLE:
-                return getOptionBoolean(option) ? "Quick btn ON" : "Quick btn OFF";
+                return getOptionBoolean(option)
+                        ? LocketI18n.t("Quick btn ON", "Nút lưới ON")
+                        : LocketI18n.t("Quick btn OFF", "Nút lưới OFF");
             case ZOOM_TAP_STOPS_LIST:
-                return formatOptionValue(option);
+                return stripDefaultAnnotations(formatOptionValue(option));
             case TIMESTAMPS_24_HOUR:
                 return getOptionBoolean(option) ? "24h" : "12h";
             case TIMESTAMPS_ALWAYS_IN_CHAT:
-                return getOptionBoolean(option) ? "All chat bubbles" : "Grouped chat";
+                return getOptionBoolean(option)
+                        ? LocketI18n.t("All chat bubbles", "Mọi tin nhắn")
+                        : LocketI18n.t("Grouped chat", "Gộp giờ chat");
             case WIDGET_REFRESH_MINUTES: {
                 int min = getOptionInt(option);
-                return min == 0 ? "Manual only" : ("Every " + min + " min");
+                return min == 0
+                        ? LocketI18n.t("Manual only", "Chỉ thủ công")
+                        : LocketI18n.t("Every " + min + " min", "Mỗi " + min + " phút");
             }
             case ANTI_UNSEND_SHOW_BADGE:
-                return getOptionBoolean(option) ? "[unsent] badge ON" : "No badge";
+                return getOptionBoolean(option)
+                        ? LocketI18n.t("[unsent] badge ON", "Nhãn [unsent] ON")
+                        : LocketI18n.t("No badge", "Không nhãn");
             case VOLUME_KEY_ACTION: {
                 String mode = getOptionString(option);
                 if ("zoom_smooth".equals(mode)) {
-                    return "Vol: Smooth ±0.5×";
+                    return LocketI18n.t("Vol: Smooth ±0.5×", "Âm lượng: Zoom ±0.5×");
                 }
                 if ("shutter".equals(mode)) {
-                    return "Vol: Stock shutter";
+                    return LocketI18n.t("Vol: Stock shutter", "Âm lượng: Chụp gốc");
                 }
                 if ("system".equals(mode)) {
-                    return "Vol: System";
+                    return LocketI18n.t("Vol: System", "Âm lượng: Hệ thống");
                 }
-                return "Vol: Zoom stops";
+                return LocketI18n.t("Vol: Zoom stops", "Âm lượng: Mức zoom");
             }
             case CAMERA_SELF_TIMER_SEC: {
                 int sec = getOptionInt(option);
-                return sec <= 0 ? "Timer OFF" : ("Timer " + sec + "s");
+                return sec <= 0
+                        ? LocketI18n.t("Timer OFF", "Hẹn giờ OFF")
+                        : LocketI18n.t("Timer " + sec + "s", "Hẹn giờ " + sec + "s");
             }
             case TIMER_QUICK_TOGGLE:
-                return getOptionBoolean(option) ? "Timer btn ON" : "Timer btn OFF";
+                return getOptionBoolean(option)
+                        ? LocketI18n.t("Timer btn ON", "Nút hẹn giờ ON")
+                        : LocketI18n.t("Timer btn OFF", "Nút hẹn giờ OFF");
             case SILENCE_DAILY_STREAK_REMINDERS:
-                return getOptionBoolean(option) ? "Reminders muted" : "Reminders on";
+                return getOptionBoolean(option)
+                        ? LocketI18n.t("Reminders muted", "Tắt nhắc chuỗi")
+                        : LocketI18n.t("Reminders on", "Bật nhắc chuỗi");
             case SILENCE_ROLLCALL_PROMPTS:
-                return getOptionBoolean(option) ? "Rollcall prompts muted" : "Prompts on";
+                return getOptionBoolean(option)
+                        ? LocketI18n.t("Rollcall prompts muted", "Tắt nhắc Rollcall")
+                        : LocketI18n.t("Prompts on", "Bật nhắc Rollcall");
             case HIDE_STREAK_COUNTERS_UI:
-                return getOptionBoolean(option) ? "Counters hidden" : "Counters visible";
+                return getOptionBoolean(option)
+                        ? LocketI18n.t("Counters hidden", "Ẩn đếm chuỗi")
+                        : LocketI18n.t("Counters visible", "Hiện đếm chuỗi");
             case WIDGET_STEALTH_OPEN:
-                return getOptionBoolean(option) ? "Stealth open ON" : "Stealth open OFF";
+                return getOptionBoolean(option)
+                        ? LocketI18n.t("Stealth open ON", "Mở ẩn ON")
+                        : LocketI18n.t("Stealth open OFF", "Mở ẩn OFF");
             case APP_LOCK_SCOPE: {
                 String scope = getOptionString(option);
                 if (LocketAppLock.SCOPE_APP.equals(scope)) {
-                    return "App only";
+                    return LocketI18n.t("App only", "Chỉ ứng dụng");
                 }
                 if (LocketAppLock.SCOPE_CHAT.equals(scope)) {
-                    return "Chat only";
+                    return LocketI18n.t("Chat only", "Chỉ Chat");
                 }
-                return "App & Chat";
+                return LocketI18n.t("App & Chat", "Ứng dụng & Chat");
             }
             case APP_LOCK_TIMEOUT_SEC:
-                return "Timeout: " + formatOptionValue(option);
+                return LocketI18n.t("Timeout: ", "Khóa lại: ") + stripDefaultAnnotations(formatOptionValue(option));
             case DEFAULT_START_TAB_TARGET: {
                 String tab = getOptionString(option);
                 if ("history".equals(tab)) {
-                    return "History";
+                    return LocketI18n.t("History", "Lịch sử");
                 }
                 if ("chat".equals(tab)) {
                     return "Chat";
@@ -749,20 +928,113 @@ public final class LocketPatchesSettings {
             case SELFIE_FLASH_TONE: {
                 String tone = getOptionString(option);
                 if (LocketScreenFlash.TONE_WARM.equals(tone)) {
-                    return "Warm";
+                    return LocketI18n.t("Warm", "Ấm");
                 }
                 if (LocketScreenFlash.TONE_ROSE.equals(tone)) {
-                    return "Rose";
+                    return LocketI18n.t("Rose", "Hồng");
                 }
                 if (LocketScreenFlash.TONE_GOLD.equals(tone)) {
-                    return "Gold";
+                    return LocketI18n.t("Gold", "Vàng");
                 }
-                return "White";
+                return LocketI18n.t("White", "Trắng");
             }
             case SELFIE_FLASH_PEAK_BRIGHTNESS:
-                return getOptionBoolean(option) ? "100% brightness" : "Stock brightness";
+                return getOptionBoolean(option)
+                        ? LocketI18n.t("100% brightness", "Sáng 100%")
+                        : LocketI18n.t("Stock brightness", "Độ sáng gốc");
+            case TORCH_AUTO_OFF_AFTER_CAPTURE:
+                return getOptionBoolean(option)
+                        ? LocketI18n.t("Auto-off", "Tự tắt")
+                        : LocketI18n.t("Stay on", "Giữ sáng");
+            case FRIEND_MUTE_ALLOW_DMS:
+                return LocketI18n.t("Allow DMs: ", "Cho phép DM: ") + (getOptionBoolean(option) ? "ON" : "OFF");
+            case VIDEO_START_MUTED:
+                return getOptionBoolean(option)
+                        ? LocketI18n.t("Start muted", "Tắt tiếng đầu")
+                        : LocketI18n.t("Sound ON", "Có tiếng");
+            case WIDGET_HIDE_CAPTIONS:
+                return getOptionBoolean(option)
+                        ? LocketI18n.t("No captions", "Ẩn chú thích")
+                        : LocketI18n.t("Show captions", "Hiện chú thích");
+            case WIDGET_HIDE_SENDER_AVATAR:
+                return getOptionBoolean(option)
+                        ? LocketI18n.t("No avatar", "Ẩn avatar")
+                        : LocketI18n.t("Show avatar", "Hiện avatar");
+            case WIDGET_HIDE_BADGES:
+                return getOptionBoolean(option)
+                        ? LocketI18n.t("No badges", "Ẩn huy hiệu")
+                        : LocketI18n.t("Show badges", "Hiện huy hiệu");
+            case WIDGET_HIDE_FRAME:
+                return getOptionBoolean(option)
+                        ? LocketI18n.t("No frame", "Ẩn khung")
+                        : LocketI18n.t("Show frame", "Hiện khung");
+            case CAMERA_EXPOSURE_EV_TENTHS:
+                return LocketCameraProController.formatEvLabel(getOptionInt(option));
+            case EXPOSURE_QUICK_TOGGLE:
+                return getOptionBoolean(option)
+                        ? LocketI18n.t("EV btn ON", "Nút EV ON")
+                        : LocketI18n.t("EV btn OFF", "Nút EV OFF");
+            case FOCUS_RING_HUD:
+                return getOptionBoolean(option)
+                        ? LocketI18n.t("Focus ring ON", "Vòng nét ON")
+                        : LocketI18n.t("Focus ring OFF", "Vòng nét OFF");
+            case VIP_AUTO_SAVE_SUBFOLDER:
+                return getOptionBoolean(option)
+                        ? LocketI18n.t("VIP subfolder", "Thư mục VIP")
+                        : "DCIM/Locket";
+            case SPOOF_WEATHER_ENABLED:
+                return getOptionBoolean(option)
+                        ? LocketI18n.t("Weather spoof ON", "Giả lập thời tiết ON")
+                        : LocketI18n.t("Weather spoof OFF", "Giả lập thời tiết OFF");
+            case SPOOF_WEATHER_DAYLIGHT:
+                return getOptionBoolean(option)
+                        ? LocketI18n.t("Daytime", "Ban ngày")
+                        : LocketI18n.t("Nighttime", "Ban đêm");
+            case SPOOF_LOCATION_ENABLED:
+                return getOptionBoolean(option)
+                        ? LocketI18n.t("Location spoof ON", "Giả lập vị trí ON")
+                        : LocketI18n.t("Location spoof OFF", "Giả lập vị trí OFF");
+            case CAMERA_JPEG_QUALITY_PCT:
+                return "JPEG " + formatOptionValue(option);
+            case FILTER_QUICK_TOGGLE:
+                return getOptionBoolean(option)
+                        ? LocketI18n.t("Filter btn ON", "Nút lọc ON")
+                        : LocketI18n.t("Filter btn OFF", "Nút lọc OFF");
+            case CAMERA_FILM_EFFECT: {
+                String fx = getOptionString(option);
+                if ("off".equals(fx)) {
+                    return LocketI18n.t("FX OFF", "Hạt phim OFF");
+                }
+                return stripDefaultAnnotations(formatOptionValue(option));
+            }
+            case PRO_MIST_BLOOM: {
+                String mist = getOptionString(option);
+                if ("off".equals(mist)) {
+                    return LocketI18n.t("Bloom OFF", "Pro-Mist OFF");
+                }
+                return stripDefaultAnnotations(formatOptionValue(option));
+            }
+            case ARCHIVAL_CAMERA_FRAME: {
+                String frame = getOptionString(option);
+                if ("off".equals(frame)) {
+                    return LocketI18n.t("Frame OFF", "Khung OFF");
+                }
+                return stripDefaultAnnotations(formatOptionValue(option));
+            }
+            case VIDEO_FILTER_SYNC:
+                return getOptionBoolean(option)
+                        ? LocketI18n.t("Filter ON", "Lọc màu ON")
+                        : LocketI18n.t("Filter OFF", "Lọc màu OFF");
+            case VIDEO_DATE_STAMP_SYNC:
+                return getOptionBoolean(option)
+                        ? LocketI18n.t("Date stamp ON", "Dấu ngày ON")
+                        : LocketI18n.t("Date stamp OFF", "Dấu ngày OFF");
+            case VIDEO_NO_CROP_FIT:
+                return getOptionBoolean(option)
+                        ? LocketI18n.t("No-Crop ON", "Không cắt ON")
+                        : LocketI18n.t("Square crop", "Cắt vuông");
             default:
-                return formatOptionValue(option);
+                return stripDefaultAnnotations(formatOptionValue(option));
         }
     }
 
@@ -845,12 +1117,19 @@ public final class LocketPatchesSettings {
         if (prefs != null && !prefs.edit().clear().commit()) {
             LocketPatchesLogger.warn("Settings", "Failed to persist reset to defaults");
         }
+        LocketI18n.setLanguage(context, LocketI18n.LANG_EN);
+        LocketAppIconManager.resetToDefaultIcon(context);
         LocketPatchesLogger.applyMode(getLogMode());
         LocketGridDrawable.refreshAll();
+        LocketCameraProController.applyCurrentEv();
+        LocketOverlayFallback.clearWeatherCache();
         LocketBridgeDispatcher.cancelTimerCountdown();
+        LocketBackdropTheme.refreshMountedViews();
         LocketWidgetController.rescheduleNow(appContext);
+        LocketCleanWidget.requestWidgetRefresh(appContext);
         LocketBridgeDispatcher.pushTimerConfigFromSettings();
         LocketAppLock.onSettingsChanged();
+        LocketLifecycle.refreshWindowFlags();
         LocketScreenFlash.restoreImmediate();
         markPendingRestart();
         LocketPatchesLogger.info("Settings", "Reset all toggles to defaults");

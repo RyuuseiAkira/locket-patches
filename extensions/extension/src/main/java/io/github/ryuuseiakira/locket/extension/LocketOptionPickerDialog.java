@@ -17,9 +17,6 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
-import android.view.WindowInsets;
-import android.view.WindowInsetsController;
-import android.view.WindowManager;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.EditText;
 import android.widget.FrameLayout;
@@ -42,6 +39,7 @@ final class LocketOptionPickerDialog extends Dialog {
     private final boolean logModePicker;
     private final Runnable onValueSaved;
 
+    private View backdropView;
     private View sheetContainer;
     private float dragStartRawY;
     private boolean isDraggingSheet;
@@ -90,31 +88,23 @@ final class LocketOptionPickerDialog extends Dialog {
     }
 
     @Override
+    public void show() {
+        if (hostActivity == null || hostActivity.isFinishing() || hostActivity.isDestroyed()) {
+            return;
+        }
+        super.show();
+    }
+
+    @Override
     protected void onStart() {
         super.onStart();
-        Window window = getWindow();
-        if (window != null) {
-            window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
-            window.setBackgroundDrawable(new ColorDrawable(LocketTheme.COLOR_BACKDROP));
-            window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                WindowManager.LayoutParams lp = window.getAttributes();
-                lp.layoutInDisplayCutoutMode =
-                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
-                window.setAttributes(lp);
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                window.setDecorFitsSystemWindows(false);
-                WindowInsetsController controller = window.getInsetsController();
-                if (controller != null) {
-                    controller.setSystemBarsAppearance(
-                            0,
-                            WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
-                                    | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-                    );
-                }
-            }
-        }
+        boolean hasCustomInput = !logModePicker
+                && option != null
+                && (option.isNumeric()
+                || option.type == LocketPatchOption.Type.EMOJI_TEXT
+                || option.type == LocketPatchOption.Type.ZOOM_STOPS_TEXT);
+        LocketSheetComponents.applyBottomSheetWindowInsets(
+                getWindow(), backdropView, sheetContainer, theme.dp(48), 0, hasCustomInput);
         if (sheetContainer != null) {
             sheetContainer.setTranslationY(theme.dp(48));
             sheetContainer.setAlpha(0f);
@@ -127,21 +117,12 @@ final class LocketOptionPickerDialog extends Dialog {
         }
     }
 
-    @SuppressWarnings("deprecation")
-    private static int legacyTopInset(WindowInsets insets) {
-        return insets.getSystemWindowInsetTop();
-    }
-
-    @SuppressWarnings("deprecation")
-    private static int legacyBottomInset(WindowInsets insets) {
-        return insets.getSystemWindowInsetBottom();
-    }
-
     private void buildUi() {
         FrameLayout backdrop = new FrameLayout(hostActivity);
         backdrop.setLayoutParams(new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         backdrop.setOnClickListener(v -> dismiss());
+        this.backdropView = backdrop;
 
         LinearLayout sheet = new LinearLayout(hostActivity);
         sheet.setOrientation(LinearLayout.VERTICAL);
@@ -153,25 +134,6 @@ final class LocketOptionPickerDialog extends Dialog {
         sheetLp.topMargin = theme.dp(72);
         sheet.setLayoutParams(sheetLp);
         this.sheetContainer = sheet;
-
-        backdrop.setOnApplyWindowInsetsListener((v, insets) -> {
-            int topInset;
-            int bottomInset;
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                android.graphics.Insets sys = insets.getInsets(
-                        WindowInsets.Type.systemBars() | WindowInsets.Type.ime());
-                topInset = sys.top;
-                bottomInset = sys.bottom;
-            } else {
-                topInset = legacyTopInset(insets);
-                bottomInset = legacyBottomInset(insets);
-            }
-            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) sheet.getLayoutParams();
-            lp.topMargin = topInset + theme.dp(48);
-            sheet.setLayoutParams(lp);
-            sheet.setPadding(0, 0, 0, bottomInset);
-            return insets;
-        });
 
         LinearLayout dragHandle = new LinearLayout(hostActivity);
         dragHandle.setOrientation(LinearLayout.VERTICAL);
@@ -195,7 +157,7 @@ final class LocketOptionPickerDialog extends Dialog {
             for (LocketPatchesLogger.LogMode mode : LocketPatchesLogger.LogMode.values()) {
                 addLogModeRow(modeCard, mode, mode == current);
             }
-            ui.addSection(body, "LOGGING LEVEL", modeCard);
+            ui.addSection(body, LocketI18n.t("LOGGING LEVEL", "MỨC NHẬT KÝ"), modeCard);
         } else {
             boolean matchedPreset = false;
             // 1. Presets card
@@ -212,7 +174,7 @@ final class LocketOptionPickerDialog extends Dialog {
                     }
                     addPresetRow(presetCard, preset, selected);
                 }
-                ui.addSection(body, "PRESETS", presetCard);
+                ui.addSection(body, LocketI18n.t("PRESETS", "MỨC CÀI SẴN"), presetCard);
             }
 
             // 2. Custom input card (numeric range, emoji text, or custom zoom stops; omitted for PRESET_CHOICE)
@@ -221,21 +183,30 @@ final class LocketOptionPickerDialog extends Dialog {
                     || option.type == LocketPatchOption.Type.ZOOM_STOPS_TEXT) {
                 LinearLayout customCard = ui.buildCard();
                 customCard.setPadding(theme.dp(14), theme.dp(14), theme.dp(14), theme.dp(14));
-                String activeSuffix = matchedPreset ? "" : " · ACTIVE";
+                String activeSuffix = matchedPreset ? "" : LocketI18n.t(" · ACTIVE", " · ĐANG DÙNG");
                 if (option.isNumeric()) {
                     buildCustomNumberSection(customCard);
+                    String localizedUnit = LocketI18n.unitLabel(option);
                     ui.addSection(
                             body,
-                            "CUSTOM (" + option.minValue + "–" + option.maxValue
-                                    + (option.unit.isEmpty() ? "" : " " + option.unit) + ")" + activeSuffix,
+                            LocketI18n.t("CUSTOM", "TÙY CHỈNH") + " (" + option.minValue + "–" + option.maxValue
+                                    + (localizedUnit.isEmpty() ? "" : " " + localizedUnit) + ")" + activeSuffix,
                             customCard
                     );
                 } else if (option.type == LocketPatchOption.Type.ZOOM_STOPS_TEXT) {
                     buildCustomZoomStopsSection(customCard);
-                    ui.addSection(body, "CUSTOM STOPS (2–8)" + activeSuffix, customCard);
+                    ui.addSection(
+                            body,
+                            LocketI18n.t("CUSTOM STOPS (2–8)", "MỨC ZOOM TÙY CHỈNH (2–8)") + activeSuffix,
+                            customCard
+                    );
                 } else {
                     buildCustomEmojiSection(customCard);
-                    ui.addSection(body, "CUSTOM EMOJIS (1–9)" + activeSuffix, customCard);
+                    ui.addSection(
+                            body,
+                            LocketI18n.t("CUSTOM EMOJIS (1–9)", "EMOJI TÙY CHỈNH (1–9)") + activeSuffix,
+                            customCard
+                    );
                 }
             }
         }
@@ -259,7 +230,9 @@ final class LocketOptionPickerDialog extends Dialog {
         titles.setPadding(0, 0, theme.dp(10), 0);
 
         TextView title = new TextView(hostActivity);
-        title.setText(logModePicker ? "Diagnostic logging" : option.title);
+        title.setText(logModePicker
+                ? LocketI18n.t("Diagnostic logging", "Nhật ký chẩn đoán")
+                : LocketI18n.optionTitle(option));
         title.setTextColor(LocketTheme.COLOR_WHITE);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
         title.setTypeface(theme.fontBold);
@@ -267,8 +240,10 @@ final class LocketOptionPickerDialog extends Dialog {
 
         TextView subtitle = new TextView(hostActivity);
         subtitle.setText(logModePicker
-                ? "Choose how much local bug & crash info to record — takes effect immediately"
-                : option.subtitle);
+                ? LocketI18n.t(
+                "Choose how much local bug & crash info to record — takes effect immediately",
+                "Chọn mức ghi nhật ký lỗi & sự cố cục bộ — có tác dụng ngay lập tức")
+                : LocketI18n.optionSubtitle(option));
         subtitle.setTextColor(LocketTheme.COLOR_WHITE_60);
         subtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         subtitle.setTypeface(theme.fontMedium);
@@ -279,7 +254,7 @@ final class LocketOptionPickerDialog extends Dialog {
 
         if (!logModePicker && LocketPatchesSettings.isOptionModified(option)) {
             TextView resetBtn = new TextView(hostActivity);
-            resetBtn.setText("Reset");
+            resetBtn.setText(LocketI18n.t("Reset", "Đặt lại"));
             resetBtn.setTextColor(LocketTheme.COLOR_GOLD_LIGHT);
             resetBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
             resetBtn.setTypeface(theme.fontBold);
@@ -324,14 +299,14 @@ final class LocketOptionPickerDialog extends Dialog {
         textCol.setPadding(0, 0, theme.dp(10), 0);
 
         TextView label = new TextView(hostActivity);
-        label.setText(mode.label);
+        label.setText(LocketI18n.logModeLabel(mode));
         label.setTextColor(selected ? LocketTheme.COLOR_GOLD : LocketTheme.COLOR_WHITE);
         label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         label.setTypeface(selected ? theme.fontBold : theme.fontSemibold);
         textCol.addView(label);
 
         TextView desc = new TextView(hostActivity);
-        desc.setText(mode.description);
+        desc.setText(LocketI18n.logModeDescription(mode));
         desc.setTextColor(LocketTheme.COLOR_WHITE_60);
         desc.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         desc.setTypeface(theme.fontMedium);
@@ -372,7 +347,7 @@ final class LocketOptionPickerDialog extends Dialog {
         });
 
         TextView label = new TextView(hostActivity);
-        label.setText(preset.label);
+        label.setText(LocketI18n.presetLabel(option, preset.value, preset.label));
         label.setTextColor(selected ? LocketTheme.COLOR_GOLD : LocketTheme.COLOR_WHITE);
         label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         label.setTypeface(selected ? theme.fontBold : theme.fontSemibold);
@@ -393,7 +368,11 @@ final class LocketOptionPickerDialog extends Dialog {
         if (checkIcon != null) {
             return checkIcon;
         }
-        return ui.buildPill("ACTIVE", LocketTheme.COLOR_GOLD_TINT, LocketTheme.COLOR_GOLD);
+        return ui.buildPill(
+                LocketI18n.t("ACTIVE", "ĐANG DÙNG"),
+                LocketTheme.COLOR_GOLD_TINT,
+                LocketTheme.COLOR_GOLD
+        );
     }
 
     private void addPickerDivider(LinearLayout card) {
@@ -415,10 +394,14 @@ final class LocketOptionPickerDialog extends Dialog {
         inputRow.setOrientation(LinearLayout.HORIZONTAL);
         inputRow.setGravity(Gravity.CENTER_VERTICAL);
 
+        int numberInputType = option.minValue < 0
+                ? (InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_SIGNED)
+                : InputType.TYPE_CLASS_NUMBER;
+        String unitHint = LocketI18n.unitLabel(option);
         EditText input = buildStyledInput(
                 Integer.toString(LocketPatchesSettings.getOptionInt(option)),
-                option.minValue + "–" + option.maxValue,
-                InputType.TYPE_CLASS_NUMBER
+                option.minValue + "–" + option.maxValue + (unitHint.isEmpty() ? "" : " " + unitHint),
+                numberInputType
         );
         LinearLayout.LayoutParams inputLp = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
@@ -436,18 +419,36 @@ final class LocketOptionPickerDialog extends Dialog {
         Runnable validate = () -> {
             String text = input.getText().toString().trim();
             if (text.isEmpty()) {
-                setError(errorView, saveBtn, "Enter a number between " + option.minValue + " and " + option.maxValue + ".");
+                setError(
+                        errorView,
+                        saveBtn,
+                        LocketI18n.t(
+                                "Enter a number between " + option.minValue + " and " + option.maxValue + ".",
+                                "Nhập một số từ " + option.minValue + " đến " + option.maxValue + "."
+                        )
+                );
                 return;
             }
             try {
                 int val = Integer.parseInt(text);
                 if (val < option.minValue || val > option.maxValue) {
-                    setError(errorView, saveBtn, "Must be between " + option.minValue + " and " + option.maxValue + ".");
+                    setError(
+                            errorView,
+                            saveBtn,
+                            LocketI18n.t(
+                                    "Must be between " + option.minValue + " and " + option.maxValue + ".",
+                                    "Giá trị phải nằm trong khoảng " + option.minValue + " đến " + option.maxValue + "."
+                            )
+                    );
                 } else {
                     clearError(errorView, saveBtn);
                 }
             } catch (NumberFormatException ex) {
-                setError(errorView, saveBtn, "Enter a valid whole number.");
+                setError(
+                        errorView,
+                        saveBtn,
+                        LocketI18n.t("Enter a valid whole number.", "Nhập một số nguyên hợp lệ.")
+                );
             }
         };
 
@@ -475,7 +476,7 @@ final class LocketOptionPickerDialog extends Dialog {
 
         EditText input = buildStyledInput(
                 LocketPatchesSettings.getOptionString(option),
-                "e.g. ❤️ 🔥 😂 😭 💀",
+                LocketI18n.t("e.g. ❤️ 🔥 😂 😭 💀", "VD: ❤️ 🔥 😂 😭 💀"),
                 InputType.TYPE_CLASS_TEXT
         );
         LinearLayout.LayoutParams inputLp = new LinearLayout.LayoutParams(
@@ -520,7 +521,7 @@ final class LocketOptionPickerDialog extends Dialog {
 
         EditText input = buildStyledInput(
                 LocketPatchesSettings.getOptionString(option),
-                "e.g. 0.5, 1, 3 or 0.5, 1, 2, 3",
+                LocketI18n.t("e.g. 0.5, 1, 3 or 0.5, 1, 2, 3", "VD: 0.5, 1, 3 hoặc 0.5, 1, 2, 3"),
                 InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
         );
         LinearLayout.LayoutParams inputLp = new LinearLayout.LayoutParams(
@@ -580,7 +581,7 @@ final class LocketOptionPickerDialog extends Dialog {
 
     private TextView buildSaveButton() {
         TextView btn = new TextView(hostActivity);
-        btn.setText("Apply");
+        btn.setText(LocketI18n.t("Apply", "Áp dụng"));
         btn.setTextColor(LocketTheme.COLOR_SHEET_BG);
         btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         btn.setTypeface(theme.fontBold);

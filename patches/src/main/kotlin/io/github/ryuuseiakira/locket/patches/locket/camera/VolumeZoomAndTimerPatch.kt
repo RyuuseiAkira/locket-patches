@@ -62,7 +62,7 @@ val volumeZoomAndTimerPatch = patch(
         title = "Default volume rocker action",
         description = "Controls what Volume Up / Down do on the live camera screen (live customizable in settings).",
         required = false,
-    ) { value -> value != null && value in setOf("zoom_stops", "zoom_smooth", "shutter", "system") }
+    ) { value -> value == null || value in setOf("zoom_stops", "zoom_smooth", "shutter", "system") }
 
     val selfTimerSec by intOption(
         key = "selfTimerSec",
@@ -78,7 +78,7 @@ val volumeZoomAndTimerPatch = patch(
         title = "Default camera self-timer (seconds)",
         description = "Initial photo & video countdown duration in seconds (0 = Off, or 1–60 s; live customizable in settings).",
         required = false,
-    ) { value -> value != null && value in 0..60 }
+    ) { value -> value == null || value in 0..60 }
 
     val showTimerQuickToggle by booleanOption(
         key = "showTimerQuickToggle",
@@ -86,7 +86,7 @@ val volumeZoomAndTimerPatch = patch(
         title = "Show viewfinder timer button",
         description = "Displays a compact self-timer button inside the collapsible viewfinder drawer (tap to cycle presets & custom timer, hold to reset).",
         required = false,
-    )
+    ) { value -> value == null || value == true || value == false }
 
     execute {
         val resolvedAction = (volumeKeyAction ?: "zoom_stops").takeIf {

@@ -62,7 +62,7 @@ val friendNotificationMutePatch = patch(
         title = "Allow 1-on-1 direct messages",
         description = "Still deliver 1-on-1 DM notifications from muted friends while silencing their moments, Group Chats, and Rollcalls.",
         required = false,
-    )
+    ) { value -> value == null || value == true || value == false }
 
     execute {
         val resolvedAllowDms = allowDirectMessages ?: false

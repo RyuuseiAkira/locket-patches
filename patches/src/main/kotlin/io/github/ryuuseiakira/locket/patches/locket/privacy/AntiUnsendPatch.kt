@@ -49,7 +49,7 @@ val antiUnsendPatch = patch(
         title = "1-on-1 DM persistence mode",
         description = "Full vault caches incoming friend DMs to catch offline unsends across restarts; Live unsends saves caught unsends to disk; Session only stays in memory.",
         required = false,
-    ) { value -> value != null && value in setOf("vault", "live_unsent", "memory") }
+    ) { value -> value == null || value in setOf("vault", "live_unsent", "memory") }
 
     val autoDeleteHours by intOption(
         key = "autoDeleteHours",
@@ -65,7 +65,7 @@ val antiUnsendPatch = patch(
         title = "Auto-delete kept messages (hours)",
         description = "Automatically expire saved 1-on-1 & Group unsent messages after N hours (0 = Never, up to 8760 hours).",
         required = false,
-    ) { value -> value != null && value in 0..8760 }
+    ) { value -> value == null || value in 0..8760 }
 
     val showUnsentBadge by booleanOption(
         key = "showUnsentBadge",
@@ -73,7 +73,7 @@ val antiUnsendPatch = patch(
         title = "Mark kept messages as [unsent]",
         description = "Prepends an [unsent] prefix to text messages the other person retracted.",
         required = false,
-    )
+    ) { value -> value == null || value == true || value == false }
 
     execute {
         val resolvedMode = (dmPersistenceMode ?: "vault").takeIf {

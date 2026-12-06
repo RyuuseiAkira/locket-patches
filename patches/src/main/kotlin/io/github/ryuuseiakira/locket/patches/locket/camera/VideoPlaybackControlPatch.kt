@@ -4,6 +4,7 @@
 package io.github.ryuuseiakira.locket.patches.locket.camera
 
 import app.morphe.patcher.patch.PatchException
+import app.morphe.patcher.patch.booleanOption
 import app.morphe.patcher.patch.patch
 import app.morphe.patcher.patch.stringOption
 import app.morphe.patches.all.misc.fix.spoofsignature.spoofSignaturePatch
@@ -22,22 +23,25 @@ internal val VALID_VIDEO_AUTOPLAY_MODES = setOf("always", "wifi_only", "off")
 /**
  * Attachment:
  * - HBC (`VideoMoment` `fn#33298`, `_cacheVideoAsync` `fn#33304`, touch handlers `fn#33297` & `fn#33312`,
- *   `useCatchUpPrefetch` `fn#50729`, and `MainNavigator` `CommandChannel` `fn#36102` inside
- *   `assets/index.android.bundle`, HBC v96).
+ *   `RewindVideoCard` `fn#49638`, `useCatchUpPrefetch` `fn#50729`, and `MainNavigator` `CommandChannel`
+ *   `fn#36102` inside `assets/index.android.bundle`, HBC v96).
  * - Extension (`LocketNetworkMonitor` + `LocketPatchesRuntime`): publishes initial metered network
  *   state on `RNFBConfigModule["cellular"]` and pushes live connectivity transitions via `CommandChannel`.
  * Mechanism: Gates both imperative `VideoMoment` playback and `.mp4` `cacheVideoAsync` downloads
- * (plus Catch Up video prefetching) when autoplay is `"off"` or `"wifi_only"` on a metered network,
- * wires `<Video paused={!effectiveShouldPlay}>`, attaches passive slop-checked tap-to-play / tap-to-pause
- * handlers on full-screen video cards without stealing swipes or grid cell taps, and renders a frosted
+ * (plus Catch Up video prefetching) when autoplay is `"off"` or `"wifi_only"` on a metered network;
+ * unmutes full-screen video playback by default on History, Catch-Up, Lightbox, and Rewind while
+ * keeping 3-column grid thumbnails (`size < 200 dp`) silent and chat video replies (`ReplyMomentMessage`)
+ * muted by default; wires `<Video paused={!effectiveShouldPlay} muted={...}>`; attaches passive
+ * dual-zone tap handlers (top-right frosted circular speaker toggle for audio mute/unmute, anywhere
+ * else on the video for play/pause without stealing swipes or grid cell taps); and renders a frosted
  * bottom-right play indicator badge whenever a video is paused.
- * Constraint: Reads `RNFBConfigModule` (`videoPlaybackEnabled`, `autoPlay`, `cellular`)
+ * Constraint: Reads `RNFBConfigModule` (`videoPlaybackEnabled`, `autoPlay`, `VOLUME_MUTED`, `cellular`)
  * on mount (`Restart` to apply setting changes); live Wi-Fi/cellular switches update `globalThis.cellular`.
  */
 @Suppress("unused")
 val videoPlaybackControlPatch = patch(
     name = "Video autoplay & data saver",
-    description = "Controls video moment autoplay (Always, Wi-Fi / unmetered only, or Tap to play), gates cellular video prefetching until tapped, adds tap-to-play/pause toggling, and shows a bottom-right indicator badge when paused. [Toggle in Settings: Restart]",
+    description = "Unmutes full-screen video playback by default on History, Catch-Up, Lightbox, and Rewind with a top-right frosted speaker toggle (while keeping 3-column grid thumbnails silent and chat video replies muted by default), controls autoplay (Always, Wi-Fi / unmetered only, or Tap to play), gates cellular video prefetching until tapped, adds tap-to-play/pause toggling, and shows a bottom-right indicator badge when paused. [Toggle in Settings: Restart]",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_LOCKET)
@@ -58,6 +62,14 @@ val videoPlaybackControlPatch = patch(
         required = true,
     ) { value -> value in VALID_VIDEO_AUTOPLAY_MODES }
 
+    val startMuted by booleanOption(
+        key = "startMuted",
+        default = false,
+        title = "Start videos muted",
+        description = "Mute full-screen video moments initially until you tap the top-right speaker icon (OFF = play with sound; chat video replies always start muted).",
+        required = false,
+    ) { value -> value == null || value == true || value == false }
+
     execute {
         val resolvedMode = autoplayMode ?: "always"
         if (resolvedMode !in VALID_VIDEO_AUTOPLAY_MODES) {
@@ -65,9 +77,11 @@ val videoPlaybackControlPatch = patch(
                 "autoplayMode must be one of $VALID_VIDEO_AUTOPLAY_MODES (got '$resolvedMode').",
             )
         }
+        val resolvedMuted = startMuted ?: false
 
         markFeatureAppliedInMainApplication(PatchFeatureId.VIDEO_PLAYBACK_CONTROL)
         applyPatchDefaultInMainApplication(PatchOptionId.VIDEO_AUTOPLAY_MODE, resolvedMode)
+        applyPatchDefaultInMainApplication(PatchOptionId.VIDEO_START_MUTED, resolvedMuted.toString())
 
         queueBundleMutations(
             "Video autoplay & data saver",
@@ -75,6 +89,7 @@ val videoPlaybackControlPatch = patch(
             HermesMutation.VideoPlaybackControl(
                 configKey = "videoPlaybackEnabled",
                 autoplayModeValueKey = "autoPlay",
+                startMutedValueKey = "VOLUME_MUTED",
                 cellularValueKey = "cellular",
             ),
         )

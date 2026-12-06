@@ -828,7 +828,40 @@ class HermesHbc96Test {
             HermesMutation.LocalFriendMute("toggleFriendHidden", "friendsMinusHidden"),
             HermesMutation.BulkSaveMoments,
             HermesMutation.ChatExport,
-            HermesMutation.VideoPlaybackControl("videoPlaybackEnabled", "autoPlay", "cellular"),
+            HermesMutation.VideoPlaybackControl(
+                configKey = "videoPlaybackEnabled",
+                autoplayModeValueKey = "autoPlay",
+                startMutedValueKey = "VOLUME_MUTED",
+                cellularValueKey = "cellular",
+            ),
+            // Wave B Tier 1 patches (Weather/Location reCAPTCHA, 5 reCAPTCHA gates, Monthly Rewind 24/7, Show usernames)
+            HermesMutation.GuardWithRNFBConfig("androidLocationCaptionRecaptchaEnabled", "android_location_caption_recaptcha_enabled", HbcOpcodes.OP_LOAD_CONST_FALSE),
+            HermesMutation.GuardWithRNFBConfig("androidFriendingRecaptchaEnabled", "android_friending_recaptcha_enabled", HbcOpcodes.OP_LOAD_CONST_FALSE),
+            HermesMutation.GuardWithRNFBConfig("androidGroupMembershipRecaptchaEnabled", "android_friending_recaptcha_enabled", HbcOpcodes.OP_LOAD_CONST_FALSE),
+            HermesMutation.GuardWithRNFBConfig("androidUsernamesRecaptchaEnabled", "android_friending_recaptcha_enabled", HbcOpcodes.OP_LOAD_CONST_FALSE),
+            HermesMutation.GuardWithRNFBConfig("androidDataExportRecaptchaEnabled", "android_friending_recaptcha_enabled", HbcOpcodes.OP_LOAD_CONST_FALSE),
+            HermesMutation.GuardWithRNFBConfig("androidSignupRecaptchaEnabled", "android_friending_recaptcha_enabled", HbcOpcodes.OP_LOAD_CONST_FALSE),
+            HermesMutation.UnlockMonthlyRewind247("widget_rewind_monthly_schedule"),
+            HermesMutation.ShowUsernamesInFriendLists,
+            // Wave C Tier 2 patches (CapCameraPhotoResolution, FasterPhotoFallback, 11 GuardWithRNFBConfig gates)
+            HermesMutation.CapCameraPhotoResolution,
+            HermesMutation.FasterPhotoFallback,
+            HermesMutation.GuardWithRNFBConfig("androidUploadUseWebpThumbnail", "android_upload_use_webp_thumbnail", HbcOpcodes.OP_LOAD_CONST_FALSE),
+            HermesMutation.GuardWithRNFBConfig("androidOrientationRotationEnabled", "android_orientation_rotation_enabled", HbcOpcodes.OP_LOAD_CONST_TRUE),
+            HermesMutation.GuardWithRNFBConfig("androidCameraRollHomePreviewEnabled", "android_camera_roll_home_preview", HbcOpcodes.OP_LOAD_CONST_TRUE),
+            HermesMutation.GuardWithRNFBConfig("androidRollcallBannerHomeEnabledNow", "android_rollcall_banner_config", HbcOpcodes.OP_LOAD_CONST_FALSE),
+            HermesMutation.GuardWithRNFBConfig("androidRollcallBannerProfileEnabledNow", "android_rollcall_banner_config", HbcOpcodes.OP_LOAD_CONST_FALSE),
+            HermesMutation.GuardWithRNFBConfig("androidHistoryFriendCardEnabled", "android_history_friend_card_enabled", HbcOpcodes.OP_LOAD_CONST_FALSE),
+            HermesMutation.GuardWithRNFBConfig("androidUsernameTipEnabled", "android_history_friend_card_enabled", HbcOpcodes.OP_LOAD_CONST_FALSE),
+            HermesMutation.GuardWithRNFBConfig("getDismissedHomeQrCodeDiscoveryTooltip", "android_history_friend_card_enabled", HbcOpcodes.OP_LOAD_CONST_TRUE),
+            HermesMutation.GuardWithRNFBConfig("getDismissedProfileQrCodeDiscoveryTooltip", "android_history_friend_card_enabled", HbcOpcodes.OP_LOAD_CONST_TRUE),
+            HermesMutation.GuardWithRNFBConfig("getDismissedAddByUsernameTip", "android_history_friend_card_enabled", HbcOpcodes.OP_LOAD_CONST_TRUE),
+            HermesMutation.GuardWithRNFBConfig("androidGalleryFlashListEnabled", "android_gallery_flash_list_enabled", HbcOpcodes.OP_LOAD_CONST_TRUE),
+            // Wave D Tier 3 patches (InjectVietnameseCaptionPresets)
+            HermesMutation.InjectVietnameseCaptionPresets(
+                configKey = "overlay_items",
+                payloadValueKey = "Invalid JSON in overlay_items",
+            ),
         )
 
         // Single-pass patch matching real Morphe finalize execution!
@@ -841,8 +874,8 @@ class HermesHbc96Test {
         // UnlockCatchUpPreview (+1), ExactTimestamps (+3), AntiUnsend (+6), CopyText (+1),
         // VolumeZoomAndTimer (+5), StreakNudgeSilencer (+1), CommandChannel (+1), AppChatLock (+1),
         // DefaultStartTab (+1), SelfieScreenFlash (+3), AlwaysOnTorch (+9), FriendDirectorySync (+1),
-        // LocalFriendMute (+1), VideoPlaybackControl (+4) = +66 extra sites over productionMutations.size.
-        assertEquals(productionMutations.size + 66, fullResult.appliedSites.size)
+        // LocalFriendMute (+1), VideoPlaybackControl (+6) = +68 extra sites over productionMutations.size.
+        assertEquals(productionMutations.size + 68, fullResult.appliedSites.size)
 
         // Verify all Hermes-wired runtime option value keys + Wave-5/torch keys + quick-reaction split strings resolve in the real bundle.
         val stockDoc = HbcDocument.parse(rawBundle)
@@ -880,7 +913,12 @@ class HermesHbc96Test {
             "friendsMinusHidden",
             "videoPlaybackEnabled",
             "autoPlay",
+            "VOLUME_MUTED",
             "cellular",
+            "widget_rewind_monthly_schedule",
+            "RewindScheduleJsonCodec",
+            "overlay_items",
+            "Invalid JSON in overlay_items",
             "split",
             "|",
         )
@@ -1654,14 +1692,26 @@ class HermesHbc96Test {
         assertEquals(25, soloCe.appliedSites.single().register, "ConversationsProvider frameSize must stay unchanged at 25.")
         assertAllSitesValid(soloCe.bytes, soloCe.appliedSites.map { it.functionIndex })
 
-        val soloVpc = HermesPatcher.patch(rawBundle, HermesMutation.VideoPlaybackControl())
-        assertEquals(5, soloVpc.appliedSites.size)
+        val soloVpc = HermesPatcher.patch(
+            rawBundle,
+            HermesMutation.VideoPlaybackControl(
+                configKey = "videoPlaybackEnabled",
+                autoplayModeValueKey = "autoPlay",
+                startMutedValueKey = "VOLUME_MUTED",
+                cellularValueKey = "cellular",
+            ),
+        )
+        assertEquals(7, soloVpc.appliedSites.size)
         val vpcDoc = HbcDocument.parse(soloVpc.bytes)
         val vmSite = soloVpc.appliedSites.single { it.label.endsWith(":VideoMoment") }
+        val focusEffectSite = soloVpc.appliedSites.single { it.label.endsWith(":focusEffect") }
         val cacheGenSite = soloVpc.appliedSites.single { it.label.endsWith(":cacheVideoAsync") }
         val tsSite = soloVpc.appliedSites.single { it.label.endsWith(":onTouchStart") }
         val teSite = soloVpc.appliedSites.single { it.label.endsWith(":onTouchEnd") }
-        assertEquals(17, vpcDoc.readFunctionMeta(vmSite.functionIndex).envSize, "VideoMoment envSize must expand to 17.")
+        val rewindSite = soloVpc.appliedSites.single { it.label.endsWith(":RewindVideoCard") }
+        assertTrue(focusEffectSite.functionIndex >= 0, "Expected focusEffect site to be patched.")
+        assertTrue(rewindSite.functionIndex >= 0, "Expected RewindVideoCard site to be patched.")
+        assertEquals(21, vpcDoc.readFunctionMeta(vmSite.functionIndex).envSize, "VideoMoment envSize must expand to 21.")
         assertEquals(18, vpcDoc.readFunctionMeta(cacheGenSite.functionIndex).frameSize, "_cacheVideoAsync frameSize must stay 18 for Construct.")
         assertEquals(2, vpcDoc.readFunctionMeta(tsSite.functionIndex).paramCount, "onTouchStart paramCount must be 2.")
         assertEquals(2, vpcDoc.readFunctionMeta(teSite.functionIndex).paramCount, "onTouchEnd paramCount must be 2.")
@@ -1746,9 +1796,403 @@ class HermesHbc96Test {
             rawBundle,
             stage2All.reversed() + listOf(HermesMutation.VolumeZoomAndTimer(), HermesMutation.CommandChannel),
         )
-        assertEquals(2 + 6 + 2 + 2 + 1 + 1 + 5, cmdVolStage2A.appliedSites.size)
+        assertEquals(2 + 6 + 2 + 2 + 1 + 1 + 7, cmdVolStage2A.appliedSites.size)
         assertEquals(cmdVolStage2A.appliedSites.size, cmdVolStage2B.appliedSites.size)
         assertAllSitesValid(cmdVolStage2A.bytes, cmdVolStage2A.appliedSites.map { it.functionIndex })
         assertAllSitesValid(cmdVolStage2B.bytes, cmdVolStage2B.appliedSites.map { it.functionIndex })
+    }
+
+    @Test
+    fun `UnlockMonthlyRewind247 and ShowUsernamesInFriendLists pass HbcValidator on synthetic bundle`() {
+        val strings = listOf(
+            "androidWidgetRewindMonthlySchedule",
+            "widget_rewind_monthly_schedule",
+            "RewindScheduleJsonCodec",
+            "safeParse",
+            "AddFriendFromContact",
+            "username",
+            "mutualFriendCount",
+            "LocketText",
+            "children",
+            "__turboModuleProxy",
+            "nativeModuleProxy",
+            "RNFBConfigModule",
+            "getConstants",
+        )
+        fun sid(s: String): Int = strings.indexOf(s).also { require(it >= 0) { "Missing $s" } }
+
+        // fn#0: androidWidgetRewindMonthlySchedule -> LoadFromEnv -> GetById(RewindScheduleJsonCodec) -> GetById(safeParse) -> Call2
+        val rewindCode = byteArrayOf(
+            HbcOpcodes.OP_GET_ENVIRONMENT, 2, 0,
+            HbcOpcodes.OP_LOAD_CONST_STRING, 3, sid("widget_rewind_monthly_schedule").toByte(), 0,
+            HbcOpcodes.OP_LOAD_FROM_ENVIRONMENT, 1, 2, 0,
+            HbcOpcodes.OP_GET_BY_ID_SHORT, 1, 1, 1, sid("RewindScheduleJsonCodec").toByte(),
+            HbcOpcodes.OP_GET_BY_ID_SHORT, 0, 1, 2, sid("safeParse").toByte(),
+            HbcOpcodes.OP_CALL2, 0, 0, 1, 3,
+            HbcOpcodes.OP_RET, 0,
+        )
+
+        // fn#1: AddFriendFromContact with structural mutual-friends guard before <LocketText>{username}</LocketText>
+        // +0: GetByIdShort r4, r0, 1, "mutualFriendCount" (5B)
+        // +5: GetByIdShort r5, r0, 2, "username" (5B)
+        // +10: GetByIdShort r6, r0, 3, "LocketText" (5B)
+        // +15: LoadConstZero r7 (2B)
+        // +17: JmpFalse +7 -> +24 (jmp2) (3B)
+        // +20: LessEq r1, r4, r7 (4B)
+        // +24: JmpFalse +9 -> +33 (jmp3) (3B)
+        // +27: Not r2, r5 (3B)
+        // +30: Not r1, r2 (3B)
+        // +33: JmpFalse +12 -> +45 (afterRender) (3B)
+        // +36: NewObject r3 (2B)
+        // +38: PutNewOwnByIdShort r3, r5, "children" (4B)
+        // +42: Ret r3 (2B)
+        // +44: LoadConstNull r3 (2B) -- note +33+11=+44
+        val addFriendCode = byteArrayOf(
+            HbcOpcodes.OP_GET_BY_ID_SHORT, 4, 0, 0, sid("mutualFriendCount").toByte(),
+            HbcOpcodes.OP_GET_BY_ID_SHORT, 5, 0, 0, sid("username").toByte(),
+            HbcOpcodes.OP_GET_BY_ID_SHORT, 6, 0, 0, sid("LocketText").toByte(),
+            HbcOpcodes.OP_LOAD_CONST_ZERO, 7,
+            HbcOpcodes.OP_JMP_FALSE, 7, 1,    // +17 -> +24 (jmp2)
+            0x13, 1, 4, 7,                    // +20: LessEq r1, r4, r7
+            HbcOpcodes.OP_JMP_FALSE, 9, 1,    // +24 -> +33 (jmp3)
+            0x0b, 2, 5,                       // +27: Not r2, r5
+            0x0b, 1, 2,                       // +30: Not r1, r2
+            HbcOpcodes.OP_JMP_FALSE, 11, 1,   // +33 -> +44 (afterRender)
+            HbcOpcodes.OP_NEW_OBJECT, 3,      // +36
+            HbcOpcodes.OP_PUT_NEW_OWN_BY_ID_SHORT, 3, 5, sid("children").toByte(), // +38
+            HbcOpcodes.OP_RET, 3,             // +42
+            HbcOpcodes.OP_LOAD_CONST_NULL, 3, // +44
+            HbcOpcodes.OP_RET, 3,             // +46
+        )
+
+        val bundle = buildBundle(
+            strings = strings,
+            nonIdentifierStrings = setOf("RNFBConfigModule", "widget_rewind_monthly_schedule"),
+            functions = listOf(
+                SyntheticFunction(nameId = sid("androidWidgetRewindMonthlySchedule"), code = rewindCode, frameSize = 12),
+                SyntheticFunction(nameId = sid("AddFriendFromContact"), code = addFriendCode, frameSize = 10),
+            ),
+        )
+
+        val res = HermesPatcher.patch(
+            bundle,
+            listOf(
+                HermesMutation.UnlockMonthlyRewind247("widget_rewind_monthly_schedule"),
+                HermesMutation.ShowUsernamesInFriendLists,
+            ),
+        )
+        assertValidSha1Footer(res.bytes)
+        assertEquals(2, res.appliedSites.size)
+
+        val doc = HbcDocument.parse(res.bytes)
+        val rewindSite = res.appliedSites[0]
+        assertEquals(0, rewindSite.functionIndex)
+        val rewindMeta = doc.readFunctionMeta(0)
+        HbcValidator.validateFunction(
+            doc = doc,
+            code = doc.copySlice(rewindMeta.codeOffset, rewindMeta.codeSize),
+            frameSize = rewindMeta.frameSize,
+            highestReadCacheIndex = rewindMeta.highestReadCacheIndex,
+        )
+
+        val userSite = res.appliedSites[1]
+        assertEquals(1, userSite.functionIndex)
+        assertEquals(3, userSite.byteCount)
+        assertEquals(HbcOpcodes.OP_JMP, res.bytes[userSite.patchOffset])
+        assertEquals(10.toByte(), res.bytes[userSite.patchOffset + 1]) // +17 -> +27 (Not r2, r5)
+        assertEquals(HbcOpcodes.OP_UNREACHABLE, res.bytes[userSite.patchOffset + 2])
+        val userMeta = doc.readFunctionMeta(1)
+        HbcValidator.validateFunction(
+            doc = doc,
+            code = doc.copySlice(userMeta.codeOffset, userMeta.codeSize),
+            frameSize = userMeta.frameSize,
+            highestReadCacheIndex = userMeta.highestReadCacheIndex,
+        )
+    }
+
+    @Test
+    fun `Wave B Tier 1 Hermes mutations (UnlockMonthlyRewind247, ShowUsernamesInFriendLists, 6 reCAPTCHA guards) pass HbcValidator on real bundle`() {
+        val bundlePath = System.getenv("LOCKET_BUNDLE_PATH")?.let(::File)?.takeIf(File::isFile) ?: return
+        val rawBundle = bundlePath.readBytes()
+
+        fun assertAllSitesValid(bytes: ByteArray, siteFunctionIndices: List<Int>) {
+            assertValidSha1Footer(bytes)
+            val doc = HbcDocument.parse(bytes)
+            for (fnIdx in siteFunctionIndices.distinct()) {
+                val meta = doc.readFunctionMeta(fnIdx)
+                val code = doc.copySlice(meta.codeOffset, meta.codeSize)
+                val exc = HbcRelocator.readExceptionHandlers(doc, meta)
+                HbcValidator.validateFunction(
+                    doc = doc,
+                    code = code,
+                    frameSize = meta.frameSize,
+                    highestReadCacheIndex = meta.highestReadCacheIndex,
+                    exceptionHandlers = exc,
+                )
+            }
+        }
+
+        // 1. Solo UnlockMonthlyRewind247
+        val soloRewind = HermesPatcher.patch(
+            rawBundle,
+            HermesMutation.UnlockMonthlyRewind247("widget_rewind_monthly_schedule"),
+        )
+        assertEquals(1, soloRewind.appliedSites.size)
+        assertEquals("UnlockMonthlyRewind247(widget_rewind_monthly_schedule)", soloRewind.appliedSites.single().label)
+        assertAllSitesValid(soloRewind.bytes, soloRewind.appliedSites.map { it.functionIndex })
+
+        // 2. Solo ShowUsernamesInFriendLists (structural HbcDecoder match -> valid Jmp/JmpLong + Unreachable)
+        val soloUsernames = HermesPatcher.patch(rawBundle, HermesMutation.ShowUsernamesInFriendLists)
+        val userSite = soloUsernames.appliedSites.single()
+        assertEquals("ShowUsernamesInFriendLists", userSite.label)
+        assertTrue(userSite.functionIndex >= 0, "ShowUsernamesInFriendLists must resolve AddFriendFromContact function index.")
+        val patchedOp = soloUsernames.bytes[userSite.patchOffset]
+        assertTrue(
+            patchedOp == HbcOpcodes.OP_JMP || patchedOp == HbcOpcodes.OP_JMP_LONG,
+            "Expected OP_JMP or OP_JMP_LONG at ShowUsernamesInFriendLists site, got 0x${(patchedOp.toInt() and 0xff).toString(16)}.",
+        )
+        assertEquals(
+            HbcOpcodes.OP_UNREACHABLE,
+            soloUsernames.bytes[userSite.patchOffset + userSite.byteCount - 1],
+            "Expected trailing OP_UNREACHABLE padding byte.",
+        )
+        assertAllSitesValid(soloUsernames.bytes, listOf(userSite.functionIndex))
+
+        // 3. All 6 reCAPTCHA GuardWithRNFBConfig mutations (FixWeatherLocationOverlays + BypassRecaptchaGates)
+        val recaptchaMutations = listOf(
+            HermesMutation.GuardWithRNFBConfig("androidLocationCaptionRecaptchaEnabled", "android_location_caption_recaptcha_enabled", HbcOpcodes.OP_LOAD_CONST_FALSE),
+            HermesMutation.GuardWithRNFBConfig("androidFriendingRecaptchaEnabled", "android_friending_recaptcha_enabled", HbcOpcodes.OP_LOAD_CONST_FALSE),
+            HermesMutation.GuardWithRNFBConfig("androidGroupMembershipRecaptchaEnabled", "android_friending_recaptcha_enabled", HbcOpcodes.OP_LOAD_CONST_FALSE),
+            HermesMutation.GuardWithRNFBConfig("androidUsernamesRecaptchaEnabled", "android_friending_recaptcha_enabled", HbcOpcodes.OP_LOAD_CONST_FALSE),
+            HermesMutation.GuardWithRNFBConfig("androidDataExportRecaptchaEnabled", "android_friending_recaptcha_enabled", HbcOpcodes.OP_LOAD_CONST_FALSE),
+            HermesMutation.GuardWithRNFBConfig("androidSignupRecaptchaEnabled", "android_friending_recaptcha_enabled", HbcOpcodes.OP_LOAD_CONST_FALSE),
+        )
+        val recaptchaRes = HermesPatcher.patch(rawBundle, recaptchaMutations)
+        assertEquals(6, recaptchaRes.appliedSites.size)
+        assertAllSitesValid(recaptchaRes.bytes, recaptchaRes.appliedSites.map { it.functionIndex })
+
+        // 4. Combined Wave B Tier 1 Hermes batch (all 8 mutations together)
+        val combined = HermesPatcher.patch(
+            rawBundle,
+            recaptchaMutations + listOf(
+                HermesMutation.UnlockMonthlyRewind247("widget_rewind_monthly_schedule"),
+                HermesMutation.ShowUsernamesInFriendLists,
+            ),
+        )
+        assertEquals(8, combined.appliedSites.size)
+        assertAllSitesValid(combined.bytes, combined.appliedSites.map { it.functionIndex })
+    }
+
+    @Test
+    fun `CapCameraPhotoResolution and FasterPhotoFallback rewrite usePhotoOutput in-place and pass HbcValidator`() {
+        val strings = listOf(
+            "usePhotoOutput",
+            "CommonResolutions",
+            "UHD_4_3",
+            "FHD_4_3",
+            "qualityPrioritization",
+            "balanced",
+            "speed",
+        )
+        fun sid(s: String): Int = strings.indexOf(s).also { require(it >= 0) { "Missing $s" } }
+
+        val photoOutputCode = byteArrayOf(
+            HbcOpcodes.OP_GET_BY_ID, 1, 0, 0, sid("CommonResolutions").toByte(), 0,
+            HbcOpcodes.OP_GET_BY_ID, 2, 1, 0, sid("UHD_4_3").toByte(), 0,
+            HbcOpcodes.OP_LOAD_CONST_STRING, 3, sid("balanced").toByte(), 0,
+            HbcOpcodes.OP_NEW_OBJECT, 4,
+            HbcOpcodes.OP_PUT_NEW_OWN_BY_ID_SHORT, 4, 3, sid("qualityPrioritization").toByte(),
+            HbcOpcodes.OP_RET, 4,
+        )
+
+        val bundle = buildBundle(
+            strings = strings,
+            nonIdentifierStrings = setOf("balanced", "speed"),
+            functions = listOf(
+                SyntheticFunction(nameId = sid("usePhotoOutput"), code = photoOutputCode, frameSize = 8),
+            ),
+        )
+
+        val res = HermesPatcher.patch(
+            bundle,
+            listOf(
+                HermesMutation.CapCameraPhotoResolution,
+                HermesMutation.FasterPhotoFallback,
+            ),
+        )
+        assertValidSha1Footer(res.bytes)
+        assertEquals(2, res.appliedSites.size)
+
+        val capSite = res.appliedSites[0]
+        assertEquals("CapCameraPhotoResolution", capSite.label)
+        assertEquals(0, capSite.functionIndex)
+        assertEquals(2, capSite.byteCount)
+        assertEquals(sid("FHD_4_3"), HbcOpcodes.readU16Le(res.bytes, capSite.patchOffset))
+
+        val speedSite = res.appliedSites[1]
+        assertEquals("FasterPhotoFallback", speedSite.label)
+        assertEquals(0, speedSite.functionIndex)
+        assertEquals(2, speedSite.byteCount)
+        assertEquals(sid("speed"), HbcOpcodes.readU16Le(res.bytes, speedSite.patchOffset))
+
+        val doc = HbcDocument.parse(res.bytes)
+        val meta = doc.readFunctionMeta(0)
+        HbcValidator.validateFunction(
+            doc = doc,
+            code = doc.copySlice(meta.codeOffset, meta.codeSize),
+            frameSize = meta.frameSize,
+            highestReadCacheIndex = meta.highestReadCacheIndex,
+        )
+    }
+
+    @Test
+    fun `Wave C Tier 2 Hermes mutations (CapCameraPhotoResolution, FasterPhotoFallback, 11 GuardWithRNFBConfig) pass HbcValidator on real bundle`() {
+        val bundlePath = System.getenv("LOCKET_BUNDLE_PATH")?.let(::File)?.takeIf(File::isFile) ?: return
+        val rawBundle = bundlePath.readBytes()
+
+        fun assertAllSitesValid(bytes: ByteArray, siteFunctionIndices: List<Int>) {
+            assertValidSha1Footer(bytes)
+            val doc = HbcDocument.parse(bytes)
+            for (fnIdx in siteFunctionIndices.distinct()) {
+                val meta = doc.readFunctionMeta(fnIdx)
+                val code = doc.copySlice(meta.codeOffset, meta.codeSize)
+                val exc = HbcRelocator.readExceptionHandlers(doc, meta)
+                HbcValidator.validateFunction(
+                    doc = doc,
+                    code = code,
+                    frameSize = meta.frameSize,
+                    highestReadCacheIndex = meta.highestReadCacheIndex,
+                    exceptionHandlers = exc,
+                )
+            }
+        }
+
+        val stockDoc = HbcDocument.parse(rawBundle)
+        val expectedIds = stockDoc.resolveStringIds(setOf("FHD_4_3", "speed"))
+        val fhdId = expectedIds.getValue("FHD_4_3")
+        val speedId = expectedIds.getValue("speed")
+
+        // 1. Solo CapCameraPhotoResolution on real usePhotoOutput.
+        val soloCap = HermesPatcher.patch(rawBundle, HermesMutation.CapCameraPhotoResolution)
+        val capSite = soloCap.appliedSites.single()
+        assertEquals("CapCameraPhotoResolution", capSite.label)
+        val patchedFhd = when (capSite.byteCount) {
+            1 -> soloCap.bytes[capSite.patchOffset].toInt() and 0xff
+            2 -> HbcOpcodes.readU16Le(soloCap.bytes, capSite.patchOffset)
+            4 -> HbcOpcodes.readI32Le(soloCap.bytes, capSite.patchOffset)
+            else -> error("Unexpected operand width ${capSite.byteCount}")
+        }
+        assertEquals(fhdId, patchedFhd, "CapCameraPhotoResolution must rewrite UHD_4_3 operand to FHD_4_3.")
+        assertAllSitesValid(soloCap.bytes, listOf(capSite.functionIndex))
+
+        // 2. Solo FasterPhotoFallback on real usePhotoOutput.
+        val soloFaster = HermesPatcher.patch(rawBundle, HermesMutation.FasterPhotoFallback)
+        val fasterSite = soloFaster.appliedSites.single()
+        assertEquals("FasterPhotoFallback", fasterSite.label)
+        val patchedSpeed = when (fasterSite.byteCount) {
+            2 -> HbcOpcodes.readU16Le(soloFaster.bytes, fasterSite.patchOffset)
+            4 -> HbcOpcodes.readI32Le(soloFaster.bytes, fasterSite.patchOffset)
+            else -> error("Unexpected operand width ${fasterSite.byteCount}")
+        }
+        assertEquals(speedId, patchedSpeed, "FasterPhotoFallback must rewrite 'balanced' operand to 'speed'.")
+        assertAllSitesValid(soloFaster.bytes, listOf(fasterSite.functionIndex))
+
+        // 3. Forward & reverse composition on shared usePhotoOutput.
+        val photoFwd = HermesPatcher.patch(
+            rawBundle,
+            listOf(HermesMutation.CapCameraPhotoResolution, HermesMutation.FasterPhotoFallback),
+        )
+        val photoRev = HermesPatcher.patch(
+            rawBundle,
+            listOf(HermesMutation.FasterPhotoFallback, HermesMutation.CapCameraPhotoResolution),
+        )
+        assertEquals(2, photoFwd.appliedSites.size)
+        assertEquals(2, photoRev.appliedSites.size)
+        assertEquals(photoFwd.appliedSites[0].functionIndex, photoFwd.appliedSites[1].functionIndex)
+        assertAllSitesValid(photoFwd.bytes, photoFwd.appliedSites.map { it.functionIndex })
+        assertAllSitesValid(photoRev.bytes, photoRev.appliedSites.map { it.functionIndex })
+
+        // 4. All 11 new Wave C GuardWithRNFBConfig mutations across 6 feature patches.
+        val waveCGuards = listOf(
+            HermesMutation.GuardWithRNFBConfig("androidUploadUseWebpThumbnail", "android_upload_use_webp_thumbnail", HbcOpcodes.OP_LOAD_CONST_FALSE),
+            HermesMutation.GuardWithRNFBConfig("androidOrientationRotationEnabled", "android_orientation_rotation_enabled", HbcOpcodes.OP_LOAD_CONST_TRUE),
+            HermesMutation.GuardWithRNFBConfig("androidCameraRollHomePreviewEnabled", "android_camera_roll_home_preview", HbcOpcodes.OP_LOAD_CONST_TRUE),
+            HermesMutation.GuardWithRNFBConfig("androidRollcallBannerHomeEnabledNow", "android_rollcall_banner_config", HbcOpcodes.OP_LOAD_CONST_FALSE),
+            HermesMutation.GuardWithRNFBConfig("androidRollcallBannerProfileEnabledNow", "android_rollcall_banner_config", HbcOpcodes.OP_LOAD_CONST_FALSE),
+            HermesMutation.GuardWithRNFBConfig("androidHistoryFriendCardEnabled", "android_history_friend_card_enabled", HbcOpcodes.OP_LOAD_CONST_FALSE),
+            HermesMutation.GuardWithRNFBConfig("androidUsernameTipEnabled", "android_history_friend_card_enabled", HbcOpcodes.OP_LOAD_CONST_FALSE),
+            HermesMutation.GuardWithRNFBConfig("getDismissedHomeQrCodeDiscoveryTooltip", "android_history_friend_card_enabled", HbcOpcodes.OP_LOAD_CONST_TRUE),
+            HermesMutation.GuardWithRNFBConfig("getDismissedProfileQrCodeDiscoveryTooltip", "android_history_friend_card_enabled", HbcOpcodes.OP_LOAD_CONST_TRUE),
+            HermesMutation.GuardWithRNFBConfig("getDismissedAddByUsernameTip", "android_history_friend_card_enabled", HbcOpcodes.OP_LOAD_CONST_TRUE),
+            HermesMutation.GuardWithRNFBConfig("androidGalleryFlashListEnabled", "android_gallery_flash_list_enabled", HbcOpcodes.OP_LOAD_CONST_TRUE),
+        )
+        val guardsRes = HermesPatcher.patch(rawBundle, waveCGuards)
+        assertEquals(11, guardsRes.appliedSites.size)
+        assertAllSitesValid(guardsRes.bytes, guardsRes.appliedSites.map { it.functionIndex })
+
+        // 5. Combined Wave C batch (all 13 mutations together) + singleton deduplication check.
+        val combined = HermesPatcher.patchTagged(
+            rawBundle,
+            listOf(
+                TaggedMutation("CapA", HermesMutation.CapCameraPhotoResolution),
+                TaggedMutation("CapB", HermesMutation.CapCameraPhotoResolution),
+                TaggedMutation("FastA", HermesMutation.FasterPhotoFallback),
+                TaggedMutation("FastB", HermesMutation.FasterPhotoFallback),
+            ) + waveCGuards.map { TaggedMutation("WaveC", it) },
+        )
+        assertEquals(13, combined.appliedSites.size)
+        assertAllSitesValid(combined.bytes, combined.appliedSites.map { it.functionIndex })
+    }
+
+    @Test
+    fun `Wave D InjectVietnameseCaptionPresets applies solo and composes with UnlockAllCaptionOverlays on real bundle`() {
+        val bundlePath = System.getenv("LOCKET_BUNDLE_PATH")?.let(::File)?.takeIf(File::isFile) ?: return
+        val rawBundle = bundlePath.readBytes()
+
+        fun assertAllSitesValid(bytes: ByteArray, siteFunctionIndices: List<Int>) {
+            assertValidSha1Footer(bytes)
+            val doc = HbcDocument.parse(bytes)
+            for (fnIdx in siteFunctionIndices.distinct()) {
+                val meta = doc.readFunctionMeta(fnIdx)
+                val code = doc.copySlice(meta.codeOffset, meta.codeSize)
+                val exc = HbcRelocator.readExceptionHandlers(doc, meta)
+                HbcValidator.validateFunction(
+                    doc = doc,
+                    code = code,
+                    frameSize = meta.frameSize,
+                    highestReadCacheIndex = meta.highestReadCacheIndex,
+                    exceptionHandlers = exc,
+                )
+            }
+        }
+
+        val stockDoc = HbcDocument.parse(rawBundle)
+        val requiredKeys = setOf("overlay_items", "Invalid JSON in overlay_items")
+        assertEquals(
+            requiredKeys,
+            stockDoc.resolveStringIds(requiredKeys).keys,
+            "Both overlay_items and Invalid JSON in overlay_items must exist in Locket bundle.",
+        )
+
+        val vnMutation = HermesMutation.InjectVietnameseCaptionPresets(
+            configKey = "overlay_items",
+            payloadValueKey = "Invalid JSON in overlay_items",
+        )
+
+        // 1. Solo InjectVietnameseCaptionPresets on real bundle.
+        val solo = HermesPatcher.patch(rawBundle, vnMutation)
+        assertEquals(1, solo.appliedSites.size)
+        val site = solo.appliedSites.single()
+        assertEquals("InjectVietnameseCaptionPresets(overlay_items)", site.label)
+        assertAllSitesValid(solo.bytes, listOf(site.functionIndex))
+
+        // 2. Forward & reverse composition with UnlockAllCaptionOverlays (both target caption overlay loader).
+        val unlockOverlays = HermesMutation.UnlockAllCaptionOverlays("android_overlay_items_enabled")
+        val forward = HermesPatcher.patch(rawBundle, listOf(unlockOverlays, vnMutation))
+        val reverse = HermesPatcher.patch(rawBundle, listOf(vnMutation, unlockOverlays))
+        assertEquals(2, forward.appliedSites.size)
+        assertEquals(2, reverse.appliedSites.size)
+        assertAllSitesValid(forward.bytes, forward.appliedSites.map { it.functionIndex })
+        assertAllSitesValid(reverse.bytes, reverse.appliedSites.map { it.functionIndex })
     }
 }

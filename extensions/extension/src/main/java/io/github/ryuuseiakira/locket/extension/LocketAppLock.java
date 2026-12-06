@@ -27,6 +27,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import java.lang.ref.WeakReference;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Enforces optional biometric / device-credential protection for Locket on launch/resume
@@ -52,6 +53,7 @@ public final class LocketAppLock {
 
     private static final int SHIELD_VIEW_ID = 0x4C504C4B; // "LPLK"
     private static final long CANCEL_NAVIGATE_SHIELD_FALLBACK_MS = 220L;
+    private static final long SYSTEM_PERMISSION_PROMPT_GRACE_MS = 15_000L;
 
     private static final Object LOCK = new Object();
     private static volatile Handler mainHandler;
@@ -59,6 +61,7 @@ public final class LocketAppLock {
     private static boolean appUnlockedThisSession;
     private static long backgroundedAtRealtimeMs;
     private static long lastChatUnlockRealtimeMs;
+    private static long systemPermissionPromptRealtimeMs;
     private static boolean appLocked;
     private static boolean chatLocked;
     private static boolean inChatTab;
@@ -66,12 +69,14 @@ public final class LocketAppLock {
     private static boolean awaitingCancelLeave;
     private static Runnable pendingCancelShieldDrop;
     private static boolean promptInFlight;
+    private static boolean actionPromptInFlight;
     private static boolean addedFlagSecure;
     private static boolean loggedNoKeyguard;
 
     private static WeakReference<Activity> shieldedActivityRef = new WeakReference<>(null);
     private static WeakReference<View> shieldViewRef = new WeakReference<>(null);
     private static CancellationSignal activeCancelSignal;
+    private static CancellationSignal activeActionCancelSignal;
 
     private LocketAppLock() {
     }
@@ -135,7 +140,30 @@ public final class LocketAppLock {
         return elapsed < 0L || elapsed >= (long) timeoutSec * 1000L;
     }
 
-    /** Called when settings change live (feature toggled OFF/ON or paused). */
+    /**
+     * Records the monotonic start timestamp of an OS runtime permission dialog (e.g. microphone)
+     * so a brief ({@code <= 15s}) system permission prompt does not trigger a {@code 0s}-timeout
+     * App Lock relock when returning immediately.
+     */
+    public static void onSystemPermissionPromptStarted() {
+        synchronized (LOCK) {
+            try {
+                systemPermissionPromptRealtimeMs = SystemClock.elapsedRealtime();
+            } catch (RuntimeException ignored) {
+                // Pure JVM unit tests without Android SystemClock.
+            }
+        }
+    }
+
+    private static boolean isWithinSystemPermissionGraceLocked(long nowMs) {
+        if (systemPermissionPromptRealtimeMs <= 0L) {
+            return false;
+        }
+        long elapsed = nowMs - systemPermissionPromptRealtimeMs;
+        return elapsed >= 0L && elapsed <= SYSTEM_PERMISSION_PROMPT_GRACE_MS;
+    }
+
+    /** Called when settings change live (feature toggled OFF/ON, scope changed, or paused). */
     public static void onSettingsChanged() {
         if (!isFeatureActive()) {
             postMain(() -> {
@@ -147,16 +175,44 @@ public final class LocketAppLock {
                     chatLocked = false;
                     awaitingCancelLeave = false;
                     promptInFlight = false;
+                    backgroundedAtRealtimeMs = 0L;
                     act = shieldedActivityRef.get();
                 }
                 removeShieldOnUi(act != null ? act : LocketPatchesEntry.getCurrentActivity());
             });
+            return;
         }
+        postMain(() -> {
+            boolean dropChatShield = false;
+            Activity act = null;
+            boolean inForeground = LocketLifecycle.getResumedActivity() != null
+                    || LocketPatchesEntry.getCurrentActivity() != null;
+            synchronized (LOCK) {
+                if (!isChatScopeEnabled() && chatLocked && !appLocked) {
+                    chatLocked = false;
+                    awaitingCancelLeave = false;
+                    promptInFlight = false;
+                    dropChatShield = true;
+                    act = shieldedActivityRef.get();
+                }
+                if (isAppScopeEnabled() && !appLocked) {
+                    appUnlockedThisSession = true;
+                    if (inForeground) {
+                        backgroundedAtRealtimeMs = 0L;
+                    }
+                }
+            }
+            if (dropChatShield) {
+                cancelActivePrompt();
+                clearPendingCancelShieldDropOnUi();
+                removeShieldOnUi(act != null ? act : LocketPatchesEntry.getCurrentActivity());
+            }
+        });
     }
 
     /** Called by {@link LocketLifecycle} when the app leaves the foreground (startedCount -> 0). */
     public static void onAppBackgrounded() {
-        if (LocketResultActivity.isInFlightOrRecentlyCompleted()) {
+        if (LocketResultActivity.isKeyguardAuthInFlightOrRecentlyCompleted()) {
             return;
         }
         synchronized (LOCK) {
@@ -169,16 +225,23 @@ public final class LocketAppLock {
         if (activity == null) {
             return;
         }
-        if (LocketResultActivity.isInFlightOrRecentlyCompleted()) {
+        if (LocketResultActivity.isKeyguardAuthInFlightOrRecentlyCompleted()) {
             synchronized (LOCK) {
                 backgroundedAtRealtimeMs = 0L;
             }
             return;
         }
+        long now = SystemClock.elapsedRealtime();
+        synchronized (LOCK) {
+            if (isWithinSystemPermissionGraceLocked(now)) {
+                backgroundedAtRealtimeMs = 0L;
+                return;
+            }
+            systemPermissionPromptRealtimeMs = 0L;
+        }
         if (!isFeatureActive() || !isDeviceSecure(activity)) {
             return;
         }
-        long now = SystemClock.elapsedRealtime();
         int timeoutSec = getTimeoutSec();
         boolean shouldLock = false;
         boolean chatOnly = false;
@@ -209,12 +272,16 @@ public final class LocketAppLock {
             return;
         }
         if (!isFeatureActive() || !isDeviceSecure(activity)) {
+            synchronized (LOCK) {
+                systemPermissionPromptRealtimeMs = 0L;
+                backgroundedAtRealtimeMs = 0L;
+            }
             if (isLocked()) {
                 onSettingsChanged();
             }
             return;
         }
-        if (LocketResultActivity.isInFlightOrRecentlyCompleted()) {
+        if (LocketResultActivity.isKeyguardAuthInFlightOrRecentlyCompleted()) {
             synchronized (LOCK) {
                 backgroundedAtRealtimeMs = 0L;
             }
@@ -224,6 +291,12 @@ public final class LocketAppLock {
             return;
         }
         long now = SystemClock.elapsedRealtime();
+        synchronized (LOCK) {
+            if (isWithinSystemPermissionGraceLocked(now)) {
+                backgroundedAtRealtimeMs = 0L;
+            }
+            systemPermissionPromptRealtimeMs = 0L;
+        }
         int timeoutSec = getTimeoutSec();
         boolean needLock = false;
         boolean alreadyLocked;
@@ -260,7 +333,7 @@ public final class LocketAppLock {
 
     /** Called by {@link LocketLifecycle} when {@code MainActivity} pauses; shields recents snapshot. */
     public static void onActivityPaused(Activity activity) {
-        if (activity == null || LocketResultActivity.isInFlightOrRecentlyCompleted()) {
+        if (activity == null || LocketResultActivity.isKeyguardAuthInFlightOrRecentlyCompleted()) {
             return;
         }
         boolean shouldShield = isAppScopeEnabled() || (isChatScopeEnabled() && isInChatArea());
@@ -313,7 +386,10 @@ public final class LocketAppLock {
         synchronized (LOCK) {
             inChatTab = false;
             inChatThread = false;
-            dropShield = awaitingCancelLeave && !appLocked && !chatLocked;
+            dropShield = (awaitingCancelLeave || chatLocked) && !appLocked;
+            if (dropShield) {
+                chatLocked = false;
+            }
             awaitingCancelLeave = false;
         }
         if (dropShield) {
@@ -330,8 +406,9 @@ public final class LocketAppLock {
         boolean dropShield;
         synchronized (LOCK) {
             inChatThread = false;
-            dropShield = !inChatTab && awaitingCancelLeave && !appLocked && !chatLocked;
+            dropShield = !inChatTab && (awaitingCancelLeave || chatLocked) && !appLocked;
             if (dropShield) {
+                chatLocked = false;
                 awaitingCancelLeave = false;
             }
         }
@@ -379,6 +456,92 @@ public final class LocketAppLock {
 
     private static boolean isInChatAreaLocked() {
         return inChatTab || inChatThread;
+    }
+
+    static boolean isActionAuthRequired(Context context) {
+        return isFeatureActive() && isDeviceSecure(context);
+    }
+
+    /**
+     * Gates sensitive in-app actions (disabling lock, Master Pause, chat/vault export) behind
+     * biometric or device-credential authentication whenever {@code APP_CHAT_LOCK} is active
+     * and the device has a lock-screen credential enrolled.
+     */
+    public static void authenticateAction(Activity activity, String title, Runnable onAuthenticated) {
+        if (onAuthenticated == null) {
+            return;
+        }
+        if (activity != null && (activity.isFinishing() || activity.isDestroyed())) {
+            return;
+        }
+        if (!isFeatureActive() || !isDeviceSecure(activity)) {
+            if (activity == null || (!activity.isFinishing() && !activity.isDestroyed())) {
+                onAuthenticated.run();
+            }
+            return;
+        }
+        if (activity == null) {
+            return;
+        }
+        final String promptTitle = (title != null && !title.trim().isEmpty()) ? title : "Confirm action";
+        final String promptSubtitle = "Verify your identity to continue";
+        final AtomicBoolean completed = new AtomicBoolean(false);
+        final Runnable onSuccess = () -> {
+            synchronized (LOCK) {
+                actionPromptInFlight = false;
+                activeActionCancelSignal = null;
+            }
+            if (completed.compareAndSet(false, true)
+                    && !activity.isFinishing()
+                    && !activity.isDestroyed()) {
+                onAuthenticated.run();
+            }
+        };
+        postMain(() -> {
+            if (activity.isFinishing() || activity.isDestroyed()) {
+                return;
+            }
+            synchronized (LOCK) {
+                if (actionPromptInFlight) {
+                    return;
+                }
+                actionPromptInFlight = true;
+            }
+            if (Build.VERSION.SDK_INT >= 28) {
+                if (BiometricApi28.showActionPrompt(activity, promptTitle, promptSubtitle, onSuccess)) {
+                    return;
+                }
+            }
+            launchKeyguardActionFallback(activity, promptTitle, promptSubtitle, onSuccess);
+        });
+    }
+
+    @SuppressWarnings("deprecation")
+    private static void launchKeyguardActionFallback(
+            Activity activity,
+            String title,
+            String subtitle,
+            Runnable onSuccess
+    ) {
+        KeyguardManager km = (KeyguardManager) activity.getSystemService(Context.KEYGUARD_SERVICE);
+        if (km == null || !km.isDeviceSecure()) {
+            onSuccess.run();
+            return;
+        }
+        Intent intent = km.createConfirmDeviceCredentialIntent(title, subtitle);
+        if (intent == null) {
+            onSuccess.run();
+            return;
+        }
+        LocketResultActivity.launchKeyguardConfirm(activity, intent, (resultCode, data) -> postMain(() -> {
+            synchronized (LOCK) {
+                actionPromptInFlight = false;
+                activeActionCancelSignal = null;
+            }
+            if (resultCode == Activity.RESULT_OK) {
+                onSuccess.run();
+            }
+        }));
     }
 
     private static boolean isFeatureActive() {
@@ -654,6 +817,9 @@ public final class LocketAppLock {
                 // Ignore teardown race.
             }
         }
+        if (host != null && !host.isDestroyed()) {
+            LocketPatchesEntry.enforceScreenshotPrivacy(host);
+        }
     }
 
     private static void launchSystemAuthOnUi(Activity activity, boolean chatOnly) {
@@ -687,7 +853,7 @@ public final class LocketAppLock {
             onUnlockSucceededOnUi(activity, chatOnly);
             return;
         }
-        LocketResultActivity.launch(activity, intent, (resultCode, data) -> postMain(() -> {
+        LocketResultActivity.launchKeyguardConfirm(activity, intent, (resultCode, data) -> postMain(() -> {
             synchronized (LOCK) {
                 promptInFlight = false;
             }
@@ -740,20 +906,34 @@ public final class LocketAppLock {
         }
         synchronized (LOCK) {
             promptInFlight = false;
-            chatLocked = false;
+            chatLocked = true;
             awaitingCancelLeave = true;
         }
-        // Keep the #171717 shield up until JS signals Home/leave (or fallback timer expires) so Chat never flashes.
+        // Keep the #171717 shield up until JS confirms leaving chat; stay fail-closed if still in chat.
         Handler h = resolveMainHandler();
         Runnable fallback = () -> {
+            boolean stillInChat;
             boolean shouldDrop;
             synchronized (LOCK) {
                 pendingCancelShieldDrop = null;
-                shouldDrop = awaitingCancelLeave && !appLocked && !chatLocked;
-                awaitingCancelLeave = false;
+                stillInChat = inChatTab || inChatThread;
+                if (stillInChat) {
+                    awaitingCancelLeave = false;
+                    chatLocked = true;
+                    shouldDrop = false;
+                } else {
+                    shouldDrop = awaitingCancelLeave && !appLocked;
+                    awaitingCancelLeave = false;
+                    if (shouldDrop) {
+                        chatLocked = false;
+                    }
+                }
             }
             if (shouldDrop) {
                 removeShieldOnUi(activity);
+            } else if (stillInChat) {
+                LocketPatchesLogger.warn("AppLock", "Chat lock cancel navigation did not leave chat; keeping shield active");
+                ensureShieldAttachedOnUi(activity, true);
             }
         };
         if (h != null) {
@@ -762,10 +942,26 @@ public final class LocketAppLock {
             }
             h.postDelayed(fallback, CANCEL_NAVIGATE_SHIELD_FALLBACK_MS);
         } else {
+            boolean stillInChat;
+            boolean shouldDrop;
             synchronized (LOCK) {
+                stillInChat = inChatTab || inChatThread;
                 awaitingCancelLeave = false;
+                if (stillInChat) {
+                    chatLocked = true;
+                    shouldDrop = false;
+                } else {
+                    shouldDrop = !appLocked;
+                    if (shouldDrop) {
+                        chatLocked = false;
+                    }
+                }
             }
-            removeShieldOnUi(activity);
+            if (shouldDrop) {
+                removeShieldOnUi(activity);
+            } else if (stillInChat) {
+                ensureShieldAttachedOnUi(activity, true);
+            }
         }
         LocketPatchesLogger.debug("AppLock", "Chat lock cancelled -> navigating back to Home");
     }
@@ -786,13 +982,24 @@ public final class LocketAppLock {
 
     private static void cancelActivePrompt() {
         CancellationSignal sig;
+        CancellationSignal actionSig;
         synchronized (LOCK) {
             sig = activeCancelSignal;
             activeCancelSignal = null;
+            actionSig = activeActionCancelSignal;
+            activeActionCancelSignal = null;
+            actionPromptInFlight = false;
         }
         if (sig != null) {
             try {
                 sig.cancel();
+            } catch (RuntimeException ignored) {
+                // Ignore cancel race.
+            }
+        }
+        if (actionSig != null) {
+            try {
+                actionSig.cancel();
             } catch (RuntimeException ignored) {
                 // Ignore cancel race.
             }
@@ -892,7 +1099,9 @@ public final class LocketAppLock {
                                             && isDeviceSecure(activity)
                                             && (errorCode == BiometricPrompt.BIOMETRIC_ERROR_NO_BIOMETRICS
                                             || errorCode == BiometricPrompt.BIOMETRIC_ERROR_HW_NOT_PRESENT
-                                            || errorCode == BiometricPrompt.BIOMETRIC_ERROR_HW_UNAVAILABLE)) {
+                                            || errorCode == BiometricPrompt.BIOMETRIC_ERROR_HW_UNAVAILABLE
+                                            || errorCode == BiometricPrompt.BIOMETRIC_ERROR_LOCKOUT
+                                            || errorCode == BiometricPrompt.BIOMETRIC_ERROR_LOCKOUT_PERMANENT)) {
                                         synchronized (LOCK) {
                                             promptInFlight = true;
                                         }
@@ -917,6 +1126,93 @@ public final class LocketAppLock {
                 LocketPatchesLogger.warn("AppLock", "BiometricPrompt failed; falling back to Keyguard: " + ex.getMessage());
                 synchronized (LOCK) {
                     activeCancelSignal = null;
+                }
+                return false;
+            }
+        }
+
+        @SuppressWarnings("deprecation")
+        static boolean showActionPrompt(
+                final Activity activity,
+                final String title,
+                final String subtitle,
+                final Runnable onSuccess
+        ) {
+            if (Build.VERSION.SDK_INT < 28) {
+                return false;
+            }
+            try {
+                BiometricPrompt.Builder builder = new BiometricPrompt.Builder(activity)
+                        .setTitle(title)
+                        .setSubtitle(subtitle);
+                if (Build.VERSION.SDK_INT >= 30) {
+                    builder.setAllowedAuthenticators(
+                            BiometricManager.Authenticators.BIOMETRIC_STRONG
+                                    | BiometricManager.Authenticators.BIOMETRIC_WEAK
+                                    | BiometricManager.Authenticators.DEVICE_CREDENTIAL
+                    );
+                } else if (Build.VERSION.SDK_INT >= 29) {
+                    builder.setDeviceCredentialAllowed(true);
+                } else {
+                    builder.setNegativeButton(
+                            "Use device PIN",
+                            activity.getMainExecutor(),
+                            (dialog, which) -> postMain(() -> {
+                                synchronized (LOCK) {
+                                    activeActionCancelSignal = null;
+                                }
+                                launchKeyguardActionFallback(activity, title, subtitle, onSuccess);
+                            })
+                    );
+                }
+
+                BiometricPrompt prompt = builder.build();
+                CancellationSignal cancelSignal = new CancellationSignal();
+                synchronized (LOCK) {
+                    activeActionCancelSignal = cancelSignal;
+                }
+                prompt.authenticate(
+                        cancelSignal,
+                        activity.getMainExecutor(),
+                        new BiometricPrompt.AuthenticationCallback() {
+                            @Override
+                            public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult result) {
+                                postMain(onSuccess);
+                            }
+
+                            @Override
+                            public void onAuthenticationError(int errorCode, CharSequence errString) {
+                                postMain(() -> {
+                                    synchronized (LOCK) {
+                                        activeActionCancelSignal = null;
+                                    }
+                                    if (Build.VERSION.SDK_INT <= 30
+                                            && isDeviceSecure(activity)
+                                            && (errorCode == BiometricPrompt.BIOMETRIC_ERROR_NO_BIOMETRICS
+                                            || errorCode == BiometricPrompt.BIOMETRIC_ERROR_HW_NOT_PRESENT
+                                            || errorCode == BiometricPrompt.BIOMETRIC_ERROR_HW_UNAVAILABLE
+                                            || errorCode == BiometricPrompt.BIOMETRIC_ERROR_LOCKOUT
+                                            || errorCode == BiometricPrompt.BIOMETRIC_ERROR_LOCKOUT_PERMANENT)) {
+                                        launchKeyguardActionFallback(activity, title, subtitle, onSuccess);
+                                        return;
+                                    }
+                                    synchronized (LOCK) {
+                                        actionPromptInFlight = false;
+                                    }
+                                });
+                            }
+
+                            @Override
+                            public void onAuthenticationFailed() {
+                                // Keep prompt open for retry.
+                            }
+                        }
+                );
+                return true;
+            } catch (RuntimeException ex) {
+                LocketPatchesLogger.warn("AppLock", "Action BiometricPrompt failed; falling back to Keyguard: " + ex.getMessage());
+                synchronized (LOCK) {
+                    activeActionCancelSignal = null;
                 }
                 return false;
             }

@@ -4,12 +4,12 @@
 package io.github.ryuuseiakira.locket.extension;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.app.Dialog;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
 import android.os.Bundle;
 import android.text.TextUtils;
 import android.util.TypedValue;
@@ -116,7 +116,12 @@ public final class LocketBulkSaveDialog extends Dialog {
         this.sheetContainer = sheet;
 
         backdrop.setOnApplyWindowInsetsListener((v, insets) -> {
-            int bottomInset = legacyBottomInset(insets);
+            int bottomInset;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                bottomInset = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.ime()).bottom;
+            } else {
+                bottomInset = legacyBottomInset(insets);
+            }
             sheet.setPadding(0, 0, 0, bottomInset);
             return insets;
         });
@@ -438,16 +443,26 @@ public final class LocketBulkSaveDialog extends Dialog {
     }
 
     private void confirmClearSavedLedger(int savedCount) {
-        new AlertDialog.Builder(hostActivity, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                .setTitle("Reset saved moments ledger?")
-                .setMessage("Clear " + savedCount + " recorded moment UIDs so previously saved moments can be downloaded again? Existing files in DCIM/Locket will not be deleted.")
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("Reset", (d, w) -> {
+        ui.showConfirmSheet(
+                hostActivity,
+                LocketI18n.t("Reset saved moments ledger?", "Đặt lại lịch sử tải khoảnh khắc?"),
+                LocketI18n.t(
+                        "Clear " + savedCount + " recorded moment UIDs so previously saved moments can be downloaded again? Existing files in DCIM/Locket will not be deleted.",
+                        "Xóa " + savedCount + " mã khoảnh khắc đã lưu để có thể tải lại từ đầu? Ảnh/video đã lưu trong DCIM/Locket sẽ không bị xóa."
+                ),
+                LocketI18n.t("Reset", "Đặt lại"),
+                true,
+                LocketI18n.t("Cancel", "Hủy"),
+                () -> {
                     LocketBulkSaveManager.clearSavedLedger(hostActivity);
                     refreshActionAndCountsUi();
-                    Toast.makeText(hostActivity, "Reset saved moments history", Toast.LENGTH_SHORT).show();
-                })
-                .show();
+                    Toast.makeText(
+                            hostActivity,
+                            LocketI18n.t("Reset saved moments history", "Đã đặt lại lịch sử tải khoảnh khắc"),
+                            Toast.LENGTH_SHORT
+                    ).show();
+                }
+        );
     }
 
     private void renderScopeChips() {
@@ -523,18 +538,20 @@ public final class LocketBulkSaveDialog extends Dialog {
             String unit = n == 1 ? " moment" : " moments";
             items[i] = formatFriendDisplayLabel(uid) + " (" + n + unit + ")";
         }
-        new AlertDialog.Builder(hostActivity, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                .setTitle("Choose friend")
-                .setSingleChoiceItems(items, checkedIndex, (dialog, which) -> {
+        ui.showChoiceSheet(
+                hostActivity,
+                LocketI18n.t("Choose friend", "Chọn bạn bè"),
+                items,
+                checkedIndex,
+                LocketI18n.t("Cancel", "Hủy"),
+                which -> {
                     if (which >= 0 && which < uids.size()) {
                         selectedFriendUid = uids.get(which);
                         updateFriendTargetChipText();
                         refreshActionAndCountsUi();
                     }
-                    dialog.dismiss();
-                })
-                .setNegativeButton("Cancel", null)
-                .show();
+                }
+        );
     }
 
     private void updateFriendTargetChipText() {

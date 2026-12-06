@@ -70,7 +70,7 @@ val selfieScreenFlashPatch = patch(
         title = "Boost screen brightness to 100%",
         description = "Temporarily sets window screenBrightness to 1.0 before front-camera faux flash and restores immediately afterward.",
         required = false,
-    )
+    ) { value -> value == null || value == true || value == false }
 
     val settleDelayMs by intOption(
         key = "settleDelayMs",
@@ -84,7 +84,7 @@ val selfieScreenFlashPatch = patch(
         title = "Flash warm-up delay (ms)",
         description = "Wait time after screen lights up before snapping so OLED brightness and front-camera exposure settle (200–1000 ms).",
         required = false,
-    ) { value -> value != null && value in SELFIE_FLASH_SETTLE_MIN_MS..SELFIE_FLASH_SETTLE_MAX_MS }
+    ) { value -> value == null || value in SELFIE_FLASH_SETTLE_MIN_MS..SELFIE_FLASH_SETTLE_MAX_MS }
 
     execute {
         val resolvedTone = defaultTone ?: "white"

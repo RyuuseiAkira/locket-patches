@@ -18,7 +18,7 @@ import java.util.Map;
  * {@code rollcall-reaction}, {@code rollcall-comment-like}), moments, DMs, and group chats are
  * never filtered.
  */
-@SuppressWarnings("unused")
+@SuppressWarnings({"unused", "rawtypes"})
 public final class LocketNudgeSilencer {
 
     private LocketNudgeSilencer() {

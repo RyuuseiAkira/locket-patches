@@ -6,17 +6,22 @@ package io.github.ryuuseiakira.locket.patches.shared
 import app.morphe.patcher.Fingerprint
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.extensions.InstructionExtensions.instructions
+import app.morphe.patcher.methodCall
+import app.morphe.patcher.opcode
 import app.morphe.patcher.patch.PatchException
+import app.morphe.patcher.patch.mutableClassDefBy
 import app.morphe.patcher.util.proxy.mutableTypes.MutableClass
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod.Companion.toMutable
-import app.morphe.patcher.util.returnEarly
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.builder.MutableMethodImplementation
+import com.android.tools.smali.dexlib2.iface.Annotation
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
+import com.android.tools.smali.dexlib2.iface.reference.FieldReference
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
+import com.android.tools.smali.dexlib2.iface.reference.StringReference
 import com.android.tools.smali.dexlib2.immutable.ImmutableMethod
 import com.android.tools.smali.dexlib2.immutable.ImmutableMethodParameter
 
@@ -40,6 +45,26 @@ internal const val LOCKET_NUDGE_SILENCER_CLASS =
     "Lio/github/ryuuseiakira/locket/extension/LocketNudgeSilencer;"
 internal const val LOCKET_FRIEND_MUTE_STORE_CLASS =
     "Lio/github/ryuuseiakira/locket/extension/LocketFriendMuteStore;"
+internal const val LOCKET_MICROPHONE_CLASS =
+    "Lio/github/ryuuseiakira/locket/extension/LocketMicrophone;"
+internal const val LOCKET_OVERLAY_FALLBACK_CLASS =
+    "Lio/github/ryuuseiakira/locket/extension/LocketOverlayFallback;"
+internal const val LOCKET_AUTO_SAVE_SENT_CLASS =
+    "Lio/github/ryuuseiakira/locket/extension/LocketAutoSaveSent;"
+internal const val LOCKET_NOTIFICATION_PRIVACY_CLASS =
+    "Lio/github/ryuuseiakira/locket/extension/LocketNotificationPrivacy;"
+internal const val LOCKET_CLEAN_WIDGET_CLASS =
+    "Lio/github/ryuuseiakira/locket/extension/LocketCleanWidget;"
+internal const val LOCKET_DISPLAY_REFRESH_CLASS =
+    "Lio/github/ryuuseiakira/locket/extension/LocketDisplayRefresh;"
+internal const val LOCKET_BACKDROP_THEME_CLASS =
+    "Lio/github/ryuuseiakira/locket/extension/LocketBackdropTheme;"
+internal const val LOCKET_APP_ICON_MANAGER_CLASS =
+    "Lio/github/ryuuseiakira/locket/extension/LocketAppIconManager;"
+internal const val LOCKET_CAMERA_PRO_CONTROLLER_CLASS =
+    "Lio/github/ryuuseiakira/locket/extension/LocketCameraProController;"
+internal const val LOCKET_PHOTO_PROCESSOR_CLASS =
+    "Lio/github/ryuuseiakira/locket/extension/LocketPhotoProcessor;"
 internal const val LOCKET_RESULT_ACTIVITY_NAME =
     "io.github.ryuuseiakira.locket.extension.LocketResultActivity"
 internal const val VOLUME_BUTTON_MODULE_CLASS =
@@ -103,6 +128,38 @@ internal object PatchFeatureId {
     const val BULK_SAVE_MOMENTS = "bulk_save_moments"
     const val CHAT_EXPORT = "chat_export"
     const val VIDEO_PLAYBACK_CONTROL = "video_playback_control"
+    const val MICROPHONE_AUDIO = "microphone_audio"
+    const val FIX_WEATHER_LOCATION_OVERLAYS = "fix_weather_location_overlays"
+    const val BYPASS_RECAPTCHA_GATES = "bypass_recaptcha_gates"
+    const val AUTO_SAVE_SENT_MOMENTS = "auto_save_sent_moments"
+    const val NOTIFICATION_PRIVACY_SHIELD = "notification_privacy_shield"
+    const val RECENTS_PRIVACY_SHIELD = "recents_privacy_shield"
+    const val CLEAN_MINIMAL_WIDGET = "clean_minimal_widget"
+    const val HIGH_REFRESH_RATE = "high_refresh_rate"
+    const val MONTHLY_REWIND_247 = "monthly_rewind_247"
+    const val USERNAME_IN_FRIEND_LISTS = "username_in_friend_lists"
+    const val KEEP_SCREEN_AWAKE = "keep_screen_awake"
+    const val AMOLED_BACKDROP_THEME = "amoled_backdrop_theme"
+    const val APP_ICON_STUDIO = "app_icon_studio"
+    const val CAMERA_EXPOSURE_FOCUS = "camera_exposure_focus"
+    const val LOCKET_WRAPPED_STATS = "locket_wrapped_stats"
+    const val AUTO_SAVE_VIP_MOMENTS = "auto_save_vip_moments"
+    const val WEATHER_LOCATION_SPOOFER = "weather_location_spoofer"
+    const val CAP_CAMERA_PHOTO_RESOLUTION = "cap_camera_photo_resolution"
+    const val FASTER_PHOTO_FALLBACK = "faster_photo_fallback"
+    const val FORCE_JPEG_UPLOADS = "force_jpeg_uploads"
+    const val CAMERA_BRIGHTNESS_BOOST = "camera_brightness_boost"
+    const val CAMERA_ORIENTATION_ROTATION = "camera_orientation_rotation"
+    const val CAMERA_ROLL_HOME_PREVIEW = "camera_roll_home_preview"
+    const val HIDE_ROLLCALL_BANNERS = "hide_rollcall_banners"
+    const val HIDE_HISTORY_FRIEND_CARD = "hide_history_friend_card"
+    const val FLASHLIST_GALLERY = "flashlist_gallery"
+    const val LIVE_CAMERA_FILTERS = "live_camera_filters"
+    const val NO_CROP_GALLERY_FIT = "no_crop_gallery_fit"
+    const val RETRO_DATE_STAMP = "retro_date_stamp"
+    const val PRO_CAMERA_STUDIO = "pro_camera_studio"
+    const val VIDEO_FILTERS_AND_STAMP = "video_filters_and_stamp"
+    const val VIETNAMESE_CAPTION_PRESETS = "vietnamese_caption_presets"
 }
 
 /** Option IDs matching `LocketPatchOption.id` in the Java extension (verified 1:1 by `ExtensionSyncTest`). */
@@ -148,6 +205,40 @@ internal object PatchOptionId {
     const val FRIEND_MUTE_ALLOW_DMS = "friend_mute_allow_dms"
     const val CHAT_EXPORT_FORMAT = "chat_export_format"
     const val VIDEO_AUTOPLAY_MODE = "video_autoplay_mode"
+    const val VIDEO_START_MUTED = "video_start_muted"
+    const val AUTO_SAVE_SENT_SCOPE = "auto_save_sent_scope"
+    const val NOTIF_PRIVACY_MODE = "notif_privacy_mode"
+    const val NOTIF_PRIVACY_TEXT = "notif_privacy_text"
+    const val WIDGET_HIDE_CAPTIONS = "widget_hide_captions"
+    const val WIDGET_HIDE_SENDER_AVATAR = "widget_hide_sender_avatar"
+    const val WIDGET_HIDE_BADGES = "widget_hide_badges"
+    const val WIDGET_HIDE_FRAME = "widget_hide_frame"
+    const val HIGH_REFRESH_RATE_MODE = "high_refresh_rate_mode"
+    const val BACKDROP_THEME_PRESET = "backdrop_theme_preset"
+    const val CAMERA_EXPOSURE_EV_TENTHS = "camera_exposure_ev_tenths"
+    const val EXPOSURE_QUICK_TOGGLE = "exposure_quick_toggle"
+    const val FOCUS_RING_HUD = "focus_ring_hud"
+    const val VIP_AUTO_SAVE_SUBFOLDER = "vip_auto_save_subfolder"
+    const val SPOOF_WEATHER_ENABLED = "spoof_weather_enabled"
+    const val SPOOF_WEATHER_TEMP_C = "spoof_weather_temp_c"
+    const val SPOOF_WEATHER_CONDITION = "spoof_weather_condition"
+    const val SPOOF_WEATHER_DAYLIGHT = "spoof_weather_daylight"
+    const val SPOOF_LOCATION_ENABLED = "spoof_location_enabled"
+    const val CAMERA_JPEG_QUALITY_PCT = "camera_jpeg_quality_pct"
+    const val CAMERA_FILTER_PRESET = "camera_filter_preset"
+    const val FILTER_QUICK_TOGGLE = "filter_quick_toggle"
+    const val CAMERA_FILTER_INTENSITY_PCT = "camera_filter_intensity_pct"
+    const val CAMERA_FILM_EFFECT = "camera_film_effect"
+    const val FRONT_CAMERA_FILTER_PRESET = "front_camera_filter_preset"
+    const val NO_CROP_FIT_STYLE = "no_crop_fit_style"
+    const val DATE_STAMP_STYLE = "date_stamp_style"
+    const val DATE_STAMP_POSITION = "date_stamp_position"
+    const val DATE_STAMP_COLOR = "date_stamp_color"
+    const val PRO_MIST_BLOOM = "pro_mist_bloom"
+    const val ARCHIVAL_CAMERA_FRAME = "archival_camera_frame"
+    const val VIDEO_FILTER_SYNC = "video_filter_sync"
+    const val VIDEO_DATE_STAMP_SYNC = "video_date_stamp_sync"
+    const val VIDEO_NO_CROP_FIT = "video_no_crop_fit"
 }
 
 internal val mainApplicationOnCreateFingerprint = Fingerprint(
@@ -187,9 +278,10 @@ internal val rnfbConfigGetConstantsFingerprint = Fingerprint(
 
 internal fun MutableMethod.parameterWordCount(): Int {
     val thisSlot = if (AccessFlags.STATIC.isSet(accessFlags)) 0 else 1
-    val paramWords = parameterTypes.sumOf { p ->
+    var paramWords = 0
+    for (p in parameterTypes) {
         val s = p.toString()
-        if (s == "J" || s == "D") 2 else 1
+        paramWords += if (s == "J" || s == "D") 2 else 1
     }
     return thisSlot + paramWords
 }
@@ -217,6 +309,24 @@ internal fun MutableMethod.indexAfterSuperCall(superMethodName: String): Int {
     return if (superIdx >= 0) superIdx + 1 else 1.coerceAtMost(instructions.size)
 }
 
+/**
+ * Finds the instruction index immediately after `LocketPatchesSettings.init(Context)V` when
+ * already injected into `MainApplication.onCreate`, falling back to `indexAfterSuperCall("onCreate")`
+ * so `setDefaultLogMode` + `LocketPatchesSettings.init(p0)` always execute first right after `super.onCreate()`.
+ */
+internal fun MutableMethod.indexAfterSettingsInitOrSuper(): Int {
+    val initIdx = instructions.indexOfFirst { insn ->
+        val ref = (insn as? ReferenceInstruction)?.reference as? MethodReference
+        ref != null &&
+            ref.definingClass == LOCKET_PATCHES_SETTINGS_CLASS &&
+            ref.name == "init" &&
+            ref.parameterTypes.size == 1 &&
+            ref.parameterTypes[0].toString() == "Landroid/content/Context;" &&
+            ref.returnType == "V"
+    }
+    return if (initIdx >= 0) initIdx + 1 else indexAfterSuperCall("onCreate")
+}
+
 /** Registers [featureId] as applied in `MainApplication.onCreate` using the unified `markApplied(String)` hook. */
 internal fun markFeatureAppliedInMainApplication(featureId: String) {
     val method = mainApplicationOnCreateFingerprint.method
@@ -224,7 +334,7 @@ internal fun markFeatureAppliedInMainApplication(featureId: String) {
         throw PatchException("MainApplication.onCreate has no spare local register for markApplied(\"$featureId\").")
     }
     method.addInstructions(
-        method.indexAfterSuperCall("onCreate"),
+        method.indexAfterSettingsInitOrSuper(),
         """
             const-string v0, "$featureId"
             invoke-static {v0}, $LOCKET_PATCHES_SETTINGS_CLASS->markApplied(Ljava/lang/String;)V
@@ -243,10 +353,31 @@ internal fun applyPatchDefaultInMainApplication(optionId: String, value: String)
     }
     val escaped = escapeSmaliString("$optionId=$value")
     method.addInstructions(
-        method.indexAfterSuperCall("onCreate"),
+        method.indexAfterSettingsInitOrSuper(),
         """
             const-string v0, "$escaped"
             invoke-static {v0}, $LOCKET_PATCHES_SETTINGS_CLASS->applyPatchDefault(Ljava/lang/String;)V
+        """.trimIndent(),
+    )
+}
+
+/**
+ * Records user-configured Morphe custom caption preset cards in `MainApplication.onCreate` via
+ * `LocketPatchesSettings.setPatchCustomPresets(String)`, reusing `v0`.
+ * Adapted with GPL-3.0 attribution from k4z3x0r/kazexor-patches.
+ */
+internal fun setPatchCustomPresetsInMainApplication(spec: String) {
+    if (spec.isBlank()) return
+    val method = mainApplicationOnCreateFingerprint.method
+    if (method.localRegisterCount() < 1) {
+        throw PatchException("MainApplication.onCreate has no spare local register for setPatchCustomPresets.")
+    }
+    val escaped = escapeSmaliString(spec.trim())
+    method.addInstructions(
+        method.indexAfterSettingsInitOrSuper(),
+        """
+            const-string v0, "$escaped"
+            invoke-static {v0}, $LOCKET_PATCHES_SETTINGS_CLASS->setPatchCustomPresets(Ljava/lang/String;)V
         """.trimIndent(),
     )
 }
@@ -256,24 +387,117 @@ private fun escapeSmaliString(raw: String): String = buildString(raw.length + 8)
         when (ch) {
             '\\' -> append("\\\\")
             '"' -> append("\\\"")
+            '\b' -> append("\\b")
+            '\u000C' -> append("\\f")
             '\n' -> append("\\n")
             '\r' -> append("\\r")
             '\t' -> append("\\t")
-            else -> append(ch)
+            else -> if (ch.code < 0x20) {
+                append("\\u%04x".format(ch.code))
+            } else {
+                append(ch)
+            }
         }
     }
 }
 
 /**
- * Guards a void Dalvik method behind `LocketPatchesSettings.isActive(featureId)` when a spare
- * local register `v0` is available, falling back to unconditional early return otherwise.
+ * Clones this method's original implementation into a private synthetic helper on its defining
+ * class and replaces this method in `hostClass.methods` with a delegating wrapper having
+ * [newLocalCount] local registers, preserving all original annotations (such as `@ReactMethod`)
+ * exclusively on the wrapper so `0`-local methods keep 100% live toggle & Master-Pause support.
+ */
+internal fun MutableMethod.delegateOriginalBodyToSyntheticHelper(newLocalCount: Int): MutableMethod {
+    val origImpl = implementation
+        ?: throw PatchException("Method $definingClass->$name has no implementation.")
+    val hostClass = mutableClassDefBy(definingClass)
+    val isStatic = AccessFlags.STATIC.isSet(accessFlags)
+    val inWords = parameterWordCount()
+    val minReturnLocals = when (returnType) {
+        "V" -> 0
+        "J", "D" -> 2
+        else -> 1
+    }
+    val effectiveLocals = maxOf(newLocalCount, minReturnLocals)
+
+    val paramTypeStrings = parameterTypes.map { it.toString() }
+    val paramSignature = paramTypeStrings.joinToString("")
+    val sanitizedName = name.replace('<', '_').replace('>', '_')
+    val helperName = "lp\$orig\$$sanitizedName\$${hostClass.methods.size}"
+    val helperFlags = AccessFlags.PRIVATE.value or
+        AccessFlags.SYNTHETIC.value or
+        (if (isStatic) AccessFlags.STATIC.value else 0)
+
+    val helperParams = parameters.map { param ->
+        ImmutableMethodParameter(param.type, emptySet<Annotation>(), param.name)
+    }
+    val clonedParams = parameters.map { param ->
+        ImmutableMethodParameter(param.type, param.annotations, param.name)
+    }
+
+    val syntheticHelper = ImmutableMethod(
+        definingClass,
+        helperName,
+        helperParams,
+        returnType,
+        helperFlags,
+        null,
+        hiddenApiRestrictions,
+        MutableMethodImplementation(origImpl),
+    ).toMutable()
+
+    val wrapperMethod = ImmutableMethod(
+        definingClass,
+        name,
+        clonedParams,
+        returnType,
+        accessFlags,
+        annotations,
+        hiddenApiRestrictions,
+        MutableMethodImplementation(inWords + effectiveLocals),
+    ).toMutable()
+
+    val invokeLine = if (inWords == 0) {
+        "invoke-static {}, $definingClass->$helperName($paramSignature)$returnType"
+    } else {
+        val invokeOp = if (isStatic) "invoke-static/range" else "invoke-direct/range"
+        val lastParam = inWords - 1
+        "$invokeOp {p0 .. p$lastParam}, $definingClass->$helperName($paramSignature)$returnType"
+    }
+    val returnLines = when (returnType) {
+        "V" -> "return-void"
+        "J", "D" -> "move-result-wide v0\nreturn-wide v0"
+        "Z", "B", "S", "C", "I", "F" -> "move-result v0\nreturn v0"
+        else -> "move-result-object v0\nreturn-object v0"
+    }
+    wrapperMethod.addInstructions(0, "$invokeLine\n$returnLines")
+
+    val targetInHost = hostClass.methods.firstOrNull { candidate ->
+        candidate === this || (
+            candidate.name == name &&
+                candidate.returnType == returnType &&
+                candidate.parameterTypes.size == paramTypeStrings.size &&
+                candidate.parameterTypes.map { it.toString() } == paramTypeStrings
+            )
+    } ?: throw PatchException("Could not locate $definingClass->$name in ${hostClass.type}.methods.")
+
+    hostClass.methods.remove(targetInHost)
+    hostClass.methods.add(syntheticHelper)
+    hostClass.methods.add(wrapperMethod)
+    return wrapperMethod
+}
+
+/**
+ * Guards a void Dalvik method behind `LocketPatchesSettings.isActive(featureId)`, synthesizing
+ * a 1-local wrapper delegating to the original body when the method has `0` local registers.
  */
 internal fun MutableMethod.guardVoidEarly(featureId: String) {
-    if (localRegisterCount() < 1) {
-        returnEarly()
-        return
+    val target = if (localRegisterCount() < 1) {
+        delegateOriginalBodyToSyntheticHelper(1)
+    } else {
+        this
     }
-    addInstructions(
+    target.addInstructions(
         0,
         """
             const-string v0, "$featureId"
@@ -288,12 +512,13 @@ internal fun MutableMethod.guardVoidEarly(featureId: String) {
 
 /** Guards a boolean-returning Dalvik method behind `LocketPatchesSettings.isActive(featureId)`. */
 internal fun MutableMethod.guardBooleanReturnEarly(featureId: String, returnValue: Boolean) {
-    if (localRegisterCount() < 1) {
-        returnEarly(returnValue)
-        return
+    val target = if (localRegisterCount() < 1) {
+        delegateOriginalBodyToSyntheticHelper(1)
+    } else {
+        this
     }
     val literal = if (returnValue) "0x1" else "0x0"
-    addInstructions(
+    target.addInstructions(
         0,
         """
             const-string v0, "$featureId"
@@ -309,12 +534,12 @@ internal fun MutableMethod.guardBooleanReturnEarly(featureId: String, returnValu
 
 /** Guards an array-returning Dalvik method to return a zero-length [arrayType] when [featureId] is active. */
 internal fun MutableMethod.guardEmptyArrayReturnEarly(featureId: String, arrayType: String) {
-    if (localRegisterCount() < 1) {
-        throw PatchException(
-            "Method $definingClass->$name needs >= 1 local register for guardEmptyArrayReturnEarly.",
-        )
+    val target = if (localRegisterCount() < 1) {
+        delegateOriginalBodyToSyntheticHelper(1)
+    } else {
+        this
     }
-    addInstructions(
+    target.addInstructions(
         0,
         """
             const-string v0, "$featureId"
@@ -338,18 +563,23 @@ internal fun MutableMethod.guardPromiseBooleanEarly(
     featureId: String,
     resolvedValue: Boolean,
 ) {
-    val impl = implementation
+    val origImpl = implementation
         ?: throw PatchException("Method $definingClass->$name has no implementation.")
-    val totalRegs = impl.registerCount
     val inWords = parameterWordCount()
     require(inWords >= 1) { "Method $definingClass->$name has no trailing Promise parameter." }
-    val localRegs = (totalRegs - inWords).coerceAtLeast(0)
+    val initialLocals = localRegisterCount()
+    val initialPromiseRaw = origImpl.registerCount - 1
+    val target = if (initialLocals < 1 || (initialLocals == 1 && initialPromiseRaw > 15)) {
+        delegateOriginalBodyToSyntheticHelper(2)
+    } else {
+        this
+    }
+    val localRegs = target.localRegisterCount()
     val promiseParamIdx = inWords - 1
-    val promiseRawReg = totalRegs - 1
     val booleanField = if (resolvedValue) "TRUE" else "FALSE"
 
-    val smali = when {
-        localRegs >= 2 -> """
+    val smali = if (localRegs >= 2) {
+        """
             const-string v0, "$featureId"
             invoke-static {v0}, $LOCKET_PATCHES_SETTINGS_CLASS->isActive(Ljava/lang/String;)Z
             move-result v0
@@ -360,7 +590,8 @@ internal fun MutableMethod.guardPromiseBooleanEarly(
             return-void
             :cond_stock
         """.trimIndent()
-        localRegs == 1 && promiseRawReg <= 15 -> """
+    } else {
+        """
             const-string v0, "$featureId"
             invoke-static {v0}, $LOCKET_PATCHES_SETTINGS_CLASS->isActive(Ljava/lang/String;)Z
             move-result v0
@@ -370,26 +601,18 @@ internal fun MutableMethod.guardPromiseBooleanEarly(
             return-void
             :cond_stock
         """.trimIndent()
-        promiseParamIdx > 0 && promiseRawReg <= 15 -> """
-            sget-object p0, Ljava/lang/Boolean;->$booleanField:Ljava/lang/Boolean;
-            invoke-interface {p$promiseParamIdx, p0}, $REACT_PROMISE_TYPE->resolve(Ljava/lang/Object;)V
-            return-void
-        """.trimIndent()
-        else -> throw PatchException(
-            "Method $definingClass->$name needs >= 2 locals or promiseReg <= 15 " +
-                "(totalRegs=$totalRegs, inWords=$inWords).",
-        )
     }
-    addInstructions(0, smali)
+    target.addInstructions(0, smali)
 }
 
 /** Guards an object-returning Dalvik method to return `null` when [featureId] is active. */
 internal fun MutableMethod.guardNullReturnEarly(featureId: String) {
-    if (localRegisterCount() < 1) {
-        returnEarly(null)
-        return
+    val target = if (localRegisterCount() < 1) {
+        delegateOriginalBodyToSyntheticHelper(1)
+    } else {
+        this
     }
-    addInstructions(
+    target.addInstructions(
         0,
         """
             const-string v0, "$featureId"
@@ -410,11 +633,12 @@ internal fun MutableMethod.guardNullReturnEarly(featureId: String) {
  */
 internal fun MutableMethod.guardReturnFirstObjectArgEarly(featureId: String) {
     val argReg = if (AccessFlags.STATIC.isSet(accessFlags)) "p0" else "p1"
-    if (localRegisterCount() < 1) {
-        addInstructions(0, "return-object $argReg")
-        return
+    val target = if (localRegisterCount() < 1) {
+        delegateOriginalBodyToSyntheticHelper(1)
+    } else {
+        this
     }
-    addInstructions(
+    target.addInstructions(
         0,
         """
             const-string v0, "$featureId"
@@ -461,7 +685,7 @@ internal fun ensurePreviewGridDrawableHooked(managerClass: MutableClass) {
             val regName = createMethod.smaliRegisterName(reg)
             createMethod.addInstructions(
                 retIdx,
-                "invoke-static {$regName}, $LOCKET_GRID_DRAWABLE_CLASS->attach($androidViewType)V",
+                "invoke-static/range {$regName .. $regName}, $LOCKET_GRID_DRAWABLE_CLASS->attach($androidViewType)V",
             )
         }
     }
@@ -482,7 +706,7 @@ internal fun ensurePreviewGridDrawableHooked(managerClass: MutableClass) {
     if (!alreadyDetached) {
         dropMethod.addInstructions(
             0,
-            "invoke-static {p1}, $LOCKET_GRID_DRAWABLE_CLASS->detach($androidViewType)V",
+            "invoke-static/range {p1 .. p1}, $LOCKET_GRID_DRAWABLE_CLASS->detach($androidViewType)V",
         )
     }
 }
@@ -515,8 +739,8 @@ internal fun ensureMainActivityTouchHooked(mainActivity: MutableClass) {
         existing.addInstructions(
             0,
             """
-                invoke-static {p0, p1}, $LOCKET_BRIDGE_DISPATCHER_CLASS->onActivityTouch(Landroid/app/Activity;$motionEventType)V
-                invoke-static {p0, p1}, $LOCKET_GRID_DRAWABLE_CLASS->dispatchActivityTouch(Landroid/app/Activity;$motionEventType)Z
+                invoke-static/range {p0 .. p1}, $LOCKET_BRIDGE_DISPATCHER_CLASS->onActivityTouch(Landroid/app/Activity;$motionEventType)V
+                invoke-static/range {p0 .. p1}, $LOCKET_GRID_DRAWABLE_CLASS->dispatchActivityTouch(Landroid/app/Activity;$motionEventType)Z
                 move-result v0
                 if-eqz v0, :cond_grid_touch_stock
                 const/4 v0, 0x1
@@ -554,4 +778,255 @@ internal fun ensureMainActivityTouchHooked(mainActivity: MutableClass) {
         """.trimIndent(),
     )
     mainActivity.methods.add(overrideDispatch)
+}
+
+private val nitroImageSaveToFileFingerprint = Fingerprint(
+    returnType = "V",
+    parameters = listOf(
+        "Landroid/graphics/Bitmap;",
+        "Ljava/lang/String;",
+        "Lcom/margelo/nitro/image/ImageFormat;",
+        "I",
+    ),
+    strings = listOf("Failed to compress "),
+)
+
+private val imageManipulatorLoadUriFingerprint = Fingerprint(
+    returnType = "Lexpo/modules/imagemanipulator/ImageManipulatorContext;",
+    parameters = listOf("Landroid/net/Uri;"),
+    filters = listOf(
+        opcode(Opcode.NEW_INSTANCE),
+        methodCall(
+            definingClass = "Lexpo/modules/imagemanipulator/ImageManipulatorContext;",
+            name = "<init>",
+        ),
+    ),
+)
+
+private val imageManipulatorCropTransformFingerprint = Fingerprint(
+    returnType = "Landroid/graphics/Bitmap;",
+    parameters = listOf("Landroid/graphics/Bitmap;"),
+    filters = listOf(
+        methodCall(
+            definingClass = "Lexpo/modules/imagemanipulator/CropRect;",
+            name = "getOriginX",
+        ),
+    ),
+)
+
+private val hybridPreviewViewInitFingerprint = Fingerprint(
+    name = "<init>",
+    returnType = "V",
+    strings = listOf("context", "getMeteringPointFactory(...)"),
+)
+
+/**
+ * Idempotently hooks Locket's native photo save & gallery crop pipeline
+ * (adapted with GPL-3.0 attribution from k4z3x0r/kazexor-patches):
+ * 1. Nitro Image `saveToFile(Bitmap, String, ImageFormat, int)` -> bakes Live Camera Filter, Pro-Mist,
+ *    Archival Frames & Retro Date Stamp on camera snapshots and records the temp filename so
+ *    downstream `ImageManipulator` never double-applies them.
+ * 2. `ImageManipulatorModule` `(Uri) -> ImageManipulatorContext` -> tracks whether the incoming URI
+ *    is an already-processed camera snapshot or a fresh Gallery import.
+ * 3. `ImageManipulator` `CropTransformer.transform(Bitmap)` -> intercepts non-square gallery square-
+ *    crops for No-Crop Blur Fit / Polaroid, and applies Live Camera Filter & Retro Date Stamp once
+ *    to cropped gallery Moments (never touching Profile Pics, Group Photos, or Rollcall).
+ */
+internal fun ensurePhotoPipelineHooked() {
+    // 1. Nitro Image saveToFile
+    val saveMethod = nitroImageSaveToFileFingerprint.method
+    val saveHooked = saveMethod.instructions.any { insn ->
+        val ref = (insn as? ReferenceInstruction)?.reference as? MethodReference
+        ref != null && ref.definingClass == LOCKET_PHOTO_PROCESSOR_CLASS && ref.name == "processCameraSnapshot"
+    }
+    if (!saveHooked) {
+        val isStatic = AccessFlags.STATIC.isSet(saveMethod.accessFlags)
+        val bmpReg = if (isStatic) "p0" else "p1"
+        val pathReg = if (isStatic) "p1" else "p2"
+        saveMethod.addInstructions(
+            0,
+            """
+                invoke-static/range {$bmpReg .. $pathReg}, $LOCKET_PHOTO_PROCESSOR_CLASS->processCameraSnapshot(Landroid/graphics/Bitmap;Ljava/lang/String;)Landroid/graphics/Bitmap;
+                move-result-object $bmpReg
+            """.trimIndent(),
+        )
+    }
+
+    // 2. ImageManipulator URI loader
+    val loadUriMethod = imageManipulatorLoadUriFingerprint.method
+    val uriHooked = loadUriMethod.instructions.any { insn ->
+        val ref = (insn as? ReferenceInstruction)?.reference as? MethodReference
+        ref != null && ref.definingClass == LOCKET_PHOTO_PROCESSOR_CLASS && ref.name == "recordManipulatorSourceUri"
+    }
+    if (!uriHooked) {
+        val uriReg = if (AccessFlags.STATIC.isSet(loadUriMethod.accessFlags)) "p0" else "p1"
+        loadUriMethod.addInstructions(
+            0,
+            "invoke-static/range {$uriReg .. $uriReg}, $LOCKET_PHOTO_PROCESSOR_CLASS->recordManipulatorSourceUri(Landroid/net/Uri;)V",
+        )
+    }
+
+    // 3. ImageManipulator CropTransformer.transform(Bitmap)
+    val cropMethod = imageManipulatorCropTransformFingerprint.method
+    val cropHooked = cropMethod.instructions.any { insn ->
+        val ref = (insn as? ReferenceInstruction)?.reference as? MethodReference
+        ref != null && ref.definingClass == LOCKET_PHOTO_PROCESSOR_CLASS && ref.name == "interceptCropAndProcess"
+    }
+    if (!cropHooked) {
+        val cropClass = mutableClassDefBy(imageManipulatorCropTransformFingerprint.classDef.type)
+        val cropRectField = cropClass.fields.firstOrNull {
+            it.type == "Lexpo/modules/imagemanipulator/CropRect;"
+        } ?: throw PatchException(
+            "Could not locate CropRect field on ${cropClass.type}.",
+        )
+        if (cropMethod.localRegisterCount() < 5) {
+            throw PatchException("${cropClass.type}->${cropMethod.name} requires >= 5 local registers.")
+        }
+
+        // Tail hook first (before return-object) so instruction indices stay aligned.
+        val returnIndices = cropMethod.instructions.withIndex()
+            .filter { it.value.opcode == Opcode.RETURN_OBJECT }
+            .map { it.index }
+            .reversed()
+        if (returnIndices.isEmpty()) {
+            throw PatchException("Expected return-object in ${cropClass.type}->${cropMethod.name}.")
+        }
+        for (retIdx in returnIndices) {
+            val retReg = (cropMethod.instructions[retIdx] as? OneRegisterInstruction)?.registerA
+                ?: throw PatchException("Unable to inspect return register in CropTransformer.")
+            val regName = cropMethod.smaliRegisterName(retReg)
+            val tailSmali = if (retReg <= 15) {
+                """
+                    invoke-static {$regName}, $LOCKET_PHOTO_PROCESSOR_CLASS->postProcessCroppedMoment(Landroid/graphics/Bitmap;)Landroid/graphics/Bitmap;
+                    move-result-object $regName
+                """.trimIndent()
+            } else {
+                """
+                    move-object/from16 v0, $regName
+                    invoke-static {v0}, $LOCKET_PHOTO_PROCESSOR_CLASS->postProcessCroppedMoment(Landroid/graphics/Bitmap;)Landroid/graphics/Bitmap;
+                    move-result-object v0
+                    move-object/from16 $regName, v0
+                """.trimIndent()
+            }
+            cropMethod.addInstructions(retIdx, tailSmali)
+        }
+
+        // Entry hook: read CropRect width/height (16-bit register safe) and allow No-Crop Blur Fit / Polaroid to short-circuit.
+        cropMethod.addInstructions(
+            0,
+            """
+                move-object/from16 v0, p0
+                iget-object v0, v0, ${cropClass.type}->${cropRectField.name}:Lexpo/modules/imagemanipulator/CropRect;
+                invoke-virtual {v0}, Lexpo/modules/imagemanipulator/CropRect;->getWidth()D
+                move-result-wide v1
+                invoke-virtual {v0}, Lexpo/modules/imagemanipulator/CropRect;->getHeight()D
+                move-result-wide v3
+                move-object/from16 v0, p1
+                invoke-static/range {v0 .. v4}, $LOCKET_PHOTO_PROCESSOR_CLASS->interceptCropAndProcess(Landroid/graphics/Bitmap;DD)Landroid/graphics/Bitmap;
+                move-result-object v0
+                if-eqz v0, :cond_stock_crop
+                return-object v0
+                :cond_stock_crop
+            """.trimIndent(),
+        )
+    }
+}
+
+/**
+ * Idempotently configures CameraX `PreviewView` to use `COMPATIBLE` (`TextureView`) mode on Android
+ * 12+ when Live Camera Filters is active, enabling zero-flicker 120 fps GPU `RenderEffect` filters
+ * while resolving R8-shrunk `PreviewView$ImplementationMode` dynamically
+ * (adapted with GPL-3.0 attribution from k4z3x0r/kazexor-patches).
+ */
+internal fun ensureCompatiblePreviewModeHooked() {
+    val initMethod = hybridPreviewViewInitFingerprint.method
+    val alreadyHooked = initMethod.instructions.any { insn ->
+        val ref = (insn as? ReferenceInstruction)?.reference as? MethodReference
+        ref != null && ref.definingClass == LOCKET_PHOTO_PROCESSOR_CLASS && ref.name == "shouldUseCompatiblePreviewMode"
+    }
+    if (alreadyHooked) return
+
+    val hybridPreviewClass = mutableClassDefBy(hybridPreviewViewInitFingerprint.classDef.type)
+    val previewField = hybridPreviewClass.fields.firstOrNull {
+        it.type == "Landroidx/camera/view/PreviewView;"
+    } ?: throw PatchException("Could not locate PreviewView field on ${hybridPreviewClass.type}.")
+    val modeField = hybridPreviewClass.fields.firstOrNull {
+        it.type == "Lcom/margelo/nitro/camera/PreviewImplementationMode;"
+    } ?: throw PatchException("Could not locate PreviewImplementationMode field on ${hybridPreviewClass.type}.")
+
+    // Dynamically resolve R8-shrunk PreviewView$ImplementationMode enum type & its COMPATIBLE field.
+    val previewViewClass = mutableClassDefBy("Landroidx/camera/view/PreviewView;")
+    val setImplMethod = previewViewClass.methods.firstOrNull {
+        it.name == "setImplementationMode" && it.parameterTypes.size == 1 && it.returnType == "V"
+    } ?: throw PatchException("Could not locate PreviewView.setImplementationMode.")
+    val previewModeEnumType = setImplMethod.parameterTypes[0].toString()
+
+    val enumClass = mutableClassDefBy(previewModeEnumType)
+    val clinit = enumClass.methods.firstOrNull { it.name == "<clinit>" }
+        ?: throw PatchException("Missing <clinit> on $previewModeEnumType.")
+    val clinitInsns = clinit.instructions.toList()
+    val compatStrIdx = clinitInsns.indexOfFirst { insn ->
+        ((insn as? ReferenceInstruction)?.reference as? StringReference)?.string == "COMPATIBLE"
+    }
+    if (compatStrIdx < 0) {
+        throw PatchException("Could not locate COMPATIBLE enum constant in $previewModeEnumType.")
+    }
+    val compatFieldRef = clinitInsns.drop(compatStrIdx + 1)
+        .firstOrNull { it.opcode == Opcode.SPUT_OBJECT }
+        ?.let { (it as? ReferenceInstruction)?.reference as? FieldReference }
+        ?: throw PatchException("Could not locate SPUT_OBJECT for COMPATIBLE in $previewModeEnumType.")
+
+    // 1. Switch PreviewView to COMPATIBLE right before every return-void in HybridPreviewView.<init>.
+    val locals = initMethod.localRegisterCount()
+    if (locals !in 2..15) {
+        throw PatchException("${hybridPreviewClass.type}-><init> has unsupported local register count ($locals); expected 2..15.")
+    }
+    val returnIndices = initMethod.instructions.withIndex()
+        .filter { it.value.opcode == Opcode.RETURN_VOID }
+        .map { it.index }
+        .sortedDescending()
+    if (returnIndices.isEmpty()) {
+        throw PatchException("Expected return-void in ${hybridPreviewClass.type}-><init>.")
+    }
+    for (retIdx in returnIndices) {
+        initMethod.addInstructions(
+            retIdx,
+            """
+                invoke-static {}, $LOCKET_PHOTO_PROCESSOR_CLASS->shouldUseCompatiblePreviewMode()Z
+                move-result v0
+                if-eqz v0, :cond_stock_preview_mode_$retIdx
+                iget-object v0, p0, ${hybridPreviewClass.type}->${previewField.name}:Landroidx/camera/view/PreviewView;
+                sget-object v1, $previewModeEnumType->${compatFieldRef.name}:$previewModeEnumType
+                invoke-virtual {v0, v1}, Landroidx/camera/view/PreviewView;->setImplementationMode($previewModeEnumType)V
+                sget-object v1, Lcom/margelo/nitro/camera/PreviewImplementationMode;->COMPATIBLE:Lcom/margelo/nitro/camera/PreviewImplementationMode;
+                iput-object v1, p0, ${hybridPreviewClass.type}->${modeField.name}:Lcom/margelo/nitro/camera/PreviewImplementationMode;
+                :cond_stock_preview_mode_$retIdx
+            """.trimIndent(),
+        )
+    }
+
+    // 2. Prevent JS prop updates from reverting PreviewView back to PERFORMANCE while filters are active.
+    val setModeMethod = hybridPreviewClass.methods.firstOrNull {
+        it.name == "setImplementationMode" &&
+            it.parameterTypes.size == 1 &&
+            it.parameterTypes[0].toString() == "Lcom/margelo/nitro/camera/PreviewImplementationMode;" &&
+            it.returnType == "V" &&
+            it.implementation != null
+    }
+    if (setModeMethod == null || setModeMethod.localRegisterCount() < 1) {
+        throw PatchException(
+            "Could not hook setImplementationMode(PreviewImplementationMode)V on ${hybridPreviewClass.type} " +
+                "(locals=${setModeMethod?.localRegisterCount()}).",
+        )
+    }
+    setModeMethod.addInstructions(
+        0,
+        """
+            invoke-static {}, $LOCKET_PHOTO_PROCESSOR_CLASS->shouldUseCompatiblePreviewMode()Z
+            move-result v0
+            if-eqz v0, :cond_allow_impl_mode
+            sget-object p1, Lcom/margelo/nitro/camera/PreviewImplementationMode;->COMPATIBLE:Lcom/margelo/nitro/camera/PreviewImplementationMode;
+            :cond_allow_impl_mode
+        """.trimIndent(),
+    )
 }

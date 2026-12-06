@@ -4,7 +4,6 @@
 package io.github.ryuuseiakira.locket.extension;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.app.Dialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
@@ -45,6 +44,8 @@ import java.util.concurrent.Executors;
  * from clipboard).
  */
 final class LocketBackupDialog extends Dialog {
+
+    private static final int MAX_IMPORT_BYTES = LocketBackupManager.MAX_BACKUP_BYTES;
 
     private static final ExecutorService IO_EXECUTOR = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "LocketBackupIO");
@@ -294,6 +295,18 @@ final class LocketBackupDialog extends Dialog {
 
     private void exportToSafFile() {
         final boolean withVault = includeUnsentVault;
+        if (withVault) {
+            LocketAppLock.authenticateAction(
+                    hostActivity,
+                    "Export unsent messages vault",
+                    () -> performExportToSafFile(true)
+            );
+            return;
+        }
+        performExportToSafFile(false);
+    }
+
+    private void performExportToSafFile(final boolean withVault) {
         Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
         intent.setType("application/json");
@@ -332,9 +345,22 @@ final class LocketBackupDialog extends Dialog {
     }
 
     private void shareBackupText() {
+        final boolean withVault = includeUnsentVault;
+        if (withVault) {
+            LocketAppLock.authenticateAction(
+                    hostActivity,
+                    "Share unsent messages vault",
+                    () -> performShareBackupText(true)
+            );
+            return;
+        }
+        performShareBackupText(false);
+    }
+
+    private void performShareBackupText(final boolean withVault) {
         String json = null;
         try {
-            json = LocketBackupManager.exportBackupJson(hostActivity, includeUnsentVault);
+            json = LocketBackupManager.exportBackupJson(hostActivity, withVault);
             Intent share = new Intent(Intent.ACTION_SEND);
             share.setType("text/plain");
             share.putExtra(Intent.EXTRA_SUBJECT, LocketBackupManager.DEFAULT_FILENAME);
@@ -351,9 +377,22 @@ final class LocketBackupDialog extends Dialog {
     }
 
     private void copyBackupToClipboard() {
+        final boolean withVault = includeUnsentVault;
+        if (withVault) {
+            LocketAppLock.authenticateAction(
+                    hostActivity,
+                    "Copy unsent messages vault",
+                    () -> performCopyBackupToClipboard(true)
+            );
+            return;
+        }
+        performCopyBackupToClipboard(false);
+    }
+
+    private void performCopyBackupToClipboard(final boolean withVault) {
         String json = null;
         try {
-            json = LocketBackupManager.exportBackupJson(hostActivity, includeUnsentVault);
+            json = LocketBackupManager.exportBackupJson(hostActivity, withVault);
             ClipboardManager cm = (ClipboardManager) hostActivity.getSystemService(Context.CLIPBOARD_SERVICE);
             if (cm != null) {
                 cm.setPrimaryClip(ClipData.newPlainText("Locket Patches Backup", json));
@@ -408,7 +447,7 @@ final class LocketBackupDialog extends Dialog {
                     int total = 0;
                     while ((n = is.read(buf)) >= 0) {
                         total += n;
-                        if (total > 2 * 1024 * 1024) {
+                        if (total > MAX_IMPORT_BYTES) {
                             postToast("Backup file too large (> 2 MB)");
                             return;
                         }
@@ -438,7 +477,15 @@ final class LocketBackupDialog extends Dialog {
                 return;
             }
             CharSequence text = clip.getItemAt(0).coerceToText(hostActivity);
+            if (text != null && text.length() > MAX_IMPORT_BYTES) {
+                toast("Clipboard backup too large (> 2 MB)");
+                return;
+            }
             final String raw = text == null ? "" : text.toString();
+            if (raw.getBytes(StandardCharsets.UTF_8).length > MAX_IMPORT_BYTES) {
+                toast("Clipboard backup too large (> 2 MB)");
+                return;
+            }
             IO_EXECUTOR.execute(() -> {
                 try {
                     final LocketBackupManager.ImportPlan plan = LocketBackupManager.parseBackupJson(raw);
@@ -463,15 +510,18 @@ final class LocketBackupDialog extends Dialog {
             msg.append("\n\nSource bundle: v").append(plan.bundleVersion);
         }
         msg.append("\n\nExisting Locket Patches toggles and options will be replaced.");
-        new AlertDialog.Builder(hostActivity, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                .setTitle("Restore settings backup?")
-                .setMessage(msg.toString())
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("Restore", (d, which) -> IO_EXECUTOR.execute(() -> {
+        ui.showConfirmSheet(
+                hostActivity,
+                LocketI18n.t("Restore settings backup?", "Khôi phục bản sao lưu cài đặt?"),
+                msg.toString(),
+                LocketI18n.t("Restore", "Khôi phục"),
+                false,
+                LocketI18n.t("Cancel", "Hủy"),
+                () -> IO_EXECUTOR.execute(() -> {
                     try {
                         LocketBackupManager.applyImportPlan(hostActivity, plan);
                         runOnUiSafe(() -> {
-                            toast("Restored: " + plan.summaryLine());
+                            toast(LocketI18n.t("Restored: ", "Đã khôi phục: ") + plan.summaryLine());
                             if (isShowing()) {
                                 dismiss();
                             }
@@ -481,10 +531,10 @@ final class LocketBackupDialog extends Dialog {
                         });
                     } catch (RuntimeException ex) {
                         LocketPatchesLogger.warn("Backup", "Backup restore failed: " + ex.getMessage());
-                        postToast(ex.getMessage() != null ? ex.getMessage() : "Restore failed");
+                        postToast(ex.getMessage() != null ? ex.getMessage() : LocketI18n.t("Restore failed", "Khôi phục thất bại"));
                     }
-                }))
-                .show();
+                })
+        );
     }
 
     private void runOnUiSafe(Runnable action) {
