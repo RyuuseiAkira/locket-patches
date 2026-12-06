@@ -1,3 +1,9 @@
+## [1.5.0-dev.12](https://github.com/RyuuseiAkira/locket-patches/compare/v1.5.0-dev.11...v1.5.0-dev.12) (2026-12-06)
+
+### 🐛 Bug Fixes
+
+* **locket:** harden all 79 patches across Hermes HBC v96, Java runtime/UI, DEX hooks & CI ([cf912d1](https://github.com/RyuuseiAkira/locket-patches/commit/cf912d1dc9c8cb1240ccc6ffee5b07600cf81779))
+
 ## [1.5.0-dev.11](https://github.com/RyuuseiAkira/locket-patches/compare/v1.5.0-dev.10...v1.5.0-dev.11) (2026-12-06)
 
 ### ✨ New Features
