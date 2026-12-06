@@ -10,12 +10,10 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
-import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
-import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
-import android.os.Bundle;
+import android.os.TransactionTooLargeException;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.MotionEvent;
@@ -65,21 +63,36 @@ final class LocketBackupDialog extends Dialog {
     private boolean includeUnsentVault;
 
     LocketBackupDialog(Activity activity, Runnable onRestored) {
+        this(activity, null, onRestored);
+    }
+
+    LocketBackupDialog(Activity activity, LocketTheme theme, Runnable onRestored) {
         super(activity, android.R.style.Theme_Translucent_NoTitleBar);
         this.hostActivity = activity;
-        this.theme = new LocketTheme(activity);
-        this.ui = new LocketSheetComponents(theme);
+        this.theme = theme != null ? theme : new LocketTheme(activity);
+        this.ui = new LocketSheetComponents(this.theme);
         this.onRestored = onRestored;
+        requestWindowFeature(Window.FEATURE_NO_TITLE);
+        setCanceledOnTouchOutside(true);
+        LocketUnsentStore.init(activity);
+        buildUi();
     }
 
     @Override
-    protected void onCreate(Bundle savedInstanceState) {
-        super.onCreate(savedInstanceState);
-        requestWindowFeature(Window.FEATURE_NO_TITLE);
+    public void show() {
+        if (hostActivity == null || hostActivity.isFinishing() || hostActivity.isDestroyed()) {
+            return;
+        }
+        super.show();
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
         Window window = getWindow();
         if (window != null) {
-            window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
             window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+            window.setBackgroundDrawable(new ColorDrawable(LocketTheme.COLOR_BACKDROP));
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 WindowManager.LayoutParams lp = window.getAttributes();
                 lp.layoutInDisplayCutoutMode =
@@ -87,7 +100,8 @@ final class LocketBackupDialog extends Dialog {
                 window.setAttributes(lp);
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                window.setDecorFitsSystemWindows(false);
+                applyEdgeToEdge(window);
+                window.getDecorView();
                 WindowInsetsController controller = window.getInsetsController();
                 if (controller != null) {
                     controller.setSystemBarsAppearance(
@@ -100,31 +114,48 @@ final class LocketBackupDialog extends Dialog {
                 applyLegacySystemBarColors(window);
             }
         }
+        if (sheetContainer != null) {
+            sheetContainer.setTranslationY(theme.dp(48));
+            sheetContainer.setAlpha(0f);
+            sheetContainer.animate()
+                    .translationY(0f)
+                    .alpha(1f)
+                    .setDuration(190L)
+                    .setInterpolator(new DecelerateInterpolator())
+                    .start();
+        }
+    }
 
+    private void buildUi() {
         FrameLayout backdrop = new FrameLayout(hostActivity);
-        backdrop.setBackgroundColor(LocketTheme.COLOR_BACKDROP);
+        backdrop.setLayoutParams(new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         backdrop.setOnClickListener(v -> dismiss());
 
         LinearLayout sheet = new LinearLayout(hostActivity);
         sheet.setOrientation(LinearLayout.VERTICAL);
-        GradientDrawable sheetBg = new GradientDrawable();
-        sheetBg.setColor(LocketTheme.COLOR_SHEET_BG);
-        float r = theme.dp(26);
-        sheetBg.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0});
-        sheet.setBackground(sheetBg);
+        sheet.setBackground(theme.buildSheetBackground());
         sheet.setClickable(true);
         FrameLayout.LayoutParams sheetLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
+        sheetLp.topMargin = theme.dp(32);
         sheet.setLayoutParams(sheetLp);
         this.sheetContainer = sheet;
 
         backdrop.setOnApplyWindowInsetsListener((v, insets) -> {
+            int topInset;
             int bottomInset;
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                bottomInset = insets.getInsets(WindowInsets.Type.systemBars()).bottom;
+                android.graphics.Insets sys = insets.getInsets(WindowInsets.Type.systemBars());
+                topInset = sys.top;
+                bottomInset = sys.bottom;
             } else {
+                topInset = legacyTopInset(insets);
                 bottomInset = legacyBottomInset(insets);
             }
+            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) sheet.getLayoutParams();
+            lp.topMargin = topInset + theme.dp(32);
+            sheet.setLayoutParams(lp);
             sheet.setPadding(0, 0, 0, bottomInset);
             return insets;
         });
@@ -132,18 +163,7 @@ final class LocketBackupDialog extends Dialog {
         // Drag handle + Header (swipe down to dismiss)
         LinearLayout dragHandle = new LinearLayout(hostActivity);
         dragHandle.setOrientation(LinearLayout.VERTICAL);
-
-        View handle = new View(hostActivity);
-        GradientDrawable handleBg = new GradientDrawable();
-        handleBg.setColor(LocketTheme.COLOR_WHITE_20);
-        handleBg.setCornerRadius(theme.dp(3));
-        handle.setBackground(handleBg);
-        LinearLayout.LayoutParams handleLp = new LinearLayout.LayoutParams(theme.dp(40), theme.dp(4));
-        handleLp.gravity = Gravity.CENTER_HORIZONTAL;
-        handleLp.topMargin = theme.dp(10);
-        handleLp.bottomMargin = theme.dp(8);
-        handle.setLayoutParams(handleLp);
-        dragHandle.addView(handle);
+        dragHandle.addView(ui.buildGrabber());
 
         LinearLayout header = new LinearLayout(hostActivity);
         header.setOrientation(LinearLayout.HORIZONTAL);
@@ -241,6 +261,7 @@ final class LocketBackupDialog extends Dialog {
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(theme.dp(14), theme.dp(12), theme.dp(14), theme.dp(12));
+        row.setBackground(theme.buildRowRipple());
 
         LinearLayout textCol = new LinearLayout(hostActivity);
         textCol.setOrientation(LinearLayout.VERTICAL);
@@ -311,30 +332,58 @@ final class LocketBackupDialog extends Dialog {
     }
 
     private void shareBackupText() {
-        String json = LocketBackupManager.exportBackupJson(hostActivity, includeUnsentVault);
-        Intent share = new Intent(Intent.ACTION_SEND);
-        share.setType("text/plain");
-        share.putExtra(Intent.EXTRA_SUBJECT, LocketBackupManager.DEFAULT_FILENAME);
-        share.putExtra(Intent.EXTRA_TEXT, json);
+        String json = null;
         try {
+            json = LocketBackupManager.exportBackupJson(hostActivity, includeUnsentVault);
+            Intent share = new Intent(Intent.ACTION_SEND);
+            share.setType("text/plain");
+            share.putExtra(Intent.EXTRA_SUBJECT, LocketBackupManager.DEFAULT_FILENAME);
+            share.putExtra(Intent.EXTRA_TEXT, json);
             hostActivity.startActivity(Intent.createChooser(share, "Share Locket Patches backup"));
         } catch (RuntimeException ex) {
             LocketPatchesLogger.warn("Backup", "Share backup failed: " + ex.getMessage());
-            toast("No app available to share backup");
+            if (isOversizedPayloadFailure(ex, json)) {
+                toast("Backup too large to share as text — use \"Save backup to file\"");
+            } else {
+                toast("Could not share backup — try \"Save backup to file\"");
+            }
         }
     }
 
     private void copyBackupToClipboard() {
-        String json = LocketBackupManager.exportBackupJson(hostActivity, includeUnsentVault);
+        String json = null;
         try {
+            json = LocketBackupManager.exportBackupJson(hostActivity, includeUnsentVault);
             ClipboardManager cm = (ClipboardManager) hostActivity.getSystemService(Context.CLIPBOARD_SERVICE);
             if (cm != null) {
                 cm.setPrimaryClip(ClipData.newPlainText("Locket Patches Backup", json));
                 toast("Copied backup JSON to clipboard");
+            } else {
+                toast("Clipboard unavailable");
             }
         } catch (RuntimeException ex) {
-            toast("Clipboard copy failed");
+            LocketPatchesLogger.warn("Backup", "Copy backup to clipboard failed: " + ex.getMessage());
+            if (isOversizedPayloadFailure(ex, json)) {
+                toast("Backup too large for clipboard — use \"Save backup to file\"");
+            } else {
+                toast("Clipboard copy failed: " + (ex.getMessage() != null ? ex.getMessage() : "unexpected error"));
+            }
         }
+    }
+
+    private static boolean isOversizedPayloadFailure(Throwable ex, String json) {
+        Throwable cursor = ex;
+        while (cursor != null) {
+            if (cursor instanceof TransactionTooLargeException) {
+                return true;
+            }
+            String msg = cursor.getMessage();
+            if (msg != null && msg.contains("TransactionTooLarge")) {
+                return true;
+            }
+            cursor = cursor.getCause();
+        }
+        return json != null && json.length() > 256 * 1024;
     }
 
     private void importFromSafFile() {
@@ -458,9 +507,21 @@ final class LocketBackupDialog extends Dialog {
     }
 
     @SuppressWarnings("deprecation")
+    private static void applyEdgeToEdge(Window window) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            window.setDecorFitsSystemWindows(false);
+        }
+    }
+
+    @SuppressWarnings("deprecation")
     private static void applyLegacySystemBarColors(Window window) {
         window.setStatusBarColor(0x00000000);
         window.setNavigationBarColor(LocketTheme.COLOR_SHEET_BG);
+    }
+
+    @SuppressWarnings("deprecation")
+    private static int legacyTopInset(WindowInsets insets) {
+        return insets.getSystemWindowInsetTop();
     }
 
     @SuppressWarnings("deprecation")

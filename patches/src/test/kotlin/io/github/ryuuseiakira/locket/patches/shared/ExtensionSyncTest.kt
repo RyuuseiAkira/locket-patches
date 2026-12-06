@@ -401,6 +401,147 @@ class ExtensionSyncTest {
         )
     }
 
+    @Test
+    fun `all extension Dialog subclasses initialize content view before accessing WindowInsetsController`() {
+        val repoRoot = checkNotNull(locateRepoRoot()) {
+            "Could not locate repository root from user.dir=${System.getProperty("user.dir")}"
+        }
+        val extRoot = File(repoRoot, "extensions/extension/src/main/java/io/github/ryuuseiakira/locket/extension")
+        val extendsDialogRegex = Regex("""\bextends\s+Dialog\b""")
+        val onCreateRegex = Regex("""\bvoid\s+onCreate\s*\([^)]*\)\s*\{""")
+        val onStartRegex = Regex("""\bvoid\s+onStart\s*\(\s*\)\s*\{""")
+        val showRegex = Regex("""\bpublic\s+void\s+show\s*\(\s*\)\s*\{""")
+
+        val dialogFiles = extRoot.listFiles { file ->
+            file.isFile && file.extension == "java" && extendsDialogRegex.containsMatchIn(file.readText())
+        }?.sortedBy { it.name }.orEmpty()
+
+        assertTrue(
+            dialogFiles.size >= 8,
+            "Expected at least 8 extension Dialog subclasses, found ${dialogFiles.size}: ${dialogFiles.map { it.name }}",
+        )
+
+        for (dialogFile in dialogFiles) {
+            val source = dialogFile.readText()
+            if (!source.contains("getInsetsController(")) {
+                continue
+            }
+
+            val onCreateBody = extractJavaMethodBody(source, onCreateRegex)
+            if (onCreateBody != null && onCreateBody.contains("getInsetsController(")) {
+                val setContentIndex = onCreateBody.indexOf("setContentView(")
+                val insetsIndex = onCreateBody.indexOf("getInsetsController(")
+                assertTrue(
+                    setContentIndex in 0 until insetsIndex,
+                    "${dialogFile.name} must call setContentView(...) before getInsetsController() inside onCreate(...).",
+                )
+            }
+
+            val sourceOutsideOnCreate = if (onCreateBody != null) {
+                source.replace(onCreateBody, "")
+            } else {
+                source
+            }
+            if (sourceOutsideOnCreate.contains("getInsetsController(")) {
+                assertTrue(
+                    source.contains("setContentView("),
+                    "${dialogFile.name} calls getInsetsController() outside onCreate(...) without calling setContentView(...).",
+                )
+            }
+        }
+
+        val backupDialogFile = File(extRoot, "LocketBackupDialog.java")
+        assertTrue(backupDialogFile.isFile, "Expected LocketBackupDialog.java to exist.")
+        val backupDialog = backupDialogFile.readText()
+
+        val backupOnCreate = extractJavaMethodBody(backupDialog, onCreateRegex)
+        assertFalse(
+            backupOnCreate?.contains("getInsetsController(") == true,
+            "LocketBackupDialog must not override onCreate(...) with getInsetsController().",
+        )
+        assertTrue(
+            backupDialog.contains("buildUi()"),
+            "LocketBackupDialog must build its view hierarchy via buildUi().",
+        )
+        assertTrue(
+            backupDialog.contains("setContentView("),
+            "LocketBackupDialog must initialize its content view via setContentView(...).",
+        )
+
+        val backupOnStart = extractJavaMethodBody(backupDialog, onStartRegex)
+        assertTrue(
+            backupOnStart != null && backupOnStart.contains("getInsetsController("),
+            "LocketBackupDialog must configure getInsetsController() inside onStart().",
+        )
+
+        val backupShow = extractJavaMethodBody(backupDialog, showRegex)
+        assertTrue(
+            backupShow != null &&
+                Regex("""\bisFinishing\(\)\s*\|\|\s*(?:[A-Za-z0-9_]+\.)?isDestroyed\(\)""").containsMatchIn(backupShow),
+            "LocketBackupDialog must override show() with an isFinishing() || isDestroyed() lifecycle guard.",
+        )
+    }
+
+    private fun extractJavaMethodBody(source: String, signatureRegex: Regex): String? {
+        val match = signatureRegex.find(source) ?: return null
+        val openBrace = match.range.last
+        var depth = 0
+        var i = openBrace
+        var inLineComment = false
+        var inBlockComment = false
+        var inString = false
+        var inChar = false
+
+        while (i < source.length) {
+            val c = source[i]
+            val next = if (i + 1 < source.length) source[i + 1] else '\u0000'
+            when {
+                inLineComment -> {
+                    if (c == '\n') inLineComment = false
+                }
+                inBlockComment -> {
+                    if (c == '*' && next == '/') {
+                        inBlockComment = false
+                        i++
+                    }
+                }
+                inString -> {
+                    if (c == '\\') {
+                        i++
+                    } else if (c == '"') {
+                        inString = false
+                    }
+                }
+                inChar -> {
+                    if (c == '\\') {
+                        i++
+                    } else if (c == '\'') {
+                        inChar = false
+                    }
+                }
+                c == '/' && next == '/' -> {
+                    inLineComment = true
+                    i++
+                }
+                c == '/' && next == '*' -> {
+                    inBlockComment = true
+                    i++
+                }
+                c == '"' -> inString = true
+                c == '\'' -> inChar = true
+                c == '{' -> depth++
+                c == '}' -> {
+                    depth--
+                    if (depth == 0) {
+                        return source.substring(openBrace, i + 1)
+                    }
+                }
+            }
+            i++
+        }
+        return null
+    }
+
     private fun locateRepoRoot(): File? {
         var dir: File? = File(System.getProperty("user.dir")).canonicalFile
         repeat(4) {

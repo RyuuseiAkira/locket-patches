@@ -630,10 +630,21 @@ final class LocketPatchesDialog extends Dialog {
                 "Backup & restore settings",
                 "Export or import toggles, options, friend mutes, and Remote Config overrides as JSON",
                 LocketTheme.COLOR_WHITE,
-                () -> new LocketBackupDialog(hostActivity, () -> {
-                    dismiss();
-                    LocketPatchesEntry.show(hostActivity);
-                }).show()
+                () -> {
+                    try {
+                        new LocketBackupDialog(hostActivity, theme, () -> {
+                            dismiss();
+                            LocketPatchesEntry.show(hostActivity);
+                        }).show();
+                    } catch (RuntimeException ex) {
+                        LocketPatchesLogger.error("Backup", "Failed to open Backup & restore dialog", ex);
+                        Toast.makeText(
+                                hostActivity,
+                                "Unable to open Backup & restore settings",
+                                Toast.LENGTH_SHORT
+                        ).show();
+                    }
+                }
         );
         registerSearchEntry(
                 (View) backupSubtitle.getParent().getParent(),
