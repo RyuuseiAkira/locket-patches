@@ -36,7 +36,7 @@ import java.util.List;
 /**
  * Native Locket-styled bottom sheet allowing users to create, preview, and delete up to 16 custom
  * emoji + gradient caption cards stored in {@code SharedPreferences} and injected into Locket's
- * {@code overlay_items} picker alongside Trend VN and Ideas.
+ * {@code overlay_items} picker alongside Locket's live caption overlays.
  *
  * <p>Adapted from {@code k4z3x0r/kazexor-patches} (GPL-3.0).
  */
@@ -46,14 +46,14 @@ final class LocketCustomCaptionsDialog extends Dialog {
     private static final int MAX_CUSTOM_CARDS = LocketCaptionPresets.MAX_CUSTOM_CARDS;
 
     private static final String[][] PALETTES = {
-            {"Sunset", "Ho\u00E0ng h\u00F4n", "#FF512F", "#F09819"},
-            {"Sakura", "Sakura", "#EC008C", "#FC6767"},
-            {"Cyber", "Cyber", "#6A11CB", "#2575FC"},
-            {"Royal Gold", "V\u00E0ng Gold", "#B8860B", "#FFB800"},
-            {"Ocean", "\u0110\u1EA1i d\u01B0\u01A1ng", "#134E5E", "#71B280"},
-            {"Espresso", "C\u00E0 ph\u00EA", "#3E2723", "#795548"},
-            {"Midnight", "\u0110\u00EAm khuya", "#0B0F1A", "#243B55"},
-            {"Flame", "\u0110\u1ECF l\u1EEDa", "#CB2D3E", "#EF473A"},
+            {"Sunset", "#FF512F", "#F09819"},
+            {"Sakura", "#EC008C", "#FC6767"},
+            {"Cyber", "#6A11CB", "#2575FC"},
+            {"Royal Gold", "#B8860B", "#FFB800"},
+            {"Ocean", "#134E5E", "#71B280"},
+            {"Espresso", "#3E2723", "#795548"},
+            {"Midnight", "#0B0F1A", "#243B55"},
+            {"Flame", "#CB2D3E", "#EF473A"},
     };
 
     private static final String[] QUICK_EMOJIS = {
@@ -198,7 +198,7 @@ final class LocketCustomCaptionsDialog extends Dialog {
         header.setPadding(theme.dp(20), theme.dp(8), theme.dp(16), theme.dp(10));
 
         TextView title = new TextView(hostActivity);
-        title.setText(LocketI18n.t("Custom caption card studio", "Studio th\u1EBB ch\u00FA th\u00EDch ri\u00EAng"));
+        title.setText("Custom caption card studio");
         title.setTextColor(LocketTheme.COLOR_WHITE);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19);
         title.setTypeface(theme.fontBold);
@@ -253,7 +253,7 @@ final class LocketCustomCaptionsDialog extends Dialog {
         inputRow.addView(emojiInput);
 
         textInput = buildInput(
-                LocketI18n.t("Card caption (e.g. Coffee date)...", "Nh\u1EADp n\u1ED9i dung th\u1EBB (VD: \u0110i chill thui)..."),
+                "Card caption (e.g. Coffee date)...",
                 LocketCaptionPresets.MAX_TEXT_LENGTH
         );
         textInput.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -308,7 +308,7 @@ final class LocketCustomCaptionsDialog extends Dialog {
         for (int i = 0; i < PALETTES.length; i++) {
             final int idx = i;
             TextView swatch = new TextView(hostActivity);
-            swatch.setText(LocketI18n.t(PALETTES[i][0], PALETTES[i][1]));
+            swatch.setText(PALETTES[i][0]);
             swatch.setTextColor(LocketTheme.COLOR_WHITE);
             swatch.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
             swatch.setTypeface(theme.fontBold);
@@ -330,7 +330,7 @@ final class LocketCustomCaptionsDialog extends Dialog {
 
         // Add button
         TextView addBtn = new TextView(hostActivity);
-        addBtn.setText(LocketI18n.t("+ Add card to picker", "+ Th\u00EAm th\u1EBB v\u00E0o danh s\u00E1ch"));
+        addBtn.setText("+ Add card to picker");
         addBtn.setTextColor(LocketTheme.COLOR_SHEET_BG);
         addBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         addBtn.setTypeface(theme.fontBold);
@@ -345,13 +345,13 @@ final class LocketCustomCaptionsDialog extends Dialog {
         addBtn.setOnClickListener(v -> addCurrentCard());
         composer.addView(addBtn);
 
-        ui.addSection(content, LocketI18n.t("CREATE NEW CARD", "T\u1EA0O TH\u1EBA M\u1EDAI"), composer);
+        ui.addSection(content, "CREATE NEW CARD", composer);
 
         // Saved cards list
         listContainer = ui.buildCard();
         ui.addSection(
                 content,
-                LocketI18n.t("SAVED CARDS (RESTART TO APPLY)", "TH\u1EBA \u0110\u00C3 L\u01AFU (KH\u1EDEI \u0110\u1ED8NG L\u1EA0I \u0110\u1EC2 HI\u1EC2N TH\u1ECA)"),
+                "SAVED CARDS (RESTART TO APPLY)",
                 listContainer
         );
 
@@ -384,7 +384,7 @@ final class LocketCustomCaptionsDialog extends Dialog {
             String[] p = PALETTES[i];
             GradientDrawable bg = new GradientDrawable(
                     GradientDrawable.Orientation.LEFT_RIGHT,
-                    new int[]{Color.parseColor(p[2]), Color.parseColor(p[3])}
+                    new int[]{Color.parseColor(p[1]), Color.parseColor(p[2])}
             );
             bg.setCornerRadius(theme.dp(18));
             if (i == selectedPaletteIndex) {
@@ -401,13 +401,13 @@ final class LocketCustomCaptionsDialog extends Dialog {
         }
         String text = sanitizeField(textInput.getText() == null ? "" : textInput.getText().toString());
         if (text.isEmpty()) {
-            text = LocketI18n.t("Your custom caption", "Th\u1EBB ch\u00FA th\u00EDch c\u1EE7a b\u1EA1n");
+            text = "Your custom caption";
         }
         String[] pal = PALETTES[selectedPaletteIndex];
         previewPill.setText(emoji + "  " + text);
         GradientDrawable bg = new GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT,
-                new int[]{Color.parseColor(pal[2]), Color.parseColor(pal[3])}
+                new int[]{Color.parseColor(pal[1]), Color.parseColor(pal[2])}
         );
         bg.setCornerRadius(theme.dp(22));
         previewPill.setBackground(bg);
@@ -417,7 +417,7 @@ final class LocketCustomCaptionsDialog extends Dialog {
         if (cards.size() >= MAX_CUSTOM_CARDS) {
             Toast.makeText(
                     hostActivity,
-                    LocketI18n.t("Maximum 16 custom caption cards", "T\u1ED1i \u0111a 16 th\u1EBB ch\u00FA th\u00EDch t\u1EF1 t\u1EA1o"),
+                    "Maximum 16 custom caption cards",
                     Toast.LENGTH_SHORT
             ).show();
             return;
@@ -426,7 +426,7 @@ final class LocketCustomCaptionsDialog extends Dialog {
         if (text.isEmpty()) {
             Toast.makeText(
                     hostActivity,
-                    LocketI18n.t("Please enter caption text", "Vui l\u00F2ng nh\u1EADp ch\u1EEF cho th\u1EBB ch\u00FA th\u00EDch"),
+                    "Please enter caption text",
                     Toast.LENGTH_SHORT
             ).show();
             return;
@@ -436,7 +436,7 @@ final class LocketCustomCaptionsDialog extends Dialog {
             emoji = "\u2728";
         }
         String[] pal = PALETTES[selectedPaletteIndex];
-        cards.add(new LocketCaptionPresets.CustomCard(emoji, text, pal[2], pal[3]));
+        cards.add(new LocketCaptionPresets.CustomCard(emoji, text, pal[1], pal[2]));
         textInput.setText("");
         persistCards();
         rebuildCardsList();
@@ -455,10 +455,7 @@ final class LocketCustomCaptionsDialog extends Dialog {
         listContainer.removeAllViews();
         if (cards.isEmpty()) {
             TextView empty = new TextView(hostActivity);
-            empty.setText(LocketI18n.t(
-                    "No custom cards yet. Add one above and restart Locket.",
-                    "Ch\u01B0a c\u00F3 th\u1EBB t\u1EF1 t\u1EA1o n\u00E0o. Th\u00EAm \u1EDF khung ph\u00EDa tr\u00EAn r\u1ED3i kh\u1EDFi \u0111\u1ED9ng l\u1EA1i Locket."
-            ));
+            empty.setText("No custom cards yet. Add one above and restart Locket.");
             empty.setTextColor(LocketTheme.COLOR_WHITE_50);
             empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
             empty.setTypeface(theme.fontMedium);
@@ -538,11 +535,6 @@ final class LocketCustomCaptionsDialog extends Dialog {
     @SuppressWarnings("deprecation")
     private static int legacyTopInset(WindowInsets insets) {
         return insets.getSystemWindowInsetTop();
-    }
-
-    @SuppressWarnings("deprecation")
-    private static int legacyBottomInset(WindowInsets insets) {
-        return insets.getSystemWindowInsetBottom();
     }
 
     private static String sanitizeField(String raw) {

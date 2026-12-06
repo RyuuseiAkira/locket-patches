@@ -1,6 +1,6 @@
 # AMOLED black & custom backdrop theme
 
-**Patch name:** `AMOLED black & custom backdrop theme` · **Default:** `ON` (defaults **OFF** in Settings) · **In-App Settings:** `Live` (under **GOLD & APPEARANCE**)
+**Patch name:** `AMOLED black & custom backdrop theme` · **Default:** `ON` (defaults **OFF** in Settings) · **In-App Settings:** `Live` (under **APPEARANCE**)
 
 Overrides Locket's dynamic feed and History backdrop colors live to Pure AMOLED Black (`#000000`) or 6 curated dark palettes with zero restart.
 
@@ -20,7 +20,7 @@ Overrides Locket's dynamic feed and History backdrop colors live to Pure AMOLED 
 
 1. **Backdrop resolution short-circuit:** Intercepts `BackdropColorModule.getBackdropColor(String, Promise)` and immediately resolves the React Native `Promise` with the selected palette hex via `LocketBackdropTheme.tryResolveOverrideBackdrop`, skipping Glide thumbnail decoding when active.
 2. **Native ramp & fill override:** Hooks `ChromeRampViewManager.setColor` and `ColorFillViewManager.setColor` through `LocketBackdropTheme.overrideColorInt(Integer)` to replace the RGB channels with the selected dark theme while preserving the view's original alpha channel.
-3. **Live switching:** Starts **OFF** in **Locket Patches → GOLD & APPEARANCE**. Enabling it or changing the preset applies immediately without restarting Locket.
+3. **Live switching:** Starts **OFF** in **Locket Patches → APPEARANCE**. Enabling it or changing the preset applies immediately without restarting Locket.
 
 ## Attribution
 

@@ -1,5 +1,5 @@
 // extensions/extension/src/main/java/io/github/ryuuseiakira/locket/extension/LocketCameraProController.java
-// Java / Android API 26+ / Hardware EV exposure bias, Tap-to-Focus reticle & Dual-Lens filter auto-switch
+// Java / Android API 26+ / Hardware EV exposure bias & Tap-to-Focus reticle controller
 
 package io.github.ryuuseiakira.locket.extension;
 
@@ -16,16 +16,14 @@ import java.util.Locale;
  * Native runtime controller hooked into VisionCamera Nitro's concrete
  * {@code HybridCameraControllerSpec} implementation ({@code <init>} and {@code focusTo}).
  *
- * <p>Provides three live non-root Pro Camera capabilities without hardcoding any obfuscated names:
+ * <p>Provides two live non-root Pro Camera capabilities without hardcoding any obfuscated names:
  * <ol>
  *   <li><b>Hardware Exposure Compensation (EV -2.0 .. +2.0)</b> via public
  *       {@code HybridCameraControllerSpec.setExposureBias(double)} clamped to the active lens's
  *       {@code HybridCameraDeviceSpec.getMinExposureBias()/getMaxExposureBias()}.</li>
  *   <li><b>Animated iOS Gold Tap-to-Focus Reticle</b> triggered whenever {@code focusTo(point, opts)}
- *       fires, reading normalized {@code [0..1]} tap coordinates from {@code HybridMeteringPointSpec}.</li>
- *   <li><b>Dual-Lens Filter Auto-Switch</b> detecting {@code CameraPosition.FRONT} vs {@code BACK}
- *       from {@code getDevice().getPosition()} and routing {@link LocketPatchOption#FRONT_CAMERA_FILTER_PRESET}
- *       into {@link LocketPhotoProcessor} so selfie and rear lenses keep independent filter presets.</li>
+ *       fires, reading normalized {@code [0..1]} or DP tap coordinates from
+ *       {@code HybridMeteringPointSpec}.</li>
  * </ol>
  *
  * <p>Adapted from {@code k4z3x0r/kazexor-patches} (GPL-3.0).
@@ -62,33 +60,16 @@ public final class LocketCameraProController {
         return currentLensIsFront;
     }
 
-    /** Returns {@code true} if Pro Exposure / Focus / Dual-Lens feature is applied and active. */
+    /** Returns {@code true} if Pro Exposure / Focus feature is applied and active. */
     public static boolean isProCameraActive() {
         return LocketPatchesSettings.isApplied(LocketPatchFeature.CAMERA_EXPOSURE_FOCUS)
                 && LocketPatchesSettings.isActive(LocketPatchFeature.CAMERA_EXPOSURE_FOCUS);
     }
 
     /**
-     * Resolves the effective camera filter preset for the currently active lens.
-     *
-     * <p>When Pro Camera is active and the FRONT (selfie) lens is open with a non-{@code "same"}
-     * {@link LocketPatchOption#FRONT_CAMERA_FILTER_PRESET} override, returns that normalized selfie
-     * preset; otherwise falls back to the normalized {@code primaryPreset}.
-     */
-    public static String resolveEffectiveFilterPreset(String primaryPreset) {
-        if (isProCameraActive() && isFrontCameraActive()) {
-            String frontOverride = LocketPatchesSettings.getOptionString(LocketPatchOption.FRONT_CAMERA_FILTER_PRESET);
-            if (frontOverride != null && !"same".equalsIgnoreCase(frontOverride.trim())) {
-                return LocketPhotoProcessor.normalizeFilterId(frontOverride);
-            }
-        }
-        return LocketPhotoProcessor.normalizeFilterId(primaryPreset);
-    }
-
-    /**
      * Hooked right before {@code return-void} in Nitro Camera's {@code HybridCameraControllerSpec}
-     * constructor. Captures a weak handle, detects Front/Back lens, triggers dual-lens filter
-     * re-sync on live previews, and applies any saved hardware EV exposure bias.
+     * constructor. Captures a weak handle, inspects lens capabilities, and applies any saved
+     * hardware EV exposure bias.
      */
     public static void onControllerCreated(Object controller) {
         if (controller == null) {
@@ -103,7 +84,6 @@ public final class LocketCameraProController {
                 applyExposureBiasToController(controller, evTenths / 10.0d);
             }
         }
-        // Re-sync live preview filter & drawer badges immediately when Front/Back lens changes.
         LocketGridDrawable.refreshAll();
     }
 

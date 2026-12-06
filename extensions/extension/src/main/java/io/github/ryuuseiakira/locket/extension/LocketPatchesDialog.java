@@ -39,6 +39,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
@@ -103,6 +104,10 @@ final class LocketPatchesDialog extends Dialog {
     private final List<View> pauseAffectedRows = new ArrayList<>();
     private final Map<LocketPatchFeature, LocketSheetComponents.OptionGroupViews> featureOptionGroups =
             new EnumMap<>(LocketPatchFeature.class);
+    private final Map<LocketPatchOption, LocketToggleView> optionToggleViews =
+            new EnumMap<>(LocketPatchOption.class);
+    private final Map<LocketPatchOption, TextView> optionValueChips =
+            new EnumMap<>(LocketPatchOption.class);
     private final List<SearchEntry> searchEntries = new ArrayList<>();
     private final List<SearchSection> searchSections = new ArrayList<>();
 
@@ -120,7 +125,6 @@ final class LocketPatchesDialog extends Dialog {
     private TextView friendMuteSubtitle;
     private TextView bulkSaveSubtitle;
     private TextView chatExportSubtitle;
-    private TextView appIconStudioSubtitle;
     private TextView vipAutoSaveSubtitle;
     private TextView spooferStudioSubtitle;
     private TextView customCaptionsSubtitle;
@@ -198,27 +202,51 @@ final class LocketPatchesDialog extends Dialog {
             if (bulkSaveSubtitle != null) {
                 bulkSaveSubtitle.setText(buildBulkSaveSubtitle());
             }
-            if (appIconStudioSubtitle != null) {
-                appIconStudioSubtitle.setText(buildAppIconStudioSubtitle());
-            }
             if (vipAutoSaveSubtitle != null) {
                 vipAutoSaveSubtitle.setText(buildVipAutoSaveSubtitle());
             }
+            syncFeatureOptionsUi(LocketPatchFeature.BULK_SAVE_MOMENTS);
             if (spooferStudioSubtitle != null) {
                 spooferStudioSubtitle.setText(buildSpooferStudioSubtitle());
-                LocketSheetComponents.OptionGroupViews spoofGroup =
-                        featureOptionGroups.get(LocketPatchFeature.WEATHER_LOCATION_SPOOFER);
-                if (spoofGroup != null) {
-                    spoofGroup.refreshSummary(
-                            LocketPatchesSettings.formatFeatureOptionsSummary(LocketPatchFeature.WEATHER_LOCATION_SPOOFER));
-                }
             }
+            syncFeatureOptionsUi(LocketPatchFeature.WEATHER_LOCATION_SPOOFER);
+            syncFeatureOptionsUi(LocketPatchFeature.CHAT_EXPORT);
             if (customCaptionsSubtitle != null) {
                 customCaptionsSubtitle.setText(buildCustomCaptionsSubtitle());
+            }
+            if (clearUnsentSubtitle != null) {
+                clearUnsentSubtitle.setText(buildClearUnsentSubtitle());
+            }
+            if (rcExplorerSubtitle != null) {
+                rcExplorerSubtitle.setText(buildRcExplorerSubtitle());
             }
             if (restartBanner != null && LocketPatchesSettings.isPendingRestart()) {
                 restartBanner.setVisibility(View.VISIBLE);
             }
+        }
+    }
+
+    private void syncFeatureOptionsUi(LocketPatchFeature feature) {
+        if (feature == null) {
+            return;
+        }
+        List<LocketPatchOption> options = LocketPatchOption.forFeature(feature);
+        for (LocketPatchOption opt : options) {
+            if (opt.type == LocketPatchOption.Type.BOOL) {
+                LocketToggleView toggle = optionToggleViews.get(opt);
+                if (toggle != null) {
+                    toggle.setChecked(LocketPatchesSettings.getOptionBoolean(opt), false);
+                }
+            } else {
+                TextView chip = optionValueChips.get(opt);
+                if (chip != null) {
+                    chip.setText(LocketPatchesSettings.formatOptionValue(opt));
+                }
+            }
+        }
+        LocketSheetComponents.OptionGroupViews group = featureOptionGroups.get(feature);
+        if (group != null) {
+            group.refreshSummary(LocketPatchesSettings.formatFeatureOptionsSummary(feature));
         }
     }
 
@@ -239,11 +267,10 @@ final class LocketPatchesDialog extends Dialog {
     }
 
     private void buildUi() {
-        String preservedQuery = (searchInput != null && searchInput.getText() != null)
-                ? searchInput.getText().toString()
-                : "";
         pauseAffectedRows.clear();
         featureOptionGroups.clear();
+        optionToggleViews.clear();
+        optionValueChips.clear();
         searchEntries.clear();
         searchSections.clear();
         rcExplorerSubtitle = null;
@@ -251,7 +278,6 @@ final class LocketPatchesDialog extends Dialog {
         friendMuteSubtitle = null;
         bulkSaveSubtitle = null;
         chatExportSubtitle = null;
-        appIconStudioSubtitle = null;
         vipAutoSaveSubtitle = null;
         spooferStudioSubtitle = null;
         customCaptionsSubtitle = null;
@@ -327,11 +353,8 @@ final class LocketPatchesDialog extends Dialog {
                 "ic_settings",
                 LocketTheme.COLOR_GOLD,
                 LocketTheme.COLOR_GOLD_TINT,
-                LocketI18n.t("Pause all patches", "Tạm dừng tất cả bản vá"),
-                LocketI18n.t(
-                        "Temporarily restore stock Locket behavior across toggleable patches",
-                        "Tạm khôi phục hành vi Locket gốc cho mọi bản vá có thể bật/tắt"
-                ),
+                "Pause all patches",
+                "Temporarily restore stock Locket behavior across toggleable patches",
                 LocketPatchFeature.ToggleMode.RESTART,
                 LocketPatchesSettings.isPaused(),
                 checked -> {
@@ -342,7 +365,7 @@ final class LocketPatchesDialog extends Dialog {
                         }
                         LocketAppLock.authenticateAction(
                                 hostActivity,
-                                LocketI18n.t("Pause all patches", "Tạm dừng tất cả bản vá"),
+                                "Pause all patches",
                                 () -> {
                                     if (toggle != null) {
                                         toggle.setChecked(true, true);
@@ -364,7 +387,7 @@ final class LocketPatchesDialog extends Dialog {
         registerSearchEntry(
                 pauseRow,
                 null,
-                "master pause all patches stock restore restart tam dung tat ca ban va khoi phuc goc",
+                "master pause all patches stock restore restart",
                 ""
         );
         if (LocketPatchesSettings.hasAnyViewfinderIconFeatureApplied()) {
@@ -373,11 +396,8 @@ final class LocketPatchesDialog extends Dialog {
                     "ic_photo_camera",
                     LocketTheme.COLOR_WHITE,
                     LocketTheme.COLOR_WHITE_08,
-                    LocketI18n.t("Viewfinder icons", "Biểu tượng trên khung ngắm"),
-                    LocketI18n.t(
-                            "Show overlay buttons on the camera viewfinder (grid, timer, mic, EV, filter, brightness)",
-                            "Hiển thị các nút nhanh trên khung ngắm camera (lưới, hẹn giờ, mic, EV, bộ lọc, độ sáng)"
-                    ),
+                    "Viewfinder icons",
+                    "Show overlay buttons on the camera viewfinder (grid, timer, mic, EV, brightness)",
                     LocketPatchFeature.ToggleMode.LIVE,
                     LocketPatchesSettings.isViewfinderIconsVisible(),
                     checked -> LocketPatchesSettings.setViewfinderIconsVisible(hostActivity, checked),
@@ -387,19 +407,263 @@ final class LocketPatchesDialog extends Dialog {
             registerSearchEntry(
                     vfRow,
                     null,
-                    "master viewfinder icons overlay buttons camera grid timer mic microphone ev exposure filter brightness live bieu tuong khung ngam luoi hen gio bo loc",
+                    "master viewfinder icons overlay buttons camera grid timer mic microphone ev exposure brightness live",
                     ""
             );
         }
-        registerSearchSection(ui.addSection(content, LocketI18n.t("MASTER", "ĐIỀU KHIỂN CHÍNH"), masterCard), masterCard);
+        registerSearchSection(ui.addSection(content, "MASTER", masterCard), masterCard);
 
-        // 2. Data-driven feature sections from LocketPatchFeature registry
-        final LocketPatchFeature friendMuteAnchor =
-                LocketPatchesSettings.isApplied(LocketPatchFeature.LOCAL_FRIEND_MUTE)
-                        ? LocketPatchFeature.LOCAL_FRIEND_MUTE
-                        : (LocketPatchesSettings.isApplied(LocketPatchFeature.FRIEND_NOTIF_MUTE)
-                        ? LocketPatchFeature.FRIEND_NOTIF_MUTE
-                        : null);
+        // 2. Tools — dedicated utility & studio launchers card
+        LinearLayout toolsCard = ui.buildCard();
+        if (LocketPatchesSettings.isApplied(LocketPatchFeature.LOCKET_WRAPPED_STATS)) {
+            TextView statsSub = ui.addActionRow(
+                    toolsCard,
+                    "ic_sparkle",
+                    LocketTheme.COLOR_GOLD,
+                    LocketTheme.COLOR_GOLD_TINT,
+                    "Open Locket Wrapped stats",
+                    "View Top 10 Friends leaderboard, streak, peak hour & export 1080×1080 card",
+                    LocketTheme.COLOR_WHITE,
+                    () -> LocketStatsDialog.show(hostActivity)
+            );
+            View statsRow = (View) statsSub.getParent().getParent();
+            registerSearchEntry(
+                    statsRow,
+                    null,
+                    "tools locket wrapped stats analytics top friends leaderboard streak peak hour export card",
+                    "",
+                    this::isWrappedStatsLauncherActive
+            );
+        }
+        if (LocketPatchesSettings.isApplied(LocketPatchFeature.UNLOCK_OVERLAYS)) {
+            customCaptionsSubtitle = ui.addActionRow(
+                    toolsCard,
+                    "ic_text",
+                    LocketTheme.COLOR_GOLD,
+                    LocketTheme.COLOR_GOLD_TINT,
+                    "Custom caption presets",
+                    buildCustomCaptionsSubtitle(),
+                    LocketTheme.COLOR_WHITE,
+                    () -> LocketCustomCaptionsDialog.show(hostActivity, () -> {
+                        if (customCaptionsSubtitle != null) {
+                            customCaptionsSubtitle.setText(buildCustomCaptionsSubtitle());
+                        }
+                        showRestartBanner();
+                    })
+            );
+            View customCapRow = (View) customCaptionsSubtitle.getParent().getParent();
+            registerSearchEntry(
+                    customCapRow,
+                    null,
+                    "tools custom caption presets studio gradient emoji cards overlays picker",
+                    "",
+                    this::isCustomCaptionsLauncherActive
+            );
+        }
+        if (LocketPatchesSettings.isApplied(LocketPatchFeature.BULK_SAVE_MOMENTS)) {
+            bulkSaveSubtitle = ui.addActionRow(
+                    toolsCard,
+                    "ic_save",
+                    LocketTheme.COLOR_GOLD,
+                    LocketTheme.COLOR_GOLD_TINT,
+                    "Bulk save moments",
+                    buildBulkSaveSubtitle(),
+                    LocketTheme.COLOR_WHITE,
+                    () -> LocketBulkSaveDialog.show(hostActivity)
+            );
+            View bulkSaveRow = (View) bulkSaveSubtitle.getParent().getParent();
+            registerSearchEntry(
+                    bulkSaveRow,
+                    null,
+                    "tools bulk save moments open bulk moment downloader batch save photos videos dcim gallery",
+                    "",
+                    this::isBulkSaveLauncherActive
+            );
+
+            LocketVipStore.init(hostActivity);
+            vipAutoSaveSubtitle = ui.addActionRow(
+                    toolsCard,
+                    "ic_sparkle",
+                    LocketTheme.COLOR_GOLD,
+                    LocketTheme.COLOR_GOLD_TINT,
+                    "Manage VIP auto-save friends",
+                    buildVipAutoSaveSubtitle(),
+                    LocketTheme.COLOR_WHITE,
+                    () -> LocketVipDialog.show(hostActivity)
+            );
+            View vipRow = (View) vipAutoSaveSubtitle.getParent().getParent();
+            registerSearchEntry(
+                    vipRow,
+                    null,
+                    "tools manage vip auto-save friends star archive incoming moments dcim subfolder",
+                    "",
+                    this::isVipAutoSaveLauncherActive
+            );
+        }
+        if (LocketPatchesSettings.isApplied(LocketPatchFeature.WEATHER_LOCATION_SPOOFER)) {
+            spooferStudioSubtitle = ui.addActionRow(
+                    toolsCard,
+                    "ic_search",
+                    LocketTheme.COLOR_GOLD,
+                    LocketTheme.COLOR_GOLD_TINT,
+                    "Weather & Location spoofer",
+                    buildSpooferStudioSubtitle(),
+                    LocketTheme.COLOR_WHITE,
+                    () -> LocketOverlaySpooferDialog.show(hostActivity)
+            );
+            View spoofRow = (View) spooferStudioSubtitle.getParent().getParent();
+            registerSearchEntry(
+                    spoofRow,
+                    null,
+                    "tools weather location spoofer custom city place tokyo paris temperature",
+                    "",
+                    this::isWeatherSpooferLauncherActive
+            );
+        }
+        if (LocketPatchesSettings.isApplied(LocketPatchFeature.CHAT_EXPORT)) {
+            chatExportSubtitle = ui.addActionRow(
+                    toolsCard,
+                    "ic_nav_share",
+                    LocketTheme.COLOR_GOLD,
+                    LocketTheme.COLOR_GOLD_TINT,
+                    "Export chat conversations",
+                    "Select 1-on-1 DM and Group Chat threads to export as .txt or .json",
+                    LocketTheme.COLOR_WHITE,
+                    () -> LocketAppLock.authenticateAction(
+                            hostActivity,
+                            "Export chat conversations",
+                            () -> LocketChatExportDialog.show(hostActivity)
+                    )
+            );
+            View chatExportRow = (View) chatExportSubtitle.getParent().getParent();
+            registerSearchEntry(
+                    chatExportRow,
+                    null,
+                    "tools export chat conversations dm direct messages group chats txt json unsent",
+                    "",
+                    this::isChatExportLauncherActive
+            );
+        }
+        if (LocketPatchesSettings.isApplied(LocketPatchFeature.LOCAL_FRIEND_MUTE)
+                || LocketPatchesSettings.isApplied(LocketPatchFeature.FRIEND_NOTIF_MUTE)) {
+            LocketFriendMuteStore.init(hostActivity);
+            friendMuteSubtitle = ui.addActionRow(
+                    toolsCard,
+                    "ic_eye_slash",
+                    LocketTheme.COLOR_GOLD,
+                    LocketTheme.COLOR_GOLD_TINT,
+                    "Manage muted friends",
+                    buildFriendMuteSubtitle(),
+                    LocketTheme.COLOR_WHITE,
+                    this::openFriendMuteDialog
+            );
+            View friendMuteRow = (View) friendMuteSubtitle.getParent().getParent();
+            registerSearchEntry(
+                    friendMuteRow,
+                    null,
+                    "tools local friend feed mute per-friend notification mute manage muted friends hide silence uid",
+                    "",
+                    this::isFriendMuteLauncherActive
+            );
+        }
+        if (LocketPatchesSettings.isApplied(LocketPatchFeature.ANTI_UNSEND)) {
+            clearUnsentSubtitle = ui.addActionRow(
+                    toolsCard,
+                    "ic_delete",
+                    LocketTheme.COLOR_WHITE,
+                    LocketTheme.COLOR_WHITE_08,
+                    "Clear saved unsent messages",
+                    buildClearUnsentSubtitle(),
+                    LocketTheme.COLOR_WHITE,
+                    this::confirmClearSavedUnsent
+            );
+            View clearUnsentRow = (View) clearUnsentSubtitle.getParent().getParent();
+            registerSearchEntry(
+                    clearUnsentRow,
+                    null,
+                    "tools anti-unsend clear saved unsent messages erase disk vault",
+                    "",
+                    this::isClearUnsentLauncherActive
+            );
+        }
+        if (LocketPatchesSettings.isApplied(LocketPatchFeature.REMOTE_CONFIG_EXPLORER)) {
+            rcExplorerSubtitle = ui.addActionRow(
+                    toolsCard,
+                    "ic_admin_panel_settings",
+                    LocketTheme.COLOR_GOLD,
+                    LocketTheme.COLOR_GOLD_TINT,
+                    "Remote Config explorer",
+                    buildRcExplorerSubtitle(),
+                    LocketTheme.COLOR_WHITE,
+                    () -> new LocketRemoteConfigDialog(
+                            hostActivity,
+                            theme,
+                            () -> {
+                                if (rcExplorerSubtitle != null) {
+                                    rcExplorerSubtitle.setText(buildRcExplorerSubtitle());
+                                }
+                                showRestartBanner();
+                            }
+                    ).show()
+            );
+            View rcRow = (View) rcExplorerSubtitle.getParent().getParent();
+            registerSearchEntry(
+                    rcRow,
+                    null,
+                    "tools remote config explorer firebase override keys",
+                    "",
+                    this::isRcExplorerLauncherActive
+            );
+        }
+        TextView backupSubtitle = ui.addActionRow(
+                toolsCard,
+                "ic_save",
+                LocketTheme.COLOR_WHITE,
+                LocketTheme.COLOR_WHITE_08,
+                "Backup & restore settings",
+                "Export or import toggles, options, VIP & muted friends, and Remote Config overrides as JSON",
+                LocketTheme.COLOR_WHITE,
+                () -> {
+                    try {
+                        new LocketBackupDialog(hostActivity, theme, () -> {
+                            dismiss();
+                            LocketPatchesEntry.show(hostActivity);
+                        }).show();
+                    } catch (RuntimeException ex) {
+                        LocketPatchesLogger.error("Backup", "Failed to open Backup & restore dialog", ex);
+                        Toast.makeText(
+                                hostActivity,
+                                "Unable to open Backup & restore settings",
+                                Toast.LENGTH_SHORT
+                        ).show();
+                    }
+                }
+        );
+        registerSearchEntry(
+                (View) backupSubtitle.getParent().getParent(),
+                null,
+                "tools backup restore export import settings json file clipboard share unsent vault friend mutes vip",
+                ""
+        );
+        TextView cacheManagerSubtitle = ui.addActionRow(
+                toolsCard,
+                "ic_delete",
+                LocketTheme.COLOR_GOLD,
+                LocketTheme.COLOR_GOLD_TINT,
+                "Manage cache & storage",
+                "Inspect Glide image cache, video cache, and camera temp files with 1-tap safe cleanup",
+                LocketTheme.COLOR_WHITE,
+                () -> LocketCacheDialog.show(hostActivity)
+        );
+        registerSearchEntry(
+                (View) cacheManagerSubtitle.getParent().getParent(),
+                null,
+                "tools manage cache storage clear clean disk glide temp image video",
+                ""
+        );
+        registerSearchSection(ui.addSection(content, "TOOLS", toolsCard), toolsCard);
+
+        // 3. Data-driven feature sections from LocketPatchFeature registry
         for (LocketPatchFeature.Section section : LocketPatchFeature.Section.values()) {
             LinearLayout card = ui.buildCard();
             for (LocketPatchFeature feature : LocketPatchFeature.values()) {
@@ -452,12 +716,11 @@ final class LocketPatchesDialog extends Dialog {
                                     || currentFeature == LocketPatchFeature.FRIEND_NOTIF_MUTE
                                     || currentFeature == LocketPatchFeature.BULK_SAVE_MOMENTS
                                     || currentFeature == LocketPatchFeature.CHAT_EXPORT
-                                    || currentFeature == LocketPatchFeature.APP_ICON_STUDIO
                                     || currentFeature == LocketPatchFeature.LOCKET_WRAPPED_STATS
-                                    || currentFeature == LocketPatchFeature.AUTO_SAVE_VIP_MOMENTS
                                     || currentFeature == LocketPatchFeature.WEATHER_LOCATION_SPOOFER
-                                    || currentFeature == LocketPatchFeature.PRO_CAMERA_STUDIO
-                                    || currentFeature == LocketPatchFeature.VIETNAMESE_CAPTION_PRESETS) {
+                                    || currentFeature == LocketPatchFeature.UNLOCK_OVERLAYS
+                                    || currentFeature == LocketPatchFeature.ANTI_UNSEND
+                                    || currentFeature == LocketPatchFeature.REMOTE_CONFIG_EXPLORER) {
                                 refreshConditionalActionRows();
                             }
                             if (currentFeature == LocketPatchFeature.APP_CHAT_LOCK
@@ -465,10 +728,7 @@ final class LocketPatchesDialog extends Dialog {
                                     && !LocketAppLock.isDeviceSecure(hostActivity)) {
                                 Toast.makeText(
                                         hostActivity,
-                                        LocketI18n.t(
-                                                "No device screen lock set — App & chat lock stays bypassed until you add a PIN or biometric",
-                                                "Chưa cài khóa màn hình — Khóa ứng dụng & chat sẽ tạm bỏ qua cho đến khi bạn thêm mã PIN hoặc sinh trắc học"
-                                        ),
+                                        "No device screen lock set — App & chat lock stays bypassed until you add a PIN or biometric",
                                         Toast.LENGTH_LONG
                                 ).show();
                             } else if (currentFeature == LocketPatchFeature.SELFIE_SCREEN_FLASH
@@ -478,15 +738,13 @@ final class LocketPatchesDialog extends Dialog {
                         }
                         : null;
 
-                String featTitle = LocketI18n.featureTitle(feature);
-                String featSubtitle = LocketI18n.featureSubtitle(feature);
                 View row = ui.addToggleRow(
                         card,
                         feature.iconDrawable,
                         iconTint,
                         iconBg,
-                        featTitle,
-                        featSubtitle,
+                        feature.title,
+                        feature.subtitle,
                         feature.mode,
                         LocketPatchesSettings.isEnabled(feature),
                         listener,
@@ -510,29 +768,17 @@ final class LocketPatchesDialog extends Dialog {
                     );
                     group = createdGroup;
                     for (final LocketPatchOption option : options) {
-                        String optTitle = LocketI18n.optionTitle(option);
-                        String optSubtitle = LocketI18n.optionSubtitle(option);
-                        String viOptTitle = LocketI18n.vietnameseOptionTitle(option);
-                        String viOptSubtitle = LocketI18n.vietnameseOptionSubtitle(option);
                         optionKeywords.append(' ').append(option.title)
-                                .append(' ').append(option.subtitle)
-                                .append(' ').append(optTitle)
-                                .append(' ').append(optSubtitle);
-                        if (viOptTitle != null) {
-                            optionKeywords.append(' ').append(viOptTitle);
-                        }
-                        if (viOptSubtitle != null) {
-                            optionKeywords.append(' ').append(viOptSubtitle);
-                        }
+                                .append(' ').append(option.subtitle);
                         for (LocketPatchOption.Preset p : option.presets) {
                             optionKeywords.append(' ').append(p.label).append(' ').append(p.value);
                         }
                         Runnable restartHook = option.isLive() ? null : this::showRestartBanner;
                         if (option.type == LocketPatchOption.Type.BOOL) {
-                            ui.addOptionToggleRow(
+                            View optRow = ui.addOptionToggleRow(
                                     createdGroup.trayContainer,
-                                    optTitle,
-                                    optSubtitle,
+                                    option.title,
+                                    option.subtitle,
                                     LocketPatchesSettings.getOptionBoolean(option),
                                     checked -> {
                                         LocketPatchesSettings.setOptionBoolean(hostActivity, option, checked);
@@ -540,12 +786,16 @@ final class LocketPatchesDialog extends Dialog {
                                     },
                                     restartHook
                             );
+                            LocketToggleView optToggle = findToggleView(optRow);
+                            if (optToggle != null) {
+                                optionToggleViews.put(option, optToggle);
+                            }
                         } else {
                             final TextView[] chipRef = new TextView[1];
                             boolean isEmoji = option.type == LocketPatchOption.Type.EMOJI_TEXT;
                             TextView chip = ui.addOptionValueRow(
                                     createdGroup.trayContainer,
-                                    optTitle,
+                                    option.title,
                                     LocketPatchesSettings.formatOptionValue(option),
                                     isEmoji,
                                     () -> new LocketOptionPickerDialog(
@@ -567,290 +817,37 @@ final class LocketPatchesDialog extends Dialog {
                                     ).show()
                             );
                             chipRef[0] = chip;
+                            if (chip != null) {
+                                optionValueChips.put(option, chip);
+                            }
                         }
                     }
                     featureOptionGroups.put(currentFeature, createdGroup);
                 }
 
-                String sectionHeaderText = LocketI18n.sectionHeader(section);
-                String viFeatTitle = LocketI18n.vietnameseFeatureTitle(feature);
-                String viFeatSubtitle = LocketI18n.vietnameseFeatureSubtitle(feature);
                 registerSearchEntry(
                         row,
                         group,
-                        section.header + " " + sectionHeaderText
-                                + " " + feature.title + " " + feature.subtitle
-                                + " " + (viFeatTitle != null ? viFeatTitle : "")
-                                + " " + (viFeatSubtitle != null ? viFeatSubtitle : "")
-                                + " " + featTitle + " " + featSubtitle
-                                + " " + feature.mode.label + " " + LocketI18n.toggleModeLabel(feature.mode),
+                        section.header + " " + feature.title + " " + feature.subtitle + " " + feature.mode.label,
                         optionKeywords.toString()
                 );
-
-                if (feature == LocketPatchFeature.ANTI_UNSEND) {
-                    clearUnsentSubtitle = ui.addActionRow(
-                            card,
-                            "ic_delete",
-                            LocketTheme.COLOR_WHITE,
-                            LocketTheme.COLOR_WHITE_08,
-                            "Clear saved unsent messages",
-                            buildClearUnsentSubtitle(),
-                            LocketTheme.COLOR_WHITE,
-                            this::confirmClearSavedUnsent
-                    );
-                    View clearUnsentRow = (View) clearUnsentSubtitle.getParent().getParent();
-                    registerSearchEntry(
-                            clearUnsentRow,
-                            null,
-                            section.header + " " + feature.title + " clear saved unsent messages erase disk vault",
-                            ""
-                    );
-                }
-                if (feature == friendMuteAnchor) {
-                    LocketFriendMuteStore.init(hostActivity);
-                    friendMuteSubtitle = ui.addActionRow(
-                            card,
-                            "ic_eye_slash",
-                            LocketTheme.COLOR_GOLD,
-                            LocketTheme.COLOR_GOLD_TINT,
-                            "Manage muted friends",
-                            buildFriendMuteSubtitle(),
-                            LocketTheme.COLOR_WHITE,
-                            this::openFriendMuteDialog
-                    );
-                    View friendMuteRow = (View) friendMuteSubtitle.getParent().getParent();
-                    registerSearchEntry(
-                            friendMuteRow,
-                            null,
-                            section.header + " local friend feed mute per-friend notification mute manage muted friends hide silence uid",
-                            "",
-                            this::isFriendMuteLauncherActive
-                    );
-                }
-                if (feature == LocketPatchFeature.BULK_SAVE_MOMENTS) {
-                    bulkSaveSubtitle = ui.addActionRow(
-                            card,
-                            "ic_save",
-                            LocketTheme.COLOR_GOLD,
-                            LocketTheme.COLOR_GOLD_TINT,
-                            "Open bulk moment downloader",
-                            buildBulkSaveSubtitle(),
-                            LocketTheme.COLOR_WHITE,
-                            () -> LocketBulkSaveDialog.show(hostActivity)
-                    );
-                    View bulkSaveRow = (View) bulkSaveSubtitle.getParent().getParent();
-                    registerSearchEntry(
-                            bulkSaveRow,
-                            null,
-                            section.header + " " + feature.title + " open bulk moment downloader batch save photos videos dcim gallery",
-                            "",
-                            this::isBulkSaveLauncherActive
-                    );
-                }
-                if (feature == LocketPatchFeature.CHAT_EXPORT) {
-                    chatExportSubtitle = ui.addActionRow(
-                            card,
-                            "ic_nav_share",
-                            LocketTheme.COLOR_GOLD,
-                            LocketTheme.COLOR_GOLD_TINT,
-                            "Export chat conversations",
-                            "Select 1-on-1 DM and Group Chat threads to export as .txt or .json",
-                            LocketTheme.COLOR_WHITE,
-                            () -> LocketAppLock.authenticateAction(
-                                    hostActivity,
-                                    "Export chat conversations",
-                                    () -> LocketChatExportDialog.show(hostActivity)
-                            )
-                    );
-                    View chatExportRow = (View) chatExportSubtitle.getParent().getParent();
-                    registerSearchEntry(
-                            chatExportRow,
-                            null,
-                            section.header + " " + feature.title + " export chat conversations dm direct messages group chats txt json unsent",
-                            "",
-                            this::isChatExportLauncherActive
-                    );
-                }
-                if (feature == LocketPatchFeature.REMOTE_CONFIG_EXPLORER) {
-                    rcExplorerSubtitle = ui.addActionRow(
-                            card,
-                            "ic_admin_panel_settings",
-                            LocketTheme.COLOR_GOLD,
-                            LocketTheme.COLOR_GOLD_TINT,
-                            "Open Remote Config explorer",
-                            buildRcExplorerSubtitle(),
-                            LocketTheme.COLOR_WHITE,
-                            () -> new LocketRemoteConfigDialog(
-                                    hostActivity,
-                                    theme,
-                                    () -> {
-                                        if (rcExplorerSubtitle != null) {
-                                            rcExplorerSubtitle.setText(buildRcExplorerSubtitle());
-                                        }
-                                        showRestartBanner();
-                                    }
-                            ).show()
-                    );
-                    View rcRow = (View) rcExplorerSubtitle.getParent().getParent();
-                    registerSearchEntry(
-                            rcRow,
-                            null,
-                            section.header + " " + feature.title + " open remote config explorer firebase override keys",
-                            ""
-                    );
-                }
-                if (feature == LocketPatchFeature.APP_ICON_STUDIO) {
-                    appIconStudioSubtitle = ui.addActionRow(
-                            card,
-                            "ic_gold_heart",
-                            LocketTheme.COLOR_GOLD,
-                            LocketTheme.COLOR_GOLD_TINT,
-                            "Open App Icon Studio (35 icons)",
-                            buildAppIconStudioSubtitle(),
-                            LocketTheme.COLOR_WHITE,
-                            () -> LocketAppIconDialog.show(hostActivity)
-                    );
-                    View iconRow = (View) appIconStudioSubtitle.getParent().getParent();
-                    registerSearchEntry(
-                            iconRow,
-                            null,
-                            section.header + " " + feature.title + " open app icon studio 35 icons launcher picker gold pastel neon waves flowers horse",
-                            "",
-                            this::isAppIconStudioLauncherActive
-                    );
-                }
-                if (feature == LocketPatchFeature.WEATHER_LOCATION_SPOOFER) {
-                    spooferStudioSubtitle = ui.addActionRow(
-                            card,
-                            "ic_search",
-                            LocketTheme.COLOR_GOLD,
-                            LocketTheme.COLOR_GOLD_TINT,
-                            "Configure Weather & Location spoofer",
-                            buildSpooferStudioSubtitle(),
-                            LocketTheme.COLOR_WHITE,
-                            () -> LocketOverlaySpooferDialog.show(hostActivity)
-                    );
-                    View spoofRow = (View) spooferStudioSubtitle.getParent().getParent();
-                    registerSearchEntry(
-                            spoofRow,
-                            null,
-                            section.header + " " + feature.title + " configure weather location spoofer custom city place tokyo paris temperature",
-                            "",
-                            this::isWeatherSpooferLauncherActive
-                    );
-                }
-                if (feature == LocketPatchFeature.AUTO_SAVE_VIP_MOMENTS) {
-                    LocketVipStore.init(hostActivity);
-                    vipAutoSaveSubtitle = ui.addActionRow(
-                            card,
-                            "ic_sparkle",
-                            LocketTheme.COLOR_GOLD,
-                            LocketTheme.COLOR_GOLD_TINT,
-                            "Manage VIP auto-save friends",
-                            buildVipAutoSaveSubtitle(),
-                            LocketTheme.COLOR_WHITE,
-                            () -> LocketVipDialog.show(hostActivity)
-                    );
-                    View vipRow = (View) vipAutoSaveSubtitle.getParent().getParent();
-                    registerSearchEntry(
-                            vipRow,
-                            null,
-                            section.header + " " + feature.title + " manage vip auto-save friends star archive incoming moments dcim subfolder",
-                            "",
-                            this::isVipAutoSaveLauncherActive
-                    );
-                }
-                if (feature == LocketPatchFeature.PRO_CAMERA_STUDIO) {
-                    TextView photoSub = ui.addActionRow(
-                            card,
-                            "ic_photo_library",
-                            LocketTheme.COLOR_GOLD,
-                            LocketTheme.COLOR_GOLD_TINT,
-                            LocketI18n.t("Open Photobooth Collage Studio", "Mở Studio ghép ảnh Photobooth"),
-                            LocketI18n.t(
-                                    "Craft 2–4 photo 1440×1440px collages saved straight to DCIM/Locket",
-                                    "Ghép 2–4 ảnh vuông 1440×1440px lưu thẳng vào DCIM/Locket để đăng ngay"
-                            ),
-                            LocketTheme.COLOR_WHITE,
-                            () -> LocketPhotoboothDialog.show(hostActivity)
-                    );
-                    View photoRow = (View) photoSub.getParent().getParent();
-                    registerSearchEntry(
-                            photoRow,
-                            null,
-                            section.header + " " + featTitle + " open photobooth collage studio ghep anh 2x2 4 strip polaroid leica",
-                            "",
-                            this::isProCameraStudioLauncherActive
-                    );
-                }
-                if (feature == LocketPatchFeature.VIETNAMESE_CAPTION_PRESETS) {
-                    customCaptionsSubtitle = ui.addActionRow(
-                            card,
-                            "ic_text",
-                            LocketTheme.COLOR_GOLD,
-                            LocketTheme.COLOR_GOLD_TINT,
-                            LocketI18n.t("Manage custom caption presets", "Quản lý mẫu caption tùy chỉnh"),
-                            buildCustomCaptionsSubtitle(),
-                            LocketTheme.COLOR_WHITE,
-                            () -> LocketCustomCaptionsDialog.show(hostActivity, () -> {
-                                if (customCaptionsSubtitle != null) {
-                                    customCaptionsSubtitle.setText(buildCustomCaptionsSubtitle());
-                                }
-                                showRestartBanner();
-                            })
-                    );
-                    View customCapRow = (View) customCaptionsSubtitle.getParent().getParent();
-                    registerSearchEntry(
-                            customCapRow,
-                            null,
-                            section.header + " " + featTitle + " manage custom caption presets gradient emoji trend vn mau chu thich tuy chinh",
-                            "",
-                            this::isCustomCaptionsLauncherActive
-                    );
-                }
-                if (feature == LocketPatchFeature.LOCKET_WRAPPED_STATS) {
-                    TextView statsSub = ui.addActionRow(
-                            card,
-                            "ic_sparkle",
-                            LocketTheme.COLOR_GOLD,
-                            LocketTheme.COLOR_GOLD_TINT,
-                            LocketI18n.t("Open Locket Wrapped stats", "Mở thống kê Locket Wrapped"),
-                            LocketI18n.t(
-                                    "View Top 10 Friends leaderboard, streak, peak hour & export 1080×1080 card",
-                                    "Xem Top 10 bạn bè, chuỗi ngày, khung giờ vàng & xuất ảnh thẻ 1080×1080"
-                            ),
-                            LocketTheme.COLOR_WHITE,
-                            () -> LocketStatsDialog.show(hostActivity)
-                    );
-                    View statsRow = (View) statsSub.getParent().getParent();
-                    registerSearchEntry(
-                            statsRow,
-                            null,
-                            section.header + " " + feature.title + " open locket wrapped stats analytics top friends leaderboard streak peak hour export card thong ke",
-                            "",
-                            this::isWrappedStatsLauncherActive
-                    );
-                }
             }
             if (card.getChildCount() > 0) {
-                registerSearchSection(ui.addSection(content, LocketI18n.sectionHeader(section), card), card);
+                registerSearchSection(ui.addSection(content, section.header, card), card);
             }
         }
 
-        // 3. Diagnostics
+        // 4. Diagnostics
         LinearLayout diagCard = ui.buildCard();
         logModeChip = ui.addModeChoiceRow(
                 diagCard,
                 "ic_text",
                 LocketTheme.COLOR_GOLD,
                 LocketTheme.COLOR_GOLD_TINT,
-                LocketI18n.t("Diagnostic logging", "Nhật ký chẩn đoán"),
-                LocketI18n.t(
-                        "Turn off bug logs completely or enable detailed runtime traces",
-                        "Tắt hoàn toàn nhật ký lỗi hoặc bật dấu vết runtime chi tiết"
-                ),
+                "Diagnostic logging",
+                "Turn off bug logs completely or enable detailed runtime traces",
                 LocketPatchFeature.ToggleMode.LIVE,
-                LocketI18n.logModeLabel(LocketPatchesSettings.getLogMode()),
+                LocketPatchesSettings.getLogMode().label,
                 () -> LocketOptionPickerDialog.forLogMode(
                         hostActivity,
                         theme,
@@ -860,7 +857,7 @@ final class LocketPatchesDialog extends Dialog {
         registerSearchEntry(
                 (View) logModeChip.getParent(),
                 null,
-                "diagnostics diagnostic logging bug logs detailed runtime traces live nhat ky chan doan loi chi tiet",
+                "diagnostics diagnostic logging bug logs detailed runtime traces live",
                 ""
         );
         exportLogSubtitle = ui.addActionRow(
@@ -868,19 +865,19 @@ final class LocketPatchesDialog extends Dialog {
                 "ic_nav_share",
                 LocketTheme.COLOR_WHITE,
                 LocketTheme.COLOR_WHITE_08,
-                LocketI18n.t("Export log", "Xuất nhật ký"),
+                "Export log",
                 buildExportLogSubtitle(),
                 LocketTheme.COLOR_WHITE,
                 () -> LocketPatchesLogger.exportLog(hostActivity)
         );
         exportLogRow = (View) exportLogSubtitle.getParent().getParent();
-        registerSearchEntry(exportLogRow, null, "diagnostics export log share crash history logcat xuat nhat ky chia se su co", "");
+        registerSearchEntry(exportLogRow, null, "diagnostics export log share crash history logcat", "");
         clearLogsSubtitle = ui.addActionRow(
                 diagCard,
                 "ic_delete",
                 LocketTheme.COLOR_WHITE,
                 LocketTheme.COLOR_WHITE_08,
-                LocketI18n.t("Clear saved logs", "Xóa nhật ký đã lưu"),
+                "Clear saved logs",
                 buildClearLogsSubtitle(),
                 LocketTheme.COLOR_WHITE,
                 this::clearSavedLogs
@@ -888,7 +885,7 @@ final class LocketPatchesDialog extends Dialog {
         registerSearchEntry(
                 (View) clearLogsSubtitle.getParent().getParent(),
                 null,
-                "diagnostics clear saved logs erase diagnostic history xoa nhat ky da luu",
+                "diagnostics clear saved logs erase diagnostic history",
                 ""
         );
         TextView copyDebugSubtitle = ui.addActionRow(
@@ -896,91 +893,36 @@ final class LocketPatchesDialog extends Dialog {
                 "ic_copy",
                 LocketTheme.COLOR_WHITE,
                 LocketTheme.COLOR_WHITE_08,
-                LocketI18n.t("Copy debug info", "Sao chép thông tin gỡ lỗi"),
-                LocketI18n.t(
-                        "Copy Locket version, patch version, and toggle states for issue reports",
-                        "Sao chép phiên bản Locket, bản vá và trạng thái nút bật để báo lỗi"
-                ),
+                "Copy debug info",
+                "Copy Locket version, patch version, and toggle states for issue reports",
                 LocketTheme.COLOR_WHITE,
                 this::copyDebugInfo
         );
         registerSearchEntry(
                 (View) copyDebugSubtitle.getParent().getParent(),
                 null,
-                "diagnostics copy debug info version toggle states issue reports sao chep thong tin go loi phien ban",
+                "diagnostics copy debug info version toggle states issue reports",
                 ""
         );
-        registerSearchSection(ui.addSection(content, LocketI18n.t("DIAGNOSTICS", "CHẨN ĐOÁN"), diagCard), diagCard);
+        registerSearchSection(ui.addSection(content, "DIAGNOSTICS", diagCard), diagCard);
         refreshLoggingUi();
 
-        // 4. Actions
+        // 5. Actions
         LinearLayout actionsCard = ui.buildCard();
-        TextView backupSubtitle = ui.addActionRow(
-                actionsCard,
-                "ic_save",
-                LocketTheme.COLOR_WHITE,
-                LocketTheme.COLOR_WHITE_08,
-                LocketI18n.t("Backup & restore settings", "Sao lưu & khôi phục cài đặt"),
-                LocketI18n.t(
-                        "Export or import toggles, options, VIP & muted friends, and Remote Config overrides as JSON",
-                        "Xuất hoặc nhập công tắc, tùy chọn, danh sách VIP & tắt tiếng bạn bè và Remote Config dạng JSON"
-                ),
-                LocketTheme.COLOR_WHITE,
-                () -> {
-                    try {
-                        new LocketBackupDialog(hostActivity, theme, () -> {
-                            dismiss();
-                            LocketPatchesEntry.show(hostActivity);
-                        }).show();
-                    } catch (RuntimeException ex) {
-                        LocketPatchesLogger.error("Backup", "Failed to open Backup & restore dialog", ex);
-                        Toast.makeText(
-                                hostActivity,
-                                LocketI18n.t("Unable to open Backup & restore settings", "Không thể mở Sao lưu & khôi phục cài đặt"),
-                                Toast.LENGTH_SHORT
-                        ).show();
-                    }
-                }
-        );
-        registerSearchEntry(
-                (View) backupSubtitle.getParent().getParent(),
-                null,
-                "actions backup restore export import settings json file clipboard share unsent vault friend mutes vip sao luu khoi phuc cai dat xuat nhap",
-                ""
-        );
-        TextView cacheManagerSubtitle = ui.addActionRow(
-                actionsCard,
-                "ic_delete",
-                LocketTheme.COLOR_GOLD,
-                LocketTheme.COLOR_GOLD_TINT,
-                LocketI18n.t("Manage cache & storage", "Quản lý bộ nhớ đệm & dung lượng"),
-                LocketI18n.t(
-                        "Inspect Glide image cache, video cache, and camera temp files with 1-tap safe cleanup",
-                        "Xem và dọn an toàn bộ nhớ đệm ảnh Glide, video và tệp tạm camera bằng 1 chạm"
-                ),
-                LocketTheme.COLOR_WHITE,
-                () -> LocketCacheDialog.show(hostActivity)
-        );
-        registerSearchEntry(
-                (View) cacheManagerSubtitle.getParent().getParent(),
-                null,
-                "actions manage cache storage clear clean disk glide temp image video quan ly bo nho dem dung luong don rac",
-                ""
-        );
         TextView restartSubtitle = ui.addActionRow(
                 actionsCard,
                 "ic_refresh",
                 LocketTheme.COLOR_GOLD,
                 LocketTheme.COLOR_GOLD_TINT,
-                LocketI18n.t("Restart Locket", "Khởi động lại Locket"),
-                LocketI18n.t("Apply pending JS toggle changes immediately", "Áp dụng ngay các công tắc cần khởi động lại"),
+                "Restart Locket",
+                "Apply pending JS toggle changes immediately",
                 LocketTheme.COLOR_GOLD,
                 this::restartApp
         );
         registerSearchEntry(
                 (View) restartSubtitle.getParent().getParent(),
                 null,
-                "actions restart locket apply pending toggle changes khoi dong lai",
+                "actions restart locket apply pending toggle changes",
                 ""
         );
         TextView resetSubtitle = ui.addActionRow(
@@ -988,15 +930,12 @@ final class LocketPatchesDialog extends Dialog {
                 "ic_close_v2",
                 LocketTheme.COLOR_DANGER,
                 LocketTheme.COLOR_DANGER_TINT,
-                LocketI18n.t("Reset to defaults", "Khôi phục mặc định"),
-                LocketI18n.t(
-                        "Restore all switches and options back to their default state",
-                        "Đưa toàn bộ công tắc và tùy chọn về trạng thái mặc định ban đầu"
-                ),
+                "Reset to defaults",
+                "Restore all switches and options back to their default state",
                 LocketTheme.COLOR_DANGER,
                 () -> LocketAppLock.authenticateAction(
                         hostActivity,
-                        LocketI18n.t("Reset to defaults", "Khôi phục mặc định"),
+                        "Reset to defaults",
                         () -> {
                             LocketPatchesSettings.resetToDefaults(hostActivity);
                             dismiss();
@@ -1007,12 +946,12 @@ final class LocketPatchesDialog extends Dialog {
         registerSearchEntry(
                 (View) resetSubtitle.getParent().getParent(),
                 null,
-                "actions reset to defaults restore switches options default khoi phuc mac dinh dat lai",
+                "actions reset to defaults restore switches options default",
                 ""
         );
-        registerSearchSection(ui.addSection(content, LocketI18n.t("ACTIONS", "THAO TÁC"), actionsCard), actionsCard);
+        registerSearchSection(ui.addSection(content, "ACTIONS", actionsCard), actionsCard);
 
-        // 5. Credits
+        // 6. Credits
         LinearLayout creditsCard = ui.buildCard();
         View githubRow = ui.addCreditRow(
                 creditsCard,
@@ -1071,10 +1010,7 @@ final class LocketPatchesDialog extends Dialog {
                 LocketBrandIcons.buildGitHubDrawable(LocketTheme.COLOR_WHITE),
                 LocketTheme.COLOR_WHITE_08,
                 TOIDICAKHIA_REPO_LABEL,
-                LocketI18n.t(
-                        "Keep Deleted Lockets, Music & Holiday Captions, Gold Colour, Custom Font, Mic, 10 MiB video & @username research (GPL-3.0)",
-                        "Gi\u1EEF Locket \u0111\u00E3 x\u00F3a, Ch\u00FA th\u00EDch Nh\u1EA1c & D\u1ECBp l\u1EC5, M\u00E0u Gold, Ph\u00F4ng ch\u1EEF, Mic, 10 MiB & @username (GPL-3.0)"
-                ),
+                "Keep Deleted Lockets, Music & Holiday Captions, Gold Colour, Custom Font, Mic, 10 MiB video & @username research (GPL-3.0)",
                 "ic_chevron_right",
                 () -> openExternalUrl(TOIDICAKHIA_REPO_URL, TOIDICAKHIA_REPO_LABEL),
                 () -> copyTextWithToast(
@@ -1098,10 +1034,7 @@ final class LocketPatchesDialog extends Dialog {
         content.addView(emptySearchView);
 
         TextView legend = new TextView(hostActivity);
-        legend.setText(LocketI18n.t(
-                "LIVE = instant  •  RESTART = tap Restart  •  PATCH-TIME = baked into APK",
-                "LIVE = tức thì  •  RESTART = bấm Khởi động lại  •  PATCH-TIME = gắn sẵn vào APK"
-        ));
+        legend.setText("LIVE = instant  •  RESTART = tap Restart  •  PATCH-TIME = baked into APK");
         legend.setTextColor(LocketTheme.COLOR_WHITE_50);
         legend.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         legend.setTypeface(theme.fontMedium);
@@ -1118,7 +1051,7 @@ final class LocketPatchesDialog extends Dialog {
                 "Locket Patches v" + BuildConfig.BUNDLE_VERSION
                         + "  •  Locket " + LocketPatchesSettings.getLocketVersion(hostActivity)
                         + "  •  " + LocketPatchesSettings.getAppliedPatchCount()
-                        + LocketI18n.t(" patches", " bản vá")
+                        + " patches"
         );
         footer.setTextColor(LocketTheme.COLOR_WHITE_50);
         footer.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
@@ -1135,10 +1068,6 @@ final class LocketPatchesDialog extends Dialog {
         backdrop.addView(sheet);
         setContentView(backdrop);
         backdrop.requestApplyInsets();
-        if (!preservedQuery.isEmpty() && searchInput != null) {
-            searchInput.setText(preservedQuery);
-            searchInput.setSelection(preservedQuery.length());
-        }
     }
 
     private View buildSearchBar() {
@@ -1168,10 +1097,7 @@ final class LocketPatchesDialog extends Dialog {
         }
 
         final EditText input = new EditText(hostActivity);
-        input.setHint(LocketI18n.t(
-                "Search patches, options, or actions...",
-                "Tìm bản vá, tùy chọn hoặc thao tác..."
-        ));
+        input.setHint("Search patches, options, or actions...");
         input.setHintTextColor(LocketTheme.COLOR_WHITE_50);
         input.setTextColor(LocketTheme.COLOR_WHITE);
         input.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
@@ -1246,7 +1172,7 @@ final class LocketPatchesDialog extends Dialog {
         card.addView(badge);
 
         TextView title = new TextView(hostActivity);
-        title.setText(LocketI18n.t("No matching settings", "Không tìm thấy cài đặt phù hợp"));
+        title.setText("No matching settings");
         title.setTextColor(LocketTheme.COLOR_WHITE);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f);
         title.setTypeface(theme.fontBold);
@@ -1254,10 +1180,7 @@ final class LocketPatchesDialog extends Dialog {
         card.addView(title);
 
         TextView subtitle = new TextView(hostActivity);
-        subtitle.setText(LocketI18n.t(
-                "Try searching for another feature, option, or keyword",
-                "Thử tìm bằng tên tính năng, tùy chọn hoặc từ khóa khác"
-        ));
+        subtitle.setText("Try searching for another feature, option, or keyword");
         subtitle.setTextColor(LocketTheme.COLOR_WHITE_60);
         subtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
         subtitle.setTypeface(theme.fontMedium);
@@ -1266,7 +1189,7 @@ final class LocketPatchesDialog extends Dialog {
         card.addView(subtitle);
 
         TextView clearBtn = new TextView(hostActivity);
-        clearBtn.setText(LocketI18n.t("Clear search", "Xóa tìm kiếm"));
+        clearBtn.setText("Clear search");
         clearBtn.setTextColor(LocketTheme.COLOR_SHEET_BG);
         clearBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         clearBtn.setTypeface(theme.fontBold);
@@ -1302,8 +1225,8 @@ final class LocketPatchesDialog extends Dialog {
         if (rowView == null) {
             return;
         }
-        String normPrimary = LocketI18n.normalizeForSearch(primaryText);
-        String normSub = LocketI18n.normalizeForSearch(subOptionsText);
+        String normPrimary = normalizeForSearch(primaryText);
+        String normSub = normalizeForSearch(subOptionsText);
         searchEntries.add(new SearchEntry(rowView, optionGroup, normPrimary, normSub, gate));
     }
 
@@ -1350,7 +1273,7 @@ final class LocketPatchesDialog extends Dialog {
     }
 
     private void applySearchFilter(String rawQuery, boolean resetScroll) {
-        String trimmed = LocketI18n.normalizeForSearch(rawQuery);
+        String trimmed = normalizeForSearch(rawQuery);
         boolean filtering = !trimmed.isEmpty();
         if (searchClearBtn != null) {
             searchClearBtn.setVisibility(filtering ? View.VISIBLE : View.GONE);
@@ -1414,6 +1337,45 @@ final class LocketPatchesDialog extends Dialog {
         }
     }
 
+    /**
+     * Normalizes text to lowercase ASCII with diacritics stripped (NFD decomposition + {@code đ}/{@code Đ}
+     * mapped to {@code d}, {@code ×} to {@code x}, en/em dashes to {@code -}, collapsed whitespace runs,
+     * and trimmed) for forgiving search matching.
+     */
+    static String normalizeForSearch(String input) {
+        if (input == null || input.isEmpty()) {
+            return "";
+        }
+        String lower = input.toLowerCase(Locale.US)
+                .replace('\u0111', 'd')
+                .replace('\u00D7', 'x')
+                .replace('\u2013', '-')
+                .replace('\u2014', '-');
+        String nfd = Normalizer.normalize(lower, Normalizer.Form.NFD);
+        StringBuilder out = new StringBuilder(nfd.length());
+        boolean prevSpace = true;
+        for (int i = 0; i < nfd.length(); i++) {
+            char c = nfd.charAt(i);
+            if (Character.getType(c) == Character.NON_SPACING_MARK) {
+                continue;
+            }
+            if (Character.isWhitespace(c) || Character.isSpaceChar(c)) {
+                if (!prevSpace) {
+                    out.append(' ');
+                    prevSpace = true;
+                }
+            } else {
+                out.append(c);
+                prevSpace = false;
+            }
+        }
+        int len = out.length();
+        if (len > 0 && out.charAt(len - 1) == ' ') {
+            out.setLength(len - 1);
+        }
+        return out.toString();
+    }
+
     /** Pure multi-token search matcher shared with deterministic JVM unit tests. */
     static String[] tokenizeQuery(String normalizedQuery) {
         if (normalizedQuery == null) {
@@ -1475,7 +1437,7 @@ final class LocketPatchesDialog extends Dialog {
         header.addView(title);
 
         headerPausedPill = ui.buildPill(
-                LocketI18n.t("PAUSED", "TẠM DỪNG"),
+                "PAUSED",
                 LocketTheme.COLOR_GOLD_TINT,
                 LocketTheme.COLOR_GOLD
         );
@@ -1485,25 +1447,6 @@ final class LocketPatchesDialog extends Dialog {
         headerPausedPill.setLayoutParams(pausedLp);
         headerPausedPill.setVisibility(LocketPatchesSettings.isPaused() ? View.VISIBLE : View.GONE);
         header.addView(headerPausedPill);
-
-        boolean viActive = LocketI18n.isVietnamese();
-        TextView langPill = ui.buildPill(
-                viActive ? "VI" : "EN",
-                viActive ? LocketTheme.COLOR_GOLD_TINT : LocketTheme.COLOR_WHITE_08,
-                viActive ? LocketTheme.COLOR_GOLD : LocketTheme.COLOR_WHITE
-        );
-        langPill.setPadding(theme.dp(10), theme.dp(6), theme.dp(10), theme.dp(6));
-        langPill.setContentDescription("Switch language EN / VI");
-        LinearLayout.LayoutParams langLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        langLp.rightMargin = theme.dp(8);
-        langPill.setLayoutParams(langLp);
-        langPill.setOnClickListener(v -> {
-            String nextLang = LocketI18n.isVietnamese() ? "en" : "vi";
-            LocketI18n.setLanguage(hostActivity, nextLang);
-            buildUi();
-        });
-        header.addView(langPill);
 
         View closeBtn = ui.buildIconBadge(
                 "ic_close_v2", LocketTheme.COLOR_WHITE, LocketTheme.COLOR_WHITE_08, theme.dp(34), theme.dp(16));
@@ -1531,10 +1474,7 @@ final class LocketPatchesDialog extends Dialog {
         banner.setLayoutParams(lp);
 
         TextView label = new TextView(hostActivity);
-        label.setText(LocketI18n.t(
-                "Restart Locket to apply changes",
-                "Khởi động lại Locket để áp dụng thay đổi"
-        ));
+        label.setText("Restart Locket to apply changes");
         label.setTextColor(LocketTheme.COLOR_GOLD_LIGHT);
         label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         label.setTypeface(theme.fontSemibold);
@@ -1543,7 +1483,7 @@ final class LocketPatchesDialog extends Dialog {
         banner.addView(label);
 
         TextView btn = new TextView(hostActivity);
-        btn.setText(LocketI18n.t("Restart", "Khởi động lại"));
+        btn.setText("Restart");
         btn.setTextColor(LocketTheme.COLOR_SHEET_BG);
         btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         btn.setTypeface(theme.fontBold);
@@ -1611,19 +1551,14 @@ final class LocketPatchesDialog extends Dialog {
                 && LocketPatchesSettings.isActive(LocketPatchFeature.CHAT_EXPORT);
     }
 
-    private boolean isAppIconStudioLauncherActive() {
-        return LocketPatchesSettings.isApplied(LocketPatchFeature.APP_ICON_STUDIO)
-                && LocketPatchesSettings.isActive(LocketPatchFeature.APP_ICON_STUDIO);
-    }
-
     private boolean isWeatherSpooferLauncherActive() {
         return LocketPatchesSettings.isApplied(LocketPatchFeature.WEATHER_LOCATION_SPOOFER)
                 && LocketPatchesSettings.isActive(LocketPatchFeature.WEATHER_LOCATION_SPOOFER);
     }
 
     private boolean isVipAutoSaveLauncherActive() {
-        return LocketPatchesSettings.isApplied(LocketPatchFeature.AUTO_SAVE_VIP_MOMENTS)
-                && LocketPatchesSettings.isActive(LocketPatchFeature.AUTO_SAVE_VIP_MOMENTS);
+        return LocketPatchesSettings.isApplied(LocketPatchFeature.BULK_SAVE_MOMENTS)
+                && LocketPatchesSettings.isActive(LocketPatchFeature.BULK_SAVE_MOMENTS);
     }
 
     private boolean isWrappedStatsLauncherActive() {
@@ -1631,35 +1566,37 @@ final class LocketPatchesDialog extends Dialog {
                 && LocketPatchesSettings.isActive(LocketPatchFeature.LOCKET_WRAPPED_STATS);
     }
 
-    private boolean isProCameraStudioLauncherActive() {
-        return LocketPatchesSettings.isApplied(LocketPatchFeature.PRO_CAMERA_STUDIO)
-                && LocketPatchesSettings.isActive(LocketPatchFeature.PRO_CAMERA_STUDIO);
+    private boolean isCustomCaptionsLauncherActive() {
+        return LocketPatchesSettings.isApplied(LocketPatchFeature.UNLOCK_OVERLAYS)
+                && LocketPatchesSettings.isActive(LocketPatchFeature.UNLOCK_OVERLAYS);
     }
 
-    private boolean isCustomCaptionsLauncherActive() {
-        return LocketPatchesSettings.isApplied(LocketPatchFeature.VIETNAMESE_CAPTION_PRESETS)
-                && LocketPatchesSettings.isActive(LocketPatchFeature.VIETNAMESE_CAPTION_PRESETS);
+    private boolean isClearUnsentLauncherActive() {
+        return LocketPatchesSettings.isApplied(LocketPatchFeature.ANTI_UNSEND)
+                && LocketPatchesSettings.isActive(LocketPatchFeature.ANTI_UNSEND);
+    }
+
+    private boolean isRcExplorerLauncherActive() {
+        return LocketPatchesSettings.isApplied(LocketPatchFeature.REMOTE_CONFIG_EXPLORER)
+                && LocketPatchesSettings.isActive(LocketPatchFeature.REMOTE_CONFIG_EXPLORER);
     }
 
     private String buildCustomCaptionsSubtitle() {
-        String effective = LocketCaptionPresets.resolveEffectiveCustomPresets(
-                LocketPatchesSettings.getCustomCaptionsSpec());
-        int count = LocketCaptionPresets.parseCustomCards(effective).size();
-        if (count <= 0) {
-            return LocketI18n.t(
-                    "Create or edit your own emoji & gradient caption cards (up to 16)",
-                    "Tạo hoặc sửa mẫu caption emoji & màu chuyển sắc của riêng bạn (tối đa 16)"
-            );
+        int userCount = LocketCaptionPresets.parseCustomCards(
+                LocketPatchesSettings.getCustomCaptionsSpec()).size();
+        int patchCount = LocketCaptionPresets.parseCustomCards(
+                LocketCaptionPresets.getPatchCustomPresets()).size();
+        if (userCount <= 0 && patchCount <= 0) {
+            return "Create or edit your own emoji & gradient caption cards (up to 16)";
         }
-        return LocketI18n.t(
-                count + (count == 1 ? " custom card saved — tap to edit" : " custom cards saved — tap to edit"),
-                count + " mẫu caption tùy chỉnh — chạm để chỉnh sửa"
-        );
-    }
-
-    private String buildAppIconStudioSubtitle() {
-        String active = LocketAppIconManager.formatDisplayLabel(LocketAppIconManager.getActiveIconName(hostActivity));
-        return "Current icon: " + active + " — tap to pick from 35 built-in icons";
+        if (patchCount <= 0) {
+            return userCount + (userCount == 1 ? " custom card saved — tap to edit" : " custom cards saved — tap to edit");
+        }
+        if (userCount <= 0) {
+            return patchCount + (patchCount == 1 ? " patch-time card active — tap to add yours" : " patch-time cards active — tap to add yours");
+        }
+        return userCount + (userCount == 1 ? " custom card" : " custom cards")
+                + " + " + patchCount + " patch-time — tap to edit";
     }
 
     private String buildSpooferStudioSubtitle() {
@@ -1667,10 +1604,7 @@ final class LocketPatchesDialog extends Dialog {
         if (loc == null || loc.trim().isEmpty()) {
             loc = "Tokyo";
         }
-        return LocketI18n.t(
-                "Custom place: " + loc + " — tap to edit or pick a world city preset",
-                "Địa điểm tùy chỉnh: " + loc + " — chạm để sửa hoặc chọn thành phố mẫu"
-        );
+        return "Custom place: " + loc + " — tap to edit or pick a world city preset";
     }
 
     private String buildVipAutoSaveSubtitle() {
@@ -1723,22 +1657,11 @@ final class LocketPatchesDialog extends Dialog {
         if (group == null) {
             return;
         }
-        // Camera grid, App/Chat lock, Notification privacy, and Clean widget sub-options stay
-        // interactive while unpaused so users can configure details before arming the toggle.
+        // Default-OFF features with sub-options stay interactive while unpaused so users can
+        // configure details before arming the parent toggle.
         boolean active = !feature.isToggleable()
                 || (!LocketPatchesSettings.isPaused()
-                && (feature == LocketPatchFeature.CAMERA_GRID_OVERLAY
-                || feature == LocketPatchFeature.APP_CHAT_LOCK
-                || feature == LocketPatchFeature.NOTIFICATION_PRIVACY_SHIELD
-                || feature == LocketPatchFeature.CLEAN_MINIMAL_WIDGET
-                || feature == LocketPatchFeature.AMOLED_BACKDROP_THEME
-                || feature == LocketPatchFeature.AUTO_SAVE_VIP_MOMENTS
-                || feature == LocketPatchFeature.WEATHER_LOCATION_SPOOFER
-                || feature == LocketPatchFeature.LIVE_CAMERA_FILTERS
-                || feature == LocketPatchFeature.NO_CROP_GALLERY_FIT
-                || feature == LocketPatchFeature.RETRO_DATE_STAMP
-                || feature == LocketPatchFeature.PRO_CAMERA_STUDIO
-                || LocketPatchesSettings.isEnabled(feature)));
+                && (!feature.defaultEnabled || LocketPatchesSettings.isEnabled(feature)));
         group.setActive(active);
     }
 
@@ -1754,7 +1677,7 @@ final class LocketPatchesDialog extends Dialog {
             sizeStr = String.format(Locale.US, "%.1f KB", stats.fileBytes / 1024.0);
         }
         StringBuilder sb = new StringBuilder();
-        sb.append(stats.unsentCount).append(stats.unsentCount == 1 ? " unsent" : " unsent");
+        sb.append(stats.unsentCount).append(" unsent");
         if (stats.convCount > 0) {
             sb.append(" across ").append(stats.convCount)
                     .append(stats.convCount == 1 ? " chat" : " chats");
@@ -1771,21 +1694,18 @@ final class LocketPatchesDialog extends Dialog {
         if (stats.unsentCount == 0 && stats.cachedCount == 0) {
             Toast.makeText(
                     hostActivity,
-                    LocketI18n.t("No saved unsent messages to clear", "Không có tin nhắn thu hồi nào để xóa"),
+                    "No saved unsent messages to clear",
                     Toast.LENGTH_SHORT
             ).show();
             return;
         }
         ui.showConfirmSheet(
                 hostActivity,
-                LocketI18n.t("Clear saved unsent messages?", "Xóa kho tin nhắn đã thu hồi?"),
-                LocketI18n.t(
-                        "This erases all locally saved 1-on-1 DM unsent messages and vault cache from disk. Group chat history is unaffected.",
-                        "Thao tác này sẽ xóa toàn bộ tin nhắn 1-1 đã thu hồi được lưu cục bộ trên máy. Trò chuyện nhóm không bị ảnh hưởng."
-                ),
-                LocketI18n.t("Clear", "Xóa"),
+                "Clear saved unsent messages?",
+                "This erases all locally saved 1-on-1 DM unsent messages and vault cache from disk. Group chat history is unaffected.",
+                "Clear",
                 true,
-                LocketI18n.t("Cancel", "Hủy"),
+                "Cancel",
                 () -> {
                     LocketUnsentStore.clearAll();
                     if (clearUnsentSubtitle != null) {
@@ -1794,7 +1714,7 @@ final class LocketPatchesDialog extends Dialog {
                     showRestartBanner();
                     Toast.makeText(
                             hostActivity,
-                            LocketI18n.t("Cleared saved unsent messages", "Đã xóa kho tin nhắn thu hồi"),
+                            "Cleared saved unsent messages",
                             Toast.LENGTH_SHORT
                     ).show();
                 }
@@ -1831,7 +1751,7 @@ final class LocketPatchesDialog extends Dialog {
     private void refreshLoggingUi() {
         LocketPatchesLogger.LogMode mode = LocketPatchesSettings.getLogMode();
         if (logModeChip != null) {
-            logModeChip.setText(LocketI18n.logModeLabel(mode));
+            logModeChip.setText(mode.label);
         }
         if (exportLogSubtitle != null) {
             exportLogSubtitle.setText(buildExportLogSubtitle());

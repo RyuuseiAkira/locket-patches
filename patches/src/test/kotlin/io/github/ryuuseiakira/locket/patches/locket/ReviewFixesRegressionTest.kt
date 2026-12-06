@@ -4,18 +4,7 @@
 package io.github.ryuuseiakira.locket.patches.locket
 
 import app.morphe.patcher.patch.Option
-import io.github.ryuuseiakira.locket.patches.locket.camera.cameraBrightnessBoostPatch
-import io.github.ryuuseiakira.locket.patches.locket.camera.cameraExposureAndFocusPatch
-import io.github.ryuuseiakira.locket.patches.locket.camera.fasterPhotoFallbackPatch
-import io.github.ryuuseiakira.locket.patches.locket.camera.liveCameraFiltersPatch
-import io.github.ryuuseiakira.locket.patches.locket.camera.noCropGalleryFitPatch
-import io.github.ryuuseiakira.locket.patches.locket.camera.proCameraStudioPatch
-import io.github.ryuuseiakira.locket.patches.locket.camera.retroDateStampPatch
-import io.github.ryuuseiakira.locket.patches.locket.camera.videoFiltersAndStampPatch
-import io.github.ryuuseiakira.locket.patches.locket.camera.vietnameseCaptionPresetsPatch
-import io.github.ryuuseiakira.locket.patches.locket.camera.weatherLocationSpooferPatch
-import io.github.ryuuseiakira.locket.patches.locket.share.autoSaveVipMomentsPatch
-import io.github.ryuuseiakira.locket.patches.locket.ui.amoledBackdropThemePatch
+import io.github.ryuuseiakira.locket.patches.shared.ExtensionSyncTest
 import io.github.ryuuseiakira.locket.patches.shared.HbcTestFixtures.assertValidSha1Footer
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcDocument
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcRelocator
@@ -33,22 +22,11 @@ class ReviewFixesRegressionTest {
 
     @Test
     fun `optional patch options accept null reset without failing validation`() {
-        val patchesWithOptionalOptions = listOf(
-            amoledBackdropThemePatch,
-            cameraExposureAndFocusPatch,
-            autoSaveVipMomentsPatch,
-            weatherLocationSpooferPatch,
-            fasterPhotoFallbackPatch,
-            cameraBrightnessBoostPatch,
-            liveCameraFiltersPatch,
-            noCropGalleryFitPatch,
-            retroDateStampPatch,
-            proCameraStudioPatch,
-            videoFiltersAndStampPatch,
-            vietnameseCaptionPresetsPatch,
-        )
+        val allPatches = ExtensionSyncTest.ALL_PATCHES
+        assertEquals(79, allPatches.size, "Expected all 79 Locket patches for runtime null-option validation.")
 
-        for (patch in patchesWithOptionalOptions) {
+        var validatedOptionalOptions = 0
+        for (patch in allPatches) {
             for ((key, rawOption) in patch.options) {
                 if (!rawOption.required) {
                     @Suppress("UNCHECKED_CAST")
@@ -57,12 +35,14 @@ class ReviewFixesRegressionTest {
                     try {
                         typedOption.value = null
                         assertEquals(null, typedOption.value, "Optional option ${patch.name}.$key must accept null.")
+                        validatedOptionalOptions++
                     } finally {
                         typedOption.value = previous
                     }
                 }
             }
         }
+        assertTrue(validatedOptionalOptions >= 50, "Expected at least 50 optional patch-time options validated across all 79 patches, got $validatedOptionalOptions.")
 
         val repoRoot = checkNotNull(locateRepoRoot()) {
             "Could not locate repository root from user.dir=${System.getProperty("user.dir")}"
@@ -89,7 +69,7 @@ class ReviewFixesRegressionTest {
     }
 
     @Test
-    fun `all 6 viewfinder drawer patches queue ViewfinderDrawerStageSync`() {
+    fun `all 5 viewfinder drawer patches queue ViewfinderDrawerStageSync`() {
         val repoRoot = checkNotNull(locateRepoRoot()) {
             "Could not locate repository root from user.dir=${System.getProperty("user.dir")}"
         }
@@ -98,7 +78,6 @@ class ReviewFixesRegressionTest {
             "CameraGridOverlayPatch.kt",
             "VolumeZoomAndTimerPatch.kt",
             "MicrophoneTogglePatch.kt",
-            "LiveCameraFiltersPatch.kt",
             "CameraBrightnessBoostPatch.kt",
             "CameraExposureAndFocusPatch.kt",
         )
@@ -178,11 +157,29 @@ class ReviewFixesRegressionTest {
         }
         val extRoot = File(repoRoot, "extensions/extension/src/main/java/io/github/ryuuseiakira/locket/extension")
 
-        // C1: processCameraSnapshot must not skip ColorMatrix via isLiveLayerPaintAppliedForActiveFilter
+        // C1 / Dead-code purge: LocketPhotoProcessor retains lean No-Crop fit & camera snapshot tracking with zero filter/stamp code
         val photoProcessor = File(extRoot, "LocketPhotoProcessor.java").readText()
         assertFalse(
-            photoProcessor.contains("isLiveLayerPaintAppliedForActiveFilter"),
-            "LocketPhotoProcessor must not skip ColorMatrix on camera snapshots via isLiveLayerPaintAppliedForActiveFilter.",
+            photoProcessor.contains("isLiveLayerPaintAppliedForActiveFilter") ||
+                photoProcessor.contains("postProcessCroppedMoment") ||
+                photoProcessor.contains("applyLivePreviewFilter"),
+            "LocketPhotoProcessor must not contain removed filter/stamp/preview-filter methods.",
+        )
+        assertTrue(
+            photoProcessor.contains("interceptCropAndProcess(") &&
+                photoProcessor.contains("processCameraSnapshot("),
+            "LocketPhotoProcessor must retain interceptCropAndProcess and processCameraSnapshot.",
+        )
+
+        // Lean LocketVideoHelper: No-Crop only, zero GPU RGB/overlay dead code
+        val videoHelper = File(extRoot, "LocketVideoHelper.java").readText()
+        assertTrue(
+            videoHelper.contains("resolveVideoLayout(") && videoHelper.contains("isVideoNoCropActive("),
+            "LocketVideoHelper must retain resolveVideoLayout and isVideoNoCropActive.",
+        )
+        assertFalse(
+            videoHelper.contains("resolveVideoRgbMatrix") || videoHelper.contains("enhanceVideoEffects"),
+            "LocketVideoHelper must not retain removed GPU shader/overlay helpers.",
         )
 
         // C2: Hardware EV step conversion via CONTROL_AE_COMPENSATION_STEP
@@ -191,12 +188,9 @@ class ReviewFixesRegressionTest {
             proController.contains("CONTROL_AE_COMPENSATION_STEP"),
             "LocketCameraProController must convert fractional EV stops to integer indices using CONTROL_AE_COMPENSATION_STEP.",
         )
-
-        // C3: Deferred launcher component switching + MainActivity handling
-        val appIconManager = File(extRoot, "LocketAppIconManager.java").readText()
-        assertTrue(
-            appIconManager.contains("flushPendingIconChange"),
-            "LocketAppIconManager must defer setComponentEnabledSetting until background/pause via flushPendingIconChange.",
+        assertFalse(
+            proController.contains("resolveEffectiveFilterPreset"),
+            "LocketCameraProController must not retain removed dual-lens filter logic.",
         )
 
         // C4: Background VIP auto-sync trigger
@@ -206,25 +200,18 @@ class ReviewFixesRegressionTest {
             bulkSaveManager.contains("maybeAutoSyncForVip") && lifecycle.contains("maybeAutoSyncForVip"),
             "LocketBulkSaveManager and LocketLifecycle must wire background VIP moment sync via maybeAutoSyncForVip.",
         )
-
-        // C6: Photobooth EXIF orientation + twin-strip modulo
-        val photobooth = File(extRoot, "LocketPhotoboothDialog.java").readText()
-        assertTrue(
-            photobooth.contains("ExifInterface"),
-            "LocketPhotoboothDialog must honor ExifInterface orientation when decoding gallery photos.",
-        )
-        assertTrue(
-            photobooth.contains("(i % 4) % photos.size()"),
-            "LocketPhotoboothDialog twin 4-strip layout must index (i % 4) % photos.size().",
+        assertFalse(
+            lifecycle.contains("LocketAppIconManager"),
+            "LocketLifecycle must not reference removed LocketAppIconManager.",
         )
 
-        // H5: TAG_LOCK handled before Master Pause early return
+        // H5 + M9: startsWith(TAG_LOCK) handled before Master Pause early return
         val bridgeDispatcher = File(extRoot, "LocketBridgeDispatcher.java").readText()
-        val lockIdx = bridgeDispatcher.indexOf("TAG_LOCK")
+        val lockIdx = bridgeDispatcher.indexOf("startsWith(TAG_LOCK)")
         val pausedIdx = bridgeDispatcher.indexOf("LocketPatchesSettings.isPaused()")
         assertTrue(
-            lockIdx in 0 until pausedIdx || bridgeDispatcher.indexOf("startsWith(TAG_LOCK)") < pausedIdx,
-            "LocketBridgeDispatcher must process TAG_LOCK route state before returning early on isPaused().",
+            lockIdx in 0 until pausedIdx,
+            "LocketBridgeDispatcher must process startsWith(TAG_LOCK) route state before returning early on isPaused().",
         )
 
         // H6: LocketCleanWidget.requestWidgetRefresh wired into LocketPatchesSettings
@@ -255,8 +242,7 @@ class ReviewFixesRegressionTest {
             "LocketPatchesLogger must scrub Bearer / JWT / JSON auth token secrets from log dumps.",
         )
 
-        // Real-device polish (54922456 + hardening): ReverseGeocodeResponse live pill hook,
-        // per-slot Photobooth grading without duplicate date stamp, DP focus reticle & corner-safe stamps.
+        // Real-device polish (54922456 + hardening): ReverseGeocodeResponse live pill hook & DP focus reticle.
         val spooferPatch = File(
             repoRoot,
             "patches/src/main/kotlin/io/github/ryuuseiakira/locket/patches/locket/camera/WeatherLocationSpooferPatch.kt",
@@ -265,14 +251,6 @@ class ReviewFixesRegressionTest {
             spooferPatch.contains("Lexpo/modules/location/records/ReverseGeocodeResponse;") &&
                 spooferPatch.contains("onReverseGeocodeResponseCreated"),
             "WeatherLocationSpooferPatch must hook ReverseGeocodeResponse.<init>(Address) into onReverseGeocodeResponseCreated.",
-        )
-        assertTrue(
-            photoProcessor.contains("applyActiveEffects(src, \"photobooth\", false, true)"),
-            "LocketPhotoProcessor.applyExternalEffectsIfEnabled must pass allowDateStamp=false for Photobooth slots.",
-        )
-        assertTrue(
-            photobooth.contains("ParcelFileDescriptor") && photobooth.contains("decodeFileOriented"),
-            "LocketPhotoboothDialog must stage SAF descriptors off the UI thread and preserve EXIF orientation on staged files.",
         )
         assertTrue(
             proController.contains("getRelativeX") && proController.contains("extractFocusCoordinates"),

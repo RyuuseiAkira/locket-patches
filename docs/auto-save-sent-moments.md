@@ -1,6 +1,6 @@
 # Auto-save sent moments
 
-**Patch name:** `Auto-save sent moments` · **Default:** `ON` · **In-App Settings:** `Live` (under **CAMERA & MEDIA**)
+**Patch name:** `Auto-save sent moments` · **Default:** `ON` (defaults **OFF** in Settings) · **In-App Settings:** `Live` (under **CAMERA & MEDIA**)
 
 Automatically saves a clean copy of every photo and/or video Moment you actually send directly into `DCIM/Locket` on a background thread without saving discarded camera retakes or profile/group avatars.
 
@@ -16,7 +16,7 @@ Automatically saves a clean copy of every photo and/or video Moment you actually
 |---|---|---|---|
 | **Auto-save media scope** | `autoSaveScope` | `all` | `all` (Photos & Videos), `photos` (Photos only), `videos` (Videos only) |
 
-All options can also be changed live inside **Locket Patches → CAMERA & MEDIA** without repatching.
+All options can also be pre-configured or changed live inside **Locket Patches → CAMERA & MEDIA** without repatching (the toggle starts **OFF** by default in Settings).
 
 ## How it works
 

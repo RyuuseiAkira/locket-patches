@@ -445,20 +445,17 @@ public final class LocketBulkSaveDialog extends Dialog {
     private void confirmClearSavedLedger(int savedCount) {
         ui.showConfirmSheet(
                 hostActivity,
-                LocketI18n.t("Reset saved moments ledger?", "Đặt lại lịch sử tải khoảnh khắc?"),
-                LocketI18n.t(
-                        "Clear " + savedCount + " recorded moment UIDs so previously saved moments can be downloaded again? Existing files in DCIM/Locket will not be deleted.",
-                        "Xóa " + savedCount + " mã khoảnh khắc đã lưu để có thể tải lại từ đầu? Ảnh/video đã lưu trong DCIM/Locket sẽ không bị xóa."
-                ),
-                LocketI18n.t("Reset", "Đặt lại"),
+                "Reset saved moments ledger?",
+                "Clear " + savedCount + " recorded moment UIDs so previously saved moments can be downloaded again? Existing files in DCIM/Locket will not be deleted.",
+                "Reset",
                 true,
-                LocketI18n.t("Cancel", "Hủy"),
+                "Cancel",
                 () -> {
                     LocketBulkSaveManager.clearSavedLedger(hostActivity);
                     refreshActionAndCountsUi();
                     Toast.makeText(
                             hostActivity,
-                            LocketI18n.t("Reset saved moments history", "Đã đặt lại lịch sử tải khoảnh khắc"),
+                            "Reset saved moments history",
                             Toast.LENGTH_SHORT
                     ).show();
                 }
@@ -540,10 +537,10 @@ public final class LocketBulkSaveDialog extends Dialog {
         }
         ui.showChoiceSheet(
                 hostActivity,
-                LocketI18n.t("Choose friend", "Chọn bạn bè"),
+                "Choose friend",
                 items,
                 checkedIndex,
-                LocketI18n.t("Cancel", "Hủy"),
+                "Cancel",
                 which -> {
                     if (which >= 0 && which < uids.size()) {
                         selectedFriendUid = uids.get(which);

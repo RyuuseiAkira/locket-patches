@@ -1,6 +1,6 @@
 # Hide Rollcall banners
 
-**Patch name:** `Hide Rollcall banners` · **Default:** `ON` (defaults **OFF** in Settings) · **In-App Settings:** `Restart` (under **FEED & PRIVACY**)
+**Patch name:** `Hide Rollcall banners` · **Default:** `ON` (defaults **OFF** in Settings) · **In-App Settings:** `Restart` (under **APPEARANCE**)
 
 Hides intrusive Rollcall promotional banners on both the Home camera screen and Profile screen without breaking friends' normal Rollcall posts.
 
@@ -14,7 +14,7 @@ Hides intrusive Rollcall promotional banners on both the Home camera screen and 
 
 1. Guards both `androidRollcallBannerHomeEnabledNow()` and `androidRollcallBannerProfileEnabledNow()` behind `RNFBConfigModule["android_rollcall_banner_config"]` using `HermesMutation.GuardWithRNFBConfig`, returning `false` when active.
 2. Suppresses promotional Rollcall banners on Home and Profile while leaving actual Rollcall moments from friends intact.
-3. Starts **OFF** in **Locket Patches → FEED & PRIVACY** (takes effect on restart).
+3. Starts **OFF** in **Locket Patches → APPEARANCE** (takes effect on restart).
 
 ## Attribution
 

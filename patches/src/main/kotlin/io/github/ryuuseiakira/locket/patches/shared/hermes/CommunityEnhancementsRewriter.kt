@@ -35,10 +35,6 @@ import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_UNREACH
  * 4. [applyFasterPhotoFallback]: structurally locates the `"balanced"` string literal fallback for
  *    `qualityPrioritization` inside `usePhotoOutput` via [HbcDecoder.matchLoadConstString] and
  *    rewrites its string operand in-place to `"speed"`, validated with [HbcValidator].
- * 5. [applyInjectVietnameseCaptionPresets]: structurally guards `overlayItems()` behind
- *    `RNFBConfigModule[configKey]`, returning the full dynamic JSON published under
- *    `RNFBConfigModule[payloadValueKey]` (combining Stock + Trend VN + custom gradient caption
- *    cards) and falling back to stock `overlayItems()` when disabled or empty.
  */
 internal object CommunityEnhancementsRewriter {
 
@@ -183,86 +179,6 @@ internal object CommunityEnhancementsRewriter {
             asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, undefReg)
         }
         asm.jmp(lblParse)
-
-        return HbcRelocator.relocateSmallFunction(
-            doc = doc,
-            orig = orig,
-            newCode = asm.finish(),
-            newFrameSize = newFrameSize,
-            newHighestReadCacheIndex = maxOf(orig.highestReadCacheIndex, asm.highestReadCacheIndex),
-            siteLabel = mutation.label,
-            exceptionHandlerDelta = prefixLen,
-        )
-    }
-
-    /**
-     * Guards `overlayItems()` behind `RNFBConfigModule[configKey]`: when active, returns the full
-     * dynamic JSON string published by `LocketPatchesRuntime` under `mutation.payloadValueKey`
-     * (combining Stock + Trend VN + custom caption cards with no in-place UTF-16LE length cap);
-     * when disabled or empty, falls back cleanly to the stock `overlayItems()` body.
-     *
-     * Adapted with GPL-3.0 attribution from k4z3x0r/kazexor-patches (zero raw hex byte patterns;
-     * validated through [HbcRelocator.relocateSmallFunction] + [HbcValidator]).
-     */
-    fun applyInjectVietnameseCaptionPresets(
-        doc: HbcDocument,
-        stringIds: Map<String, Int>,
-        mutation: HermesMutation.InjectVietnameseCaptionPresets,
-    ): RelocationResult {
-        val orig = RNFBConfigGuardRewriter.findUniqueTarget(
-            doc = doc,
-            stringIds = stringIds,
-            functionName = "overlayItems",
-            requiredStrings = listOf("overlay_items"),
-        )
-        require(!orig.overflowed) {
-            "fn#${orig.index} (overlayItems) unexpectedly uses overflowed header."
-        }
-        require((orig.flags and FLAG_HAS_DEBUG_INFO) == 0) {
-            "fn#${orig.index} (overlayItems) unexpectedly carries debug info."
-        }
-
-        val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
-        val configKeyId = stringIds.getValue(mutation.configKey)
-        val payloadKeyId = stringIds.getValue(mutation.payloadValueKey)
-        val newFrameSize = maxOf(orig.frameSize, 3 + CALL2_OUTGOING_SLOTS)
-        require(newFrameSize <= MAX_SMALL_FRAME_SIZE) {
-            "Guarded overlayItems frameSize ($newFrameSize) exceeds SmallFuncHeader max."
-        }
-        if (HbcDecoder.containsStackTopCallOp(origCode)) {
-            require(newFrameSize == orig.frameSize) {
-                "overlayItems contains stack-top call/construct op and cannot change frameSize " +
-                    "(${orig.frameSize} -> $newFrameSize)."
-            }
-        }
-
-        val baseCache = maxOf(orig.highestReadCacheIndex, HbcDecoder.maxUsedReadCacheIndex(origCode)) + 1
-        val asm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = origCode.size + 180)
-        val lblStub = asm.createLabel("vnStub")
-        val lblOrig = asm.createLabel("vnOrig")
-
-        RNFBConfigGuardRewriter.emitCachedConfigCheck(
-            asm = asm,
-            doc = doc,
-            stringIds = stringIds,
-            r0 = 0,
-            r1 = 1,
-            r2 = 2,
-            configKeyId = configKeyId,
-            onTrue = lblStub,
-            onFalse = lblOrig,
-        )
-
-        asm.bind(lblOrig)
-        val prefixLen = asm.pc
-        asm.emitRaw(origCode)
-
-        asm.bind(lblStub)
-        // r1 holds the cached RNFBConfigModule constants snapshot.
-        asm.loadConstString(2, payloadKeyId)
-        asm.getByVal(0, 1, 2)
-        asm.jmpFalse(0, lblOrig)
-        asm.ret(0)
 
         return HbcRelocator.relocateSmallFunction(
             doc = doc,

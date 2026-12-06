@@ -512,16 +512,16 @@ final class LocketBackupDialog extends Dialog {
         msg.append("\n\nExisting Locket Patches toggles and options will be replaced.");
         ui.showConfirmSheet(
                 hostActivity,
-                LocketI18n.t("Restore settings backup?", "Khôi phục bản sao lưu cài đặt?"),
+                "Restore settings backup?",
                 msg.toString(),
-                LocketI18n.t("Restore", "Khôi phục"),
+                "Restore",
                 false,
-                LocketI18n.t("Cancel", "Hủy"),
+                "Cancel",
                 () -> IO_EXECUTOR.execute(() -> {
                     try {
                         LocketBackupManager.applyImportPlan(hostActivity, plan);
                         runOnUiSafe(() -> {
-                            toast(LocketI18n.t("Restored: ", "Đã khôi phục: ") + plan.summaryLine());
+                            toast("Restored: " + plan.summaryLine());
                             if (isShowing()) {
                                 dismiss();
                             }
@@ -531,7 +531,7 @@ final class LocketBackupDialog extends Dialog {
                         });
                     } catch (RuntimeException ex) {
                         LocketPatchesLogger.warn("Backup", "Backup restore failed: " + ex.getMessage());
-                        postToast(ex.getMessage() != null ? ex.getMessage() : LocketI18n.t("Restore failed", "Khôi phục thất bại"));
+                        postToast(ex.getMessage() != null ? ex.getMessage() : "Restore failed");
                     }
                 })
         );

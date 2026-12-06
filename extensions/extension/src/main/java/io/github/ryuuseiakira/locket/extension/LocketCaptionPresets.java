@@ -1,23 +1,30 @@
 // extensions/extension/src/main/java/io/github/ryuuseiakira/locket/extension/LocketCaptionPresets.java
-// Java / Android API 26+ / Dynamic Vietnamese Viral Caption Pack & Custom Gradient Card builder
+// Java / Android API 26+ / Dynamic Custom Gradient Caption Card builder & live overlay_items merger
 
 package io.github.ryuuseiakira.locket.extension;
 
+import android.os.Bundle;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
 import java.util.ArrayList;
-import java.util.Calendar;
 import java.util.List;
-import java.util.Locale;
+import java.util.Map;
 
 /**
- * Pure-Java payload generator bridged into Hermes via {@link LocketPatchesRuntime}:
+ * Pure-Java payload generator bridged into Firebase Remote Config ({@code UniversalFirebaseConfigModule}):
  *
  * <ol>
- *   <li><b>Vietnamese Viral Caption Pack ({@code overlay_items})</b>: combines Locket's stock
- *       {@code General} + {@code Decorative} sections with {@code 🇻🇳 Trend VN} (12 Gen Z Vietnamese
- *       gradient cards), {@code ✨ Ideas} (8 curated English/universal gradient cards), and up to
- *       16 user-defined custom caption cards without being constrained by HBC's in-place string slot.</li>
+ *   <li><b>Custom Caption Presets ({@code overlay_items})</b>: merges up to 16 user-defined
+ *       {@code ⭐ Custom} gradient caption cards into Locket's live Firebase Remote Config
+ *       {@code overlay_items} JSON array (preserving all live holiday/seasonal overlays), falling
+ *       back to the stock {@code General} + {@code Decorative} sections only when the live array is
+ *       missing or malformed, and returning {@code ""} when no custom cards are configured so stock
+ *       {@code overlayItems()} runs untouched.</li>
  *   <li><b>Custom Card Sanitization</b>: enforces 16-card, 48-char text, and 12-code-unit emoji
- *       caps with strict JSON control-character escaping ({@code < 0x20}).</li>
+ *       caps with strict JSON serialization via {@code org.json}.</li>
  * </ol>
  *
  * <p>Adapted from {@code k4z3x0r/kazexor-patches} (GPL-3.0).
@@ -25,6 +32,7 @@ import java.util.Locale;
 @SuppressWarnings("unused")
 public final class LocketCaptionPresets {
 
+    private static final String CUSTOM_SECTION_TITLE = "\u2B50 Custom";
     private static volatile String patchCustomPresetsSpec = "";
 
     private static final String STOCK_SECTIONS_PREFIX =
@@ -43,32 +51,6 @@ public final class LocketCaptionPresets {
                     + "{\"overlay_id\":\"caption:ootd\",\"source\":\"remote\",\"caption\":{\"background\":{\"colors\":[\"#FFFFFF\",\"#DBDBDB\"]},\"icon\":{\"data\":\"\uD83D\uDD76\",\"type\":\"emoji\"},\"max_lines\":1,\"text\":\"OOTD\",\"text_color\":\"#101010E6\",\"type\":\"static_content\"}},"
                     + "{\"overlay_id\":\"caption:miss_you\",\"source\":\"remote\",\"caption\":{\"background\":{\"colors\":[\"#EC0C00\",\"#FF493F\"]},\"icon\":{\"data\":\"\uD83E\uDD70\",\"type\":\"emoji\"},\"max_lines\":1,\"text\":\"Miss you\",\"text_color\":\"#FFFFFFDB\",\"type\":\"static_content\"}}"
                     + "]}";
-
-    private static final String[][] EXTRA_IDEAS_CARDS = {
-            {"fit_check", "\uD83D\uDC55", "Fit check", "#0F2027", "#2C5364", "#FFFFFFE6"},
-            {"coffee_run", "\u2615", "Coffee run", "#3E2723", "#6D4C41", "#FFF8E1E6"},
-            {"on_my_way", "\uD83C\uDFC3", "On my way", "#16222A", "#3A6073", "#E3F2FDE6"},
-            {"weekend", "\uD83C\uDF34", "Weekend", "#134E5E", "#71B280", "#FFFFFFE6"},
-            {"good_vibes", "\u2728", "Good vibes", "#42275A", "#734B6D", "#FCE4ECE6"},
-            {"photo_dump", "\uD83D\uDCF8", "Photo dump", "#232526", "#414345", "#F5F5F5E6"},
-            {"sunset", "\uD83C\uDF05", "Sunset", "#FF512F", "#F09819", "#FFFFFFE6"},
-            {"late_night", "\uD83C\uDF19", "Late night", "#0B0F1A", "#243B55", "#DDE6F0E6"},
-    };
-
-    private static final String[][] VN_TREND_CARDS = {
-            {"vn_slay", "\uD83D\uDC85", "Slay qu\u00E1 tr\u1EDDi", "#FF416C", "#FF4B2B", "#FFFFFFE6"},
-            {"vn_cafe", "\u2615", "C\u00E0 ph\u00EA chill", "#3E2723", "#795548", "#FFF8E1E6"},
-            {"vn_trasua", "\uD83E\uDDCB", "Tr\u00E0 s\u1EEFa th\u00F4i", "#C97B2A", "#F2C17D", "#FFFFFFE6"},
-            {"vn_dian", "\uD83C\uDF5C", "\u0110i \u0103n thui", "#E53935", "#FB8C00", "#FFFFFFE6"},
-            {"vn_leorank", "\uD83C\uDFAE", "Leo rank n\u00E8", "#1D2B64", "#6A11CB", "#E8EAF6E6"},
-            {"vn_demkhuya", "\uD83C\uDF19", "\u0110\u00EAm khuya r\u1ED3i", "#0B0F1A", "#243B55", "#DDE6F0E6"},
-            {"vn_trenduong", "\uD83D\uDE97", "\u0110ang tr\u00EAn \u0111\u01B0\u1EDDng", "#16222A", "#3A6073", "#E3F2FDE6"},
-            {"vn_xinhxiu", "\u2728", "Xinh x\u1EC9u lun", "#C33764", "#4A1D6B", "#FCE4ECE6"},
-            {"vn_dingu", "\uD83D\uDCA4", "\u0110i ng\u1EE7 thui", "#2C3E50", "#4CA1AF", "#F5F5F5E6"},
-            {"vn_chaypho", "\uD83D\uDD25", "Ch\u00E1y ph\u1ED1", "#CB2D3E", "#EF473A", "#FFFFFFE6"},
-            {"vn_chillnhac", "\uD83C\uDFA7", "Chill nh\u1EA1c", "#42275A", "#734B6D", "#FCE4ECE6"},
-            {"vn_nho", "\uD83E\uDEF6", "Nh\u1EDB ng\u01B0\u1EDDi \u1EA5y", "#EC008C", "#FC6767", "#FFFFFFE6"},
-    };
 
     public static final int MAX_CUSTOM_CARDS = 16;
     public static final int MAX_EMOJI_LENGTH = 12;
@@ -199,120 +181,169 @@ public final class LocketCaptionPresets {
     }
 
     /**
-     * Convenience 0-arg builder reading the active saved + patch-time custom cards and UI language
-     * from {@link LocketPatchesSettings} and {@link LocketI18n}.
+     * Convenience 0-arg builder reading the active saved + patch-time custom cards from
+     * {@link LocketPatchesSettings} and merging into the stock fallback sections when non-empty.
      */
     public static String buildOverlayItemsJson() {
         String effectiveCustom = resolveEffectiveCustomPresets(LocketPatchesSettings.getCustomCaptionsSpec());
-        return buildOverlayItemsJson(true, true, effectiveCustom, LocketI18n.isVietnamese());
+        return mergeCustomSectionIntoLiveOverlayJson(null, effectiveCustom);
     }
 
     /**
-     * Builds the complete {@code overlay_items} JSON string for Hermes {@code overlayItems()}.
+     * Merges user custom caption cards into Firebase Remote Config's live {@code overlay_items}
+     * JSON array without discarding live holiday/seasonal overlays or duplicating {@code ⭐ Custom}.
      *
-     * <p>Custom preset format (semicolon-separated): {@code "emoji|Text|#fromHex|#toHex"}
-     * (colors optional, defaulting to sleek dark gradient).
+     * <ul>
+     *   <li>Returns {@code ""} when {@code customSpec} yields 0 valid custom cards (leaving live
+     *       Firebase Remote Config {@code overlay_items} untouched).</li>
+     *   <li>Validates {@code liveJson} strictly via {@link JSONArray} (non-empty array where every
+     *       element is a {@link JSONObject} with a non-empty {@code "section"} string and an
+     *       {@code "items"} {@link JSONArray}), falling back to
+     *       {@code "[" + STOCK_SECTIONS_PREFIX + "]"} otherwise.</li>
+     *   <li>Strips any pre-existing {@code "⭐ Custom"} section before appending the freshly built
+     *       custom section so repeated merges never duplicate cards.</li>
+     * </ul>
      */
-    public static String buildOverlayItemsJson(
-            boolean includeExtraIdeas,
-            boolean includeVnPack,
-            String customSpec
-    ) {
-        return buildOverlayItemsJson(includeExtraIdeas, includeVnPack, customSpec, LocketI18n.isVietnamese());
-    }
-
-    public static String buildOverlayItemsJson(
-            boolean includeExtraIdeas,
-            boolean includeVnPack,
-            String customSpec,
-            boolean vietnamese
-    ) {
-        StringBuilder sb = new StringBuilder(4096);
-        sb.append('[').append(STOCK_SECTIONS_PREFIX);
-
-        if (includeVnPack) {
-            appendSection(sb, "\uD83C\uDDFB\uD83C\uDDF3 Trend VN", VN_TREND_CARDS);
-        }
-        if (includeExtraIdeas) {
-            appendSection(sb, "\u2728 Ideas", EXTRA_IDEAS_CARDS);
-        }
-
+    public static String mergeCustomSectionIntoLiveOverlayJson(String liveJson, String customSpec) {
         List<CustomCard> customCards = parseCustomCards(customSpec);
-        if (!customCards.isEmpty()) {
-            StringBuilder customItems = new StringBuilder(512);
-            for (int idx = 0; idx < customCards.size(); idx++) {
-                CustomCard c = customCards.get(idx);
-                if (idx > 0) {
-                    customItems.append(',');
-                }
-                appendCard(customItems, "custom_" + idx, c.emoji, c.text, c.fromHex, c.toHex, "#FFFFFFE6");
-            }
-            String sectionLabel = vietnamese ? "\u2B50 T\u1EF1 t\u1EA1o" : "\u2B50 Custom";
-            sb.append(",{\"section\":\"");
-            appendJsonEscaped(sb, sectionLabel);
-            sb.append("\",\"items\":[")
-                    .append(customItems)
-                    .append("]}");
+        if (customCards.isEmpty()) {
+            return "";
         }
-
-        sb.append(']');
-        return sb.toString();
+        try {
+            JSONArray baseSections = parseValidOverlaySections(liveJson);
+            if (baseSections == null) {
+                baseSections = new JSONArray("[" + STOCK_SECTIONS_PREFIX + "]");
+            }
+            JSONArray out = new JSONArray();
+            for (int i = 0; i < baseSections.length(); i++) {
+                JSONObject sectionObj = baseSections.optJSONObject(i);
+                if (sectionObj == null) {
+                    continue;
+                }
+                if (CUSTOM_SECTION_TITLE.equals(sectionObj.optString("section", ""))) {
+                    continue;
+                }
+                out.put(sectionObj);
+            }
+            out.put(buildCustomSectionJson(customCards));
+            return out.toString();
+        } catch (JSONException ex) {
+            LocketPatchesLogger.warn("Captions", "Failed to build merged overlay_items JSON: " + ex.getMessage());
+            return "";
+        }
     }
 
     /**
-     * Builds a 24/7 Monthly Rewind schedule JSON accepted by Locket's {@code RewindScheduleJsonCodec}.
+     * Merges configured {@code ⭐ Custom} caption cards directly into
+     * {@code UniversalFirebaseConfigModule.getAllValuesForApp}'s returned {@code Map} under
+     * {@code "overlay_items"}, preserving live Firebase holiday/seasonal overlays and Remote Config
+     * Explorer overrides.
      */
-    public static String buildMonthlyRewindScheduleJson(int dayOfMonth) {
-        int clampedDay = Math.max(1, Math.min(31, dayOfMonth));
-        int closesHours = Math.min(744, Math.max(48, clampedDay * 24 + 24));
-        return "{\"opens_hours_before_month_turn\":0"
-                + ",\"closes_hours_after_month_turn\":" + closesHours
-                + ",\"time_zone\":\"current\""
-                + ",\"event_id_template\":\"rewind_monthly_#month#_#year#\""
-                + ",\"prefetch_moments\":false"
-                + ",\"playback_config\":{}}";
-    }
-
-    public static String buildMonthlyRewindScheduleJsonNow() {
-        return buildMonthlyRewindScheduleJson(Calendar.getInstance().get(Calendar.DAY_OF_MONTH));
-    }
-
-    private static void appendSection(StringBuilder sb, String title, String[][] cards) {
-        sb.append(",{\"section\":\"");
-        appendJsonEscaped(sb, title);
-        sb.append("\",\"items\":[");
-        for (int i = 0; i < cards.length; i++) {
-            if (i > 0) {
-                sb.append(',');
-            }
-            String[] c = cards[i];
-            appendCard(sb, c[0], c[1], c[2], c[3], c[4], c[5]);
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    public static void applyCustomCaptionsToRNFBValuesMap(Map values) {
+        if (values == null
+                || LocketPatchesSettings.isPaused()
+                || !LocketPatchesSettings.isApplied(LocketPatchFeature.UNLOCK_OVERLAYS)
+                || !LocketPatchesSettings.isEnabled(LocketPatchFeature.UNLOCK_OVERLAYS)
+                || !LocketPatchesSettings.getOptionBoolean(LocketPatchOption.CUSTOM_CAPTION_PRESETS)) {
+            return;
         }
-        sb.append("]}");
+        String effectiveCustom = resolveEffectiveCustomPresets(LocketPatchesSettings.getCustomCaptionsSpec());
+        if (parseCustomCards(effectiveCustom).isEmpty()) {
+            return;
+        }
+        String liveJson = extractOverlayItemsValue(values.get("overlay_items"));
+        String merged = mergeCustomSectionIntoLiveOverlayJson(liveJson, effectiveCustom);
+        if (!merged.isEmpty()) {
+            Bundle b = new Bundle();
+            b.putString("value", merged);
+            b.putString("source", "remote");
+            values.put("overlay_items", b);
+            LocketPatchesLogger.debug("Captions", "Merged custom caption presets into RNFB overlay_items (len="
+                    + merged.length() + ")");
+        }
     }
 
-    private static void appendCard(
-            StringBuilder sb,
-            String id,
-            String emoji,
-            String text,
-            String fromHex,
-            String toHex,
-            String textColor
-    ) {
-        sb.append("{\"overlay_id\":\"caption:");
-        appendJsonEscaped(sb, id);
-        sb.append("\",\"source\":\"remote\",\"caption\":{\"background\":{\"colors\":[\"");
-        appendJsonEscaped(sb, fromHex);
-        sb.append("\",\"");
-        appendJsonEscaped(sb, toHex);
-        sb.append("\"]},\"icon\":{\"data\":\"");
-        appendJsonEscaped(sb, emoji);
-        sb.append("\",\"type\":\"emoji\"},\"max_lines\":1,\"text\":\"");
-        appendJsonEscaped(sb, text);
-        sb.append("\",\"text_color\":\"");
-        appendJsonEscaped(sb, textColor);
-        sb.append("\",\"type\":\"static_content\"}}");
+    @SuppressWarnings("rawtypes")
+    private static String extractOverlayItemsValue(Object entry) {
+        if (entry instanceof Bundle) {
+            return ((Bundle) entry).getString("value");
+        }
+        if (entry instanceof Map) {
+            Object raw = ((Map) entry).get("value");
+            return raw instanceof String ? (String) raw : null;
+        }
+        if (entry instanceof String) {
+            return (String) entry;
+        }
+        return null;
+    }
+
+    private static JSONArray parseValidOverlaySections(String liveJson) {
+        if (liveJson == null) {
+            return null;
+        }
+        String trimmed = liveJson.trim();
+        if (trimmed.isEmpty()) {
+            return null;
+        }
+        try {
+            JSONArray arr = new JSONArray(trimmed);
+            if (arr.length() == 0) {
+                return null;
+            }
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject obj = arr.optJSONObject(i);
+                if (obj == null) {
+                    return null;
+                }
+                Object sectionVal = obj.opt("section");
+                if (!(sectionVal instanceof String) || ((String) sectionVal).trim().isEmpty()) {
+                    return null;
+                }
+                if (obj.optJSONArray("items") == null) {
+                    return null;
+                }
+            }
+            return arr;
+        } catch (JSONException ignored) {
+            return null;
+        }
+    }
+
+    private static JSONObject buildCustomSectionJson(List<CustomCard> customCards) throws JSONException {
+        JSONArray customItems = new JSONArray();
+        for (int idx = 0; idx < customCards.size(); idx++) {
+            CustomCard c = customCards.get(idx);
+            JSONArray colors = new JSONArray();
+            colors.put(c.fromHex);
+            colors.put(c.toHex);
+
+            JSONObject background = new JSONObject();
+            background.put("colors", colors);
+
+            JSONObject icon = new JSONObject();
+            icon.put("data", c.emoji);
+            icon.put("type", "emoji");
+
+            JSONObject caption = new JSONObject();
+            caption.put("background", background);
+            caption.put("icon", icon);
+            caption.put("max_lines", 1);
+            caption.put("text", c.text);
+            caption.put("text_color", "#FFFFFFE6");
+            caption.put("type", "static_content");
+
+            JSONObject card = new JSONObject();
+            card.put("overlay_id", "caption:custom_" + idx);
+            card.put("source", "remote");
+            card.put("caption", caption);
+            customItems.put(card);
+        }
+        JSONObject section = new JSONObject();
+        section.put("section", CUSTOM_SECTION_TITLE);
+        section.put("items", customItems);
+        return section;
     }
 
     private static boolean isHexColor(String s) {
@@ -348,8 +379,10 @@ public final class LocketCaptionPresets {
             }
             if (Character.isHighSurrogate(c)) {
                 if (i + 1 < trimmed.length()
-                        && Character.isLowSurrogate(trimmed.charAt(i + 1))
-                        && sb.length() + 2 <= maxLen) {
+                        && Character.isLowSurrogate(trimmed.charAt(i + 1))) {
+                    if (sb.length() + 2 > maxLen) {
+                        break;
+                    }
                     sb.append(c);
                     sb.append(trimmed.charAt(i + 1));
                     i++;
@@ -362,45 +395,5 @@ public final class LocketCaptionPresets {
             sb.append(c);
         }
         return sb.toString().trim();
-    }
-
-    /** Escapes JSON string characters including all ASCII control chars ({@code < 0x20}). */
-    static void appendJsonEscaped(StringBuilder sb, String s) {
-        if (s == null) {
-            return;
-        }
-        for (int i = 0; i < s.length(); i++) {
-            char c = s.charAt(i);
-            switch (c) {
-                case '"':
-                    sb.append("\\\"");
-                    break;
-                case '\\':
-                    sb.append("\\\\");
-                    break;
-                case '\b':
-                    sb.append("\\b");
-                    break;
-                case '\f':
-                    sb.append("\\f");
-                    break;
-                case '\n':
-                    sb.append("\\n");
-                    break;
-                case '\r':
-                    sb.append("\\r");
-                    break;
-                case '\t':
-                    sb.append("\\t");
-                    break;
-                default:
-                    if (c < 0x20) {
-                        sb.append(String.format(Locale.US, "\\u%04x", (int) c));
-                    } else {
-                        sb.append(c);
-                    }
-                    break;
-            }
-        }
     }
 }

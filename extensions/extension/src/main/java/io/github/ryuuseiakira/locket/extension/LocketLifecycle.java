@@ -21,7 +21,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * Registers a single {@link Application.ActivityLifecycleCallbacks} observer on the host
  * {@link Application} so pause/resume/background transitions flow to {@link LocketAppLock},
  * {@link LocketScreenFlash}, {@link LocketMicrophone}, {@link LocketGridDrawable},
- * {@link LocketDisplayRefresh}, {@link LocketAppIconManager}, {@link LocketBulkSaveManager},
+ * {@link LocketDisplayRefresh}, {@link LocketBulkSaveManager},
  * Recents Privacy Shield (API 33+), Keep Screen Awake, and Camera Brightness Boost without adding
  * per-patch DEX hooks on {@code MainActivity}.
  *
@@ -43,9 +43,7 @@ public final class LocketLifecycle implements Application.ActivityLifecycleCallb
     private static volatile Method setRecentsScreenshotEnabledMethod;
 
     private static final Runnable VIP_AUTO_SYNC_TASK = () -> {
-        if (getResumedActivity() != null
-                && LocketPatchesSettings.isApplied(LocketPatchFeature.AUTO_SAVE_VIP_MOMENTS)
-                && LocketPatchesSettings.isActive(LocketPatchFeature.AUTO_SAVE_VIP_MOMENTS)) {
+        if (getResumedActivity() != null && LocketPatchesSettings.isVipAutoSaveActive()) {
             LocketBulkSaveManager.maybeAutoSyncForVip();
         }
     };
@@ -300,6 +298,7 @@ public final class LocketLifecycle implements Application.ActivityLifecycleCallb
         }
         resumedActivityRef = new WeakReference<>(activity);
         LocketFriendMuteStore.init(activity);
+        LocketVipStore.init(activity);
         if (LocketPatchesSettings.isApplied(LocketPatchFeature.VIDEO_PLAYBACK_CONTROL)) {
             LocketNetworkMonitor.init(activity);
         }
@@ -314,8 +313,7 @@ public final class LocketLifecycle implements Application.ActivityLifecycleCallb
         if (LocketPatchesSettings.isApplied(LocketPatchFeature.MICROPHONE_AUDIO)) {
             LocketGridDrawable.refreshAll();
         }
-        if (LocketPatchesSettings.isApplied(LocketPatchFeature.AUTO_SAVE_VIP_MOMENTS)
-                && LocketPatchesSettings.isActive(LocketPatchFeature.AUTO_SAVE_VIP_MOMENTS)) {
+        if (LocketPatchesSettings.isVipAutoSaveActive()) {
             Handler h = resolveMainHandler();
             if (h != null) {
                 h.removeCallbacks(VIP_AUTO_SYNC_TASK);
@@ -339,9 +337,6 @@ public final class LocketLifecycle implements Application.ActivityLifecycleCallb
         clearBrightnessBoostOnLeave(activity);
         LocketScreenFlash.onActivityPaused(activity);
         LocketAppLock.onActivityPaused(activity);
-        if (!LocketResultActivity.isInFlight()) {
-            LocketAppIconManager.flushPendingIconChange(activity);
-        }
     }
 
     @Override
@@ -353,7 +348,6 @@ public final class LocketLifecycle implements Application.ActivityLifecycleCallb
             startedCount--;
         }
         if (startedCount == 0 && !activity.isChangingConfigurations()) {
-            LocketAppIconManager.flushPendingIconChange(activity);
             if (!LocketResultActivity.isKeyguardAuthInFlightOrRecentlyCompleted()) {
                 LocketAppLock.onAppBackgrounded();
             }

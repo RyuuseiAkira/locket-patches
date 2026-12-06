@@ -17,5 +17,5 @@ Hides chosen friends' moments from your in-app **History** feed and **Catch Up**
 
 ## Controls & Scope Notes
 
-- **Manage muted friends** (in **Locket Patches → FEED & PRIVACY**): Searchable friend picker with independent **Feed** and **Notifs** switches per friend, manual UID/name fallback, and **Unmute all**.
+- **Manage muted friends** (in **Locket Patches → TOOLS**): Searchable friend picker with independent **Feed** and **Notifs** switches per friend, manual UID/name fallback, and **Unmute all**.
 - **Home-screen widget scope:** This patch filters the in-app **History** feed and **Catch Up** deck inside React Native/Hermes. Background home-screen widget updates fetched directly by Locket's native widget workers (`MomentFetchWorker` / server widget feed) still show the latest moment delivered to your account unless configured via Locket's built-in widget friend selector or **Widget refresh control** (`Manual only`).

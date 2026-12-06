@@ -3,6 +3,8 @@
 
 package io.github.ryuuseiakira.locket.patches.shared.hermes
 
+import kotlin.reflect.KClass
+
 /** Describes an HBC v96 bytecode mutation applied atomically within a single [HermesPatcher] pass. */
 sealed interface HermesMutation {
     val label: String
@@ -152,6 +154,14 @@ sealed interface HermesMutation {
     ) : HermesMutation {
         override val label: String
             get() = "GhostMomentManualView($configKey)"
+    }
+
+    data class GhostReactWithoutViewing(
+        val ghostMomentsConfigKey: String = "android_mark_moment_as_viewed",
+        val reactUnseenConfigKey: String = "reactToMoment",
+    ) : HermesMutation {
+        override val label: String
+            get() = "GhostReactWithoutViewing($ghostMomentsConfigKey,$reactUnseenConfigKey)"
     }
 
     data class UnlockUnsendAndDelete(
@@ -420,14 +430,6 @@ sealed interface HermesMutation {
             get() = "FasterPhotoFallback"
     }
 
-    data class InjectVietnameseCaptionPresets(
-        val configKey: String = "overlay_items",
-        val payloadValueKey: String = "Invalid JSON in overlay_items",
-    ) : HermesMutation {
-        override val label: String
-            get() = "InjectVietnameseCaptionPresets($configKey)"
-    }
-
     data class KeepDeletedLockets(
         val configKey: String = "deletedMoments",
     ) : HermesMutation {
@@ -528,6 +530,11 @@ object HermesPatcher {
                             requireIdentifier = false,
                         )
                     }
+                    is HermesMutation.VideoPlaybackControl -> doc.repurposeExclusiveStringInPlace(
+                        candidates = Wave5Stage2Rewriter.AUDIO_TRACKS_CANDIDATES,
+                        targetValue = "audioTracks",
+                        requireIdentifier = false,
+                    )
                     else -> Unit
                 }
             } catch (ex: RuntimeException) {
@@ -596,6 +603,12 @@ object HermesPatcher {
                         add(stringIds.getValue("androidMarkMomentAsViewed"))
                         add(stringIds.getValue("HistoryProvider"))
                         add(stringIds.getValue("HistoryCellMetadata"))
+                        add(stringIds.getValue("ConversationBaseHeader"))
+                    }
+                    is HermesMutation.GhostReactWithoutViewing -> {
+                        add(stringIds.getValue(""))
+                        add(stringIds.getValue("t3"))
+                        add(stringIds.getValue("t0"))
                         add(stringIds.getValue("ConversationBaseHeader"))
                     }
                     is HermesMutation.UnlockUnsendAndDelete -> {
@@ -712,8 +725,6 @@ object HermesPatcher {
                         add(stringIds.getValue("usePhotoOutput"))
                     is HermesMutation.FasterPhotoFallback ->
                         add(stringIds.getValue("usePhotoOutput"))
-                    is HermesMutation.InjectVietnameseCaptionPresets ->
-                        add(stringIds.getValue("overlayItems"))
                     is HermesMutation.KeepDeletedLockets -> Unit
                     is HermesMutation.KeepHolidayCaptions ->
                         add(stringIds.getValue("isItemEnabled"))
@@ -756,6 +767,8 @@ object HermesPatcher {
                         appliedSites.addAll(ChatGhostRewriter.applyGuardChatReadReceipts(doc, stringIds, m).sites)
                     is HermesMutation.GhostMomentManualView ->
                         appliedSites.addAll(ChatGhostRewriter.applyGhostMomentManualView(doc, stringIds, m).sites)
+                    is HermesMutation.GhostReactWithoutViewing ->
+                        appliedSites.addAll(ChatGhostRewriter.applyGhostReactWithoutViewing(doc, stringIds, m).sites)
                     is HermesMutation.UnlockUnsendAndDelete ->
                         appliedSites.addAll(UnsendDeleteRewriter.applyUnlockUnsendAndDelete(doc, stringIds, m).sites)
                     is HermesMutation.UnlockUnlimitedCaptions ->
@@ -836,10 +849,6 @@ object HermesPatcher {
                         appliedSites.add(
                             CommunityEnhancementsRewriter.applyFasterPhotoFallback(doc, stringIds, m),
                         )
-                    is HermesMutation.InjectVietnameseCaptionPresets ->
-                        appliedSites.addAll(
-                            CommunityEnhancementsRewriter.applyInjectVietnameseCaptionPresets(doc, stringIds, m).sites,
-                        )
                     is HermesMutation.KeepDeletedLockets ->
                         appliedSites.addAll(
                             CommunityEnhancementsRewriter.applyKeepDeletedLockets(doc, stringIds, m).sites,
@@ -869,7 +878,7 @@ object HermesPatcher {
     private val OPTIONAL_STRINGS = setOf("__turboModuleProxy", "nativeModuleProxy", "getConstants")
 
     private fun deduplicateSingletonEntries(entries: List<TaggedMutation>): List<TaggedMutation> {
-        val seenSingletons = HashSet<HermesMutation>()
+        val seenSingletons = HashMap<KClass<out HermesMutation>, TaggedMutation>()
         val out = ArrayList<TaggedMutation>(entries.size)
         for (entry in entries) {
             val m = entry.mutation
@@ -883,8 +892,18 @@ object HermesPatcher {
                 m is HermesMutation.FullResAvatarSave ||
                 m is HermesMutation.ReturnTrueFromAsyncCaptureOverrides ||
                 m is HermesMutation.CapCameraPhotoResolution ||
-                m is HermesMutation.FasterPhotoFallback
-            if (isSingleton && !seenSingletons.add(m)) continue
+                m is HermesMutation.FasterPhotoFallback ||
+                m is HermesMutation.GhostReactWithoutViewing
+            if (isSingleton) {
+                val prev = seenSingletons.putIfAbsent(m::class, entry)
+                if (prev != null) {
+                    require(prev.mutation == m) {
+                        "Conflicting singleton Hermes mutation configs for ${m.javaClass.simpleName}: " +
+                            "[${prev.ownerPatch}] ${prev.mutation.label} vs [${entry.ownerPatch}] ${m.label}."
+                    }
+                    continue
+                }
+            }
             out.add(entry)
         }
         return out
@@ -1026,6 +1045,21 @@ object HermesPatcher {
                     add("bind"); add("ic_eye"); add("ic_eye_slash"); add("type"); add("id"); add("set")
                     add("__turboModuleProxy"); add("nativeModuleProxy"); add("RNFBConfigModule")
                     add("getConstants"); add(m.configKey)
+                }
+                is HermesMutation.GhostReactWithoutViewing -> {
+                    add(""); add("t3"); add("t0")
+                    add("canonical_uid"); add("user"); add("currentUser"); add("uid")
+                    add("getCatchUpViewedReceipt"); add("logSentReaction"); add("catch_up"); add("poll_caption")
+                    add("ConversationBaseHeader"); add("headerRight")
+                    add("avatarTitleSpacer"); add("titleSpinner"); add("useFriends"); add("useContacts"); add("HEADER_HEIGHT")
+                    add("markAsRead"); add("read_receipts"); add("conversations"); add("conversation_uid")
+                    add("group_id"); add("lastReadAt"); add("unread"); add("navigation"); add("setParams")
+                    add("createdAt"); add("actions"); add("timestamp"); add("id"); add("data"); add("set")
+                    add("Date"); add("now"); add("markMomentAsViewed"); add("android_mark_moment_as_viewed")
+                    add("addViewedMoment"); add("type"); add("momentUid")
+                    add(m.ghostMomentsConfigKey); add(m.reactUnseenConfigKey)
+                    add("__turboModuleProxy"); add("nativeModuleProxy"); add("RNFBConfigModule")
+                    add("getConstants")
                 }
                 is HermesMutation.UnlockUnsendAndDelete -> {
                     add("t25"); add("androidUnsendMessageEnabled"); add("unsend"); add("report_message")
@@ -1328,7 +1362,10 @@ object HermesPatcher {
                     add("purgeVideoCache"); add("memo"); add("cacheSizeMB")
                     add("videoUrl"); add("thumbnailUrl"); add("shouldVideoPlay")
                     add("isLocalMoment"); add("onPlaybackStateChanged"); add("disableFocus"); add("size")
-                    add("useState"); add("useEffect"); add("useMemo"); add("View"); add("Video")
+                    add("useState"); add("useEffect"); add("useMemo"); add("useCallback"); add("View"); add("Video")
+                    add("onLoad"); add("audioTracks"); add("length")
+                    add("currentMomentIndex"); add("FadeInFastImage"); add("androidVideoPlayerEnabled")
+                    add("capture"); add("history")
                     add("jsx"); add("jsxs"); add("style"); add("children")
                     add("uri"); add("paused"); add("muted"); add("Video loading error")
                     add("RewindVideoCard"); add("videoPath"); add("lastMoment")
@@ -1379,12 +1416,6 @@ object HermesPatcher {
                 is HermesMutation.FasterPhotoFallback -> {
                     add("usePhotoOutput")
                     add("qualityPrioritization"); add("balanced"); add("speed")
-                }
-                is HermesMutation.InjectVietnameseCaptionPresets -> {
-                    add("overlayItems"); add("overlay_items")
-                    add(m.configKey); add(m.payloadValueKey)
-                    add("__turboModuleProxy"); add("nativeModuleProxy"); add("RNFBConfigModule")
-                    add("getConstants")
                 }
                 is HermesMutation.KeepDeletedLockets -> {
                     add("addDeletedMoments"); add("setDeletedMoments"); add("deletedMomentsInitTimestamp")

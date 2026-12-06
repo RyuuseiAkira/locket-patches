@@ -25,7 +25,7 @@ import com.android.tools.smali.dexlib2.iface.instruction.ThreeRegisterInstructio
 import com.android.tools.smali.dexlib2.iface.instruction.TwoRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 import io.github.ryuuseiakira.locket.patches.locket.settings.locketSettingsMenuPatch
-import io.github.ryuuseiakira.locket.patches.shared.Constants.CATEGORY_SYSTEM_TOOLS
+import io.github.ryuuseiakira.locket.patches.shared.Constants.CATEGORY_WIDGETS_SYSTEM
 import io.github.ryuuseiakira.locket.patches.shared.Constants.COMPATIBILITY_LOCKET
 import io.github.ryuuseiakira.locket.patches.shared.LOCKET_CLEAN_WIDGET_CLASS
 import io.github.ryuuseiakira.locket.patches.shared.PatchFeatureId
@@ -70,7 +70,7 @@ val cleanMinimalWidgetPatch = patch(
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_LOCKET)
-    category(CATEGORY_SYSTEM_TOOLS)
+    category(CATEGORY_WIDGETS_SYSTEM)
 
     dependsOn(spoofSignaturePatch, locketSettingsMenuPatch)
 

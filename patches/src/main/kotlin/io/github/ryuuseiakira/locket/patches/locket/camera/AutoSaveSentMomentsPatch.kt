@@ -44,12 +44,12 @@ private val autoSaveStoragePutFileFingerprint = Fingerprint(
  * copy every sent photo and/or video Moment to `DCIM/Locket` via `MediaStore` on a background
  * thread while skipping discarded retakes and profile/group avatars.
  * Constraint: Uses `invoke-static/range {p1 .. p3}` for register-width safety; live toggleable and
- * scope-configurable in Locket Patches Settings (default ON, scope `"all"`).
+ * scope-configurable in Locket Patches Settings (default OFF, scope `"all"`).
  */
 @Suppress("unused")
 val autoSaveSentMomentsPatch = patch(
     name = "Auto-save sent moments",
-    description = "Automatically saves a clean copy of every photo and/or video Moment you send directly into DCIM/Locket without saving discarded retakes or avatars. [Toggle in Settings: Live]",
+    description = "Automatically saves a clean copy of every photo and/or video Moment you send directly into DCIM/Locket without saving discarded retakes or avatars. [Toggle in Settings: Live, default OFF]",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_LOCKET)

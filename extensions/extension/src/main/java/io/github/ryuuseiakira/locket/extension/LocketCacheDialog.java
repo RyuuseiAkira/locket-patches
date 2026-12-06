@@ -361,11 +361,11 @@ final class LocketCacheDialog extends Dialog {
                     if (isShowing() && finalStats != null) {
                         renderStats(finalStats);
                     } else if (isShowing()) {
-                        totalSummaryView.setText(LocketI18n.t("Cache cleanup failed", "Dọn bộ nhớ đệm thất bại"));
+                        totalSummaryView.setText("Cache cleanup failed");
                     }
                     Toast.makeText(
                             hostActivity,
-                            LocketI18n.t("Could not clear cache", "Không thể dọn bộ nhớ đệm"),
+                            "Could not clear cache",
                             Toast.LENGTH_SHORT
                     ).show();
                 });

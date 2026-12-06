@@ -197,9 +197,13 @@ final class LocketVipDialog extends Dialog {
         topCard.addView(summaryView);
 
         TextView desc = new TextView(hostActivity);
+        String targetDir = LocketPatchesSettings.getOptionBoolean(LocketPatchOption.VIP_AUTO_SAVE_SUBFOLDER)
+                ? "DCIM/Locket/VIP"
+                : "DCIM/Locket";
         desc.setText(
-                "New photos & videos from starred VIP friends auto-download to DCIM/Locket/VIP "
-                        + "with persistent deduplication."
+                "New photos & videos from starred VIP friends auto-download to "
+                        + targetDir
+                        + " with persistent deduplication."
         );
         desc.setTextColor(LocketTheme.COLOR_WHITE_60);
         desc.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
@@ -219,11 +223,27 @@ final class LocketVipDialog extends Dialog {
         btnBg.setCornerRadius(theme.dp(12));
         syncBtn.setBackground(btnBg);
         syncBtn.setOnClickListener(v -> {
-            LocketPatchesSettings.setEnabled(hostActivity, LocketPatchFeature.AUTO_SAVE_VIP_MOMENTS, true);
-            LocketBulkSaveManager.requestMomentIndexFromJs(null);
+            if (LocketPatchesSettings.isPaused()) {
+                Toast.makeText(
+                        hostActivity,
+                        "Patches are paused \u2014 unpause first",
+                        Toast.LENGTH_SHORT
+                ).show();
+                return;
+            }
+            if (LocketVipStore.getVipCount() == 0) {
+                Toast.makeText(
+                        hostActivity,
+                        "Select at least one VIP friend first",
+                        Toast.LENGTH_SHORT
+                ).show();
+                return;
+            }
+            LocketPatchesSettings.enableVipAutoSaveSilently(hostActivity);
+            boolean synced = LocketBulkSaveManager.forceSyncForVip();
             Toast.makeText(
                     hostActivity,
-                    "Scanning feed for VIP moments...",
+                    synced ? "Scanning feed for VIP moments..." : "Feed bridge unavailable \u2014 open History once to sync",
                     Toast.LENGTH_SHORT
             ).show();
             if (onChanged != null) {
@@ -247,8 +267,11 @@ final class LocketVipDialog extends Dialog {
         friendsListContainer.removeAllViews();
         Set<String> vipSet = LocketVipStore.getVipUidsSnapshot();
         int savedCount = LocketVipStore.getSavedVipCount();
+        int vipCount = vipSet.size();
         summaryView.setText(
-                vipSet.size() + " VIP friend(s)  \u2022  " + savedCount + " moments archived"
+                vipCount + (vipCount == 1 ? " VIP friend" : " VIP friends")
+                        + "  \u2022  "
+                        + savedCount + (savedCount == 1 ? " moment archived" : " moments archived")
         );
 
         List<LocketFriendMuteStore.FriendEntry> friends = LocketFriendMuteStore.getAllFriends(hostActivity);

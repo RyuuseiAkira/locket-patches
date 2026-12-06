@@ -1,6 +1,6 @@
 # Minimalist home-screen widget
 
-**Patch name:** `Minimalist home-screen widget` · **Default:** `ON` (defaults **OFF** in Settings) · **In-App Settings:** `Live` (under **WIDGETS & TOOLS**)
+**Patch name:** `Minimalist home-screen widget` · **Default:** `ON` (defaults **OFF** in Settings) · **In-App Settings:** `Live` (under **WIDGETS & SYSTEM**)
 
 Turns Locket's home-screen widget into a clean minimalist photo frame by selectively hiding caption overlays, sender avatar, unread/streak badges, or decorative frames live.
 
@@ -19,7 +19,7 @@ Turns Locket's home-screen widget into a clean minimalist photo frame by selecti
 | **Hide unread & streak badges** | `hideBadges` | `true` | Hides the top-right unread count pill and top-left streak flame badge on the widget |
 | **Hide decorative widget frame** | `hideFrame` | `false` | Strips decorative seasonal/Gold borders around the home-screen widget photo |
 
-All four options can be toggled live inside **Locket Patches → WIDGETS & TOOLS**, triggering an immediate widget refresh via `LocketWidgetController.rescheduleNow`.
+All four options can be toggled live inside **Locket Patches → WIDGETS & SYSTEM**, triggering an immediate widget refresh via `LocketWidgetController.rescheduleNow`.
 
 ## How it works
 

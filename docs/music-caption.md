@@ -1,6 +1,6 @@
 # Music caption
 
-**Patch name:** `Music caption` · **Default:** `ON` · **In-App Settings:** `Restart` (under **CAMERA & MEDIA**)
+**Patch name:** `Music caption` · **Default:** `ON` · **In-App Settings:** `Restart` (under **CAPTIONS**)
 
 Brings back the iOS-gated **Now Playing** music caption card inside Locket's Android caption picker.
 

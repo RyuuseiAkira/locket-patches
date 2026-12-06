@@ -23,6 +23,7 @@ class DefaultBackCameraPatchTest {
         assertEquals(1, defaultBackCameraPatch.compatibility?.size)
         assertEquals("com.locket.Locket", defaultBackCameraPatch.compatibility?.single()?.packageName)
         assertTrue(defaultBackCameraPatch.description?.contains("Restart") == true)
+        assertTrue(defaultBackCameraPatch.description?.contains("default OFF") == true)
     }
 
     @Test

@@ -428,7 +428,7 @@ final class LocketSheetComponents {
         final LocketModalSheetDialog[] dialogRef = new LocketModalSheetDialog[1];
 
         TextView cancelBtn = new TextView(activity);
-        cancelBtn.setText(cancelLabel != null ? cancelLabel : LocketI18n.t("Cancel", "Hủy"));
+        cancelBtn.setText(cancelLabel != null ? cancelLabel : "Cancel");
         cancelBtn.setTextColor(LocketTheme.COLOR_WHITE);
         cancelBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
         cancelBtn.setTypeface(theme.fontBold);
@@ -594,7 +594,7 @@ final class LocketSheetComponents {
                     row.addView(check);
                 } else {
                     row.addView(buildPill(
-                            LocketI18n.t("ACTIVE", "ĐANG CHỌN"),
+                            "ACTIVE",
                             LocketTheme.COLOR_GOLD_TINT,
                             LocketTheme.COLOR_GOLD
                     ));
@@ -767,14 +767,8 @@ final class LocketSheetComponents {
     }
 
     TextView buildPill(String text, int bgColor, int textColor) {
-        String resolvedText = text;
-        if ("DEFAULT ON".equals(text)) {
-            resolvedText = LocketI18n.t("DEFAULT ON", "MẶC ĐỊNH BẬT");
-        } else if ("FORCE ON".equals(text)) {
-            resolvedText = LocketI18n.t("FORCE ON", "LUÔN BẬT");
-        }
         TextView pill = new TextView(theme.context);
-        pill.setText(resolvedText);
+        pill.setText(text);
         pill.setTextColor(textColor);
         pill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9);
         pill.setTypeface(theme.fontBold);
@@ -836,7 +830,7 @@ final class LocketSheetComponents {
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         titleRow.addView(title);
 
-        TextView modePill = buildPill(LocketI18n.toggleModeLabel(mode), mode.bgColor, mode.textColor);
+        TextView modePill = buildPill(mode.label, mode.bgColor, mode.textColor);
         LinearLayout.LayoutParams pillLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         pillLp.leftMargin = theme.dp(8);
@@ -1041,7 +1035,7 @@ final class LocketSheetComponents {
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         titleRow.addView(title);
 
-        TextView modePill = buildPill(LocketI18n.toggleModeLabel(mode), mode.bgColor, mode.textColor);
+        TextView modePill = buildPill(mode.label, mode.bgColor, mode.textColor);
         LinearLayout.LayoutParams pillLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         pillLp.leftMargin = theme.dp(8);
@@ -1169,7 +1163,7 @@ final class LocketSheetComponents {
             header.addView(title);
 
             TextView editHint = new TextView(theme.context);
-            editHint.setText(LocketI18n.t("Edit", "Sửa"));
+            editHint.setText("Edit");
             editHint.setTextColor(LocketTheme.COLOR_GOLD_LIGHT);
             editHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
             editHint.setTypeface(theme.fontSemibold);

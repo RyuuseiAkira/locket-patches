@@ -1,5 +1,5 @@
 // patches/src/test/kotlin/io/github/ryuuseiakira/locket/patches/locket/camera/VideoPlaybackControlPatchTest.kt
-// Kotlin / kotlin.test + JUnit (JVM 11) / Unit tests for VideoPlaybackControlPatch
+// Kotlin / kotlin.test + JUnit (JVM 11) / Unit tests for VideoPlaybackControlPatch (audio-bleed fix + silent-video mute hiding)
 
 package io.github.ryuuseiakira.locket.patches.locket.camera
 
@@ -10,7 +10,10 @@ import io.github.ryuuseiakira.locket.patches.shared.Constants
 import io.github.ryuuseiakira.locket.patches.shared.HbcTestFixtures.assertValidSha1Footer
 import io.github.ryuuseiakira.locket.patches.shared.PatchFeatureId
 import io.github.ryuuseiakira.locket.patches.shared.PatchOptionId
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcDecoder
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcDocument
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcRelocator
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcValidator
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HermesMutation
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HermesPatcher
@@ -18,6 +21,7 @@ import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
 class VideoPlaybackControlPatchTest {
@@ -78,9 +82,10 @@ class VideoPlaybackControlPatchTest {
     }
 
     @Test
-    fun `VideoPlaybackControl relocates VideoMoment, cacheVideoAsync, and CatchUp prefetch on real bundle`() {
+    fun `VideoPlaybackControl fixes HistoryCell audio bleed in-place and hides mute icon on silent videos`() {
         val bundlePath = System.getenv("LOCKET_BUNDLE_PATH")?.let(::File)?.takeIf(File::isFile) ?: return
         val rawBundle = bundlePath.readBytes()
+        val stockDoc = HbcDocument.parse(rawBundle)
 
         val result = HermesPatcher.patch(
             rawBundle,
@@ -95,20 +100,110 @@ class VideoPlaybackControlPatchTest {
             ),
         )
         assertValidSha1Footer(result.bytes)
-        assertTrue(
-            result.appliedSites.size >= 8,
-            "Expected CommandChannel (2) + VideoPlaybackControl (6) Hermes sites (got ${result.appliedSites.size}).",
-        )
-        assertTrue(
-            result.appliedSites.any { it.label.endsWith(":RewindVideoCard") },
-            "Expected VideoPlaybackControl to patch RewindVideoCard.",
+
+        val vpSites = result.appliedSites.filter { it.label.startsWith("VideoPlaybackControl(") }
+        val vpSuffixes = vpSites.map { it.label.substringAfterLast(':') }.toSet()
+        assertEquals(
+            setOf(
+                "HistoryCell",
+                "useCatchUpPrefetch",
+                "VideoMoment",
+                "focusEffect",
+                "cacheVideoAsync",
+                "onTouchStart",
+                "onTouchEnd",
+                "onLoad",
+                "RewindVideoCard",
+            ),
+            vpSuffixes,
+            "Expected all 9 VideoPlaybackControl sites (including HistoryCell and onLoad).",
         )
 
         val patchedDoc = HbcDocument.parse(result.bytes)
+
+        // 1. Item 5A: HistoryCell (fn#51707) in-place 26-byte patch preserves frameSize == 59 and +0909 -> +0939 jump target!
+        val historyCellSite = vpSites.single { it.label.endsWith(":HistoryCell") }
+        val stockHcMeta = stockDoc.readFunctionMeta(historyCellSite.functionIndex)
+        val patchedHcMeta = patchedDoc.readFunctionMeta(historyCellSite.functionIndex)
+        assertEquals(59, stockHcMeta.frameSize, "Expected stock HistoryCell frameSize == 59.")
+        assertEquals(stockHcMeta.frameSize, patchedHcMeta.frameSize, "HistoryCell frameSize must stay 59 (CallBuiltin).")
+        assertEquals(stockHcMeta.codeOffset, patchedHcMeta.codeOffset, "HistoryCell must be patched in-place (no relocation).")
+        assertEquals(stockHcMeta.codeSize, patchedHcMeta.codeSize, "HistoryCell codeSize must stay unchanged.")
+        assertEquals(26, historyCellSite.byteCount, "HistoryCell replacement block must be exact 26 bytes.")
+
+        val blockRelPc = historyCellSite.patchOffset - patchedHcMeta.codeOffset
+        val hcCode = patchedDoc.copySlice(patchedHcMeta.codeOffset, patchedHcMeta.codeSize)
+        assertEquals(HbcOpcodes.OP_STRICT_EQ, hcCode[blockRelPc], "Block must start with StrictEq rPlay, rIdx, rCurrIdx.")
+        assertEquals(HbcOpcodes.OP_JMP_FALSE, hcCode[blockRelPc + 4], "StrictEq must be followed by JmpFalse.")
+        assertEquals(HbcOpcodes.OP_LOAD_CONST_STRING, hcCode[blockRelPc + 7], "JmpFalse must be followed by LoadConstString 'history'.")
+        assertEquals(HbcOpcodes.OP_STRICT_EQ, hcCode[blockRelPc + 11], "LoadConstString must be followed by StrictEq 'history'.")
+        for (padOff in 15 until 26) {
+            assertEquals(
+                HbcOpcodes.OP_ASYNC_BREAK_CHECK,
+                hcCode[blockRelPc + padOff],
+                "Trailing padding byte +${blockRelPc + padOff} must be OP_ASYNC_BREAK_CHECK.",
+            )
+        }
+        // Verify the preceding JmpFalse (+0909 -> +0939) still targets exact blockRelPc!
+        var foundJumpToBlockStart = false
+        var pos = 0
+        while (pos < blockRelPc) {
+            val jmp = HbcDecoder.decodeJump(hcCode, pos, hcCode.size)
+            if (jmp != null && jmp.targetRelPc == blockRelPc) {
+                foundJumpToBlockStart = true
+            }
+            pos += HbcOpcodes.stepInstruction(hcCode, pos, hcCode.size)
+        }
+        assertTrue(foundJumpToBlockStart, "Preceding JmpFalse (+0909 -> +$blockRelPc) must still land on start of replaced shouldVideoPlay block.")
+
+        // 2. Item 5B: VideoMoment (envSize == 23), onLoad (paramCount == 2), onTouchEnd, and repurposed "audioTracks" string.
+        val vmSite = vpSites.single { it.label.endsWith(":VideoMoment") }
+        val onLoadSite = vpSites.single { it.label.endsWith(":onLoad") }
+        val onTouchEndSite = vpSites.single { it.label.endsWith(":onTouchEnd") }
+        val patchedVmMeta = patchedDoc.readFunctionMeta(vmSite.functionIndex)
+        val patchedOnLoadMeta = patchedDoc.readFunctionMeta(onLoadSite.functionIndex)
+        val patchedTouchEndMeta = patchedDoc.readFunctionMeta(onTouchEndSite.functionIndex)
+        assertEquals(23, patchedVmMeta.envSize, "VideoMoment envSize must expand to 23 for hasAudioUrl/setHasAudioUrl.")
+        assertEquals(2, patchedOnLoadMeta.paramCount, "onLoad closure must be relocated with paramCount == 2 to read event e.")
+        assertTrue(patchedTouchEndMeta.codeSize > 0, "onTouchEnd closure must be patched.")
+        val audioTracksId = patchedDoc.resolveStringIds(setOf("audioTracks"))["audioTracks"]
+        assertTrue(audioTracksId != null && audioTracksId >= 0, "Repurposed 'audioTracks' string must resolve in patched bundle.")
+
+        // Every patched function must pass full HbcValidator verification (including exception handlers).
         for (site in result.appliedSites.distinctBy { it.functionIndex }) {
             val meta = patchedDoc.readFunctionMeta(site.functionIndex)
             val code = patchedDoc.copySlice(meta.codeOffset, meta.codeSize)
-            HbcValidator.validateFunction(patchedDoc, code, meta.frameSize, meta.highestReadCacheIndex)
+            val exc = HbcRelocator.readExceptionHandlers(patchedDoc, meta)
+            HbcValidator.validateFunction(patchedDoc, code, meta.frameSize, meta.highestReadCacheIndex, exc)
+        }
+    }
+
+    @Test
+    fun `VideoPlaybackControl audioTracks and FixHistoryReactionPayload from_memory coexist in both FWD and REV`() {
+        val bundlePath = System.getenv("LOCKET_BUNDLE_PATH")?.let(::File)?.takeIf(File::isFile) ?: return
+        val rawBundle = bundlePath.readBytes()
+
+        val vp = HermesMutation.VideoPlaybackControl()
+        val fixRx = HermesMutation.FixHistoryReactionPayload()
+
+        for (batch in listOf(listOf(vp, fixRx), listOf(fixRx, vp))) {
+            val res = HermesPatcher.patch(rawBundle, batch)
+            assertValidSha1Footer(res.bytes)
+            val doc = HbcDocument.parse(res.bytes)
+            val resolved = doc.resolveStringIds(setOf("audioTracks", "from_memory"))
+            val audioTracksId = checkNotNull(resolved["audioTracks"]) { "Missing repurposed 'audioTracks' string." }
+            val fromMemoryId = checkNotNull(resolved["from_memory"]) { "Missing repurposed 'from_memory' string." }
+            assertNotEquals(
+                audioTracksId,
+                fromMemoryId,
+                "'audioTracks' and 'from_memory' must occupy disjoint repurposed string table slots.",
+            )
+            for (site in res.appliedSites.distinctBy { it.functionIndex }) {
+                val meta = doc.readFunctionMeta(site.functionIndex)
+                val code = doc.copySlice(meta.codeOffset, meta.codeSize)
+                val exc = HbcRelocator.readExceptionHandlers(doc, meta)
+                HbcValidator.validateFunction(doc, code, meta.frameSize, meta.highestReadCacheIndex, exc)
+            }
         }
     }
 

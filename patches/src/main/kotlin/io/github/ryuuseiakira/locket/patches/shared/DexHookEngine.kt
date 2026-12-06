@@ -19,7 +19,6 @@ import com.android.tools.smali.dexlib2.builder.MutableMethodImplementation
 import com.android.tools.smali.dexlib2.iface.Annotation
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
-import com.android.tools.smali.dexlib2.iface.reference.FieldReference
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 import com.android.tools.smali.dexlib2.iface.reference.StringReference
 import com.android.tools.smali.dexlib2.immutable.ImmutableMethod
@@ -39,6 +38,8 @@ internal const val LOCKET_GRID_DRAWABLE_CLASS =
     "Lio/github/ryuuseiakira/locket/extension/LocketGridDrawable;"
 internal const val LOCKET_REMOTE_CONFIG_STORE_CLASS =
     "Lio/github/ryuuseiakira/locket/extension/LocketRemoteConfigStore;"
+internal const val LOCKET_CAPTION_PRESETS_CLASS =
+    "Lio/github/ryuuseiakira/locket/extension/LocketCaptionPresets;"
 internal const val LOCKET_WIDGET_CONTROLLER_CLASS =
     "Lio/github/ryuuseiakira/locket/extension/LocketWidgetController;"
 internal const val LOCKET_BRIDGE_DISPATCHER_CLASS =
@@ -61,8 +62,6 @@ internal const val LOCKET_DISPLAY_REFRESH_CLASS =
     "Lio/github/ryuuseiakira/locket/extension/LocketDisplayRefresh;"
 internal const val LOCKET_BACKDROP_THEME_CLASS =
     "Lio/github/ryuuseiakira/locket/extension/LocketBackdropTheme;"
-internal const val LOCKET_APP_ICON_MANAGER_CLASS =
-    "Lio/github/ryuuseiakira/locket/extension/LocketAppIconManager;"
 internal const val LOCKET_CAMERA_PRO_CONTROLLER_CLASS =
     "Lio/github/ryuuseiakira/locket/extension/LocketCameraProController;"
 internal const val LOCKET_PHOTO_PROCESSOR_CLASS =
@@ -77,6 +76,8 @@ internal const val MAIN_ACTIVITY_CLASS =
     "Lcom/locket/Locket/MainActivity;"
 
 private const val REACT_PROMISE_TYPE = "Lcom/facebook/react/bridge/Promise;"
+private const val STRING_TYPE = "Ljava/lang/String;"
+private const val MAP_TYPE = "Ljava/util/Map;"
 
 /** Feature IDs matching `LocketPatchFeature.id` in the Java extension (verified 1:1 by `ExtensionSyncTest`). */
 internal object PatchFeatureId {
@@ -106,7 +107,6 @@ internal object PatchFeatureId {
     const val SELFIE_SCREEN_FLASH = "selfie_screen_flash"
     const val ALWAYS_ON_TORCH = "always_on_torch"
     const val GHOST_MODE = "ghost_mode"
-    const val CHAT_GHOST_MODE = "chat_ghost_mode"
     const val UNSEND_DELETE = "unsend_delete"
     const val ANTI_UNSEND = "anti_unsend"
     const val COPY_TEXT = "copy_text"
@@ -142,10 +142,8 @@ internal object PatchFeatureId {
     const val USERNAME_IN_FRIEND_LISTS = "username_in_friend_lists"
     const val KEEP_SCREEN_AWAKE = "keep_screen_awake"
     const val AMOLED_BACKDROP_THEME = "amoled_backdrop_theme"
-    const val APP_ICON_STUDIO = "app_icon_studio"
     const val CAMERA_EXPOSURE_FOCUS = "camera_exposure_focus"
     const val LOCKET_WRAPPED_STATS = "locket_wrapped_stats"
-    const val AUTO_SAVE_VIP_MOMENTS = "auto_save_vip_moments"
     const val WEATHER_LOCATION_SPOOFER = "weather_location_spoofer"
     const val CAP_CAMERA_PHOTO_RESOLUTION = "cap_camera_photo_resolution"
     const val FASTER_PHOTO_FALLBACK = "faster_photo_fallback"
@@ -156,12 +154,7 @@ internal object PatchFeatureId {
     const val HIDE_ROLLCALL_BANNERS = "hide_rollcall_banners"
     const val HIDE_HISTORY_FRIEND_CARD = "hide_history_friend_card"
     const val FLASHLIST_GALLERY = "flashlist_gallery"
-    const val LIVE_CAMERA_FILTERS = "live_camera_filters"
     const val NO_CROP_GALLERY_FIT = "no_crop_gallery_fit"
-    const val RETRO_DATE_STAMP = "retro_date_stamp"
-    const val PRO_CAMERA_STUDIO = "pro_camera_studio"
-    const val VIDEO_FILTERS_AND_STAMP = "video_filters_and_stamp"
-    const val VIETNAMESE_CAPTION_PRESETS = "vietnamese_caption_presets"
     const val KEEP_DELETED_LOCKETS = "keep_deleted_lockets"
     const val KEEP_HOLIDAY_CAPTIONS = "keep_holiday_captions"
     const val MUSIC_CAPTION = "music_caption"
@@ -225,6 +218,7 @@ internal object PatchOptionId {
     const val CAMERA_EXPOSURE_EV_TENTHS = "camera_exposure_ev_tenths"
     const val EXPOSURE_QUICK_TOGGLE = "exposure_quick_toggle"
     const val FOCUS_RING_HUD = "focus_ring_hud"
+    const val VIP_AUTO_SAVE_ENABLED = "vip_auto_save_enabled"
     const val VIP_AUTO_SAVE_SUBFOLDER = "vip_auto_save_subfolder"
     const val SPOOF_WEATHER_ENABLED = "spoof_weather_enabled"
     const val SPOOF_WEATHER_TEMP_C = "spoof_weather_temp_c"
@@ -232,20 +226,13 @@ internal object PatchOptionId {
     const val SPOOF_WEATHER_DAYLIGHT = "spoof_weather_daylight"
     const val SPOOF_LOCATION_ENABLED = "spoof_location_enabled"
     const val CAMERA_JPEG_QUALITY_PCT = "camera_jpeg_quality_pct"
-    const val CAMERA_FILTER_PRESET = "camera_filter_preset"
-    const val FILTER_QUICK_TOGGLE = "filter_quick_toggle"
-    const val CAMERA_FILTER_INTENSITY_PCT = "camera_filter_intensity_pct"
-    const val CAMERA_FILM_EFFECT = "camera_film_effect"
-    const val FRONT_CAMERA_FILTER_PRESET = "front_camera_filter_preset"
+    const val CUSTOM_CAPTION_PRESETS = "custom_caption_presets"
+    const val NO_CROP_PHOTO_FIT = "no_crop_photo_fit"
     const val NO_CROP_FIT_STYLE = "no_crop_fit_style"
-    const val DATE_STAMP_STYLE = "date_stamp_style"
-    const val DATE_STAMP_POSITION = "date_stamp_position"
-    const val DATE_STAMP_COLOR = "date_stamp_color"
-    const val PRO_MIST_BLOOM = "pro_mist_bloom"
-    const val ARCHIVAL_CAMERA_FRAME = "archival_camera_frame"
-    const val VIDEO_FILTER_SYNC = "video_filter_sync"
-    const val VIDEO_DATE_STAMP_SYNC = "video_date_stamp_sync"
     const val VIDEO_NO_CROP_FIT = "video_no_crop_fit"
+    const val GHOST_MOMENTS = "ghost_moments"
+    const val GHOST_CHAT = "ghost_chat"
+    const val GHOST_REACT_UNSEEN = "ghost_react_unseen"
     const val CUSTOM_FONT_FAMILY = "custom_font_family"
 }
 
@@ -662,7 +649,9 @@ internal fun MutableMethod.guardReturnFirstObjectArgEarly(featureId: String) {
 /**
  * Idempotently hooks `HybridPreviewViewManager.createViewInstance(...)View` and
  * `onDropViewInstance(View)V` to attach/detach `LocketGridDrawable` on `PreviewView.getOverlay()`.
- * Safe to invoke from both `cameraGridOverlayPatch` and `volumeZoomAndTimerPatch`.
+ * Safe to invoke from `CameraGridOverlayPatch`, `VolumeZoomAndTimerPatch`,
+ * `CameraExposureAndFocusPatch`, `CameraBrightnessBoostPatch`, `MicrophoneTogglePatch`, and
+ * `NoCropGalleryFitPatch`.
  */
 internal fun ensurePreviewGridDrawableHooked(managerClass: MutableClass) {
     val androidViewType = "Landroid/view/View;"
@@ -822,23 +811,17 @@ private val imageManipulatorCropTransformFingerprint = Fingerprint(
     ),
 )
 
-private val hybridPreviewViewInitFingerprint = Fingerprint(
-    name = "<init>",
-    returnType = "V",
-    strings = listOf("context", "getMeteringPointFactory(...)"),
-)
-
 /**
  * Idempotently hooks Locket's native photo save & gallery crop pipeline
  * (adapted with GPL-3.0 attribution from k4z3x0r/kazexor-patches):
- * 1. Nitro Image `saveToFile(Bitmap, String, ImageFormat, int)` -> bakes Live Camera Filter, Pro-Mist,
- *    Archival Frames & Retro Date Stamp on camera snapshots and records the temp filename so
- *    downstream `ImageManipulator` never double-applies them.
+ * 1. Nitro Image `saveToFile(Bitmap, String, ImageFormat, int)` -> records camera snapshot temp
+ *    filenames via `processCameraSnapshot` (returning `src` untouched) so downstream
+ *    `ImageManipulator` distinguishes camera captures from gallery imports.
  * 2. `ImageManipulatorModule` `(Uri) -> ImageManipulatorContext` -> tracks whether the incoming URI
- *    is an already-processed camera snapshot or a fresh Gallery import.
- * 3. `ImageManipulator` `CropTransformer.transform(Bitmap)` -> intercepts non-square gallery square-
- *    crops for No-Crop Blur Fit / Polaroid, and applies Live Camera Filter & Retro Date Stamp once
- *    to cropped gallery Moments (never touching Profile Pics, Group Photos, or Rollcall).
+ *    is a camera snapshot or a gallery import.
+ * 3. `ImageManipulator` `CropTransformer.transform(Bitmap)` -> intercepts non-square gallery
+ *    square-crops for No-Crop Blur Fit / Polaroid / Cinema Matte (never touching Profile Pics,
+ *    Group Photos, or Rollcall).
  */
 internal fun ensurePhotoPipelineHooked() {
     // 1. Nitro Image saveToFile
@@ -891,34 +874,6 @@ internal fun ensurePhotoPipelineHooked() {
             throw PatchException("${cropClass.type}->${cropMethod.name} requires >= 5 local registers.")
         }
 
-        // Tail hook first (before return-object) so instruction indices stay aligned.
-        val returnIndices = cropMethod.instructions.withIndex()
-            .filter { it.value.opcode == Opcode.RETURN_OBJECT }
-            .map { it.index }
-            .reversed()
-        if (returnIndices.isEmpty()) {
-            throw PatchException("Expected return-object in ${cropClass.type}->${cropMethod.name}.")
-        }
-        for (retIdx in returnIndices) {
-            val retReg = (cropMethod.instructions[retIdx] as? OneRegisterInstruction)?.registerA
-                ?: throw PatchException("Unable to inspect return register in CropTransformer.")
-            val regName = cropMethod.smaliRegisterName(retReg)
-            val tailSmali = if (retReg <= 15) {
-                """
-                    invoke-static {$regName}, $LOCKET_PHOTO_PROCESSOR_CLASS->postProcessCroppedMoment(Landroid/graphics/Bitmap;)Landroid/graphics/Bitmap;
-                    move-result-object $regName
-                """.trimIndent()
-            } else {
-                """
-                    move-object/from16 v0, $regName
-                    invoke-static {v0}, $LOCKET_PHOTO_PROCESSOR_CLASS->postProcessCroppedMoment(Landroid/graphics/Bitmap;)Landroid/graphics/Bitmap;
-                    move-result-object v0
-                    move-object/from16 $regName, v0
-                """.trimIndent()
-            }
-            cropMethod.addInstructions(retIdx, tailSmali)
-        }
-
         // Entry hook: read CropRect width/height (16-bit register safe) and allow No-Crop Blur Fit / Polaroid to short-circuit.
         cropMethod.addInstructions(
             0,
@@ -940,101 +895,160 @@ internal fun ensurePhotoPipelineHooked() {
     }
 }
 
+internal data class RNFBGetAllValuesMatch(
+    val universalModuleClass: MutableClass,
+    val valuesMapMethod: MutableMethod,
+    val firebaseRcType: String,
+    val getAllMethodName: String,
+    val captureInstIndex: Int,
+    val captureInstRawReg: Int,
+)
+
 /**
- * Idempotently configures CameraX `PreviewView` to use `COMPATIBLE` (`TextureView`) mode on Android
- * 12+ when Live Camera Filters is active, enabling zero-flicker 120 fps GPU `RenderEffect` filters
- * while resolving R8-shrunk `PreviewView$ImplementationMode` dynamically
- * (adapted with GPL-3.0 attribution from k4z3x0r/kazexor-patches).
+ * Dynamically resolves `UniversalFirebaseConfigModule.getAllValuesForApp(String)Map` (`o(String)`)
+ * via `ReactNativeFirebaseConfigModule.module` (with zero hardcoded R8 names), along with the
+ * underlying `FirebaseRemoteConfig` class, its `getAll()Map` method name, and the instruction site
+ * that produces the `FirebaseRemoteConfig` singleton register.
  */
-internal fun ensureCompatiblePreviewModeHooked() {
-    val initMethod = hybridPreviewViewInitFingerprint.method
-    val alreadyHooked = initMethod.instructions.any { insn ->
-        val ref = (insn as? ReferenceInstruction)?.reference as? MethodReference
-        ref != null && ref.definingClass == LOCKET_PHOTO_PROCESSOR_CLASS && ref.name == "shouldUseCompatiblePreviewMode"
-    }
-    if (alreadyHooked) return
+internal fun findRNFBGetAllValuesForAppMethod(): RNFBGetAllValuesMatch {
+    val rnfbConfigClass = rnfbConfigGetConstantsFingerprint.classDef
+    val universalModuleType = rnfbConfigClass.fields.firstOrNull { field ->
+        field.name == "module"
+    }?.type ?: throw PatchException(
+        "Could not locate 'module' field on ${rnfbConfigClass.type}.",
+    )
+    val universalModuleClass = mutableClassDefBy(universalModuleType)
 
-    val hybridPreviewClass = mutableClassDefBy(hybridPreviewViewInitFingerprint.classDef.type)
-    val previewField = hybridPreviewClass.fields.firstOrNull {
-        it.type == "Landroidx/camera/view/PreviewView;"
-    } ?: throw PatchException("Could not locate PreviewView field on ${hybridPreviewClass.type}.")
-    val modeField = hybridPreviewClass.fields.firstOrNull {
-        it.type == "Lcom/margelo/nitro/camera/PreviewImplementationMode;"
-    } ?: throw PatchException("Could not locate PreviewImplementationMode field on ${hybridPreviewClass.type}.")
+    var valuesMapMethod: MutableMethod? = null
+    var firebaseRcType: String? = null
+    var getAllMethodName: String? = null
+    var captureInstIndex = -1
+    var captureInstRawReg = -1
 
-    // Dynamically resolve R8-shrunk PreviewView$ImplementationMode enum type & its COMPATIBLE field.
-    val previewViewClass = mutableClassDefBy("Landroidx/camera/view/PreviewView;")
-    val setImplMethod = previewViewClass.methods.firstOrNull {
-        it.name == "setImplementationMode" && it.parameterTypes.size == 1 && it.returnType == "V"
-    } ?: throw PatchException("Could not locate PreviewView.setImplementationMode.")
-    val previewModeEnumType = setImplMethod.parameterTypes[0].toString()
+    for (method in universalModuleClass.methods) {
+        if (method.implementation == null) continue
+        if (method.returnType != MAP_TYPE) continue
+        if (method.parameterTypes.size != 1 || method.parameterTypes[0].toString() != STRING_TYPE) continue
+        val insns = method.instructions
+        val hasLastFetchTime = insns.any {
+            ((it as? ReferenceInstruction)?.reference as? StringReference)?.string == "lastFetchTime"
+        }
+        if (hasLastFetchTime) continue
 
-    val enumClass = mutableClassDefBy(previewModeEnumType)
-    val clinit = enumClass.methods.firstOrNull { it.name == "<clinit>" }
-        ?: throw PatchException("Missing <clinit> on $previewModeEnumType.")
-    val clinitInsns = clinit.instructions.toList()
-    val compatStrIdx = clinitInsns.indexOfFirst { insn ->
-        ((insn as? ReferenceInstruction)?.reference as? StringReference)?.string == "COMPATIBLE"
+        // Find the `invoke-virtual {rc}, LFirebaseRC;->getAll()Map` call.
+        for (i in insns.indices) {
+            val ref = (insns[i] as? ReferenceInstruction)?.reference as? MethodReference ?: continue
+            if (insns[i].opcode == Opcode.INVOKE_VIRTUAL &&
+                ref.returnType == MAP_TYPE &&
+                ref.parameterTypes.isEmpty() &&
+                !ref.definingClass.startsWith("Ljava/") &&
+                !ref.definingClass.startsWith("Landroid/")
+            ) {
+                valuesMapMethod = method
+                firebaseRcType = ref.definingClass
+                getAllMethodName = ref.name
+                // Preceding instruction is `move-result-object vX` producing the FirebaseRC instance.
+                if (i > 0 && insns[i - 1].opcode == Opcode.MOVE_RESULT_OBJECT) {
+                    val move = insns[i - 1] as? OneRegisterInstruction
+                    if (move != null) {
+                        captureInstIndex = i
+                        captureInstRawReg = move.registerA
+                    }
+                }
+                break
+            }
+        }
+        if (valuesMapMethod != null) break
     }
-    if (compatStrIdx < 0) {
-        throw PatchException("Could not locate COMPATIBLE enum constant in $previewModeEnumType.")
-    }
-    val compatFieldRef = clinitInsns.drop(compatStrIdx + 1)
-        .firstOrNull { it.opcode == Opcode.SPUT_OBJECT }
-        ?.let { (it as? ReferenceInstruction)?.reference as? FieldReference }
-        ?: throw PatchException("Could not locate SPUT_OBJECT for COMPATIBLE in $previewModeEnumType.")
 
-    // 1. Switch PreviewView to COMPATIBLE right before every return-void in HybridPreviewView.<init>.
-    val locals = initMethod.localRegisterCount()
-    if (locals !in 2..15) {
-        throw PatchException("${hybridPreviewClass.type}-><init> has unsupported local register count ($locals); expected 2..15.")
+    val targetValuesMethod = valuesMapMethod ?: throw PatchException(
+        "Could not locate values-map builder (String)Map on $universalModuleType.",
+    )
+    val rcClassType = firebaseRcType ?: throw PatchException(
+        "Could not resolve FirebaseRemoteConfig class from $universalModuleType.",
+    )
+    val resolvedGetAll = getAllMethodName ?: throw PatchException(
+        "Could not resolve FirebaseRemoteConfig.getAll() name from $universalModuleType.",
+    )
+
+    return RNFBGetAllValuesMatch(
+        universalModuleClass = universalModuleClass,
+        valuesMapMethod = targetValuesMethod,
+        firebaseRcType = rcClassType,
+        getAllMethodName = resolvedGetAll,
+        captureInstIndex = captureInstIndex,
+        captureInstRawReg = captureInstRawReg,
+    )
+}
+
+/**
+ * Idempotently hooks `UniversalFirebaseConfigModule.getAllValuesForApp(String)Map` to invoke
+ * `LocketRemoteConfigStore.applyOverridesToRNFBValuesMap(Map)V` before every `return-object`.
+ *
+ * When `UnlockOverlaysPatch` has already injected `applyCustomCaptionsToRNFBValuesMap(Map)V`
+ * immediately before `return-object`, inserts right BEFORE it so runtime execution order is
+ * always `applyOverridesToRNFBValuesMap` -> `applyCustomCaptionsToRNFBValuesMap` -> `return-object`.
+ */
+internal fun hookRNFBGetAllValuesForRemoteConfigOverrides(
+    valuesMapMethod: MutableMethod = findRNFBGetAllValuesForAppMethod().valuesMapMethod,
+) {
+    if (valuesMapMethod.containsCallToMethod(LOCKET_REMOTE_CONFIG_STORE_CLASS, "applyOverridesToRNFBValuesMap")) {
+        return
     }
-    val returnIndices = initMethod.instructions.withIndex()
-        .filter { it.value.opcode == Opcode.RETURN_VOID }
+    val returnIndices = valuesMapMethod.instructions.withIndex()
+        .filter { it.value.opcode == Opcode.RETURN_OBJECT }
         .map { it.index }
-        .sortedDescending()
+        .reversed()
     if (returnIndices.isEmpty()) {
-        throw PatchException("Expected return-void in ${hybridPreviewClass.type}-><init>.")
+        throw PatchException("Expected return-object in ${valuesMapMethod.definingClass}->${valuesMapMethod.name}.")
     }
     for (retIdx in returnIndices) {
-        initMethod.addInstructions(
-            retIdx,
-            """
-                invoke-static {}, $LOCKET_PHOTO_PROCESSOR_CLASS->shouldUseCompatiblePreviewMode()Z
-                move-result v0
-                if-eqz v0, :cond_stock_preview_mode_$retIdx
-                iget-object v0, p0, ${hybridPreviewClass.type}->${previewField.name}:Landroidx/camera/view/PreviewView;
-                sget-object v1, $previewModeEnumType->${compatFieldRef.name}:$previewModeEnumType
-                invoke-virtual {v0, v1}, Landroidx/camera/view/PreviewView;->setImplementationMode($previewModeEnumType)V
-                sget-object v1, Lcom/margelo/nitro/camera/PreviewImplementationMode;->COMPATIBLE:Lcom/margelo/nitro/camera/PreviewImplementationMode;
-                iput-object v1, p0, ${hybridPreviewClass.type}->${modeField.name}:Lcom/margelo/nitro/camera/PreviewImplementationMode;
-                :cond_stock_preview_mode_$retIdx
-            """.trimIndent(),
+        val reg = (valuesMapMethod.instructions[retIdx] as? OneRegisterInstruction)?.registerA
+            ?: throw PatchException("Unable to inspect return register in ${valuesMapMethod.name}.")
+        val regName = valuesMapMethod.smaliRegisterName(reg)
+        var insertIdx = retIdx
+        if (insertIdx > 0) {
+            val prevRef = (valuesMapMethod.instructions[insertIdx - 1] as? ReferenceInstruction)?.reference as? MethodReference
+            if (prevRef != null &&
+                prevRef.definingClass == LOCKET_CAPTION_PRESETS_CLASS &&
+                prevRef.name == "applyCustomCaptionsToRNFBValuesMap"
+            ) {
+                insertIdx -= 1
+            }
+        }
+        valuesMapMethod.addInstructions(
+            insertIdx,
+            "invoke-static/range {$regName .. $regName}, $LOCKET_REMOTE_CONFIG_STORE_CLASS->applyOverridesToRNFBValuesMap($MAP_TYPE)V",
         )
     }
+}
 
-    // 2. Prevent JS prop updates from reverting PreviewView back to PERFORMANCE while filters are active.
-    val setModeMethod = hybridPreviewClass.methods.firstOrNull {
-        it.name == "setImplementationMode" &&
-            it.parameterTypes.size == 1 &&
-            it.parameterTypes[0].toString() == "Lcom/margelo/nitro/camera/PreviewImplementationMode;" &&
-            it.returnType == "V" &&
-            it.implementation != null
+/**
+ * Idempotently hooks `UniversalFirebaseConfigModule.getAllValuesForApp(String)Map` to invoke
+ * `LocketCaptionPresets.applyCustomCaptionsToRNFBValuesMap(Map)V` right before every
+ * `return-object`, so custom caption presets always merge on top of live Firebase Remote Config
+ * values and any `RemoteConfigExplorerPatch` overrides across cold start and `fetchAndActivate()`.
+ */
+internal fun hookRNFBGetAllValuesForCustomCaptions(
+    valuesMapMethod: MutableMethod = findRNFBGetAllValuesForAppMethod().valuesMapMethod,
+) {
+    if (valuesMapMethod.containsCallToMethod(LOCKET_CAPTION_PRESETS_CLASS, "applyCustomCaptionsToRNFBValuesMap")) {
+        return
     }
-    if (setModeMethod == null || setModeMethod.localRegisterCount() < 1) {
-        throw PatchException(
-            "Could not hook setImplementationMode(PreviewImplementationMode)V on ${hybridPreviewClass.type} " +
-                "(locals=${setModeMethod?.localRegisterCount()}).",
+    val returnIndices = valuesMapMethod.instructions.withIndex()
+        .filter { it.value.opcode == Opcode.RETURN_OBJECT }
+        .map { it.index }
+        .reversed()
+    if (returnIndices.isEmpty()) {
+        throw PatchException("Expected return-object in ${valuesMapMethod.definingClass}->${valuesMapMethod.name}.")
+    }
+    for (retIdx in returnIndices) {
+        val reg = (valuesMapMethod.instructions[retIdx] as? OneRegisterInstruction)?.registerA
+            ?: throw PatchException("Unable to inspect return register in ${valuesMapMethod.name}.")
+        val regName = valuesMapMethod.smaliRegisterName(reg)
+        valuesMapMethod.addInstructions(
+            retIdx,
+            "invoke-static/range {$regName .. $regName}, $LOCKET_CAPTION_PRESETS_CLASS->applyCustomCaptionsToRNFBValuesMap($MAP_TYPE)V",
         )
     }
-    setModeMethod.addInstructions(
-        0,
-        """
-            invoke-static {}, $LOCKET_PHOTO_PROCESSOR_CLASS->shouldUseCompatiblePreviewMode()Z
-            move-result v0
-            if-eqz v0, :cond_allow_impl_mode
-            sget-object p1, Lcom/margelo/nitro/camera/PreviewImplementationMode;->COMPATIBLE:Lcom/margelo/nitro/camera/PreviewImplementationMode;
-            :cond_allow_impl_mode
-        """.trimIndent(),
-    )
 }

@@ -12,7 +12,7 @@ import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.patch
 import app.morphe.patches.all.misc.fix.spoofsignature.spoofSignaturePatch
 import io.github.ryuuseiakira.locket.patches.locket.settings.locketSettingsMenuPatch
-import io.github.ryuuseiakira.locket.patches.shared.Constants.CATEGORY_CAMERA_MEDIA
+import io.github.ryuuseiakira.locket.patches.shared.Constants.CATEGORY_CAPTIONS
 import io.github.ryuuseiakira.locket.patches.shared.Constants.COMPATIBILITY_LOCKET
 import io.github.ryuuseiakira.locket.patches.shared.LOCKET_OVERLAY_FALLBACK_CLASS
 import io.github.ryuuseiakira.locket.patches.shared.PatchFeatureId
@@ -71,7 +71,7 @@ val fixWeatherLocationOverlaysPatch = patch(
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_LOCKET)
-    category(CATEGORY_CAMERA_MEDIA)
+    category(CATEGORY_CAPTIONS)
 
     dependsOn(spoofSignaturePatch, locketSettingsMenuPatch)
 

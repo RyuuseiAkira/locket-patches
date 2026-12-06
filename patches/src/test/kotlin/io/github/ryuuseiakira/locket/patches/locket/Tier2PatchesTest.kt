@@ -1,5 +1,5 @@
 // patches/src/test/kotlin/io/github/ryuuseiakira/locket/patches/locket/Tier2PatchesTest.kt
-// Kotlin / kotlin.test + JUnit (JVM 11) / Unit tests for all 15 Wave C Tier 2 patches & 4 Studio Dialogs
+// Kotlin / kotlin.test + JUnit (JVM 11) / Unit tests for all 13 surviving Wave C Tier 2 patches & Studio Dialogs
 
 package io.github.ryuuseiakira.locket.patches.locket
 
@@ -17,10 +17,8 @@ import io.github.ryuuseiakira.locket.patches.locket.history.hideHistoryFriendCar
 import io.github.ryuuseiakira.locket.patches.locket.misc.locketWrappedStatsPatch
 import io.github.ryuuseiakira.locket.patches.locket.privacy.localFriendMutePatch
 import io.github.ryuuseiakira.locket.patches.locket.settings.locketSettingsMenuPatch
-import io.github.ryuuseiakira.locket.patches.locket.share.autoSaveVipMomentsPatch
 import io.github.ryuuseiakira.locket.patches.locket.share.bulkSaveMomentsPatch
 import io.github.ryuuseiakira.locket.patches.locket.ui.amoledBackdropThemePatch
-import io.github.ryuuseiakira.locket.patches.locket.ui.appIconStudioPatch
 import io.github.ryuuseiakira.locket.patches.locket.ui.flashListGalleryPatch
 import io.github.ryuuseiakira.locket.patches.locket.ui.hideRollcallBannersPatch
 import io.github.ryuuseiakira.locket.patches.shared.Constants
@@ -35,25 +33,23 @@ import kotlin.test.assertTrue
 class Tier2PatchesTest {
 
     @Test
-    fun `all 15 Wave C Tier 2 patches declare expected names, categories, defaults, compatibility, and dependencies`() {
+    fun `all 13 surviving Wave C Tier 2 patches declare expected names, categories, defaults, compatibility, and dependencies`() {
         val specs = listOf(
-            Triple(amoledBackdropThemePatch, "AMOLED black & custom backdrop theme", Constants.CATEGORY_GOLD_APPEARANCE),
-            Triple(appIconStudioPatch, "App icon studio (35 icons)", Constants.CATEGORY_GOLD_APPEARANCE),
-            Triple(cameraExposureAndFocusPatch, "Pro exposure (EV), focus ring & dual-lens filters", Constants.CATEGORY_CAMERA_MEDIA),
-            Triple(locketWrappedStatsPatch, "Locket Wrapped & activity analytics", Constants.CATEGORY_SYSTEM_TOOLS),
-            Triple(autoSaveVipMomentsPatch, "VIP friends incoming auto-save", Constants.CATEGORY_FEED_PRIVACY),
-            Triple(weatherLocationSpooferPatch, "Weather & location overlay spoofer", Constants.CATEGORY_CAMERA_MEDIA),
+            Triple(amoledBackdropThemePatch, "AMOLED black & custom backdrop theme", Constants.CATEGORY_APPEARANCE),
+            Triple(cameraExposureAndFocusPatch, "Pro exposure (EV) & focus ring", Constants.CATEGORY_CAMERA_MEDIA),
+            Triple(locketWrappedStatsPatch, "Locket Wrapped & activity analytics", Constants.CATEGORY_WIDGETS_SYSTEM),
+            Triple(weatherLocationSpooferPatch, "Weather & location overlay spoofer", Constants.CATEGORY_CAPTIONS),
             Triple(capCameraPhotoResolutionPatch, "Cap camera photo resolution", Constants.CATEGORY_CAMERA_MEDIA),
             Triple(fasterPhotoFallbackPatch, "Faster photo fallback", Constants.CATEGORY_CAMERA_MEDIA),
             Triple(forceJpegUploadsPatch, "Force crisp JPEG uploads", Constants.CATEGORY_CAMERA_MEDIA),
             Triple(cameraBrightnessBoostPatch, "Camera brightness boost", Constants.CATEGORY_CAMERA_MEDIA),
             Triple(cameraOrientationRotationPatch, "Camera orientation rotation", Constants.CATEGORY_CAMERA_MEDIA),
             Triple(cameraRollHomePreviewPatch, "Camera roll home preview", Constants.CATEGORY_CAMERA_MEDIA),
-            Triple(hideRollcallBannersPatch, "Hide Rollcall banners", Constants.CATEGORY_FEED_PRIVACY),
-            Triple(hideHistoryFriendCardPatch, "Hide History friend suggestions", Constants.CATEGORY_FEED_PRIVACY),
-            Triple(flashListGalleryPatch, "FlashList fast gallery", Constants.CATEGORY_GOLD_APPEARANCE),
+            Triple(hideRollcallBannersPatch, "Hide Rollcall banners", Constants.CATEGORY_APPEARANCE),
+            Triple(hideHistoryFriendCardPatch, "Hide History friend suggestions", Constants.CATEGORY_APPEARANCE),
+            Triple(flashListGalleryPatch, "FlashList fast gallery", Constants.CATEGORY_APPEARANCE),
         )
-        assertEquals(15, specs.size)
+        assertEquals(13, specs.size)
 
         for ((patch, expectedName, expectedCategory) in specs) {
             assertEquals(expectedName, patch.name)
@@ -74,8 +70,6 @@ class Tier2PatchesTest {
         assertTrue(fixWeatherLocationOverlaysPatch in weatherLocationSpooferPatch.dependencies)
         assertTrue(bulkSaveMomentsPatch in locketWrappedStatsPatch.dependencies)
         assertTrue(localFriendMutePatch in locketWrappedStatsPatch.dependencies)
-        assertTrue(bulkSaveMomentsPatch in autoSaveVipMomentsPatch.dependencies)
-        assertTrue(localFriendMutePatch in autoSaveVipMomentsPatch.dependencies)
     }
 
     @Test
@@ -97,18 +91,14 @@ class Tier2PatchesTest {
         )
         assertEquals(1, amoledBackdropThemePatch.options.size)
 
-        // 2. Pro exposure (EV), focus ring & dual-lens filters (3 Wave C options + Wave D frontCameraFilterPreset)
+        // 2. Pro exposure (EV) & focus ring (3 options; frontCameraFilterPreset removed)
         assertEquals(0, cameraExposureAndFocusPatch.options["defaultExposureEvTenths"]?.default)
         assertEquals(true, cameraExposureAndFocusPatch.options["showExposureButton"]?.default)
         assertEquals(true, cameraExposureAndFocusPatch.options["showFocusRingHud"]?.default)
-        assertEquals("same", cameraExposureAndFocusPatch.options["frontCameraFilterPreset"]?.default)
-        assertEquals(4, cameraExposureAndFocusPatch.options.size)
+        assertFalse("frontCameraFilterPreset" in cameraExposureAndFocusPatch.options)
+        assertEquals(3, cameraExposureAndFocusPatch.options.size)
 
-        // 3. VIP friends incoming auto-save (1 option)
-        assertEquals(true, autoSaveVipMomentsPatch.options["vipSubfolder"]?.default)
-        assertEquals(1, autoSaveVipMomentsPatch.options.size)
-
-        // 4. Weather & location overlay spoofer (5 options)
+        // 3. Weather & location overlay spoofer (5 options)
         assertEquals(true, weatherLocationSpooferPatch.options["spoofWeatherEnabled"]?.default)
         assertEquals(22, weatherLocationSpooferPatch.options["spoofWeatherTempC"]?.default)
         val condOpt = checkNotNull(weatherLocationSpooferPatch.options["spoofWeatherCondition"])
@@ -121,14 +111,13 @@ class Tier2PatchesTest {
         assertEquals(false, weatherLocationSpooferPatch.options["spoofLocationEnabled"]?.default)
         assertEquals(5, weatherLocationSpooferPatch.options.size)
 
-        // 5. Faster photo fallback (1 option)
+        // 4. Faster photo fallback (1 option)
         val jpegOpt = checkNotNull(fasterPhotoFallbackPatch.options["defaultCameraJpegQuality"])
         assertEquals(85, jpegOpt.default)
         assertEquals(setOf(75, 85, 92, 100), jpegOpt.values?.values?.toSet())
         assertEquals(1, fasterPhotoFallbackPatch.options.size)
 
-        // Option-less Tier 2 patches (10 patches)
-        assertTrue(appIconStudioPatch.options.isEmpty())
+        // Option-less Tier 2 patches (9 patches)
         assertTrue(locketWrappedStatsPatch.options.isEmpty())
         assertTrue(capCameraPhotoResolutionPatch.options.isEmpty())
         assertTrue(forceJpegUploadsPatch.options.isEmpty())
@@ -141,12 +130,10 @@ class Tier2PatchesTest {
     }
 
     @Test
-    fun `Tier 2 feature IDs, option IDs, and 4 Studio Dialog wirings stay synced with Java extension`() {
+    fun `Tier 2 feature IDs, option IDs, and Studio Dialog wirings stay synced with Java extension`() {
         assertEquals("amoled_backdrop_theme", PatchFeatureId.AMOLED_BACKDROP_THEME)
-        assertEquals("app_icon_studio", PatchFeatureId.APP_ICON_STUDIO)
         assertEquals("camera_exposure_focus", PatchFeatureId.CAMERA_EXPOSURE_FOCUS)
         assertEquals("locket_wrapped_stats", PatchFeatureId.LOCKET_WRAPPED_STATS)
-        assertEquals("auto_save_vip_moments", PatchFeatureId.AUTO_SAVE_VIP_MOMENTS)
         assertEquals("weather_location_spoofer", PatchFeatureId.WEATHER_LOCATION_SPOOFER)
         assertEquals("cap_camera_photo_resolution", PatchFeatureId.CAP_CAMERA_PHOTO_RESOLUTION)
         assertEquals("faster_photo_fallback", PatchFeatureId.FASTER_PHOTO_FALLBACK)
@@ -162,6 +149,7 @@ class Tier2PatchesTest {
         assertEquals("camera_exposure_ev_tenths", PatchOptionId.CAMERA_EXPOSURE_EV_TENTHS)
         assertEquals("exposure_quick_toggle", PatchOptionId.EXPOSURE_QUICK_TOGGLE)
         assertEquals("focus_ring_hud", PatchOptionId.FOCUS_RING_HUD)
+        assertEquals("vip_auto_save_enabled", PatchOptionId.VIP_AUTO_SAVE_ENABLED)
         assertEquals("vip_auto_save_subfolder", PatchOptionId.VIP_AUTO_SAVE_SUBFOLDER)
         assertEquals("spoof_weather_enabled", PatchOptionId.SPOOF_WEATHER_ENABLED)
         assertEquals("spoof_weather_temp_c", PatchOptionId.SPOOF_WEATHER_TEMP_C)
@@ -176,8 +164,6 @@ class Tier2PatchesTest {
         val extRoot = File(repoRoot, "extensions/extension/src/main/java/io/github/ryuuseiakira/locket/extension")
         val requiredHelpers = listOf(
             "LocketBackdropTheme.java",
-            "LocketAppIconManager.java",
-            "LocketAppIconDialog.java",
             "LocketCameraProController.java",
             "LocketStatsDialog.java",
             "LocketVipStore.java",
@@ -187,9 +173,11 @@ class Tier2PatchesTest {
         for (name in requiredHelpers) {
             assertTrue(File(extRoot, name).isFile, "Expected $name to exist in Java extension.")
         }
+        assertFalse(File(extRoot, "LocketAppIconManager.java").exists(), "LocketAppIconManager.java must be removed.")
+        assertFalse(File(extRoot, "LocketAppIconDialog.java").exists(), "LocketAppIconDialog.java must be removed.")
 
         val dialogJava = File(extRoot, "LocketPatchesDialog.java").readText()
-        assertTrue(dialogJava.contains("LocketAppIconDialog.show("), "LocketPatchesDialog must open LocketAppIconDialog.show.")
+        assertFalse(dialogJava.contains("LocketAppIconDialog"), "LocketPatchesDialog must not reference LocketAppIconDialog.")
         assertTrue(dialogJava.contains("LocketStatsDialog.show("), "LocketPatchesDialog must open LocketStatsDialog.show.")
         assertTrue(dialogJava.contains("LocketVipDialog.show("), "LocketPatchesDialog must open LocketVipDialog.show.")
         assertTrue(dialogJava.contains("LocketOverlaySpooferDialog.show("), "LocketPatchesDialog must open LocketOverlaySpooferDialog.show.")

@@ -186,7 +186,11 @@ public final class LocketVipStore {
             Object item = arr.opt(i);
             if (item instanceof String) {
                 String clean = ((String) item).trim();
-                if (!clean.isEmpty()) {
+                if (!clean.isEmpty()
+                        && clean.indexOf('\n') < 0
+                        && clean.indexOf('\r') < 0
+                        && !clean.startsWith("{")
+                        && !clean.startsWith("}")) {
                     imported.add(clean);
                 }
             }
@@ -230,8 +234,7 @@ public final class LocketVipStore {
         if (items == null || items.isEmpty()) {
             return;
         }
-        if (!LocketPatchesSettings.isApplied(LocketPatchFeature.AUTO_SAVE_VIP_MOMENTS)
-                || !LocketPatchesSettings.isActive(LocketPatchFeature.AUTO_SAVE_VIP_MOMENTS)) {
+        if (!LocketPatchesSettings.isVipAutoSaveActive()) {
             return;
         }
         final Context ctx = LocketLifecycle.getAppContext();
@@ -249,6 +252,9 @@ public final class LocketVipStore {
             }
             DOWNLOAD_EXECUTOR.execute(() -> {
                 try {
+                    if (!LocketPatchesSettings.isVipAutoSaveActive()) {
+                        return;
+                    }
                     if (downloadAndSaveVipMoment(ctx, item, useSubfolder)) {
                         markSaved(item.uid);
                         SESSION_SAVED_COUNT.incrementAndGet();
@@ -605,6 +611,19 @@ public final class LocketVipStore {
 
     private static void ensureLoadedLocked() {
         if (loaded) {
+            return;
+        }
+        if (storageDir == null && !isIsolatedProcessSafe()) {
+            Context ctx = LocketPatchesSettings.getAppContext();
+            if (ctx != null) {
+                Context app = ctx.getApplicationContext();
+                File filesDir = (app != null ? app : ctx).getFilesDir();
+                if (filesDir != null) {
+                    storageDir = filesDir;
+                }
+            }
+        }
+        if (storageDir == null) {
             return;
         }
         loaded = true;

@@ -1,6 +1,6 @@
 # Hide History friend suggestions
 
-**Patch name:** `Hide History friend suggestions` · **Default:** `ON` (defaults **OFF** in Settings) · **In-App Settings:** `Restart` (under **FEED & PRIVACY**)
+**Patch name:** `Hide History friend suggestions` · **Default:** `ON` (defaults **OFF** in Settings) · **In-App Settings:** `Restart` (under **APPEARANCE**)
 
 Removes injected "Add Friends" suggestion cards from the History feed and marks QR discovery and add-by-username tips as already dismissed for a clean, distraction-free History stream.
 
@@ -19,7 +19,7 @@ Removes injected "Add Friends" suggestion cards from the History feed and marks 
    - `getDismissedProfileQrCodeDiscoveryTooltip()` -> `true`
    - `getDismissedAddByUsernameTip()` -> `true`
 2. Keeps your History timeline focused strictly on friends' moments without injected suggestion cards or recurring tooltips.
-3. Starts **OFF** in **Locket Patches → FEED & PRIVACY** (takes effect on restart).
+3. Starts **OFF** in **Locket Patches → APPEARANCE** (takes effect on restart).
 
 ## Attribution
 

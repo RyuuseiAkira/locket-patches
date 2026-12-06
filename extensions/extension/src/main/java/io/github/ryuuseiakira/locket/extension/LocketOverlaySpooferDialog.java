@@ -5,9 +5,7 @@ package io.github.ryuuseiakira.locket.extension;
 
 import android.app.Activity;
 import android.app.Dialog;
-import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
-import android.os.Build;
 import android.text.InputType;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -141,7 +139,7 @@ final class LocketOverlaySpooferDialog extends Dialog {
         header.setPadding(theme.dp(20), theme.dp(4), theme.dp(16), theme.dp(10));
 
         TextView title = new TextView(hostActivity);
-        title.setText(LocketI18n.t("Weather & Location Spoofer", "Giả lập Thời tiết & Vị trí"));
+        title.setText("Weather & Location Spoofer");
         title.setTextColor(LocketTheme.COLOR_WHITE);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19);
         title.setTypeface(theme.fontBold);
@@ -167,19 +165,17 @@ final class LocketOverlaySpooferDialog extends Dialog {
         locCard.setPadding(theme.dp(16), theme.dp(14), theme.dp(16), theme.dp(14));
 
         TextView locHint = new TextView(hostActivity);
-        locHint.setText(LocketI18n.t(
+        locHint.setText(
                 "When Location Spoof is ON, your custom place appears directly on the live Location overlay pill "
-                        + "and at the top of Location search. Customize weather options in Settings.",
-                "Khi b\u1EADt Gi\u1EA3 l\u1EADp V\u1ECB tr\u00ED, \u0111\u1ECBa \u0111i\u1EC3m t\u00F9y ch\u1EC9nh s\u1EBD hi\u1EC7n ngay tr\u00EAn th\u1EBB V\u1ECB tr\u00ED tr\u1EF1c ti\u1EBFp "
-                        + "v\u00E0 \u0111\u1EE9ng \u0111\u1EA7u k\u1EBFt qu\u1EA3 t\u00ECm ki\u1EBFm. T\u00F9y ch\u1EC9nh th\u1EDDi ti\u1EBFt trong C\u00E0i \u0111\u1EB7t."
-        ));
+                        + "and at the top of Location search. Customize weather options in Settings."
+        );
         locHint.setTextColor(LocketTheme.COLOR_WHITE_60);
         locHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
         locHint.setTypeface(theme.fontMedium);
         locCard.addView(locHint);
 
         locNameInput = buildStyledInput(
-                LocketI18n.t("Place name (e.g. Tokyo, Paris, Home...)", "Tên địa điểm (VD: Tokyo, Đà Lạt, Nhà...)"),
+                "Place name (e.g. Tokyo, Paris, Home...)",
                 LocketPatchesSettings.getExtraString(PREF_SPOOF_LOC_NAME, "Tokyo")
         );
         LinearLayout.LayoutParams in1Lp = new LinearLayout.LayoutParams(
@@ -188,7 +184,7 @@ final class LocketOverlaySpooferDialog extends Dialog {
         locCard.addView(locNameInput, in1Lp);
 
         locSubtitleInput = buildStyledInput(
-                LocketI18n.t("Subtitle (e.g. Shibuya, Japan \u2014 optional)", "Mô tả phụ (VD: Shibuya, Nhật Bản \u2014 tùy chọn)"),
+                "Subtitle (e.g. Shibuya, Japan \u2014 optional)",
                 LocketPatchesSettings.getExtraString(PREF_SPOOF_LOC_SUBTITLE, "Shibuya, Japan")
         );
         LinearLayout.LayoutParams in2Lp = new LinearLayout.LayoutParams(
@@ -198,7 +194,7 @@ final class LocketOverlaySpooferDialog extends Dialog {
 
         // Quick city presets (2 columns)
         TextView presetHdr = new TextView(hostActivity);
-        presetHdr.setText(LocketI18n.t("Quick World City Presets", "Thành phố gợi ý nhanh"));
+        presetHdr.setText("Quick World City Presets");
         presetHdr.setTextColor(LocketTheme.COLOR_GOLD);
         presetHdr.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
         presetHdr.setTypeface(theme.fontSemibold);
@@ -237,7 +233,7 @@ final class LocketOverlaySpooferDialog extends Dialog {
 
         // Save CTA button
         TextView saveBtn = new TextView(hostActivity);
-        saveBtn.setText(LocketI18n.t("Save Location & Enable Live", "Lưu địa điểm & Bật tức thì"));
+        saveBtn.setText("Save Location & Enable Live");
         saveBtn.setTextColor(0xFF121212);
         saveBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
         saveBtn.setTypeface(theme.fontBold);
@@ -253,7 +249,7 @@ final class LocketOverlaySpooferDialog extends Dialog {
             if (name.isEmpty()) {
                 Toast.makeText(
                         hostActivity,
-                        LocketI18n.t("Please enter a location name", "Vui lòng nhập tên địa điểm"),
+                        "Please enter a location name",
                         Toast.LENGTH_SHORT
                 ).show();
                 return;
@@ -265,7 +261,7 @@ final class LocketOverlaySpooferDialog extends Dialog {
             LocketOverlayFallback.clearWeatherCache();
             Toast.makeText(
                     hostActivity,
-                    LocketI18n.t("Saved spoofed location: " + name, "Đã lưu vị trí giả lập: " + name),
+                    "Saved spoofed location: " + name,
                     Toast.LENGTH_SHORT
             ).show();
             if (onChanged != null) {
@@ -278,7 +274,7 @@ final class LocketOverlaySpooferDialog extends Dialog {
         saveLp.topMargin = theme.dp(10);
         locCard.addView(saveBtn, saveLp);
 
-        ui.addSection(content, LocketI18n.t("CUSTOM LOCATION", "ĐỊA ĐIỂM TÙY CHỈNH"), locCard);
+        ui.addSection(content, "CUSTOM LOCATION", locCard);
 
         scroll.addView(content);
         sheet.addView(scroll);

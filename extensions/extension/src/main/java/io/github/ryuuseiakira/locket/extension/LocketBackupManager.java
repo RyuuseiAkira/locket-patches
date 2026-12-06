@@ -23,8 +23,8 @@ import java.util.TimeZone;
 
 /**
  * Serializes and atomically restores Locket Patches toggles, sub-options, custom captions,
- * overlay spoofer places, locked custom launcher icon, VIP friends, friend mutes, Remote Config
- * overrides, and (opt-in) the 1-on-1 Anti-unsend DM vault using versioned JSON ({@code schemaVersion: 1}).
+ * overlay spoofer places, VIP friends, friend mutes, Remote Config overrides, and (opt-in) the
+ * 1-on-1 Anti-unsend DM vault using versioned JSON ({@code schemaVersion: 1}).
  */
 @SuppressWarnings("unused")
 public final class LocketBackupManager {
@@ -43,11 +43,9 @@ public final class LocketBackupManager {
         public final String bundleVersion;
         public final Boolean paused;
         public final String logMode;
-        public final String language;
         public final String customCaptionsSpec;
         public final String spoofLocationName;
         public final String spoofLocationSubtitle;
-        public final String lockedCustomIcon;
         public final Boolean viewfinderIconsVisible;
         public final Integer lastCustomTimerSec;
         public final Map<LocketPatchFeature, Boolean> features;
@@ -80,8 +78,6 @@ public final class LocketBackupManager {
                     null,
                     null,
                     null,
-                    null,
-                    null,
                     viewfinderIconsVisible,
                     lastCustomTimerSec,
                     features,
@@ -117,8 +113,6 @@ public final class LocketBackupManager {
                     null,
                     null,
                     null,
-                    null,
-                    null,
                     viewfinderIconsVisible,
                     lastCustomTimerSec,
                     features,
@@ -137,50 +131,9 @@ public final class LocketBackupManager {
                 String bundleVersion,
                 Boolean paused,
                 String logMode,
-                String language,
-                String customCaptionsSpec,
-                Boolean viewfinderIconsVisible,
-                Integer lastCustomTimerSec,
-                Map<LocketPatchFeature, Boolean> features,
-                Map<LocketPatchOption, Object> options,
-                Map<String, String> rcOverrides,
-                boolean hasRcOverrides,
-                String unsentVaultJson,
-                String friendMutesJson
-        ) {
-            this(
-                    schemaVersion,
-                    bundleVersion,
-                    paused,
-                    logMode,
-                    language,
-                    customCaptionsSpec,
-                    null,
-                    null,
-                    null,
-                    viewfinderIconsVisible,
-                    lastCustomTimerSec,
-                    features,
-                    options,
-                    rcOverrides,
-                    hasRcOverrides,
-                    unsentVaultJson,
-                    friendMutesJson,
-                    false,
-                    null
-            );
-        }
-
-        ImportPlan(
-                int schemaVersion,
-                String bundleVersion,
-                Boolean paused,
-                String logMode,
-                String language,
                 String customCaptionsSpec,
                 String spoofLocationName,
                 String spoofLocationSubtitle,
-                String lockedCustomIcon,
                 Boolean viewfinderIconsVisible,
                 Integer lastCustomTimerSec,
                 Map<LocketPatchFeature, Boolean> features,
@@ -196,11 +149,9 @@ public final class LocketBackupManager {
             this.bundleVersion = bundleVersion;
             this.paused = paused;
             this.logMode = logMode;
-            this.language = language;
             this.customCaptionsSpec = customCaptionsSpec;
             this.spoofLocationName = spoofLocationName;
             this.spoofLocationSubtitle = spoofLocationSubtitle;
-            this.lockedCustomIcon = lockedCustomIcon;
             this.viewfinderIconsVisible = viewfinderIconsVisible;
             this.lastCustomTimerSec = lastCustomTimerSec;
             this.features = features;
@@ -215,22 +166,22 @@ public final class LocketBackupManager {
 
         public String summaryLine() {
             StringBuilder sb = new StringBuilder(112);
-            sb.append(features.size()).append(LocketI18n.t(" toggles, ", " công tắc, "))
-                    .append(options.size()).append(LocketI18n.t(" options", " tùy chọn"));
+            sb.append(features.size()).append(" toggles, ")
+                    .append(options.size()).append(" options");
             if (!rcOverrides.isEmpty()) {
-                sb.append(", ").append(rcOverrides.size()).append(LocketI18n.t(" RC overrides", " ghi đè RC"));
+                sb.append(", ").append(rcOverrides.size()).append(" RC overrides");
             }
             if (customCaptionsSpec != null && !customCaptionsSpec.isEmpty()) {
-                sb.append(LocketI18n.t(", custom captions", ", caption tùy chỉnh"));
+                sb.append(", custom captions");
             }
             if (unsentVaultJson != null) {
-                sb.append(LocketI18n.t(", unsent vault", ", kho tin thu hồi"));
+                sb.append(", unsent vault");
             }
             if (friendMutesJson != null) {
-                sb.append(LocketI18n.t(", friend mutes", ", danh sách tắt tiếng"));
+                sb.append(", friend mutes");
             }
             if (hasNonEmptyJsonArray(vipUidsJson)) {
-                sb.append(LocketI18n.t(", VIP friends", ", bạn VIP"));
+                sb.append(", VIP friends");
             }
             return sb.toString();
         }
@@ -277,7 +228,6 @@ public final class LocketBackupManager {
         String spoofLocSubtitle = (prefs != null && prefs.contains(LocketOverlaySpooferDialog.PREF_SPOOF_LOC_SUBTITLE))
                 ? prefs.getString(LocketOverlaySpooferDialog.PREF_SPOOF_LOC_SUBTITLE, "")
                 : "";
-        String lockedCustomIcon = LocketAppIconManager.getLockedCustomIcon();
 
         Map<String, String> rcOverrides = LocketRemoteConfigStore.exportOverridesMap();
         String vaultJson = includeUnsentVault ? LocketUnsentStore.exportRawVaultJson() : null;
@@ -291,11 +241,9 @@ public final class LocketBackupManager {
                 formatIsoUtc(System.currentTimeMillis()),
                 LocketPatchesSettings.isPaused(),
                 LocketPatchesSettings.getLogMode().id,
-                LocketI18n.getLanguage(),
                 LocketPatchesSettings.getCustomCaptionsSpec(),
                 spoofLocName,
                 spoofLocSubtitle,
-                lockedCustomIcon,
                 LocketPatchesSettings.isViewfinderIconsVisible(),
                 LocketPatchesSettings.getLastCustomTimerSec(),
                 features,
@@ -325,8 +273,6 @@ public final class LocketBackupManager {
                 exportedAtIso,
                 paused,
                 logMode,
-                null,
-                null,
                 null,
                 null,
                 null,
@@ -363,8 +309,6 @@ public final class LocketBackupManager {
                 null,
                 null,
                 null,
-                null,
-                null,
                 viewfinderIconsVisible,
                 lastCustomTimerSec,
                 features,
@@ -376,54 +320,15 @@ public final class LocketBackupManager {
         );
     }
 
-    /** Pure deterministic JSON v1 serializer including language, custom captions, unsent vault, and friend mutes. */
+    /** Full deterministic JSON v1 serializer including custom captions, spoofer places, and VIP friends. */
     public static String buildBackupJson(
             String bundleVersion,
             String exportedAtIso,
             boolean paused,
             String logMode,
-            String language,
-            String customCaptionsSpec,
-            boolean viewfinderIconsVisible,
-            int lastCustomTimerSec,
-            Map<LocketPatchFeature, Boolean> features,
-            Map<LocketPatchOption, Object> options,
-            Map<String, String> rcOverrides,
-            String unsentVaultJson,
-            String friendMutesJson
-    ) {
-        return buildBackupJson(
-                bundleVersion,
-                exportedAtIso,
-                paused,
-                logMode,
-                language,
-                customCaptionsSpec,
-                null,
-                null,
-                null,
-                viewfinderIconsVisible,
-                lastCustomTimerSec,
-                features,
-                options,
-                rcOverrides,
-                unsentVaultJson,
-                friendMutesJson,
-                null
-        );
-    }
-
-    /** Full deterministic JSON v1 serializer including spoofer places, locked app icon, and VIP friends. */
-    public static String buildBackupJson(
-            String bundleVersion,
-            String exportedAtIso,
-            boolean paused,
-            String logMode,
-            String language,
             String customCaptionsSpec,
             String spoofLocationName,
             String spoofLocationSubtitle,
-            String lockedCustomIcon,
             boolean viewfinderIconsVisible,
             int lastCustomTimerSec,
             Map<LocketPatchFeature, Boolean> features,
@@ -442,9 +347,6 @@ public final class LocketBackupManager {
             JSONObject prefsObj = new JSONObject();
             prefsObj.put("paused", paused);
             prefsObj.put("logMode", logMode != null ? logMode : LocketPatchesLogger.LogMode.STANDARD.id);
-            if (language != null && !language.trim().isEmpty()) {
-                prefsObj.put("language", LocketI18n.normalizeLanguage(language));
-            }
             // Always serialize customCaptionsSpec (even "") so "" = explicitly empty vs null = legacy backup.
             String sanitizedCaptions = LocketCaptionPresets.sanitizeCustomSpec(customCaptionsSpec);
             prefsObj.put("customCaptionsSpec", sanitizedCaptions);
@@ -453,9 +355,6 @@ public final class LocketBackupManager {
             }
             if (spoofLocationSubtitle != null) {
                 prefsObj.put("spoofLocationSubtitle", spoofLocationSubtitle.trim());
-            }
-            if (lockedCustomIcon != null) {
-                prefsObj.put("lockedCustomIcon", lockedCustomIcon.trim());
             }
             prefsObj.put("viewfinderIconsVisible", viewfinderIconsVisible);
             if (lastCustomTimerSec > 0 && lastCustomTimerSec <= 60) {
@@ -635,11 +534,9 @@ public final class LocketBackupManager {
 
         Boolean paused = null;
         String logMode = null;
-        String language = null;
         String customCaptionsSpec = null;
         String spoofLocationName = null;
         String spoofLocationSubtitle = null;
-        String lockedCustomIcon = null;
         Boolean viewfinderIconsVisible = null;
         Integer lastCustomTimerSec = null;
         JSONObject prefsObj = root.optJSONObject("prefs");
@@ -650,9 +547,7 @@ public final class LocketBackupManager {
             if (prefsObj.has("logMode") && prefsObj.opt("logMode") instanceof String) {
                 logMode = LocketPatchesLogger.LogMode.fromId(optCleanString(prefsObj, "logMode")).id;
             }
-            if (prefsObj.has("language") && prefsObj.opt("language") instanceof String) {
-                language = LocketI18n.normalizeLanguage(optCleanString(prefsObj, "language"));
-            }
+            // Legacy "language" and "lockedCustomIcon" keys from older backups are intentionally ignored.
             if (prefsObj.has("customCaptionsSpec") && prefsObj.opt("customCaptionsSpec") instanceof String) {
                 customCaptionsSpec = LocketCaptionPresets.sanitizeCustomSpec(optCleanString(prefsObj, "customCaptionsSpec"));
             }
@@ -661,9 +556,6 @@ public final class LocketBackupManager {
             }
             if (prefsObj.has("spoofLocationSubtitle") && prefsObj.opt("spoofLocationSubtitle") instanceof String) {
                 spoofLocationSubtitle = optCleanString(prefsObj, "spoofLocationSubtitle");
-            }
-            if (prefsObj.has("lockedCustomIcon") && prefsObj.opt("lockedCustomIcon") instanceof String) {
-                lockedCustomIcon = optCleanString(prefsObj, "lockedCustomIcon");
             }
             if (prefsObj.has("viewfinderIconsVisible") && prefsObj.opt("viewfinderIconsVisible") instanceof Boolean) {
                 viewfinderIconsVisible = Boolean.valueOf(prefsObj.optBoolean("viewfinderIconsVisible"));
@@ -761,8 +653,16 @@ public final class LocketBackupManager {
             vipUidsJson = cleanVips.toString();
         }
 
+        boolean hasRecognizedPref = paused != null
+                || logMode != null
+                || customCaptionsSpec != null
+                || spoofLocationName != null
+                || spoofLocationSubtitle != null
+                || viewfinderIconsVisible != null
+                || lastCustomTimerSec != null;
+
         if (features.isEmpty() && options.isEmpty() && !hasRcOverrides
-                && prefsObj == null && unsentVaultJson == null
+                && !hasRecognizedPref && unsentVaultJson == null
                 && friendMutesJson == null && !hasVipFriends) {
             throw new IllegalArgumentException("Backup contains no recognized Locket Patches settings.");
         }
@@ -772,11 +672,9 @@ public final class LocketBackupManager {
                 bundleVersion,
                 paused,
                 logMode,
-                language,
                 customCaptionsSpec,
                 spoofLocationName,
                 spoofLocationSubtitle,
-                lockedCustomIcon,
                 viewfinderIconsVisible,
                 lastCustomTimerSec,
                 features,
@@ -798,21 +696,14 @@ public final class LocketBackupManager {
         LocketPatchesSettings.init(context);
 
         // 1. Atomic SharedPreferences replace for main settings.
-        String resolvedLanguage = plan.language != null
-                ? LocketI18n.normalizeLanguage(plan.language)
-                : LocketI18n.LANG_EN;
         SharedPreferences prefs = LocketPatchesSettings.getSharedPreferencesForBackup();
         if (prefs != null) {
-            String preservedLang = prefs.getString(LocketPatchesSettings.KEY_LANGUAGE, null);
             String preservedCustomCaptions = prefs.getString(LocketPatchesSettings.KEY_CUSTOM_CAPTIONS_SPEC, null);
             String preservedSpoofName = prefs.contains(LocketOverlaySpooferDialog.PREF_SPOOF_LOC_NAME)
                     ? prefs.getString(LocketOverlaySpooferDialog.PREF_SPOOF_LOC_NAME, null)
                     : null;
             String preservedSpoofSub = prefs.contains(LocketOverlaySpooferDialog.PREF_SPOOF_LOC_SUBTITLE)
                     ? prefs.getString(LocketOverlaySpooferDialog.PREF_SPOOF_LOC_SUBTITLE, null)
-                    : null;
-            String preservedLockedIcon = prefs.contains(LocketAppIconManager.PREF_LOCKED_CUSTOM_ICON)
-                    ? prefs.getString(LocketAppIconManager.PREF_LOCKED_CUSTOM_ICON, null)
                     : null;
             boolean preservedMicPrompted = prefs.getBoolean(KEY_MIC_PROMPTED, false);
 
@@ -825,15 +716,6 @@ public final class LocketBackupManager {
             }
             if (plan.logMode != null) {
                 editor.putString(LocketPatchesSettings.KEY_LOG_MODE, plan.logMode);
-            }
-            if (plan.language != null) {
-                resolvedLanguage = LocketI18n.normalizeLanguage(plan.language);
-                editor.putString(LocketPatchesSettings.KEY_LANGUAGE, resolvedLanguage);
-            } else if (preservedLang != null && !preservedLang.isEmpty()) {
-                resolvedLanguage = LocketI18n.normalizeLanguage(preservedLang);
-                editor.putString(LocketPatchesSettings.KEY_LANGUAGE, resolvedLanguage);
-            } else {
-                resolvedLanguage = LocketI18n.LANG_EN;
             }
             if (plan.customCaptionsSpec != null) {
                 String cleanSpec = LocketCaptionPresets.sanitizeCustomSpec(plan.customCaptionsSpec);
@@ -855,13 +737,6 @@ public final class LocketBackupManager {
             if (effectiveSpoofSub != null
                     && (!effectiveSpoofSub.isEmpty() || (effectiveSpoofName != null && !effectiveSpoofName.isEmpty()))) {
                 editor.putString(LocketOverlaySpooferDialog.PREF_SPOOF_LOC_SUBTITLE, effectiveSpoofSub);
-            }
-
-            String effectiveLockedIcon = plan.lockedCustomIcon != null ? plan.lockedCustomIcon : preservedLockedIcon;
-            if (effectiveLockedIcon != null
-                    && !effectiveLockedIcon.isEmpty()
-                    && !LocketAppIconManager.DEFAULT_ICON.equalsIgnoreCase(effectiveLockedIcon)) {
-                editor.putString(LocketAppIconManager.PREF_LOCKED_CUSTOM_ICON, effectiveLockedIcon);
             }
 
             if (plan.viewfinderIconsVisible != null) {
@@ -911,19 +786,12 @@ public final class LocketBackupManager {
             LocketFriendMuteStore.importRawJson(context, plan.friendMutesJson);
         }
 
-        // 5. Optional restore for VIP auto-save friends & custom launcher icon.
+        // 5. Optional restore for VIP auto-save friends.
         if (plan.vipUidsJson != null) {
             LocketVipStore.importVipUidsJson(context, plan.vipUidsJson);
         }
-        if (plan.lockedCustomIcon != null) {
-            String targetIcon = plan.lockedCustomIcon.isEmpty()
-                    ? LocketAppIconManager.DEFAULT_ICON
-                    : plan.lockedCustomIcon;
-            LocketAppIconManager.applyIcon(context, targetIcon);
-        }
 
-        // 6. Sync language and refresh all live subsystems; mark pending restart for JS-side options.
-        LocketI18n.setLanguage(context, resolvedLanguage);
+        // 6. Refresh all live subsystems; mark pending restart for JS-side options.
         Context appCtx = context.getApplicationContext() != null ? context.getApplicationContext() : context;
         LocketPatchesLogger.applyMode(LocketPatchesSettings.getLogMode());
         LocketGridDrawable.refreshAll();

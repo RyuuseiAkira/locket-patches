@@ -207,9 +207,7 @@ public final class LocketBridgeDispatcher {
                     && LocketPatchesSettings.isActive(LocketPatchFeature.BULK_SAVE_MOMENTS);
             boolean wrappedActive = LocketPatchesSettings.isApplied(LocketPatchFeature.LOCKET_WRAPPED_STATS)
                     && LocketPatchesSettings.isActive(LocketPatchFeature.LOCKET_WRAPPED_STATS);
-            boolean vipActive = LocketPatchesSettings.isApplied(LocketPatchFeature.AUTO_SAVE_VIP_MOMENTS)
-                    && LocketPatchesSettings.isActive(LocketPatchFeature.AUTO_SAVE_VIP_MOMENTS);
-            if (bulkActive || wrappedActive || vipActive) {
+            if (bulkActive || wrappedActive) {
                 String payload = raw.substring(TAG_MOMENTS.length());
                 if (!payload.isEmpty()) {
                     LocketBulkSaveManager.onMomentsChunkFromJs(payload);
@@ -261,6 +259,9 @@ public final class LocketBridgeDispatcher {
         }
         if (VOLUME_MODE_SYSTEM.equals(mode)) {
             return KEY_RESULT_PASS_SYSTEM;
+        }
+        if (!VOLUME_MODE_ZOOM_STOPS.equals(mode) && !VOLUME_MODE_ZOOM_SMOOTH.equals(mode)) {
+            return KEY_RESULT_STOCK;
         }
 
         // Zoom modes only consume keys when Locket's camera viewfinder is active (shouldConsume == true).

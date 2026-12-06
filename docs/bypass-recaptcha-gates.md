@@ -1,6 +1,6 @@
 # Bypass remaining reCAPTCHA gates
 
-**Patch name:** `Bypass remaining reCAPTCHA gates` · **Default:** `ON` · **In-App Settings:** `Restart` (under **WIDGETS & TOOLS**)
+**Patch name:** `Bypass remaining reCAPTCHA gates` · **Default:** `ON` · **In-App Settings:** `Restart` (under **WIDGETS & SYSTEM**)
 
 Disables the remaining client-side Android reCAPTCHA Enterprise gates that fail signature attestation on re-signed Locket APKs.
 

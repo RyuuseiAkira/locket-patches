@@ -19,7 +19,7 @@ import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.WideLiteralInstruction
 import com.android.tools.smali.dexlib2.iface.reference.StringReference
 import io.github.ryuuseiakira.locket.patches.locket.settings.locketSettingsMenuPatch
-import io.github.ryuuseiakira.locket.patches.shared.Constants.CATEGORY_SYSTEM_TOOLS
+import io.github.ryuuseiakira.locket.patches.shared.Constants.CATEGORY_WIDGETS_SYSTEM
 import io.github.ryuuseiakira.locket.patches.shared.Constants.COMPATIBILITY_LOCKET
 import io.github.ryuuseiakira.locket.patches.shared.LOCKET_WIDGET_CONTROLLER_CLASS
 import io.github.ryuuseiakira.locket.patches.shared.MAIN_ACTIVITY_CLASS
@@ -89,7 +89,7 @@ val widgetControlPatch = patch(
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_LOCKET)
-    category(CATEGORY_SYSTEM_TOOLS)
+    category(CATEGORY_WIDGETS_SYSTEM)
 
     dependsOn(spoofSignaturePatch, locketSettingsMenuPatch)
 

@@ -1,6 +1,6 @@
 # Keep screen awake
 
-**Patch name:** `Keep screen awake` · **Default:** `ON` (defaults **OFF** in Settings) · **In-App Settings:** `Live` (under **WIDGETS & TOOLS**)
+**Patch name:** `Keep screen awake` · **Default:** `ON` (defaults **OFF** in Settings) · **In-App Settings:** `Live` (under **WIDGETS & SYSTEM**)
 
 Prevents the screen from dimming or turning off while Locket is in the foreground — useful when framing shots, running camera self-timer countdowns, or reading History and chats.
 
@@ -13,7 +13,7 @@ Prevents the screen from dimming or turning off while Locket is in the foregroun
 ## How it works
 
 1. Applies `WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON` on the resumed Locket `Activity` window whenever **Keep screen awake** is active, and clears it immediately when toggled off or when **Pause all patches** is enabled.
-2. Starts **OFF** in **Locket Patches → WIDGETS & TOOLS** so normal battery sleep behavior is preserved until you turn it on.
+2. Starts **OFF** in **Locket Patches → WIDGETS & SYSTEM** so normal battery sleep behavior is preserved until you turn it on.
 3. Takes effect live via `LocketLifecycle.refreshWindowFlags()` without requiring an app restart.
 
 ## Attribution

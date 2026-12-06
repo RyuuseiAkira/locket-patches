@@ -96,16 +96,6 @@ public final class LocketPatchesRuntime {
                     detailBuf.append("RewindScheduleJsonCodec=<len=").append(rewindScheduleJson.length()).append('>');
                 }
             }
-            if (feature == LocketPatchFeature.VIETNAMESE_CAPTION_PRESETS) {
-                String overlayJson = LocketCaptionPresets.buildOverlayItemsJson();
-                values.put("Invalid JSON in overlay_items", overlayJson);
-                if (detailBuf != null) {
-                    if (detailBuf.length() > 0) {
-                        detailBuf.append(", ");
-                    }
-                    detailBuf.append("overlay_items_json=<len=").append(overlayJson.length()).append('>');
-                }
-            }
             List<LocketPatchOption> options = LocketPatchOption.forFeature(feature);
             for (LocketPatchOption option : options) {
                 if (option.valueKey == null) {

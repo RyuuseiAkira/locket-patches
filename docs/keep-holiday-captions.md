@@ -1,6 +1,6 @@
 # Keep holiday captions
 
-**Patch name:** `Keep holiday captions` · **Default:** `ON` · **In-App Settings:** `Restart` (under **CAMERA & MEDIA**)
+**Patch name:** `Keep holiday captions` · **Default:** `ON` · **In-App Settings:** `Restart` (under **CAPTIONS**)
 
 Keeps holiday and other dated Remote Config caption overlays available year-round outside their seasonal date and daily hour windows.
 

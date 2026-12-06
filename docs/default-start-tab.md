@@ -23,4 +23,4 @@
 
 ## Notes
 
-- Enabled by default (`default: true`) with `camera` as the stock-matching initial value; switch to **History feed** or **Chat** anytime in **Locket Patches → GOLD & APPEARANCE**.
+- Enabled by default (`default: true`) with `camera` as the stock-matching initial value; switch to **History feed** or **Chat** anytime in **Locket Patches → APPEARANCE**.

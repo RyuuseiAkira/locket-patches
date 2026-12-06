@@ -561,7 +561,7 @@ class HermesHbc96Test {
             "reaction",
             "intensity",
             "reactToMoment",
-            "propeller-3",
+            "holly-berry",
         )
         val genCode = byteArrayOf(
             HbcOpcodes.OP_START_GENERATOR,
@@ -728,8 +728,9 @@ class HermesHbc96Test {
             // Gold ring & self-only badge
             HermesMutation.ForceGoldAvatarRing("withBorderInGold"),
             HermesMutation.ForceSelfGoldBadge("gold_badge_enabled"),
-            // Privacy / UI / Camera
+            // Unified Ghost mode (Moments + Chat + React-without-viewing)
             HermesMutation.GhostMomentManualView("android_mark_moment_as_viewed"),
+            HermesMutation.GhostReactWithoutViewing("android_mark_moment_as_viewed", "reactToMoment"),
             HermesMutation.GuardWithRNFBConfig("androidBackgroundBlurEnabled", "android_background_blur_enabled", HbcOpcodes.OP_LOAD_CONST_TRUE),
             HermesMutation.GuardWithRNFBConfig("androidHapticsEnabled", "android_haptics_enabled", HbcOpcodes.OP_LOAD_CONST_FALSE),
             HermesMutation.GuardWithRNFBConfig("isApiLevelInRange", "take_photo_api_levels", HbcOpcodes.OP_LOAD_CONST_FALSE),
@@ -857,25 +858,20 @@ class HermesHbc96Test {
             HermesMutation.GuardWithRNFBConfig("getDismissedProfileQrCodeDiscoveryTooltip", "android_history_friend_card_enabled", HbcOpcodes.OP_LOAD_CONST_TRUE),
             HermesMutation.GuardWithRNFBConfig("getDismissedAddByUsernameTip", "android_history_friend_card_enabled", HbcOpcodes.OP_LOAD_CONST_TRUE),
             HermesMutation.GuardWithRNFBConfig("androidGalleryFlashListEnabled", "android_gallery_flash_list_enabled", HbcOpcodes.OP_LOAD_CONST_TRUE),
-            // Wave D Tier 3 patches (InjectVietnameseCaptionPresets)
-            HermesMutation.InjectVietnameseCaptionPresets(
-                configKey = "overlay_items",
-                payloadValueKey = "Invalid JSON in overlay_items",
-            ),
         )
 
         // Single-pass patch matching real Morphe finalize execution!
         val fullResult = HermesPatcher.patch(rawBundle, productionMutations)
         assertValidSha1Footer(fullResult.bytes)
-        // Multi-site mutations: GhostMomentManualView (+4), EnableCameraRollVideoUpload (+3),
-        // UpgradeCameraQualityAndVideoConfig (+1), UnlockMomentSavingAndSharing (+2),
+        // Multi-site mutations: GhostMomentManualView (+4), GhostReactWithoutViewing (+1, sharing dispatcher),
+        // EnableCameraRollVideoUpload (+3), UpgradeCameraQualityAndVideoConfig (+1), UnlockMomentSavingAndSharing (+2),
         // GuardChatReadReceipts (+6, sharing ghostActionDispatcher with GhostMomentManualView),
         // UnlockUnsendAndDelete (+6), UnlockUnlimitedCaptions (+3), UnmirrorFrontCameraSelfie (+3),
         // UnlockCatchUpPreview (+1), ExactTimestamps (+3), AntiUnsend (+6), CopyText (+1),
         // VolumeZoomAndTimer (+5), StreakNudgeSilencer (+1), CommandChannel (+1), AppChatLock (+1),
         // DefaultStartTab (+1), SelfieScreenFlash (+3), AlwaysOnTorch (+9), FriendDirectorySync (+1),
-        // LocalFriendMute (+1), VideoPlaybackControl (+6) = +68 extra sites over productionMutations.size.
-        assertEquals(productionMutations.size + 68, fullResult.appliedSites.size)
+        // LocalFriendMute (+1), VideoPlaybackControl (+8: HistoryCell + onLoad + 7) = +71 extra sites.
+        assertEquals(productionMutations.size + 71, fullResult.appliedSites.size)
 
         // Verify all Hermes-wired runtime option value keys + Wave-5/torch keys + quick-reaction split strings resolve in the real bundle.
         val stockDoc = HbcDocument.parse(rawBundle)
@@ -917,8 +913,9 @@ class HermesHbc96Test {
             "cellular",
             "widget_rewind_monthly_schedule",
             "RewindScheduleJsonCodec",
-            "overlay_items",
-            "Invalid JSON in overlay_items",
+            "android_mark_moment_as_viewed",
+            "read_receipts",
+            "reactToMoment",
             "split",
             "|",
         )
@@ -1701,9 +1698,11 @@ class HermesHbc96Test {
                 cellularValueKey = "cellular",
             ),
         )
-        assertEquals(7, soloVpc.appliedSites.size)
+        assertEquals(9, soloVpc.appliedSites.size)
         val vpcDoc = HbcDocument.parse(soloVpc.bytes)
+        val historyCellSite = soloVpc.appliedSites.single { it.label.endsWith(":HistoryCell") }
         val vmSite = soloVpc.appliedSites.single { it.label.endsWith(":VideoMoment") }
+        val onLoadSite = soloVpc.appliedSites.single { it.label.endsWith(":onLoad") }
         val focusEffectSite = soloVpc.appliedSites.single { it.label.endsWith(":focusEffect") }
         val cacheGenSite = soloVpc.appliedSites.single { it.label.endsWith(":cacheVideoAsync") }
         val tsSite = soloVpc.appliedSites.single { it.label.endsWith(":onTouchStart") }
@@ -1711,7 +1710,9 @@ class HermesHbc96Test {
         val rewindSite = soloVpc.appliedSites.single { it.label.endsWith(":RewindVideoCard") }
         assertTrue(focusEffectSite.functionIndex >= 0, "Expected focusEffect site to be patched.")
         assertTrue(rewindSite.functionIndex >= 0, "Expected RewindVideoCard site to be patched.")
-        assertEquals(21, vpcDoc.readFunctionMeta(vmSite.functionIndex).envSize, "VideoMoment envSize must expand to 21.")
+        assertEquals(59, vpcDoc.readFunctionMeta(historyCellSite.functionIndex).frameSize, "HistoryCell frameSize must stay 59.")
+        assertEquals(23, vpcDoc.readFunctionMeta(vmSite.functionIndex).envSize, "VideoMoment envSize must expand to 23.")
+        assertEquals(2, vpcDoc.readFunctionMeta(onLoadSite.functionIndex).paramCount, "onLoad paramCount must be 2.")
         assertEquals(18, vpcDoc.readFunctionMeta(cacheGenSite.functionIndex).frameSize, "_cacheVideoAsync frameSize must stay 18 for Construct.")
         assertEquals(2, vpcDoc.readFunctionMeta(tsSite.functionIndex).paramCount, "onTouchStart paramCount must be 2.")
         assertEquals(2, vpcDoc.readFunctionMeta(teSite.functionIndex).paramCount, "onTouchEnd paramCount must be 2.")
@@ -1796,7 +1797,7 @@ class HermesHbc96Test {
             rawBundle,
             stage2All.reversed() + listOf(HermesMutation.VolumeZoomAndTimer(), HermesMutation.CommandChannel),
         )
-        assertEquals(2 + 6 + 2 + 2 + 1 + 1 + 7, cmdVolStage2A.appliedSites.size)
+        assertEquals(2 + 6 + 2 + 2 + 1 + 1 + 9, cmdVolStage2A.appliedSites.size)
         assertEquals(cmdVolStage2A.appliedSites.size, cmdVolStage2B.appliedSites.size)
         assertAllSitesValid(cmdVolStage2A.bytes, cmdVolStage2A.appliedSites.map { it.functionIndex })
         assertAllSitesValid(cmdVolStage2B.bytes, cmdVolStage2B.appliedSites.map { it.functionIndex })
@@ -2145,54 +2146,43 @@ class HermesHbc96Test {
     }
 
     @Test
-    fun `Wave D InjectVietnameseCaptionPresets applies solo and composes with UnlockAllCaptionOverlays on real bundle`() {
+    fun `deduplicateSingletonEntries deduplicates identical singleton configs and rejects conflicting configs by class`() {
+        val bundle = buildBundle(
+            strings = listOf("stubFn"),
+            functions = listOf(SyntheticFunction(nameId = 0, code = byteArrayOf(HbcOpcodes.OP_RET, 0x00))),
+        )
+        // Conflicting GhostReactWithoutViewing singleton configs must fail fast by m::class (L3).
+        val conflictErr = assertFailsWith<IllegalArgumentException> {
+            HermesPatcher.patchTagged(
+                bundle,
+                listOf(
+                    TaggedMutation(
+                        "PatchA",
+                        HermesMutation.GhostReactWithoutViewing("android_mark_moment_as_viewed", "reactToMoment"),
+                    ),
+                    TaggedMutation(
+                        "PatchB",
+                        HermesMutation.GhostReactWithoutViewing("android_mark_moment_as_viewed", "otherKey"),
+                    ),
+                ),
+            )
+        }
+        assertTrue(
+            conflictErr.message?.contains("Conflicting singleton Hermes mutation configs") == true,
+            "Expected conflicting singleton error, got: ${conflictErr.message}",
+        )
+
+        // Identical duplicate GhostReactWithoutViewing singleton configs deduplicate cleanly on real bundle.
         val bundlePath = System.getenv("LOCKET_BUNDLE_PATH")?.let(::File)?.takeIf(File::isFile) ?: return
         val rawBundle = bundlePath.readBytes()
-
-        fun assertAllSitesValid(bytes: ByteArray, siteFunctionIndices: List<Int>) {
-            assertValidSha1Footer(bytes)
-            val doc = HbcDocument.parse(bytes)
-            for (fnIdx in siteFunctionIndices.distinct()) {
-                val meta = doc.readFunctionMeta(fnIdx)
-                val code = doc.copySlice(meta.codeOffset, meta.codeSize)
-                val exc = HbcRelocator.readExceptionHandlers(doc, meta)
-                HbcValidator.validateFunction(
-                    doc = doc,
-                    code = code,
-                    frameSize = meta.frameSize,
-                    highestReadCacheIndex = meta.highestReadCacheIndex,
-                    exceptionHandlers = exc,
-                )
-            }
-        }
-
-        val stockDoc = HbcDocument.parse(rawBundle)
-        val requiredKeys = setOf("overlay_items", "Invalid JSON in overlay_items")
-        assertEquals(
-            requiredKeys,
-            stockDoc.resolveStringIds(requiredKeys).keys,
-            "Both overlay_items and Invalid JSON in overlay_items must exist in Locket bundle.",
+        val dedup = HermesPatcher.patchTagged(
+            rawBundle,
+            listOf(
+                TaggedMutation("PatchA", HermesMutation.GhostReactWithoutViewing()),
+                TaggedMutation("PatchB", HermesMutation.GhostReactWithoutViewing()),
+            ),
         )
-
-        val vnMutation = HermesMutation.InjectVietnameseCaptionPresets(
-            configKey = "overlay_items",
-            payloadValueKey = "Invalid JSON in overlay_items",
-        )
-
-        // 1. Solo InjectVietnameseCaptionPresets on real bundle.
-        val solo = HermesPatcher.patch(rawBundle, vnMutation)
-        assertEquals(1, solo.appliedSites.size)
-        val site = solo.appliedSites.single()
-        assertEquals("InjectVietnameseCaptionPresets(overlay_items)", site.label)
-        assertAllSitesValid(solo.bytes, listOf(site.functionIndex))
-
-        // 2. Forward & reverse composition with UnlockAllCaptionOverlays (both target caption overlay loader).
-        val unlockOverlays = HermesMutation.UnlockAllCaptionOverlays("android_overlay_items_enabled")
-        val forward = HermesPatcher.patch(rawBundle, listOf(unlockOverlays, vnMutation))
-        val reverse = HermesPatcher.patch(rawBundle, listOf(vnMutation, unlockOverlays))
-        assertEquals(2, forward.appliedSites.size)
-        assertEquals(2, reverse.appliedSites.size)
-        assertAllSitesValid(forward.bytes, forward.appliedSites.map { it.functionIndex })
-        assertAllSitesValid(reverse.bytes, reverse.appliedSites.map { it.functionIndex })
+        assertValidSha1Footer(dedup.bytes)
+        assertEquals(3, dedup.appliedSites.size, "Identical duplicate GhostReactWithoutViewing entries must apply once (3 sites).")
     }
 }

@@ -16,7 +16,7 @@ import app.morphe.patcher.string
 import app.morphe.patches.all.misc.fix.spoofsignature.spoofSignaturePatch
 import com.android.tools.smali.dexlib2.AccessFlags
 import io.github.ryuuseiakira.locket.patches.locket.settings.locketSettingsMenuPatch
-import io.github.ryuuseiakira.locket.patches.shared.Constants.CATEGORY_GOLD_APPEARANCE
+import io.github.ryuuseiakira.locket.patches.shared.Constants.CATEGORY_APPEARANCE
 import io.github.ryuuseiakira.locket.patches.shared.Constants.COMPATIBILITY_LOCKET
 import io.github.ryuuseiakira.locket.patches.shared.LOCKET_FONTS_CLASS
 import io.github.ryuuseiakira.locket.patches.shared.PatchFeatureId
@@ -66,7 +66,7 @@ val customFontPatch = patch(
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_LOCKET)
-    category(CATEGORY_GOLD_APPEARANCE)
+    category(CATEGORY_APPEARANCE)
 
     dependsOn(spoofSignaturePatch, locketSettingsMenuPatch)
 

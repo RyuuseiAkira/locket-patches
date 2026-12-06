@@ -33,19 +33,19 @@ class Community79eePatchesTest {
         assertTrue(keepDeletedLocketsPatch.default)
 
         assertEquals("Keep holiday captions", keepHolidayCaptionsPatch.name)
-        assertEquals(Constants.CATEGORY_CAMERA_MEDIA, keepHolidayCaptionsPatch.category)
+        assertEquals(Constants.CATEGORY_CAPTIONS, keepHolidayCaptionsPatch.category)
         assertTrue(keepHolidayCaptionsPatch.default)
 
         assertEquals("Music caption", musicCaptionPatch.name)
-        assertEquals(Constants.CATEGORY_CAMERA_MEDIA, musicCaptionPatch.category)
+        assertEquals(Constants.CATEGORY_CAPTIONS, musicCaptionPatch.category)
         assertTrue(musicCaptionPatch.default)
 
         assertEquals("Gold colour", goldColorPatch.name)
-        assertEquals(Constants.CATEGORY_GOLD_APPEARANCE, goldColorPatch.category)
+        assertEquals(Constants.CATEGORY_APPEARANCE, goldColorPatch.category)
         assertFalse(goldColorPatch.default)
 
         assertEquals("Custom font", customFontPatch.name)
-        assertEquals(Constants.CATEGORY_GOLD_APPEARANCE, customFontPatch.category)
+        assertEquals(Constants.CATEGORY_APPEARANCE, customFontPatch.category)
         assertTrue(customFontPatch.default)
 
         for (patch in listOf(goldColorPatch, customFontPatch)) {

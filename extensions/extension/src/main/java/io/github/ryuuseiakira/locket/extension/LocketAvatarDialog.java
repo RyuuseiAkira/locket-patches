@@ -80,7 +80,7 @@ public final class LocketAvatarDialog extends Dialog {
         if (sanitized == null) {
             Toast.makeText(
                     activity,
-                    LocketI18n.t("Invalid avatar URL", "URL ảnh đại diện không hợp lệ"),
+                    "Invalid avatar URL",
                     Toast.LENGTH_SHORT
             ).show();
             return;
@@ -187,7 +187,7 @@ public final class LocketAvatarDialog extends Dialog {
         card.setBackground(theme.buildCardBackground());
 
         TextView title = new TextView(getContext());
-        title.setText(LocketI18n.t("Profile Picture", "Ảnh đại diện"));
+        title.setText("Profile Picture");
         title.setTextColor(LocketTheme.COLOR_WHITE);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
         title.setTypeface(theme.fontBold);
@@ -195,7 +195,7 @@ public final class LocketAvatarDialog extends Dialog {
         card.addView(title);
 
         metaLabel = new TextView(getContext());
-        metaLabel.setText(LocketI18n.t("Loading full resolution...", "Đang tải độ phân giải gốc..."));
+        metaLabel.setText("Loading full resolution...");
         metaLabel.setTextColor(LocketTheme.COLOR_WHITE_60);
         metaLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         metaLabel.setTypeface(theme.fontMedium);
@@ -241,12 +241,12 @@ public final class LocketAvatarDialog extends Dialog {
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         actLp.topMargin = theme.dp(16);
 
-        saveButton = buildActionButton(LocketI18n.t("Save to Gallery", "Lưu vào Thư viện"), true);
+        saveButton = buildActionButton("Save to Gallery", true);
         saveButton.setEnabled(false);
         saveButton.setAlpha(0.45f);
         saveButton.setOnClickListener(v -> saveAvatarToGallery());
 
-        TextView copyButton = buildActionButton(LocketI18n.t("Copy URL", "Sao chép URL"), false);
+        TextView copyButton = buildActionButton("Copy URL", false);
         copyButton.setOnClickListener(v -> copyUrlToClipboard());
 
         LinearLayout.LayoutParams leftBtnLp = new LinearLayout.LayoutParams(0, theme.dp(42), 1.3f);
@@ -257,7 +257,7 @@ public final class LocketAvatarDialog extends Dialog {
         card.addView(actions, actLp);
 
         TextView closeBtn = new TextView(getContext());
-        closeBtn.setText(LocketI18n.t("Close", "Đóng"));
+        closeBtn.setText("Close");
         closeBtn.setTextColor(LocketTheme.COLOR_WHITE_60);
         closeBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         closeBtn.setTypeface(theme.fontSemibold);
@@ -327,7 +327,7 @@ public final class LocketAvatarDialog extends Dialog {
                     }
                     total += n;
                     if (total > MAX_AVATAR_BYTES) {
-                        postError(LocketI18n.t("Image too large", "Ảnh quá lớn"));
+                        postError("Image too large");
                         return;
                     }
                     bos.write(buf, 0, n);
@@ -335,7 +335,7 @@ public final class LocketAvatarDialog extends Dialog {
                 final byte[] bytes = bos.toByteArray();
                 final Bitmap bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
                 if (bitmap == null) {
-                    postError(LocketI18n.t("Unsupported image format", "Định dạng ảnh không hỗ trợ"));
+                    postError("Unsupported image format");
                     return;
                 }
                 downloadedBytes = bytes;
@@ -359,7 +359,7 @@ public final class LocketAvatarDialog extends Dialog {
                     saveButton.setAlpha(1f);
                 });
             } catch (Exception ex) {
-                postError(LocketI18n.t("Failed to load avatar", "Không thể tải ảnh đại diện"));
+                postError("Failed to load avatar");
                 LocketPatchesLogger.warn("Avatar", "Avatar fetch failed: " + ex.getMessage());
             } finally {
                 if (in != null) {
@@ -395,7 +395,7 @@ public final class LocketAvatarDialog extends Dialog {
                 cm.setPrimaryClip(ClipData.newPlainText("Avatar URL", avatarUrl));
                 Toast.makeText(
                         getContext(),
-                        LocketI18n.t("Copied avatar URL", "Đã sao chép URL ảnh đại diện"),
+                        "Copied avatar URL",
                         Toast.LENGTH_SHORT
                 ).show();
             }
@@ -422,8 +422,8 @@ public final class LocketAvatarDialog extends Dialog {
                 Toast.makeText(
                         appCtx,
                         saved
-                                ? LocketI18n.t("Saved avatar to Pictures/Locket", "Đã lưu ảnh đại diện vào Pictures/Locket")
-                                : LocketI18n.t("Could not save avatar", "Không thể lưu ảnh đại diện"),
+                                ? "Saved avatar to Pictures/Locket"
+                                : "Could not save avatar",
                         Toast.LENGTH_SHORT
                 ).show();
                 if (isShowing()) {

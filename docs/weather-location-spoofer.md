@@ -1,6 +1,6 @@
 # Weather & location overlay spoofer
 
-**Patch name:** `Weather & location overlay spoofer` · **Default:** `ON` (defaults **OFF** in Settings) · **In-App Settings:** `Live` (under **CAMERA & MEDIA**)
+**Patch name:** `Weather & location overlay spoofer` · **Default:** `ON` (defaults **OFF** in Settings) · **In-App Settings:** `Live` (under **CAPTIONS**, launcher under **TOOLS**)
 
 Spoof custom temperature (`-30` to `+50 °C`), WeatherKit condition icons, day/night state, and custom city names inside Locket's live Weather and Location overlays with zero restart.
 
@@ -25,7 +25,7 @@ Spoof custom temperature (`-30` to `+50 °C`), WeatherKit condition icons, day/n
 
 1. Shares `fixWeatherLocationOverlaysPatch`'s `ReactNativeFirebaseFunctionsModule.httpsCallable` and `httpsCallableFromUrl` hooks routed into `LocketOverlayFallback`, allowing spoofed weather even when GPS coordinates are unavailable.
 2. Hooks `expo.modules.location.records.ReverseGeocodeResponse.<init>(Address)` right before return so swiping onto Locket's live camera Location overlay pill immediately renders your spoofed place (and scrubs real street, postal code, ISO country code, and timezone fields) without requiring a manual search.
-3. Open **Locket Patches → CAMERA & MEDIA → Configure Weather & Location spoofer** (`LocketOverlaySpooferDialog`) to pick a custom temperature, WeatherKit condition, day/night flag, or custom place name / world city preset live. Starts **OFF** in Settings.
+3. Open **Locket Patches → TOOLS → Weather & Location spoofer** (`LocketOverlaySpooferDialog`) to pick a custom temperature, WeatherKit condition, day/night flag, or custom place name / world city preset live. Starts **OFF** in **Locket Patches → CAPTIONS**.
 
 ## Attribution
 

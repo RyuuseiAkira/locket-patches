@@ -172,8 +172,7 @@ public final class LocketBulkSaveManager {
      */
     public static void maybeAutoSyncForVip() {
         if (LocketPatchesSettings.isPaused()
-                || !LocketPatchesSettings.isApplied(LocketPatchFeature.AUTO_SAVE_VIP_MOMENTS)
-                || !LocketPatchesSettings.isActive(LocketPatchFeature.AUTO_SAVE_VIP_MOMENTS)
+                || !LocketPatchesSettings.isVipAutoSaveActive()
                 || LocketVipStore.getVipCount() <= 0) {
             return;
         }
@@ -190,15 +189,36 @@ public final class LocketBulkSaveManager {
         if (prev > 0L && (now - prev) >= 0L && (now - prev) < VIP_AUTO_SYNC_INTERVAL_MS) {
             return;
         }
-        lastVipAutoSyncUptimeMs = now;
-        requestMomentIndexFromJs(null);
+        boolean emitted = requestMomentIndexFromJs(null);
+        if (emitted) {
+            lastVipAutoSyncUptimeMs = now;
+        }
+    }
+
+    /**
+     * Unthrottled user-initiated VIP moment sync requesting a fresh Moment index from JS once.
+     * Stamps the background throttle timestamp only if the JS emit succeeded.
+     */
+    public static boolean forceSyncForVip() {
+        if (LocketPatchesSettings.isPaused()
+                || !LocketPatchesSettings.isVipAutoSaveActive()
+                || LocketVipStore.getVipCount() <= 0) {
+            return false;
+        }
+        boolean emitted = requestMomentIndexFromJs(null);
+        if (emitted) {
+            lastVipAutoSyncUptimeMs = safeUptimeMillis();
+        }
+        return emitted;
     }
 
     /**
      * Resets the JS chunk staging buffer, emits {@code moments} over {@link LocketJsChannel},
      * and invokes {@code listener} once all chunks arrive or after a 2500 ms UI timeout.
+     *
+     * @return {@code true} if the JS event was emitted cleanly, {@code false} if the channel was unavailable.
      */
-    public static void requestMomentIndexFromJs(final IndexListener listener) {
+    public static boolean requestMomentIndexFromJs(final IndexListener listener) {
         final int gen;
         synchronized (INDEX_LOCK) {
             indexRequestGen++;
@@ -237,20 +257,40 @@ public final class LocketBulkSaveManager {
         }
 
         boolean emitted = LocketJsChannel.emit("moments", "", 0.0d);
-        if (!emitted && mainHandler == null && listener != null) {
-            IndexSummary fallback;
+        if (!emitted) {
+            IndexSummary fallback = null;
+            IndexListener target = null;
             synchronized (INDEX_LOCK) {
-                indexDelivered = true;
-                pendingIndexListener = null;
-                fallback = buildIndexSummaryLocked();
+                if (gen == indexRequestGen && !indexDelivered) {
+                    indexDelivered = true;
+                    target = pendingIndexListener;
+                    pendingIndexListener = null;
+                    if (target != null) {
+                        fallback = buildIndexSummaryLocked();
+                    }
+                }
             }
-            listener.onIndexReady(
-                    fallback.totalMoments,
-                    fallback.myCount,
-                    fallback.friendsCount,
-                    fallback.authorUids
-            );
+            if (target != null && fallback != null) {
+                final IndexListener cb = target;
+                final IndexSummary res = fallback;
+                if (mainHandler != null) {
+                    mainHandler.post(() -> cb.onIndexReady(
+                            res.totalMoments,
+                            res.myCount,
+                            res.friendsCount,
+                            res.authorUids
+                    ));
+                } else {
+                    cb.onIndexReady(
+                            res.totalMoments,
+                            res.myCount,
+                            res.friendsCount,
+                            res.authorUids
+                    );
+                }
+            }
         }
+        return emitted;
     }
 
     /**
@@ -324,9 +364,7 @@ public final class LocketBulkSaveManager {
             }
         }
 
-        if (completedSnapshot
-                && LocketPatchesSettings.isApplied(LocketPatchFeature.AUTO_SAVE_VIP_MOMENTS)
-                && LocketPatchesSettings.isActive(LocketPatchFeature.AUTO_SAVE_VIP_MOMENTS)) {
+        if (completedSnapshot && LocketPatchesSettings.isVipAutoSaveActive()) {
             LocketVipStore.onMomentsSnapshot(getSnapshotMomentsForTesting());
         }
 

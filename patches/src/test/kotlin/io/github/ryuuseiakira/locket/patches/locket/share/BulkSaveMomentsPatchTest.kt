@@ -8,6 +8,7 @@ import io.github.ryuuseiakira.locket.patches.locket.settings.locketSettingsMenuP
 import io.github.ryuuseiakira.locket.patches.shared.Constants
 import io.github.ryuuseiakira.locket.patches.shared.HbcTestFixtures.assertValidSha1Footer
 import io.github.ryuuseiakira.locket.patches.shared.PatchFeatureId
+import io.github.ryuuseiakira.locket.patches.shared.PatchOptionId
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcDocument
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcValidator
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HermesMutation
@@ -27,7 +28,9 @@ class BulkSaveMomentsPatchTest {
         assertEquals("com.locket.Locket", bulkSaveMomentsPatch.compatibility?.single()?.packageName)
         assertTrue(spoofSignaturePatch in bulkSaveMomentsPatch.dependencies)
         assertTrue(locketSettingsMenuPatch in bulkSaveMomentsPatch.dependencies)
-        assertTrue(bulkSaveMomentsPatch.options.isEmpty())
+        assertEquals(setOf("vipAutoSave", "vipSubfolder"), bulkSaveMomentsPatch.options.keys)
+        assertEquals(false, bulkSaveMomentsPatch.options["vipAutoSave"]?.default)
+        assertEquals(true, bulkSaveMomentsPatch.options["vipSubfolder"]?.default)
     }
 
     @Test
@@ -37,12 +40,17 @@ class BulkSaveMomentsPatchTest {
         }
         val extRoot = File(repoRoot, "extensions/extension/src/main/java/io/github/ryuuseiakira/locket/extension")
         val featureJava = File(extRoot, "LocketPatchFeature.java").readText()
+        val optionJava = File(extRoot, "LocketPatchOption.java").readText()
 
         assertEquals("bulk_save_moments", PatchFeatureId.BULK_SAVE_MOMENTS)
+        assertEquals("vip_auto_save_enabled", PatchOptionId.VIP_AUTO_SAVE_ENABLED)
+        assertEquals("vip_auto_save_subfolder", PatchOptionId.VIP_AUTO_SAVE_SUBFOLDER)
         assertTrue(featureJava.contains("BULK_SAVE_MOMENTS("))
         assertTrue(featureJava.contains("\"bulk_save_moments\""))
         assertTrue(featureJava.contains("\"lp_bulk_save_moments\""))
         assertTrue(featureJava.contains("\"Bulk save moments\""))
+        assertTrue(optionJava.contains("VIP_AUTO_SAVE_ENABLED("))
+        assertTrue(optionJava.contains("VIP_AUTO_SAVE_SUBFOLDER("))
     }
 
     @Test

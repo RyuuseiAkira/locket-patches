@@ -1,6 +1,6 @@
 # Fix Weather & Location overlays
 
-**Patch name:** `Fix Weather & Location overlays` · **Default:** `ON` · **In-App Settings:** `Live` (under **CAMERA & MEDIA**)
+**Patch name:** `Fix Weather & Location overlays` · **Default:** `ON` · **In-App Settings:** `Live` (under **CAPTIONS**)
 
 Restores live Weather temperature/condition badges and Location search overlays that break on re-signed APKs when Firebase App Check / Play Integrity rejects `getMomentOverlayData`.
 
@@ -22,7 +22,7 @@ Restores live Weather temperature/condition badges and Location search overlays 
 2. **Client-side reCAPTCHA check bypass:**
    - Guards `androidLocationCaptionRecaptchaEnabled` behind `RNFBConfigModule["android_location_caption_recaptcha_enabled"]` so the Location overlay picker does not stall on broken client-side reCAPTCHA attestation.
 3. **Runtime toggle:**
-   - Live-toggleable in **Locket Patches → CAMERA & MEDIA** (defaults **ON**). Turning it off (or enabling **Pause all patches**) restores stock Cloud Function calls immediately.
+   - Live-toggleable in **Locket Patches → CAPTIONS** (defaults **ON**). Turning it off (or enabling **Pause all patches**) restores stock Cloud Function calls immediately.
 
 ## Attribution
 

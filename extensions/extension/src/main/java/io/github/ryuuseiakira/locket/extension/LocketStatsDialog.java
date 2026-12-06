@@ -599,8 +599,8 @@ final class LocketStatsDialog extends Dialog {
                     hostActivity.runOnUiThread(() -> Toast.makeText(
                             hostActivity,
                             ok
-                                    ? LocketI18n.t("Saved Locket Wrapped card to DCIM/Locket!", "Đã lưu thẻ Locket Wrapped vào DCIM/Locket!")
-                                    : LocketI18n.t("Failed to save Wrapped card.", "Không thể lưu thẻ Wrapped."),
+                                    ? "Saved Locket Wrapped card to DCIM/Locket!"
+                                    : "Failed to save Wrapped card.",
                             Toast.LENGTH_LONG
                     ).show());
                 }
@@ -609,7 +609,7 @@ final class LocketStatsDialog extends Dialog {
                 if (!hostActivity.isFinishing() && !hostActivity.isDestroyed()) {
                     hostActivity.runOnUiThread(() -> Toast.makeText(
                             hostActivity,
-                            LocketI18n.t("Failed to save Wrapped card.", "Không thể lưu thẻ Wrapped."),
+                            "Failed to save Wrapped card.",
                             Toast.LENGTH_LONG
                     ).show());
                 }

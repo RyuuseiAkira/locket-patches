@@ -1,6 +1,6 @@
 # High refresh rate (120Hz)
 
-**Patch name:** `High refresh rate (120Hz)` · **Default:** `ON` · **In-App Settings:** `Live` (under **GOLD & APPEARANCE**)
+**Patch name:** `High refresh rate (120Hz)` · **Default:** `ON` · **In-App Settings:** `Live` (under **APPEARANCE**)
 
 Locks Locket's display window to your screen's highest supported refresh rate (or a chosen target cap) to prevent OEM skins such as HyperOS, MIUI, and OneUI from throttling React Native surfaces down to 60 Hz.
 
@@ -16,7 +16,7 @@ Locks Locket's display window to your screen's highest supported refresh rate (o
 |---|---|---|---|
 | **Default target refresh rate** | `refreshMode` | `max` | `max` (Max available), `120` (120 Hz), `90` (90 Hz), `system` (System default) |
 
-Can be toggled and switched live inside **Locket Patches → GOLD & APPEARANCE** without restarting.
+Can be toggled and switched live inside **Locket Patches → APPEARANCE** without restarting.
 
 ## How it works
 

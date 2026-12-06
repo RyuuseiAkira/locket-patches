@@ -33,16 +33,16 @@ class Tier1PatchesTest {
     @Test
     fun `all 10 Wave B Tier 1 patches declare expected names, categories, defaults, compatibility, and dependencies`() {
         val specs = listOf(
-            Triple(fixWeatherLocationOverlaysPatch, "Fix Weather & Location overlays", Constants.CATEGORY_CAMERA_MEDIA),
-            Triple(bypassRecaptchaGatesPatch, "Bypass remaining reCAPTCHA gates", Constants.CATEGORY_SYSTEM_TOOLS),
+            Triple(fixWeatherLocationOverlaysPatch, "Fix Weather & Location overlays", Constants.CATEGORY_CAPTIONS),
+            Triple(bypassRecaptchaGatesPatch, "Bypass remaining reCAPTCHA gates", Constants.CATEGORY_WIDGETS_SYSTEM),
             Triple(autoSaveSentMomentsPatch, "Auto-save sent moments", Constants.CATEGORY_CAMERA_MEDIA),
             Triple(notificationPrivacyShieldPatch, "Notification privacy shield", Constants.CATEGORY_FEED_PRIVACY),
             Triple(recentsPrivacyShieldPatch, "Hide Locket in Recents", Constants.CATEGORY_FEED_PRIVACY),
-            Triple(cleanMinimalWidgetPatch, "Minimalist home-screen widget", Constants.CATEGORY_SYSTEM_TOOLS),
-            Triple(highRefreshRatePatch, "High refresh rate (120Hz)", Constants.CATEGORY_GOLD_APPEARANCE),
+            Triple(cleanMinimalWidgetPatch, "Minimalist home-screen widget", Constants.CATEGORY_WIDGETS_SYSTEM),
+            Triple(highRefreshRatePatch, "High refresh rate (120Hz)", Constants.CATEGORY_APPEARANCE),
             Triple(monthlyRewind247Patch, "Monthly Rewind 24/7", Constants.CATEGORY_FEED_PRIVACY),
             Triple(usernameInFriendListsPatch, "Show usernames in friend lists", Constants.CATEGORY_FEED_PRIVACY),
-            Triple(keepScreenAwakePatch, "Keep screen awake", Constants.CATEGORY_SYSTEM_TOOLS),
+            Triple(keepScreenAwakePatch, "Keep screen awake", Constants.CATEGORY_WIDGETS_SYSTEM),
         )
         assertEquals(10, specs.size)
 
