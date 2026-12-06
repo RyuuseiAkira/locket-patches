@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-06T15:24:28",
-  "description": "## [1.5.0-dev.11](https://github.com/RyuuseiAkira/locket-patches/compare/v1.5.0-dev.10...v1.5.0-dev.11) (2026-12-06)\n\n### ✨ New Features\n\n* **locket:** add 5 community patches (keep deleted Lockets, holiday captions, music caption, gold colour, custom font) ([b211fc6](https://github.com/RyuuseiAkira/locket-patches/commit/b211fc6876ece2e1fd4e6b6f697558ee68fccf2b))\n* **locket:** streamline to 79 patches, fix video audio & silent mute icon, unify Ghost/No-Crop/Bulk/Overlays, reorganize Settings UI & harden post-review ([7f0d19f](https://github.com/RyuuseiAkira/locket-patches/commit/7f0d19f162b15c2f2870408fbf7ebb3cd83b32d7))",
-  "download_url": "https://github.com/RyuuseiAkira/locket-patches/releases/download/v1.5.0-dev.11/patches-1.5.0-dev.11.mpp",
+  "created_at": "2026-12-06T17:50:10",
+  "description": "## [1.5.0-dev.12](https://github.com/RyuuseiAkira/locket-patches/compare/v1.5.0-dev.11...v1.5.0-dev.12) (2026-12-06)\n\n### 🐛 Bug Fixes\n\n* **locket:** harden all 79 patches across Hermes HBC v96, Java runtime/UI, DEX hooks & CI ([cf912d1](https://github.com/RyuuseiAkira/locket-patches/commit/cf912d1dc9c8cb1240ccc6ffee5b07600cf81779))",
+  "download_url": "https://github.com/RyuuseiAkira/locket-patches/releases/download/v1.5.0-dev.12/patches-1.5.0-dev.12.mpp",
   "signature_download_url": "",
-  "version": "1.5.0-dev.11"
+  "version": "1.5.0-dev.12"
 }
