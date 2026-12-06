@@ -63,10 +63,12 @@ import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_SUB
  * - [applyVideoPlaybackControl]: gates `useCatchUpPrefetch`, `VideoMoment` playback (`env[shouldPlaySlot]`),
  *   `_cacheVideoAsync` `.mp4` downloads (`env[canDownloadSlot]`, preserving `frameSize = 18` for `Construct`),
  *   and `RewindVideoCard` playback audio; wires `<Video paused={!effectiveShouldPlay} muted={effectiveMuted}>`
- *   (default unmuted on full-screen cards, muted on 3-column grid thumbnails and chat replies), repurposes
- *   `VideoMoment`'s two private memo closures into passive slop-checked dual-zone `onTouchStart` / `onTouchEnd`
- *   handlers (top-right 68x68 dp toggles mute, elsewhere toggles play/pause), and renders both the frosted
- *   bottom-right play badge (when paused) and top-right geometric speaker mute/unmute badge on full-screen cards.
+ *   (default unmuted on full-screen cards, muted on 3-column grid thumbnails and chat replies), places a
+ *   `collapsable={false}` full-card touch-catcher `<View>` above `<Video>` (stopping Fabric `TouchTargetHelper`
+ *   before it can descend into Media3 `PlayerView` `R.id.exo_*`) with slop-checked `onTouchStart` / `onTouchEnd`
+ *   tap-to-play/pause handlers, renders the frosted bottom-right play badge (when paused), and promotes the
+ *   top-right geometric speaker mute/unmute badge on full-screen audio cards to a sibling `<TouchableOpacity>`
+ *   bound to a dedicated `onPress` mute-toggle handler (repurposing freed `fn#33307`).
  */
 internal object Wave5Stage2Rewriter {
 
@@ -85,10 +87,9 @@ internal object Wave5Stage2Rewriter {
     private const val OP_JNOT_EQUAL: Byte = 0xba.toByte()
     private const val OP_JSTRICT_EQUAL: Byte = 0xbc.toByte()
 
-    private const val TAP_SLOP_PX = 14
+    private const val TAP_SLOP_PX = 20
     private const val TAP_MAX_DURATION_MS = 400
     private const val FULL_CARD_MIN_SIZE_DP = 200
-    private const val SPEAKER_HIT_ZONE_DP = 68
 
     private data class VideoMomentEnvLayout(
         val videoUrlSlot: Int,
@@ -970,13 +971,14 @@ internal object Wave5Stage2Rewriter {
             mutation = mutation,
         )
 
-        val sites = ArrayList<AppliedSite>(6)
+        val sites = ArrayList<AppliedSite>(7)
         sites.addAll(vmPatch.relocation.sites)
         sites.addAll(patchFocusEffectClosure(doc, stringIds, vmPatch.focusEffectFn, vmPatch.envLayout, mutation).sites)
         sites.addAll(patchVideoCacheGenerator(doc, vmPatch.cacheGenFn, vmPatch.envLayout, mutation).sites)
         sites.addAll(patchVideoOnLoadClosure(doc, stringIds, vmPatch.onLoadFn, vmPatch.envLayout, mutation).sites)
         sites.addAll(patchTouchStartHandler(doc, stringIds, touchStartTarget, vmPatch.envLayout, mutation).sites)
         sites.addAll(patchTouchEndHandler(doc, stringIds, vmPatch.sourceMemoFn, vmPatch.envLayout, mutation).sites)
+        sites.addAll(patchMuteToggleHandler(doc, vmPatch.muteToggleFn, vmPatch.envLayout, mutation).sites)
         return RelocationResult(sites)
     }
 
@@ -986,6 +988,7 @@ internal object Wave5Stage2Rewriter {
         val cacheGenFn: FunctionMeta,
         val onLoadFn: FunctionMeta,
         val sourceMemoFn: FunctionMeta,
+        val muteToggleFn: FunctionMeta,
         val envLayout: VideoMomentEnvLayout,
     )
 
@@ -1026,8 +1029,6 @@ internal object Wave5Stage2Rewriter {
         val uriId = stringIds.getValue("uri")
         val pausedId = stringIds.getValue("paused")
         val mutedId = stringIds.getValue("muted")
-        val onTouchStartId = stringIds.getValue("onTouchStart")
-        val onTouchEndId = stringIds.getValue("onTouchEnd")
         val videoLoadingErrId = stringIds.getValue("Video loading error")
         val videoMomentNameId = stringIds.getValue("VideoMoment")
 
@@ -1234,10 +1235,16 @@ internal object Wave5Stage2Rewriter {
             "Invalid onLoad useCallback anchors in VideoMoment fn#${orig.index}."
         }
 
-        // Locate bufferConfig useMemo (loads bufferCfgModSlot) and source useMemo (creates closure referencing 'uri').
+        // Locate bufferConfig useMemo (loads bufferCfgModSlot), style-array useMemo (fn#33307: () => [env[11]]),
+        // and source useMemo (fn#33312: creates closure referencing 'uri').
         var bufMemoStartPc = -1
         var bufMemoEndPc = -1
         var bufDstReg = -1
+        var styleArrMemoStartPc = -1
+        var styleArrMemoEndPc = -1
+        var styleArrDstReg = -1
+        var styleArrElemReg = -1
+        var muteToggleFn: FunctionMeta? = null
         var srcMemoStartPc = -1
         var srcMemoEndPc = -1
         var srcDstReg = -1
@@ -1262,7 +1269,7 @@ internal object Wave5Stage2Rewriter {
                 continue
             }
 
-            // Pattern 2: GetById(useMemo) -> NewArray(_, 1) -> PutOwnByIndex(_, localUriReg, 0) -> CreateClosure(_, _, srcFn) -> Call3(srcDstReg, ...)
+            // Pattern 2/3: GetById(useMemo) -> NewArray(_, 1) -> PutOwnByIndex(_, depReg, 0) -> CreateClosure(_, _, fn) -> Call3(dstReg, ...)
             if (i + 4 < insnPcs.size) {
                 val pArr2 = insnPcs[i + 1]
                 val pPut2 = insnPcs[i + 2]
@@ -1270,7 +1277,9 @@ internal object Wave5Stage2Rewriter {
                 val pCall2 = insnPcs[i + 4]
                 val cl2 = HbcDecoder.decodeCreateClosure(origCode, pCl2, generatorsOnly = false)
                 if (origCode[pArr2] == OP_NEW_ARRAY &&
+                    HbcOpcodes.readU16Le(origCode, pArr2 + 2) == 1 &&
                     origCode[pPut2] == OP_DEFINE_OWN_BY_INDEX &&
+                    (origCode[pPut2 + 3].toInt() and 0xff) == 0 &&
                     cl2 != null &&
                     origCode[pCall2] == OP_CALL3
                 ) {
@@ -1281,12 +1290,27 @@ internal object Wave5Stage2Rewriter {
                         localUriReg = origCode[pPut2 + 2].toInt() and 0xff
                         srcDstReg = origCode[pCall2 + 1].toInt() and 0xff
                         sourceMemoFn = candMeta
+                    } else if (isSingleElementArrayMemoClosure(doc, candMeta, uriId)) {
+                        require(muteToggleFn == null) {
+                            "Ambiguous 1-element array useMemo closure in VideoMoment fn#${orig.index}."
+                        }
+                        styleArrMemoStartPc = p0
+                        styleArrMemoEndPc = pCall2 + HbcOpcodes.stepInstruction(origCode, pCall2, origCode.size)
+                        styleArrElemReg = origCode[pPut2 + 2].toInt() and 0xff
+                        styleArrDstReg = origCode[pCall2 + 1].toInt() and 0xff
+                        muteToggleFn = candMeta
                     }
                 }
             }
         }
         require(bufMemoStartPc > 0 && bufDstReg >= 0) {
             "Could not locate bufferConfig useMemo in VideoMoment fn#${orig.index}."
+        }
+        val resolvedMuteToggleFn = requireNotNull(muteToggleFn) {
+            "Could not locate 1-element array style useMemo (fn#33307) in VideoMoment fn#${orig.index}."
+        }
+        require(styleArrMemoStartPc > 0 && styleArrDstReg >= 0 && styleArrElemReg >= 0) {
+            "Invalid 1-element array style useMemo registers in VideoMoment fn#${orig.index}."
         }
         val resolvedSourceMemoFn = requireNotNull(sourceMemoFn) {
             "Could not locate source { uri } useMemo in VideoMoment fn#${orig.index}."
@@ -1295,9 +1319,10 @@ internal object Wave5Stage2Rewriter {
             "Invalid source useMemo registers in VideoMoment fn#${orig.index}."
         }
 
-        // Locate root `<View>` props, jsxRuntime module slot, root children `NewArray(..., 2)`,
+        // Locate root `<View>` props, jsxRuntime/react-native module slots, root children `NewArray(..., 2)`,
         // `<Video>` `PutNewOwnById(..., 'disableFocus')`, and final `PutNewOwnById(viewPropsReg, childrenReg, 'children')`.
         var jsxModSlot = -1
+        var rnModSlot = -1
         var rootViewPropsEndPc = -1
         var viewPropsReg = -1
         var rootViewCompReg = -1
@@ -1319,6 +1344,12 @@ internal object Wave5Stage2Rewriter {
             if (rootViewPropsEndPc < 0 && g != null && g.stringId == viewId && i + 1 < insnPcs.size) {
                 val nextPc = insnPcs[i + 1]
                 if (origCode[nextPc] == OP_NEW_OBJECT) {
+                    if (i > 0) {
+                        val prevLoad = HbcDecoder.decodeLoadFromEnvironment(origCode, insnPcs[i - 1])
+                        if (prevLoad != null && prevLoad.dstReg == g.objReg) {
+                            rnModSlot = prevLoad.slot
+                        }
+                    }
                     rootViewCompReg = g.dstReg
                     viewPropsReg = origCode[nextPc + 1].toInt() and 0xff
                     rootViewPropsEndPc = nextPc + HbcOpcodes.stepInstruction(origCode, nextPc, origCode.size)
@@ -1342,7 +1373,7 @@ internal object Wave5Stage2Rewriter {
             }
         }
         require(
-            jsxModSlot >= 0 &&
+            jsxModSlot >= 0 && rnModSlot >= 0 &&
                 rootViewPropsEndPc > 0 && viewPropsReg >= 0 && rootViewCompReg >= 0 &&
                 rootChildrenArrayPc > rootViewPropsEndPc && rootChildrenArrayReg >= 0 &&
                 videoDisableFocusEndPc > rootChildrenArrayPc && videoPropsReg >= 0 &&
@@ -1379,7 +1410,11 @@ internal object Wave5Stage2Rewriter {
         val jumpTargetLabels = HashMap<Int, HbcAssembler.Label>()
         for (pc in insnPcs) {
             val jmp = HbcDecoder.decodeJump(origCode, pc, origCode.size) ?: continue
-            require(jmp.targetRelPc !in (bufMemoStartPc + 1) until bufMemoEndPc && jmp.targetRelPc !in (srcMemoStartPc + 1) until srcMemoEndPc) {
+            require(
+                jmp.targetRelPc !in (bufMemoStartPc + 1) until bufMemoEndPc &&
+                    jmp.targetRelPc !in (styleArrMemoStartPc + 1) until styleArrMemoEndPc &&
+                    jmp.targetRelPc !in (srcMemoStartPc + 1) until srcMemoEndPc,
+            ) {
                 "Unexpected jump into inlined useMemo range at +$pc -> +${jmp.targetRelPc} in VideoMoment fn#${orig.index}."
             }
             jumpTargetLabels.getOrPut(jmp.targetRelPc) { asm.createLabel("vmOrig_${jmp.targetRelPc}") }
@@ -1441,21 +1476,6 @@ internal object Wave5Stage2Rewriter {
                 asm.loadFromEnv(rS0, rEnv, envLayout.videoUrlSlot)
                 asm.putOwnByIndex(onLoadDepsReg, rS0, 1)
             }
-            if (cursor == rootViewPropsEndPc) {
-                val lblAttachTouch = asm.createLabel("vmAttachTouch")
-                val lblSkipTouch = asm.createLabel("vmSkipTouch")
-                asm.jmpFalse(rEnabled, lblSkipTouch)
-                asm.loadFromEnv(rS0, rEnv, envLayout.sizeEnvSlot)
-                asm.loadConstInt(rS1, FULL_CARD_MIN_SIZE_DP)
-                asm.jGreaterEqual(rS0, rS1, lblAttachTouch)
-                asm.jmp(lblSkipTouch)
-                asm.bind(lblAttachTouch)
-                asm.createClosure(rS0, rEnv, touchStartFnIdx)
-                asm.putNewOwnById(viewPropsReg, rS0, onTouchStartId)
-                asm.createClosure(rS0, rEnv, resolvedSourceMemoFn.index)
-                asm.putNewOwnById(viewPropsReg, rS0, onTouchEndId)
-                asm.bind(lblSkipTouch)
-            }
             if (cursor == videoDisableFocusEndPc) {
                 val lblSkipVideoProps = asm.createLabel("vmSkipVideoProps")
                 val lblSizeOkMute = asm.createLabel("vmSizeOkMute")
@@ -1486,6 +1506,24 @@ internal object Wave5Stage2Rewriter {
                 asm.bind(lblSkipVideoProps)
             }
             if (cursor == rootChildrenPutPc) {
+                emitTouchCatcherChild(
+                    asm = asm,
+                    stringIds = stringIds,
+                    jsxModSlot = jsxModSlot,
+                    envLayout = envLayout,
+                    rootViewCompReg = rootViewCompReg,
+                    undefReg = undefReg,
+                    rootChildrenArrayReg = rootChildrenArrayReg,
+                    rEnv = rEnv,
+                    rEnabled = rEnabled,
+                    touchStartFnIdx = touchStartFnIdx,
+                    touchEndFnIdx = resolvedSourceMemoFn.index,
+                    rS0 = rS0,
+                    rS1 = rS1,
+                    rS2 = rS2,
+                    rS3 = rS3,
+                    rS4 = rS4,
+                )
                 emitPausedIndicatorBadgeChild(
                     asm = asm,
                     stringIds = stringIds,
@@ -1508,12 +1546,14 @@ internal object Wave5Stage2Rewriter {
                     asm = asm,
                     stringIds = stringIds,
                     jsxModSlot = jsxModSlot,
+                    rnModSlot = rnModSlot,
                     envLayout = envLayout,
                     rootViewCompReg = rootViewCompReg,
                     undefReg = undefReg,
                     rootChildrenArrayReg = rootChildrenArrayReg,
                     rEnv = rEnv,
                     rEnabled = rEnabled,
+                    muteToggleFnIdx = resolvedMuteToggleFn.index,
                     rS0 = rS0,
                     rS1 = rS1,
                     rS2 = rS2,
@@ -1524,6 +1564,12 @@ internal object Wave5Stage2Rewriter {
                 )
             }
 
+            if (cursor == styleArrMemoStartPc) {
+                asm.newArray(styleArrDstReg, 1)
+                asm.putOwnByIndex(styleArrDstReg, styleArrElemReg, 0)
+                cursor = styleArrMemoEndPc
+                continue
+            }
             if (cursor == bufMemoStartPc) {
                 asm.newObject(bufDstReg)
                 asm.loadConstInt(rS0, 0)
@@ -1552,7 +1598,7 @@ internal object Wave5Stage2Rewriter {
             } else if (cursor == onLoadDepsArrayPc) {
                 asm.newArray(onLoadDepsReg, 2)
             } else if (cursor == rootChildrenArrayPc) {
-                asm.newArray(rootChildrenArrayReg, 4)
+                asm.newArray(rootChildrenArrayReg, 5)
             } else {
                 val jmp = HbcDecoder.decodeJump(origCode, cursor, origCode.size)
                 if (jmp != null) {
@@ -1580,6 +1626,7 @@ internal object Wave5Stage2Rewriter {
             cacheGenFn = cacheGenFn,
             onLoadFn = resolvedOnLoadFn,
             sourceMemoFn = resolvedSourceMemoFn,
+            muteToggleFn = resolvedMuteToggleFn,
             envLayout = envLayout,
         )
     }
@@ -1791,7 +1838,88 @@ internal object Wave5Stage2Rewriter {
     }
 
     /**
-     * Emits index `2` of `VideoMoment`'s root `<View>` children array: a frosted bottom-right
+     * Emits index `2` of `VideoMoment`'s root `<View>` children array: a transparent full-card
+     * touch-catcher `<View collapsable={false} style={{ position: "absolute", top: 0, left: 0,
+     * right: 0, bottom: 0 }} onTouchStart={fn#33297} onTouchEnd={fn#33312} />` on full-size cards
+     * (`rEnabled && resolvedSize >= 200`), stopping Fabric `TouchTargetHelper` on a real `RCTView`
+     * so touches never descend into Media3 `PlayerView` (`R.id.exo_content_frame`).
+     */
+    private fun emitTouchCatcherChild(
+        asm: HbcAssembler,
+        stringIds: Map<String, Int>,
+        jsxModSlot: Int,
+        envLayout: VideoMomentEnvLayout,
+        rootViewCompReg: Int,
+        undefReg: Int,
+        rootChildrenArrayReg: Int,
+        rEnv: Int,
+        rEnabled: Int,
+        touchStartFnIdx: Int,
+        touchEndFnIdx: Int,
+        rS0: Int,
+        rS1: Int,
+        rS2: Int,
+        rS3: Int,
+        rS4: Int,
+    ) {
+        val jsxId = stringIds.getValue("jsx")
+        val collapsableId = stringIds.getValue("collapsable")
+        val styleId = stringIds.getValue("style")
+        val positionId = stringIds.getValue("position")
+        val absoluteId = stringIds.getValue("absolute")
+        val topId = stringIds.getValue("top")
+        val leftId = stringIds.getValue("left")
+        val rightId = stringIds.getValue("right")
+        val bottomId = stringIds.getValue("bottom")
+        val onTouchStartId = stringIds.getValue("onTouchStart")
+        val onTouchEndId = stringIds.getValue("onTouchEnd")
+
+        val lblSizeOk = asm.createLabel("vmCatchSizeOk")
+        val lblHideCatcher = asm.createLabel("vmCatchHide")
+        val lblPutCatcher = asm.createLabel("vmCatchPut")
+
+        asm.jmpFalse(rEnabled, lblHideCatcher)
+        asm.loadFromEnv(rS0, rEnv, envLayout.sizeEnvSlot)
+        asm.loadConstInt(rS1, FULL_CARD_MIN_SIZE_DP)
+        asm.jGreaterEqual(rS0, rS1, lblSizeOk)
+        asm.jmp(lblHideCatcher)
+
+        asm.bind(lblSizeOk)
+        asm.getEnvironment(rS0, 0)
+        asm.loadFromEnv(rS0, rS0, jsxModSlot)
+        asm.getById(rS0, rS0, jsxId)
+
+        // style = { position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }
+        asm.newObject(rS3)
+        asm.loadConstString(rS1, absoluteId)
+        asm.putNewOwnById(rS3, rS1, positionId)
+        asm.loadConstInt(rS1, 0)
+        asm.putNewOwnById(rS3, rS1, topId)
+        asm.putNewOwnById(rS3, rS1, leftId)
+        asm.putNewOwnById(rS3, rS1, rightId)
+        asm.putNewOwnById(rS3, rS1, bottomId)
+
+        // props = { collapsable: false, style, onTouchStart, onTouchEnd }
+        asm.newObject(rS2)
+        asm.loadConstOp(OP_LOAD_CONST_FALSE, rS1)
+        asm.putNewOwnById(rS2, rS1, collapsableId)
+        asm.putNewOwnById(rS2, rS3, styleId)
+        asm.createClosure(rS1, rEnv, touchStartFnIdx)
+        asm.putNewOwnById(rS2, rS1, onTouchStartId)
+        asm.createClosure(rS1, rEnv, touchEndFnIdx)
+        asm.putNewOwnById(rS2, rS1, onTouchEndId)
+        asm.call3(rS4, rS0, undefReg, rootViewCompReg, rS2)
+        asm.jmp(lblPutCatcher)
+
+        asm.bind(lblHideCatcher)
+        asm.loadConstOp(OP_LOAD_CONST_NULL, rS4)
+
+        asm.bind(lblPutCatcher)
+        asm.putOwnByIndex(rootChildrenArrayReg, rS4, 2)
+    }
+
+    /**
+     * Emits index `3` of `VideoMoment`'s root `<View>` children array: a frosted bottom-right
      * `36x36` circular play badge (`right: 20, bottom: 20`, clearing Locket's rounded card corner)
      * whenever a full-size video card (`resolvedSize >= 200`, covering History, Catch Up, Pager,
      * and chat replies while excluding 3-column grid thumbnails) is paused, or `null` while playing / disabled.
@@ -1936,26 +2064,30 @@ internal object Wave5Stage2Rewriter {
         asm.loadConstOp(OP_LOAD_CONST_NULL, rS4)
 
         asm.bind(lblPutBadge)
-        asm.putOwnByIndex(rootChildrenArrayReg, rS4, 2)
+        asm.putOwnByIndex(rootChildrenArrayReg, rS4, 3)
     }
 
     /**
-     * Emits index `3` of `VideoMoment`'s root `<View>` children array: a frosted top-right
-     * `36x36` circular speaker mute/unmute badge (`right: 16, top: 16`, `pointerEvents: "none"`)
-     * on full-size cards (`rEnabled && resolvedSize >= 200`), containing a pure-RN monochrome
-     * `#FFFFFF` geometric speaker cone + 2 vertical wave bars when unmuted or a crisp `x`
-     * (`45deg` / `-45deg`) when muted.
+     * Emits index `4` of `VideoMoment`'s root `<View>` children array: a frosted top-right
+     * `36x36` circular `<TouchableOpacity>` speaker mute/unmute button (`right: 16, top: 16`,
+     * `activeOpacity={0.7}`, `hitSlop={{ top: 16, right: 16, bottom: 16, left: 16 }}`,
+     * `onPress={fn#33307}`, and NO `pointerEvents="none"`) on full-size audio cards
+     * (`rEnabled && resolvedSize >= 200 && hasAudio`), containing a pure-RN monochrome `#FFFFFF`
+     * geometric speaker cone + 2 vertical wave bars when unmuted or a crisp `x` (`45deg` / `-45deg`)
+     * when muted.
      */
     private fun emitSpeakerBadgeChild(
         asm: HbcAssembler,
         stringIds: Map<String, Int>,
         jsxModSlot: Int,
+        rnModSlot: Int,
         envLayout: VideoMomentEnvLayout,
         rootViewCompReg: Int,
         undefReg: Int,
         rootChildrenArrayReg: Int,
         rEnv: Int,
         rEnabled: Int,
+        muteToggleFnIdx: Int,
         rS0: Int,
         rS1: Int,
         rS2: Int,
@@ -1966,14 +2098,18 @@ internal object Wave5Stage2Rewriter {
     ) {
         val jsxId = stringIds.getValue("jsx")
         val jsxsId = stringIds.getValue("jsxs")
+        val touchableOpacityId = stringIds.getValue("TouchableOpacity")
+        val activeOpacityId = stringIds.getValue("activeOpacity")
+        val hitSlopId = stringIds.getValue("hitSlop")
+        val onPressId = stringIds.getValue("onPress")
         val styleId = stringIds.getValue("style")
         val childrenId = stringIds.getValue("children")
-        val pointerEventsId = stringIds.getValue("pointerEvents")
-        val noneId = stringIds.getValue("none")
         val positionId = stringIds.getValue("position")
         val absoluteId = stringIds.getValue("absolute")
         val rightId = stringIds.getValue("right")
         val topId = stringIds.getValue("top")
+        val leftId = stringIds.getValue("left")
+        val bottomId = stringIds.getValue("bottom")
         val widthId = stringIds.getValue("width")
         val heightId = stringIds.getValue("height")
         val borderRadiusId = stringIds.getValue("borderRadius")
@@ -2175,7 +2311,8 @@ internal object Wave5Stage2Rewriter {
         asm.putNewOwnById(rS2, rS5, childrenId)
         asm.call3(rS4, rS6, undefReg, rootViewCompReg, rS2)
 
-        // Outer top-right circular frosted pill: right: 16, top: 16, 36x36, pointerEvents: "none".
+        // Outer top-right circular frosted TouchableOpacity: right: 16, top: 16, 36x36,
+        // activeOpacity={0.7}, hitSlop={16 all sides}, onPress={muteToggleFn}, NO pointerEvents="none".
         asm.newObject(rS3)
         asm.loadConstString(rS1, absoluteId)
         asm.putNewOwnById(rS3, rS1, positionId)
@@ -2197,19 +2334,35 @@ internal object Wave5Stage2Rewriter {
         asm.putNewOwnById(rS3, rS1, alignItemsId)
         asm.putNewOwnById(rS3, rS1, justifyContentId)
 
+        // rS5 = hitSlop { top: 16, right: 16, bottom: 16, left: 16 } (rS5 is free after iconRow Call3)
+        asm.newObject(rS5)
+        asm.loadConstInt(rS1, 16)
+        asm.putNewOwnById(rS5, rS1, topId)
+        asm.putNewOwnById(rS5, rS1, rightId)
+        asm.putNewOwnById(rS5, rS1, bottomId)
+        asm.putNewOwnById(rS5, rS1, leftId)
+
+        // rS6 = react-native.TouchableOpacity (rS6 is free after iconRow Call3)
+        asm.getEnvironment(rS1, 0)
+        asm.loadFromEnv(rS1, rS1, rnModSlot)
+        asm.getById(rS6, rS1, touchableOpacityId)
+
         asm.newObject(rS2)
-        asm.loadConstString(rS1, noneId)
-        asm.putNewOwnById(rS2, rS1, pointerEventsId)
+        asm.loadConstDouble(rS1, 0.7)
+        asm.putNewOwnById(rS2, rS1, activeOpacityId)
+        asm.putNewOwnById(rS2, rS5, hitSlopId)
+        asm.createClosure(rS1, rEnv, muteToggleFnIdx)
+        asm.putNewOwnById(rS2, rS1, onPressId)
         asm.putNewOwnById(rS2, rS3, styleId)
         asm.putNewOwnById(rS2, rS4, childrenId)
-        asm.call3(rS4, rS0, undefReg, rootViewCompReg, rS2)
+        asm.call3(rS4, rS0, undefReg, rS6, rS2)
         asm.jmp(lblPutSpeaker)
 
         asm.bind(lblHideSpeaker)
         asm.loadConstOp(OP_LOAD_CONST_NULL, rS4)
 
         asm.bind(lblPutSpeaker)
-        asm.putOwnByIndex(rootChildrenArrayReg, rS4, 3)
+        asm.putOwnByIndex(rootChildrenArrayReg, rS4, 4)
     }
 
     /**
@@ -2465,11 +2618,11 @@ internal object Wave5Stage2Rewriter {
     }
 
     /**
-     * Repurposes `fn#33312` (`newParamCount = 2`) as `VideoMoment`'s passive dual-zone `onTouchEnd(e)`
-     * handler: when `|dx| <= 14`, `|dy| <= 14`, and `0 <= dt <= 400`, taps inside the top-right
-     * `68x68 dp` speaker hit zone (`locationX >= cardSize - 68 && locationY <= 68`) toggle mute via
-     * `setMutedState(!mutedState)`, while taps elsewhere toggle playback via
-     * `setPlayOverride(!effectiveShouldPlay)`.
+     * Repurposes `fn#33312` (`newParamCount = 2`) as `VideoMoment`'s passive tap-to-play/pause
+     * `onTouchEnd(e)` handler on the child `[2]` touch-catcher `<View>`: when `|dx| <= 20`,
+     * `|dy| <= 20`, and `0 <= dt <= 400`, toggles playback via
+     * `setPlayOverride(!effectiveShouldPlay)`. Mute toggling is handled independently by the
+     * sibling child `[4]` `<TouchableOpacity>` (`fn#33307`).
      */
     private fun patchTouchEndHandler(
         doc: HbcDocument,
@@ -2484,8 +2637,6 @@ internal object Wave5Stage2Rewriter {
         val nativeEventId = stringIds.getValue("nativeEvent")
         val pageXId = stringIds.getValue("pageX")
         val pageYId = stringIds.getValue("pageY")
-        val locationXId = stringIds.getValue("locationX")
-        val locationYId = stringIds.getValue("locationY")
         val timestampId = stringIds.getValue("timestamp")
         val numberWordId = stringIds.getValue("number")
         val mathId = stringIds.getValue("Math")
@@ -2493,15 +2644,12 @@ internal object Wave5Stage2Rewriter {
 
         // Uses r0..r8 (9 locals) + Call2 (8 outgoing slots) = 17 <= 127.
         val newFrameSize = maxOf(orig.frameSize, 9 + CALL2_OUTGOING_SLOTS)
-        val asm = HbcAssembler(doc, initialReadCacheIndex = 1, initialCapacity = 256)
+        val asm = HbcAssembler(doc, initialReadCacheIndex = 1, initialCapacity = 192)
 
         val lblXOk = asm.createLabel("teXOk")
         val lblYOk = asm.createLabel("teYOk")
         val lblDtMinOk = asm.createLabel("teDtMinOk")
         val lblDtMaxOk = asm.createLabel("teDtMaxOk")
-        val lblCheckLocY = asm.createLabel("teCheckLocY")
-        val lblToggleMute = asm.createLabel("teToggleMute")
-        val lblTogglePlay = asm.createLabel("teTogglePlay")
         val lblRet = asm.createLabel("teRet")
 
         asm.loadParam(0, 1)
@@ -2521,7 +2669,7 @@ internal object Wave5Stage2Rewriter {
         asm.getProp(5, 4, 6, absId)
         asm.jmpFalse(5, lblRet)
 
-        // Check Math.abs(pageX - startX) <= 14 (NaN-safe positive branch).
+        // Check Math.abs(pageX - startX) <= 20 (NaN-safe positive branch).
         asm.getProp(6, 1, 7, pageXId)
         asm.sub(6, 6, 3)
         asm.call2(6, 5, 4, 6)
@@ -2530,7 +2678,7 @@ internal object Wave5Stage2Rewriter {
         asm.jmp(lblRet)
         asm.bind(lblXOk)
 
-        // Check Math.abs(pageY - startY) <= 14.
+        // Check Math.abs(pageY - startY) <= 20.
         asm.loadFromEnv(3, 2, envLayout.touchYSlot)
         asm.getProp(6, 1, 8, pageYId)
         asm.sub(6, 6, 3)
@@ -2552,38 +2700,7 @@ internal object Wave5Stage2Rewriter {
         asm.jmp(lblRet)
         asm.bind(lblDtMaxOk)
 
-        // Gate speaker hit zone on confirmed audio track: videoUrl truthy && hasAudioUrl === videoUrl.
-        // Silent videos route top-right taps straight to play/pause toggling.
-        asm.loadFromEnv(3, 2, envLayout.videoUrlSlot)
-        asm.jmpFalse(3, lblTogglePlay)
-        asm.loadFromEnv(4, 2, envLayout.hasAudioUrlSlot)
-        asm.jStrictNotEqual(4, 3, lblTogglePlay)
-
-        // Dual-zone check: top-right 68x68 dp (NaN-safe positive branches: locX >= cardSize - 68 && locY <= 68).
-        asm.getProp(3, 1, 8, locationXId)
-        asm.loadFromEnv(4, 2, envLayout.sizeEnvSlot)
-        asm.loadConstInt(5, SPEAKER_HIT_ZONE_DP)
-        asm.sub(4, 4, 5)
-        asm.jGreaterEqual(3, 4, lblCheckLocY)
-        asm.jmp(lblTogglePlay)
-
-        asm.bind(lblCheckLocY)
-        asm.getProp(3, 1, 8, locationYId)
-        asm.jLessEqual(3, 5, lblToggleMute)
-        asm.jmp(lblTogglePlay)
-
-        // Inside speaker hit zone -> setMutedState(!mutedState).
-        asm.bind(lblToggleMute)
-        asm.loadFromEnv(4, 2, envLayout.setMutedSlot)
-        asm.jmpFalse(4, lblRet)
-        asm.loadFromEnv(6, 2, envLayout.mutedSlot)
-        asm.emitByte(OP_NOT); asm.emitByte(6); asm.emitByte(6)
-        asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, 5)
-        asm.call2(0, 4, 5, 6)
-        asm.jmp(lblRet)
-
-        // Outside speaker hit zone -> setPlayOverride(!effectiveShouldPlay).
-        asm.bind(lblTogglePlay)
+        // Short tap on touch-catcher -> setPlayOverride(!effectiveShouldPlay).
         asm.loadFromEnv(4, 2, envLayout.setPlayOverrideSlot)
         asm.jmpFalse(4, lblRet)
         asm.loadFromEnv(6, 2, envLayout.shouldPlaySlot)
@@ -2604,6 +2721,67 @@ internal object Wave5Stage2Rewriter {
             siteLabel = "${mutation.label}:onTouchEnd",
             newParamCount = 2,
         )
+    }
+
+    /**
+     * Repurposes freed `fn#33307` as `VideoMoment`'s sibling `<TouchableOpacity>` speaker mute
+     * button `onPress` handler, synchronously toggling `setMutedState(!mutedState)` without ever
+     * bubbling to the child `[2]` touch-catcher `<View>`.
+     */
+    private fun patchMuteToggleHandler(
+        doc: HbcDocument,
+        orig: FunctionMeta,
+        envLayout: VideoMomentEnvLayout,
+        mutation: HermesMutation.VideoPlaybackControl,
+    ): RelocationResult {
+        require(!orig.overflowed && (orig.flags and FLAG_HAS_DEBUG_INFO) == 0) {
+            "speaker onPress target fn#${orig.index} uses unsupported header/debug flags."
+        }
+        // Uses r0..r3 (4 locals) + Call2 (8 outgoing slots) = 12 <= 127.
+        val newFrameSize = maxOf(orig.frameSize, 4 + CALL2_OUTGOING_SLOTS)
+        val asm = HbcAssembler(doc, initialReadCacheIndex = 1, initialCapacity = 48)
+        val lblRet = asm.createLabel("mtRet")
+
+        asm.getEnvironment(0, 0)
+        asm.loadFromEnv(1, 0, envLayout.setMutedSlot)
+        asm.jmpFalse(1, lblRet)
+        asm.loadFromEnv(2, 0, envLayout.mutedSlot)
+        asm.emitByte(OP_NOT); asm.emitByte(2); asm.emitByte(2)
+        asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, 3)
+        asm.call2(0, 1, 3, 2)
+
+        asm.bind(lblRet)
+        asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, 0)
+        asm.ret(0)
+
+        return HbcRelocator.relocateSmallFunction(
+            doc = doc,
+            orig = orig,
+            newCode = asm.finish(),
+            newFrameSize = newFrameSize,
+            newHighestReadCacheIndex = maxOf(orig.highestReadCacheIndex, asm.highestReadCacheIndex),
+            siteLabel = "${mutation.label}:onPressMute",
+        )
+    }
+
+    private fun isSingleElementArrayMemoClosure(doc: HbcDocument, fn: FunctionMeta, uriId: Int): Boolean {
+        if (fn.paramCount != 1 || fn.codeSize > 32) return false
+        if (HbcDecoder.containsAllStringRefs(doc, fn, listOf(uriId))) return false
+        val code = doc.copySlice(fn.codeOffset, fn.codeSize)
+        var hasNewArr1 = false
+        var hasPutIdx0 = false
+        var pos = 0
+        while (pos < code.size) {
+            val op = code[pos]
+            val len = HbcOpcodes.stepInstruction(code, pos, code.size)
+            if (op == OP_NEW_ARRAY && HbcOpcodes.readU16Le(code, pos + 2) == 1) {
+                hasNewArr1 = true
+            } else if (op == OP_DEFINE_OWN_BY_INDEX && (code[pos + 3].toInt() and 0xff) == 0) {
+                hasPutIdx0 = true
+            }
+            pos += len
+        }
+        return hasNewArr1 && hasPutIdx0
     }
 
     /**

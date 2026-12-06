@@ -370,6 +370,21 @@ public enum LocketPatchOption {
             },
             true
     ),
+    ANTI_UNSEND_CHAT_ENABLED(
+            "anti_unsend_chat_enabled",
+            LocketPatchFeature.ANTI_UNSEND,
+            "lp_opt_anti_unsend_chat_enabled",
+            "deletedMessageUids",
+            Type.BOOL,
+            0,
+            1,
+            "true",
+            "",
+            "Keep retracted chat messages",
+            "Keeps 1-on-1 DM and Group Chat messages when the other person unsends them",
+            new Preset[0],
+            false
+    ),
     ANTI_UNSEND_MODE(
             "anti_unsend_mode",
             LocketPatchFeature.ANTI_UNSEND,
@@ -423,6 +438,36 @@ public enum LocketPatchOption {
             "",
             "Mark kept messages as [unsent]",
             "Prepends an [unsent] prefix to messages the other person retracted",
+            new Preset[0],
+            false
+    ),
+    ANTI_UNSEND_KEEP_LOCKETS(
+            "anti_unsend_keep_lockets",
+            LocketPatchFeature.ANTI_UNSEND,
+            "lp_opt_anti_unsend_keep_lockets",
+            "deletedMoments",
+            Type.BOOL,
+            0,
+            1,
+            "true",
+            "",
+            "Keep deleted Lockets",
+            "Keeps Moments cached in History visible after friends delete them (your own deletes still work)",
+            new Preset[0],
+            false
+    ),
+    ANTI_UNSEND_SHOW_LOCKET_BADGE(
+            "anti_unsend_show_locket_badge",
+            LocketPatchFeature.ANTI_UNSEND,
+            "lp_opt_anti_unsend_locket_badge",
+            "deleted_moment",
+            Type.BOOL,
+            0,
+            1,
+            "true",
+            "",
+            "Show Deleted badge on kept Lockets",
+            "Displays a top-left crimson Deleted pill badge on preserved deleted Locket moments",
             new Preset[0],
             false
     ),
@@ -692,6 +737,21 @@ public enum LocketPatchOption {
             new Preset[0],
             false
     ),
+    TORCH_FRONT_BRIGHTNESS_BOOST(
+            "torch_front_brightness_boost",
+            LocketPatchFeature.ALWAYS_ON_TORCH,
+            "lp_opt_torch_front_brightness_boost",
+            "useBrightness",
+            Type.BOOL,
+            0,
+            1,
+            "true",
+            "",
+            "Front-camera brightness boost",
+            "Holding the flash icon on the front camera latches 100% screen brightness as a selfie fill-light",
+            new Preset[0],
+            false
+    ),
     FRIEND_MUTE_ALLOW_DMS(
             "friend_mute_allow_dms",
             LocketPatchFeature.FRIEND_NOTIF_MUTE,
@@ -895,6 +955,21 @@ public enum LocketPatchOption {
             },
             true
     ),
+    FLASHLIST_FAST_GALLERY(
+            "flashlist_fast_gallery",
+            LocketPatchFeature.HIGH_REFRESH_RATE,
+            "lp_opt_flashlist_fast_gallery",
+            "android_gallery_flash_list_enabled",
+            Type.BOOL,
+            0,
+            1,
+            "true",
+            "",
+            "FlashList fast gallery",
+            "Enables the high-performance FlashList recycler for smoother 120Hz scrolling in History (restart to apply)",
+            new Preset[0],
+            false
+    ),
     BACKDROP_THEME_PRESET(
             "backdrop_theme_preset",
             LocketPatchFeature.AMOLED_BACKDROP_THEME,
@@ -955,6 +1030,21 @@ public enum LocketPatchOption {
             "",
             "Viewfinder EV exposure button",
             "Show an EV exposure step button inside the camera drawer (tap to cycle, hold to reset 0.0 EV)",
+            new Preset[0],
+            true
+    ),
+    MIC_QUICK_TOGGLE(
+            "mic_quick_toggle",
+            LocketPatchFeature.MICROPHONE_AUDIO,
+            "lp_opt_mic_quick_toggle",
+            null,
+            Type.BOOL,
+            0,
+            1,
+            "true",
+            "",
+            "Viewfinder microphone button",
+            "Show a live microphone toggle button inside the camera drawer",
             new Preset[0],
             true
     ),
@@ -1393,6 +1483,14 @@ public enum LocketPatchOption {
             return maxValue;
         }
         return value;
+    }
+
+    /** Returns {@code true} when {@code opt} controls visibility of a button inside the viewfinder drawer. */
+    public static boolean isViewfinderIconQuickToggle(LocketPatchOption opt) {
+        return opt == GRID_QUICK_TOGGLE
+                || opt == TIMER_QUICK_TOGGLE
+                || opt == MIC_QUICK_TOGGLE
+                || opt == EXPOSURE_QUICK_TOGGLE;
     }
 
     public static LocketPatchOption fromId(String id) {

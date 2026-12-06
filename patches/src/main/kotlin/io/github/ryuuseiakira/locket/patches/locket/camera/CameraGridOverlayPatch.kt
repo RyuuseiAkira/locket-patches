@@ -54,7 +54,7 @@ val cameraGridOverlayPatch = patch(
             "Center crosshair" to "crosshair",
         ),
         title = "Default grid layout",
-        description = "Composition guide style drawn over the live camera preview (can be changed live in Locket Patches settings).",
+        description = "Composition guide style drawn over the live camera preview (can be changed live in Akira Patches settings).",
         required = false,
     ) { value -> value == null || value in setOf("thirds", "grid4", "golden", "crosshair") }
 

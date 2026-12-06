@@ -12,6 +12,7 @@ import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.extensions.InstructionExtensions.instructions
 import app.morphe.patcher.extensions.InstructionExtensions.removeInstructions
 import app.morphe.patcher.patch.PatchException
+import app.morphe.patcher.patch.booleanOption
 import app.morphe.patcher.patch.mutableClassDefBy
 import app.morphe.patcher.patch.patch
 import app.morphe.patches.all.misc.fix.spoofsignature.spoofSignaturePatch
@@ -23,6 +24,8 @@ import io.github.ryuuseiakira.locket.patches.shared.LOCKET_MICROPHONE_CLASS
 import io.github.ryuuseiakira.locket.patches.shared.MAIN_ACTIVITY_CLASS
 import io.github.ryuuseiakira.locket.patches.shared.PREVIEW_VIEW_MANAGER_CLASS
 import io.github.ryuuseiakira.locket.patches.shared.PatchFeatureId
+import io.github.ryuuseiakira.locket.patches.shared.PatchOptionId
+import io.github.ryuuseiakira.locket.patches.shared.applyPatchDefaultInMainApplication
 import io.github.ryuuseiakira.locket.patches.shared.ensureMainActivityTouchHooked
 import io.github.ryuuseiakira.locket.patches.shared.ensurePreviewGridDrawableHooked
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HermesMutation
@@ -47,7 +50,7 @@ private val videoOutputGetEnableAudioFingerprint = Fingerprint(
  * `LocketMicrophone.audioEnabled()`, which checks whether the feature is active and whether
  * `RECORD_AUDIO` permission is granted before enabling CameraX `PendingRecording.withAudioEnabled()`,
  * and exposes a live mute/unmute microphone button in the frosted camera viewfinder drawer and
- * `Locket Patches` Settings.
+ * `Akira Patches` Settings.
  * Constraint: Safe against `SecurityException` when `RECORD_AUDIO` is denied; live toggleable via
  * Settings or the viewfinder drawer without restart.
  */
@@ -62,8 +65,20 @@ val microphoneTogglePatch = patch(
 
     dependsOn(spoofSignaturePatch, locketSettingsMenuPatch)
 
+    val showMicQuickToggle by booleanOption(
+        key = "showMicQuickToggle",
+        default = true,
+        title = "Show viewfinder mic button",
+        description = "Shows the quick microphone mute/unmute button inside the camera viewfinder drawer (also toggleable live under Master -> Viewfinder icons in Akira Patches Settings).",
+        required = false,
+    ) { value -> value == null || value == true || value == false }
+
     execute {
         markFeatureAppliedInMainApplication(PatchFeatureId.MICROPHONE_AUDIO)
+        applyPatchDefaultInMainApplication(
+            PatchOptionId.MIC_QUICK_TOGGLE,
+            (showMicQuickToggle ?: true).toString(),
+        )
 
         videoOutputGetEnableAudioFingerprint.method.apply {
             if (localRegisterCount() < 1) {

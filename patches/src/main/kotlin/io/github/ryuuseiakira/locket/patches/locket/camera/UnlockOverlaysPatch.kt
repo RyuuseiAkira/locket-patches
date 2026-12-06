@@ -34,13 +34,14 @@ import io.github.ryuuseiakira.locket.patches.shared.setPatchCustomPresetsInMainA
  * `RemoteConfigExplorerPatch`'s override hook so cold start, live `fetchAndActivate()`, live
  * Firebase holiday captions, and Remote Config Explorer overrides are all preserved, while leaving
  * stock `overlay_items` untouched when no custom cards are configured).
- * Constraint: Toggleable via `Locket Patches` Settings (Restart); manage custom cards anytime in
- * `Tools -> Custom caption presets`.
+ * Constraint: Toggleable via `Akira Patches` Settings (Restart); manage custom cards anytime in
+ * `Tools -> Custom caption presets` or directly from the `Akira Patches` section in Locket's
+ * in-app Captions picker.
  */
 @Suppress("unused")
 val unlockOverlaysPatch = patch(
     name = "Unlock all caption overlays",
-    description = "Unlocks Music, Weather, Location, Review, Streak, and all time-locked decorative camera overlays 24/7, plus appends your custom gradient caption presets (⭐ Custom) inside Locket's caption picker. [Toggle in Settings: Restart]",
+    description = "Unlocks Music, Weather, Location, Review, Streak, and all time-locked decorative camera overlays 24/7, plus appends your custom gradient caption presets (⭐ Custom) and an Akira Patches shortcut inside Locket's Captions picker. [Toggle in Settings: Restart]",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_LOCKET)
@@ -88,6 +89,7 @@ val unlockOverlaysPatch = patch(
             HermesMutation.UnlockAllCaptionOverlays(
                 configKey = "android_overlay_items_enabled",
             ),
+            HermesMutation.InjectCaptionsPickerShortcuts,
         )
     }
 }

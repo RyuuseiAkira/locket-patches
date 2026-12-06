@@ -65,7 +65,7 @@ val noCropGalleryFitPatch = patch(
         key = "photoNoCrop",
         default = true,
         title = "No-Crop gallery photos",
-        description = "Fits portrait and landscape gallery photos uncropped inside a 1:1 frame instead of center-cropping (live toggleable in Locket Patches Settings).",
+        description = "Fits portrait and landscape gallery photos uncropped inside a 1:1 frame instead of center-cropping (live toggleable in Akira Patches Settings).",
         required = false,
     ) { value -> value == null || value == true || value == false }
 
@@ -80,7 +80,7 @@ val noCropGalleryFitPatch = patch(
             "Cinema Matte Frame" to "cinema_matte",
         ),
         title = "Default No-Crop frame style",
-        description = "Background frame style for uncropped gallery photos (switchable live in Locket Patches Settings).",
+        description = "Background frame style for uncropped gallery photos (switchable live in Akira Patches Settings).",
         required = false,
     ) { value -> value == null || value in ALLOWED_FIT_STYLES }
 
@@ -88,7 +88,7 @@ val noCropGalleryFitPatch = patch(
         key = "videoNoCropFit",
         default = true,
         title = "No-Crop videos",
-        description = "Fits portrait and landscape uploaded videos uncropped inside a 1:1 square instead of center-cropping (live toggleable in Locket Patches Settings).",
+        description = "Fits portrait and landscape uploaded videos uncropped inside a 1:1 square instead of center-cropping (live toggleable in Akira Patches Settings).",
         required = false,
     ) { value -> value == null || value == true || value == false }
 

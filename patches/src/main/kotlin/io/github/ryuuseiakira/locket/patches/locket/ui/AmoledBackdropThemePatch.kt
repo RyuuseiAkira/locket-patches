@@ -70,7 +70,7 @@ val amoledBackdropThemePatch = patch(
             "Royal Indigo (#0E0A1D)" to "royal_indigo",
         ),
         title = "Default backdrop theme",
-        description = "Fixed dark color surface used when AMOLED backdrop theme is turned ON (live switchable in Locket Patches Settings).",
+        description = "Fixed dark color surface used when AMOLED backdrop theme is turned ON (live switchable in Akira Patches Settings).",
         required = false,
     ) { value -> value == null || value in ALLOWED_THEME_PRESETS }
 

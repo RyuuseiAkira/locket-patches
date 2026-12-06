@@ -23,7 +23,9 @@ import io.github.ryuuseiakira.locket.patches.shared.PatchFeatureId
 import io.github.ryuuseiakira.locket.patches.shared.PatchOptionId
 import io.github.ryuuseiakira.locket.patches.shared.applyPatchDefaultInMainApplication
 import io.github.ryuuseiakira.locket.patches.shared.containsCallToMethod
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HermesMutation
 import io.github.ryuuseiakira.locket.patches.shared.markFeatureAppliedInMainApplication
+import io.github.ryuuseiakira.locket.patches.shared.queueBundleMutations
 
 private const val OVERLAY_FALLBACK_CLASS =
     "Lio/github/ryuuseiakira/locket/extension/LocketOverlayFallback;"
@@ -53,12 +55,13 @@ private val ALLOWED_WEATHER_CONDITIONS = setOf(
  * day/night flag, and custom place names (with 1-tap world city presets) directly into Locket's
  * native Weather & Location overlays live.
  * Constraint: Depends on `fixWeatherLocationOverlaysPatch` so `LocketOverlayFallback` is always
- * installed; live toggleable in Locket Patches Settings (default OFF).
+ * installed; live toggleable in Akira Patches Settings (default OFF) and directly launchable from
+ * the `Akira Patches` section in Locket's in-app Captions picker.
  */
 @Suppress("unused")
 val weatherLocationSpooferPatch = patch(
     name = "Weather & location overlay spoofer",
-    description = "Spoof custom temperature, weather condition icons, day/night state, and custom city names inside Locket's live Weather & Location overlays via Locket Patches Settings. [Toggle in Settings: Live, default OFF]",
+    description = "Spoof custom temperature, weather condition icons, day/night state, and custom city names inside Locket's live Weather & Location overlays via Akira Patches Settings or the in-app Captions picker shortcut. [Toggle in Settings: Live, default OFF]",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_LOCKET)
@@ -146,5 +149,10 @@ val weatherLocationSpooferPatch = patch(
                 )
             }
         }
+
+        queueBundleMutations(
+            "Weather & location overlay spoofer",
+            HermesMutation.InjectCaptionsPickerShortcuts,
+        )
     }
 }

@@ -36,6 +36,9 @@ public final class LocketBridgeDispatcher {
     public static final String TAG_UNSEND = "locket:unsend:";
     public static final String TAG_LOCK = "locket:lock:";
     public static final String TAG_FLASH = "locket:flash:";
+    public static final String TAG_BRIGHTNESS = "locket:brightness:";
+    public static final String TAG_DELETED_MOMENT = "locket:Deleted:";
+    public static final String TAG_OPEN = "locket:open:";
     public static final String TAG_FRIENDS = "locket:friends:";
     public static final String TAG_MOMENTS = "locket:moments:";
     public static final String TAG_CHAT = "locket:chat:";
@@ -59,6 +62,7 @@ public final class LocketBridgeDispatcher {
     private static volatile Handler mainHandler;
     private static volatile WeakReference<Object> volumeModuleRef = new WeakReference<>(null);
     private static volatile boolean cameraConsumingEvents;
+    private static volatile boolean frontFlashBrightnessBoostActive;
     private static Runnable pendingTimerFire;
     private static long timerDeadlineMs;
 
@@ -107,6 +111,22 @@ public final class LocketBridgeDispatcher {
             cancelTimerCountdown();
             LocketGridDrawable.collapseDrawerIfExpanded();
         }
+        LocketLifecycle.syncBrightnessForResumedActivity();
+    }
+
+    /** Returns {@code true} while the camera viewfinder is actively consuming hardware key events. */
+    public static boolean isCameraConsumingEvents() {
+        return cameraConsumingEvents;
+    }
+
+    /** Returns {@code true} while front-camera always-on flash brightness boost is latched ON. */
+    public static boolean isFrontBrightnessBoostActive() {
+        return frontFlashBrightnessBoostActive;
+    }
+
+    /** Clears the front-camera flash brightness boost latch (e.g. on pause, reset, or activity teardown). */
+    public static void clearFrontBrightnessBoost() {
+        frontFlashBrightnessBoostActive = false;
     }
 
     /**
@@ -144,6 +164,22 @@ public final class LocketBridgeDispatcher {
                 }
             } else {
                 LocketScreenFlash.onFlashSignal("1".equals(state));
+            }
+            return true;
+        }
+        if (raw.startsWith(TAG_BRIGHTNESS)) {
+            String state = raw.substring(TAG_BRIGHTNESS.length()).trim();
+            if ("0".equals(state)) {
+                frontFlashBrightnessBoostActive = false;
+                LocketLifecycle.syncBrightnessForResumedActivity();
+            } else if ("1".equals(state)) {
+                if (!LocketPatchesSettings.isPaused()
+                        && LocketPatchesSettings.isApplied(LocketPatchFeature.ALWAYS_ON_TORCH)
+                        && LocketPatchesSettings.isActive(LocketPatchFeature.ALWAYS_ON_TORCH)
+                        && LocketPatchesSettings.getOptionBoolean(LocketPatchOption.TORCH_FRONT_BRIGHTNESS_BOOST)) {
+                    frontFlashBrightnessBoostActive = true;
+                    LocketLifecycle.syncBrightnessForResumedActivity();
+                }
             }
             return true;
         }
@@ -207,12 +243,60 @@ public final class LocketBridgeDispatcher {
         if (raw.startsWith(TAG_MOMENTS)) {
             boolean bulkActive = LocketPatchesSettings.isApplied(LocketPatchFeature.BULK_SAVE_MOMENTS)
                     && LocketPatchesSettings.isActive(LocketPatchFeature.BULK_SAVE_MOMENTS);
-            boolean wrappedActive = LocketPatchesSettings.isApplied(LocketPatchFeature.LOCKET_WRAPPED_STATS)
-                    && LocketPatchesSettings.isActive(LocketPatchFeature.LOCKET_WRAPPED_STATS);
-            if (bulkActive || wrappedActive) {
+            if (bulkActive) {
                 String payload = raw.substring(TAG_MOMENTS.length());
                 if (!payload.isEmpty()) {
                     LocketBulkSaveManager.onMomentsChunkFromJs(payload);
+                }
+            }
+            return true;
+        }
+        if (raw.startsWith(TAG_DELETED_MOMENT)) {
+            if (LocketPatchesSettings.isApplied(LocketPatchFeature.ANTI_UNSEND)
+                    && LocketPatchesSettings.isActive(LocketPatchFeature.ANTI_UNSEND)
+                    && LocketPatchesSettings.getOptionBoolean(LocketPatchOption.ANTI_UNSEND_KEEP_LOCKETS)) {
+                String uid = raw.substring(TAG_DELETED_MOMENT.length()).trim();
+                if (!uid.isEmpty()) {
+                    LocketDeletedMomentsStore.recordDeletedUid(uid);
+                }
+            }
+            return true;
+        }
+        if (raw.startsWith(TAG_OPEN)) {
+            String target = raw.substring(TAG_OPEN.length()).trim();
+            if ("caption".equals(target)) {
+                if (LocketPatchesSettings.isApplied(LocketPatchFeature.UNLOCK_OVERLAYS)
+                        && LocketPatchesSettings.isActive(LocketPatchFeature.UNLOCK_OVERLAYS)) {
+                    postMain(() -> {
+                        Activity act = LocketPatchesEntry.getCurrentActivity();
+                        if (act == null) {
+                            act = LocketLifecycle.getResumedActivity();
+                        }
+                        if (act != null) {
+                            final Activity targetAct = act;
+                            LocketCustomCaptionsDialog.show(targetAct, () -> {
+                                LocketPatchesSettings.markPendingRestart();
+                                Toast.makeText(
+                                        targetAct,
+                                        "Saved \u2014 restart Locket to see new custom captions",
+                                        Toast.LENGTH_SHORT
+                                ).show();
+                            });
+                        }
+                    });
+                }
+            } else if ("weather".equals(target)) {
+                if (LocketPatchesSettings.isApplied(LocketPatchFeature.WEATHER_LOCATION_SPOOFER)
+                        && !LocketPatchesSettings.isPaused()) {
+                    postMain(() -> {
+                        Activity act = LocketPatchesEntry.getCurrentActivity();
+                        if (act == null) {
+                            act = LocketLifecycle.getResumedActivity();
+                        }
+                        if (act != null) {
+                            LocketOverlaySpooferDialog.show(act);
+                        }
+                    });
                 }
             }
             return true;

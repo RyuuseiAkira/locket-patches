@@ -228,7 +228,7 @@ sealed interface HermesMutation {
     }
 
     data class InjectSettingsRowInAccountManagementSheet(
-        val rowTitle: String = "Locket Patches",
+        val rowTitle: String = "Akira Patches",
         val deepLinkUrl: String = "com.locket.locket://x/extras",
     ) : HermesMutation {
         override val label: String
@@ -370,8 +370,11 @@ sealed interface HermesMutation {
         val configKey: String = "torchMode",
         val holdDelayValueKey: String = "delayLongPress",
         val autoOffValueKey: String = "enableTorch",
-        override val label: String = "AlwaysOnTorch($configKey)",
-    ) : HermesMutation
+        val frontBoostValueKey: String = "useBrightness",
+    ) : HermesMutation {
+        override val label: String
+            get() = "AlwaysOnTorch($configKey)"
+    }
 
     data object FriendDirectorySync : HermesMutation {
         override val label: String = "FriendDirectorySync"
@@ -434,9 +437,16 @@ sealed interface HermesMutation {
 
     data class KeepDeletedLockets(
         val configKey: String = "deletedMoments",
+        val badgeValueKey: String = "deleted_moment",
+        val uidsDataKey: String = "deletedMomentUids",
     ) : HermesMutation {
         override val label: String
             get() = "KeepDeletedLockets($configKey)"
+    }
+
+    data object InjectCaptionsPickerShortcuts : HermesMutation {
+        override val label: String
+            get() = "InjectCaptionsPickerShortcuts"
     }
 
     data class KeepHolidayCaptions(
@@ -535,6 +545,16 @@ object HermesPatcher {
                     is HermesMutation.VideoPlaybackControl -> doc.repurposeExclusiveStringInPlace(
                         candidates = Wave5Stage2Rewriter.AUDIO_TRACKS_CANDIDATES,
                         targetValue = "audioTracks",
+                        requireIdentifier = false,
+                    )
+                    is HermesMutation.KeepDeletedLockets -> doc.repurposeExclusiveStringInPlace(
+                        candidates = DELETED_BADGE_CANDIDATES,
+                        targetValue = "Deleted",
+                        requireIdentifier = false,
+                    )
+                    is HermesMutation.InjectCaptionsPickerShortcuts -> doc.repurposeExclusiveStringInPlace(
+                        candidates = SettingsMenuRewriter.SETTINGS_TITLE_CANDIDATES,
+                        targetValue = "Akira Patches",
                         requireIdentifier = false,
                     )
                     else -> Unit
@@ -730,7 +750,12 @@ object HermesPatcher {
                         add(stringIds.getValue("usePhotoOutput"))
                     is HermesMutation.FasterPhotoFallback ->
                         add(stringIds.getValue("usePhotoOutput"))
-                    is HermesMutation.KeepDeletedLockets -> Unit
+                    is HermesMutation.KeepDeletedLockets -> {
+                        stringIds[""]?.let(::add)
+                        stringIds["?anon_0_"]?.let(::add)
+                    }
+                    is HermesMutation.InjectCaptionsPickerShortcuts ->
+                        add(stringIds.getValue(""))
                     is HermesMutation.KeepHolidayCaptions ->
                         add(stringIds.getValue("isItemEnabled"))
                     is HermesMutation.ReplaceGoldAccentColor -> Unit
@@ -858,6 +883,10 @@ object HermesPatcher {
                         appliedSites.addAll(
                             CommunityEnhancementsRewriter.applyKeepDeletedLockets(doc, stringIds, m).sites,
                         )
+                    is HermesMutation.InjectCaptionsPickerShortcuts ->
+                        appliedSites.addAll(
+                            OverlaysRewriter.applyInjectCaptionsPickerShortcuts(doc, stringIds, m.label).sites,
+                        )
                     is HermesMutation.KeepHolidayCaptions ->
                         appliedSites.addAll(
                             CommunityEnhancementsRewriter.applyKeepHolidayCaptions(doc, stringIds, m).sites,
@@ -879,6 +908,15 @@ object HermesPatcher {
 
     internal fun hermesIdentifierHash(value: String): Int = HbcDocument.hermesIdentifierHash(value)
 
+    /** Verified exclusive 7-byte ASCII donors for the "Deleted" moment badge label. */
+    private val DELETED_BADGE_CANDIDATES = listOf(
+        "bow-tie",
+        "boombox",
+        "cutlery",
+        "wpforms",
+        "user-md",
+    )
+
     /** Strings resolved opportunistically by the RNFBConfigModule guard (absent on some RN architectures). */
     private val OPTIONAL_STRINGS = setOf("__turboModuleProxy", "nativeModuleProxy", "getConstants")
 
@@ -898,7 +936,8 @@ object HermesPatcher {
                 m is HermesMutation.ReturnTrueFromAsyncCaptureOverrides ||
                 m is HermesMutation.CapCameraPhotoResolution ||
                 m is HermesMutation.FasterPhotoFallback ||
-                m is HermesMutation.GhostReactWithoutViewing
+                m is HermesMutation.GhostReactWithoutViewing ||
+                m is HermesMutation.InjectCaptionsPickerShortcuts
             if (isSingleton) {
                 val prev = seenSingletons.putIfAbsent(m::class, entry)
                 if (prev != null) {
@@ -1329,7 +1368,10 @@ object HermesPatcher {
                     add("isCameraRollEnabled"); add("onCameraRollPress"); add("flashAvailable")
                     add("GOLD_PRIMARY"); add("ic_flash_big_off"); add("ic_flash_big_on")
                     add("IconButton"); add("iconContainer"); add("borderRadius")
-                    add(m.configKey); add(m.holdDelayValueKey); add(m.autoOffValueKey)
+                    add("cameraPosition"); add("useBrightness")
+                    add("locket"); add(":"); add("brightness"); add("0"); add("1")
+                    add("VolumeKeyModule"); add("NativeModules"); add("addListener")
+                    add(m.configKey); add(m.holdDelayValueKey); add(m.autoOffValueKey); add(m.frontBoostValueKey)
                     add("__turboModuleProxy"); add("nativeModuleProxy"); add("RNFBConfigModule")
                     add("getConstants")
                 }
@@ -1371,6 +1413,7 @@ object HermesPatcher {
                     add("videoUrl"); add("thumbnailUrl"); add("shouldVideoPlay")
                     add("isLocalMoment"); add("onPlaybackStateChanged"); add("disableFocus"); add("size")
                     add("useState"); add("useEffect"); add("useMemo"); add("useCallback"); add("View"); add("Video")
+                    add("TouchableOpacity"); add("activeOpacity"); add("hitSlop"); add("onPress"); add("collapsable")
                     add("onLoad"); add("audioTracks"); add("length")
                     add("currentMomentIndex"); add("FadeInFastImage"); add("androidVideoPlayerEnabled")
                     add("capture"); add("history")
@@ -1431,11 +1474,41 @@ object HermesPatcher {
                 }
                 is HermesMutation.KeepDeletedLockets -> {
                     add("addDeletedMoments"); add("setDeletedMoments"); add("deletedMomentsInitTimestamp")
-                    add("deletedMoments"); add("unsortedMoments"); add("filteredAndSorted")
+                    add("deletedMoments"); add("deleted_moment"); add("deletedMomentUids")
+                    add("deleteMoment"); add("deleteMomentV2"); add("Deleted")
+                    add("unsortedMoments"); add("filteredAndSorted")
                     add("momentsByFriend"); add("splice")
-                    add(m.configKey)
+                    add("locket"); add(":"); add("VolumeKeyModule"); add("NativeModules"); add("addListener")
+                    add("JSON"); add("parse"); add("Object"); add("keys"); add("length")
+                    add("canonical_uid"); add("moments"); add("default")
+                    add("View"); add("Text"); add("jsx"); add("jsxs"); add("children"); add("style")
+                    add("pointerEvents"); add("none"); add("position"); add("absolute"); add("top"); add("left")
+                    add("flexDirection"); add("row"); add("alignItems"); add("center")
+                    add("backgroundColor"); add("#d32f2f"); add("opacity"); add("borderRadius")
+                    add("paddingHorizontal"); add("paddingVertical")
+                    add("color"); add("#FFFFFF"); add("fontSize"); add("fontWeight"); add("700")
+                    add(m.configKey); add(m.badgeValueKey); add(m.uidsDataKey)
                     add("__turboModuleProxy"); add("nativeModuleProxy"); add("RNFBConfigModule")
                     add("getConstants")
+                }
+                is HermesMutation.InjectCaptionsPickerShortcuts -> {
+                    add(""); add("Akira Patches")
+                    add("overlays_sheet_title"); add("contentContainerStyle")
+                    add("sectionTitle"); add("sectionItemsContainer"); add("children")
+                    add("View"); add("Text"); add("HapticPressable"); add("jsx"); add("jsxs")
+                    add("style"); add("onPress")
+                    add("RNFBConfigModule"); add("getConstants")
+                    add("overlayItemsConfig"); add("weatherCaptionData")
+                    add("VolumeKeyModule"); add("NativeModules")
+                    add("__turboModuleProxy"); add("nativeModuleProxy")
+                    add("addListener"); add("apply"); add("bind")
+                    add("locket"); add(":"); add("open"); add("caption"); add("weather")
+                    add("\u2728"); add(" "); add("Custom"); add("Captions")
+                    add("\uD83D\uDCCD"); add("Weather"); add("&"); add("Location")
+                    add("backgroundColor"); add("#2C2C2E"); add("borderRadius")
+                    add("borderWidth"); add("borderColor"); add("#FFB800")
+                    add("paddingHorizontal"); add("paddingVertical")
+                    add("color"); add("#FFFFFF"); add("fontSize"); add("fontWeight"); add("700")
                 }
                 is HermesMutation.KeepHolidayCaptions -> {
                     add("isItemEnabled"); add("startDate"); add("endDate"); add("local"); add("source")

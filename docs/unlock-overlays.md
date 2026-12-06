@@ -24,8 +24,10 @@
 - **Custom caption presets (`UniversalFirebaseConfigModule.getAllValuesForApp` live merge):**
   - Hooks `UniversalFirebaseConfigModule.getAllValuesForApp(String)` (`classes4.dex`) right before `return-object` (always ordered after `RemoteConfigExplorerPatch`'s `applyOverridesToRNFBValuesMap` hook) to invoke `LocketCaptionPresets.applyCustomCaptionsToRNFBValuesMap(Map)`.
   - When you have zero custom cards configured (or when **Enable custom caption presets** / **Unlock all caption overlays** is OFF or paused), the hook returns immediately so stock live Firebase Remote Config `overlay_items` runs completely untouched.
-  - When you add custom gradient cards in **Locket Patches → TOOLS → Custom caption presets** (or via the `customPresets` patch option), `LocketCaptionPresets` validates the live `overlay_items` JSON array directly from the returned `Bundle` and merges a deduplicated `⭐ Custom` section onto it — working across cold start and live `fetchAndActivate()`, while preserving 100% of live Firebase holiday/seasonal captions and Remote Config Explorer overrides.
-- Enabled by default (`default: true`), toggleable in **Locket Patches → CAPTIONS** (`Restart` required).
+  - When you add custom gradient cards in **Akira Patches → TOOLS → Captions & Overlays → Custom caption presets** (or via the `customPresets` patch option), `LocketCaptionPresets` validates the live `overlay_items` JSON array directly from the returned `Bundle` and merges a deduplicated `⭐ Custom` section onto it — working across cold start and live `fetchAndActivate()`, while preserving 100% of live Firebase holiday/seasonal captions and Remote Config Explorer overrides.
+- **In-app Captions picker shortcut (`OverlaySheet` `fn#55354`):**
+  - Injects a native-styled **Akira Patches** section at the top of Locket's **Captions** sheet (above `General`) with a **`✨ Custom Captions`** capsule pill (`VolumeKeyModule.addListener("locket:open:caption")`) that opens `LocketCustomCaptionsDialog` directly without leaving the photo composer (without modifying `overlayItemsConfig` or swipe overlay indices).
+- Enabled by default (`default: true`), toggleable in **Akira Patches → CAPTIONS** (`Restart` required).
 
 ## Attribution
 

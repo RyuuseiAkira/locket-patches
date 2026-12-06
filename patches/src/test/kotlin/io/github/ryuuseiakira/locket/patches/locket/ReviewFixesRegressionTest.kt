@@ -23,7 +23,7 @@ class ReviewFixesRegressionTest {
     @Test
     fun `optional patch options accept null reset without failing validation`() {
         val allPatches = ExtensionSyncTest.ALL_PATCHES
-        assertEquals(79, allPatches.size, "Expected all 79 Locket patches for runtime null-option validation.")
+        assertEquals(75, allPatches.size, "Expected all 75 Locket patches for runtime null-option validation.")
 
         var validatedOptionalOptions = 0
         for (patch in allPatches) {
@@ -42,7 +42,7 @@ class ReviewFixesRegressionTest {
                 }
             }
         }
-        assertTrue(validatedOptionalOptions >= 50, "Expected at least 50 optional patch-time options validated across all 79 patches, got $validatedOptionalOptions.")
+        assertTrue(validatedOptionalOptions >= 55, "Expected at least 55 optional patch-time options validated across all 75 patches, got $validatedOptionalOptions.")
 
         val repoRoot = checkNotNull(locateRepoRoot()) {
             "Could not locate repository root from user.dir=${System.getProperty("user.dir")}"
@@ -69,7 +69,7 @@ class ReviewFixesRegressionTest {
     }
 
     @Test
-    fun `all 5 viewfinder drawer patches queue ViewfinderDrawerStageSync`() {
+    fun `all 4 viewfinder drawer patches queue ViewfinderDrawerStageSync`() {
         val repoRoot = checkNotNull(locateRepoRoot()) {
             "Could not locate repository root from user.dir=${System.getProperty("user.dir")}"
         }
@@ -78,7 +78,6 @@ class ReviewFixesRegressionTest {
             "CameraGridOverlayPatch.kt",
             "VolumeZoomAndTimerPatch.kt",
             "MicrophoneTogglePatch.kt",
-            "CameraBrightnessBoostPatch.kt",
             "CameraExposureAndFocusPatch.kt",
         )
         for (fileName in drawerPatchFiles) {
@@ -105,6 +104,7 @@ class ReviewFixesRegressionTest {
             "ShowUsernamesInFriendLists",
             "FullResAvatarSave",
             "ReturnTrueFromAsyncCaptureOverrides",
+            "InjectCaptionsPickerShortcuts",
         )) {
             assertTrue(
                 hbcMutationsText.contains(singletonName),
@@ -126,6 +126,8 @@ class ReviewFixesRegressionTest {
             TaggedMutation("AvatarB", HermesMutation.FullResAvatarSave),
             TaggedMutation("AsyncCapA", HermesMutation.ReturnTrueFromAsyncCaptureOverrides),
             TaggedMutation("AsyncCapB", HermesMutation.ReturnTrueFromAsyncCaptureOverrides),
+            TaggedMutation("CapsPickA", HermesMutation.InjectCaptionsPickerShortcuts),
+            TaggedMutation("CapsPickB", HermesMutation.InjectCaptionsPickerShortcuts),
             TaggedMutation("Rewind", HermesMutation.UnlockMonthlyRewind247("widget_rewind_monthly_schedule")),
             TaggedMutation(
                 "VideoCtrl",

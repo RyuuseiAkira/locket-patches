@@ -48,7 +48,7 @@ val defaultStartTabPatch = patch(
             "Chat" to "chat",
         ),
         title = "Default start tab",
-        description = "Initial tab opened on a plain launcher cold start (can also be changed anytime in Locket Patches settings).",
+        description = "Initial tab opened on a plain launcher cold start (can also be changed anytime in Akira Patches settings).",
         required = true,
     ) { value -> value in VALID_START_TABS }
 

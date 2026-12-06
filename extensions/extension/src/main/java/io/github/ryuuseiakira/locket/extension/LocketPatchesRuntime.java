@@ -72,6 +72,27 @@ public final class LocketPatchesRuntime {
                 }
             }
 
+            if (feature == LocketPatchFeature.UNLOCK_OVERLAYS) {
+                values.put("overlayItemsConfig", Boolean.valueOf(active));
+                injectedKeys++;
+                if (detailBuf != null) {
+                    if (detailBuf.length() > 0) {
+                        detailBuf.append(", ");
+                    }
+                    detailBuf.append("overlayItemsConfig=").append(active);
+                }
+            } else if (feature == LocketPatchFeature.WEATHER_LOCATION_SPOOFER) {
+                boolean showSpooferShortcut = !paused;
+                values.put("weatherCaptionData", Boolean.valueOf(showSpooferShortcut));
+                injectedKeys++;
+                if (detailBuf != null) {
+                    if (detailBuf.length() > 0) {
+                        detailBuf.append(", ");
+                    }
+                    detailBuf.append("weatherCaptionData=").append(showSpooferShortcut);
+                }
+            }
+
             if (!active) {
                 continue;
             }
@@ -84,6 +105,17 @@ public final class LocketPatchesRuntime {
                         detailBuf.append(", ");
                     }
                     detailBuf.append("deletedMoment=<len=").append(vaultJson.length()).append('>');
+                }
+                if (LocketPatchesSettings.getOptionBoolean(LocketPatchOption.ANTI_UNSEND_KEEP_LOCKETS)) {
+                    String deletedMomentsJson = LocketDeletedMomentsStore.exportJsonObjectString();
+                    values.put("deletedMomentUids", deletedMomentsJson);
+                    injectedKeys++;
+                    if (detailBuf != null) {
+                        if (detailBuf.length() > 0) {
+                            detailBuf.append(", ");
+                        }
+                        detailBuf.append("deletedMomentUids=<len=").append(deletedMomentsJson.length()).append('>');
+                    }
                 }
             }
             if (feature == LocketPatchFeature.DEFAULT_START_TAB) {

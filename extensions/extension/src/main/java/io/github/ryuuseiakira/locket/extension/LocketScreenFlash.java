@@ -198,8 +198,8 @@ public final class LocketScreenFlash {
     /**
      * Belt-and-suspenders guard: if {@code locket:flash:0} arrives while {@link #boosted} is false
      * (e.g., peak boost disabled or a stock writer raised brightness), reconcile window brightness
-     * through {@link LocketLifecycle#syncWindowBrightnessOnUi(Activity)} so active
-     * {@code CAMERA_BRIGHTNESS_BOOST} is preserved while stuck flash overrides are cleared.
+     * through {@link LocketLifecycle#syncWindowBrightnessOnUi(Activity)} so active front-camera
+     * {@code ALWAYS_ON_TORCH} brightness boost is preserved while stuck flash overrides are cleared.
      */
     private static void clearStuckPeakBrightnessIfAnyOnUi() {
         Activity target = LocketPatchesEntry.getCurrentActivity();

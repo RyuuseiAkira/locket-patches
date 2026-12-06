@@ -56,7 +56,7 @@ val appChatLockPatch = patch(
             "Chat only" to "chat",
         ),
         title = "Default lock scope",
-        description = "Initial lock scope once App & chat biometric lock is turned on in Locket Patches settings.",
+        description = "Initial lock scope once App & chat biometric lock is turned on in Akira Patches settings.",
         required = true,
     ) { value -> value in VALID_APP_LOCK_SCOPES }
 

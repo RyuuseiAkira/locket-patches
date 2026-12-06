@@ -7,7 +7,7 @@ import app.morphe.patcher.patch.Option
 import io.github.ryuuseiakira.locket.patches.locket.camera.keepHolidayCaptionsPatch
 import io.github.ryuuseiakira.locket.patches.locket.camera.musicCaptionPatch
 import io.github.ryuuseiakira.locket.patches.locket.gold.goldColorPatch
-import io.github.ryuuseiakira.locket.patches.locket.privacy.keepDeletedLocketsPatch
+import io.github.ryuuseiakira.locket.patches.locket.privacy.antiUnsendPatch
 import io.github.ryuuseiakira.locket.patches.locket.ui.customFontPatch
 import io.github.ryuuseiakira.locket.patches.shared.Constants
 import io.github.ryuuseiakira.locket.patches.shared.HbcTestFixtures.assertValidSha1Footer
@@ -27,10 +27,12 @@ import kotlin.test.assertTrue
 class Community79eePatchesTest {
 
     @Test
-    fun `all 5 patches declare expected metadata, defaults, and null-tolerant optional validators`() {
-        assertEquals("Keep deleted Lockets", keepDeletedLocketsPatch.name)
-        assertEquals(Constants.CATEGORY_FEED_PRIVACY, keepDeletedLocketsPatch.category)
-        assertTrue(keepDeletedLocketsPatch.default)
+    fun `all 5 community-derived patches declare expected metadata, defaults, and null-tolerant optional validators`() {
+        assertEquals("Anti-unsend & keep deleted Lockets", antiUnsendPatch.name)
+        assertEquals(Constants.CATEGORY_FEED_PRIVACY, antiUnsendPatch.category)
+        assertTrue(antiUnsendPatch.default)
+        assertEquals(true, antiUnsendPatch.options["keepDeletedLockets"]?.default)
+        assertEquals(true, antiUnsendPatch.options["showDeletedLocketBadge"]?.default)
 
         assertEquals("Keep holiday captions", keepHolidayCaptionsPatch.name)
         assertEquals(Constants.CATEGORY_CAPTIONS, keepHolidayCaptionsPatch.category)
@@ -86,10 +88,11 @@ class Community79eePatchesTest {
         val bundlePath = System.getenv("LOCKET_BUNDLE_PATH")?.let(::File)?.takeIf(File::isFile) ?: return
         val rawBundle = bundlePath.readBytes()
 
-        // 1. KeepDeletedLockets patches both History reducer mutators (setDeletedMoments & addDeletedMoments).
+        // 1. KeepDeletedLockets patches deleteMoment self-delete passthrough, both History reducer mutators
+        //    (setDeletedMoments & addDeletedMoments), and HistoryCell top-left Deleted badge pill.
         val kdl = HermesPatcher.patch(rawBundle, HermesMutation.KeepDeletedLockets())
         assertValidSha1Footer(kdl.bytes)
-        assertEquals(2, kdl.appliedSites.size, "KeepDeletedLockets must patch exactly 2 deletedMoments mutators.")
+        assertEquals(4, kdl.appliedSites.size, "KeepDeletedLockets must patch 4 sites (selfDelete + 2 mutators + HistoryCellBadge).")
         validatePatchedFunctions(kdl.bytes, kdl.appliedSites.map { it.functionIndex })
 
         // 2. MusicCaption wraps androidMusicCaptionSendEnabled cleanly.

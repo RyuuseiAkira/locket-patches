@@ -38,13 +38,13 @@ import io.github.ryuuseiakira.locket.patches.shared.rnfbConfigGetConstantsFinger
 import io.github.ryuuseiakira.locket.patches.shared.smaliRegisterName
 
 /**
- * Adds a "Locket Patches" entry to Locket's Support settings sheet (`AccountManagementSheet`)
+ * Adds an "Akira Patches" entry to Locket's Support settings sheet (`AccountManagementSheet`)
  * that opens a native Android settings dialog to toggle runtime patches without repatching, and
  * flushes all queued Hermes bundle mutations in one pass during `finalize`.
  *
  * Attachment: `MainApplication.onCreate`, `MainActivity.onResume` / `onNewIntent`,
  * `ReactNativeFirebaseConfigModule.getConstants()`, and `AccountManagementSheet` in HBC v96.
- * Mechanism: Exposes the Support beta section, injects a sibling `"Locket Patches"` cell calling
+ * Mechanism: Exposes the Support beta section, injects a sibling `"Akira Patches"` cell calling
  * `Linking.openURL("com.locket.locket://x/extras")`, intercepts that URI natively before React
  * Native handles it, publishes live toggle flags into `RNFBConfigModule` constants, and applies
  * all dependent patches' queued Hermes mutations in a single `finalize` bundle write.
@@ -53,7 +53,7 @@ import io.github.ryuuseiakira.locket.patches.shared.smaliRegisterName
 @Suppress("unused")
 val locketSettingsMenuPatch = patch(
     name = "Settings menu",
-    description = "Adds a Locket-styled 'Locket Patches' bottom sheet inside Locket's Support settings to toggle patches live or on restart, plus a master Pause all patches switch.",
+    description = "Adds a Locket-styled 'Akira Patches' bottom sheet inside Locket's Support settings to toggle patches live or on restart, plus a master Pause all patches switch.",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_LOCKET)
@@ -72,7 +72,7 @@ val locketSettingsMenuPatch = patch(
             "Detailed (Verbose hook, bridge & video traces)" to "detailed",
         ),
         title = "Default diagnostic logging mode",
-        description = "Initial logging level on first launch (can also be changed live anytime in Locket Patches settings).",
+        description = "Initial logging level on first launch (can also be changed live anytime in Akira Patches settings).",
         required = true,
     ) { value -> value in setOf("off", "standard", "detailed") }
 
@@ -184,7 +184,9 @@ val locketSettingsMenuPatch = patch(
                 configKey = "beta_features_enabled",
                 returnOpcode = HbcOpcodes.OP_LOAD_CONST_TRUE,
             ),
-            HermesMutation.InjectSettingsRowInAccountManagementSheet(),
+            HermesMutation.InjectSettingsRowInAccountManagementSheet(
+                rowTitle = "Akira Patches",
+            ),
             HermesMutation.CommandChannel,
         )
     }

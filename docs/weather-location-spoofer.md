@@ -8,7 +8,7 @@ Spoof custom temperature (`-30` to `+50 °C`), WeatherKit condition icons, day/n
 
 - **App:** Locket Widget (`com.locket.Locket`)
 - **Confirmed versions:** `1.247.3`, `1.247.1`
-- **Runtime:** Dalvik (`LocketOverlayFallback` spoofer branch + `LocketOverlaySpooferDialog`, sharing `fixWeatherLocationOverlaysPatch`'s `ReactNativeFirebaseFunctionsModule` hooks)
+- **Runtime:** Dalvik (`LocketOverlayFallback` spoofer branch + `LocketOverlaySpooferDialog`, sharing `fixWeatherLocationOverlaysPatch`'s `ReactNativeFirebaseFunctionsModule` hooks) + Hermes HBC v96 (`OverlaySheet` `fn#55354` in-app Captions picker shortcut)
 - **Dependencies:** `fixWeatherLocationOverlaysPatch`
 
 ## Options
@@ -25,7 +25,7 @@ Spoof custom temperature (`-30` to `+50 °C`), WeatherKit condition icons, day/n
 
 1. Shares `fixWeatherLocationOverlaysPatch`'s `ReactNativeFirebaseFunctionsModule.httpsCallable` and `httpsCallableFromUrl` hooks routed into `LocketOverlayFallback`, allowing spoofed weather even when GPS coordinates are unavailable.
 2. Hooks `expo.modules.location.records.ReverseGeocodeResponse.<init>(Address)` right before return so swiping onto Locket's live camera Location overlay pill immediately renders your spoofed place (and scrubs real street, postal code, ISO country code, and timezone fields) without requiring a manual search.
-3. Open **Locket Patches → TOOLS → Weather & Location spoofer** (`LocketOverlaySpooferDialog`) to pick a custom temperature, WeatherKit condition, day/night flag, or custom place name / world city preset live. Starts **OFF** in **Locket Patches → CAPTIONS**.
+3. Open **Akira Patches → TOOLS → Captions & Overlays → Weather & Location spoofer** (`LocketOverlaySpooferDialog`) — or tap the **`📍 Weather & Location`** pill in the **Akira Patches** section at the top of Locket's in-app **Captions** sheet (`VolumeKeyModule.addListener("locket:open:weather")`) — to pick a custom temperature, WeatherKit condition, day/night flag, or custom place name / world city preset live. Starts **OFF** in **Akira Patches → CAPTIONS** (the Captions shortcut remains available whenever the patch is installed and not paused so you can enable & configure spoofing in one tap).
 
 ## Attribution
 

@@ -148,19 +148,15 @@ internal object PatchFeatureId {
     const val KEEP_SCREEN_AWAKE = "keep_screen_awake"
     const val AMOLED_BACKDROP_THEME = "amoled_backdrop_theme"
     const val CAMERA_EXPOSURE_FOCUS = "camera_exposure_focus"
-    const val LOCKET_WRAPPED_STATS = "locket_wrapped_stats"
     const val WEATHER_LOCATION_SPOOFER = "weather_location_spoofer"
     const val CAP_CAMERA_PHOTO_RESOLUTION = "cap_camera_photo_resolution"
     const val FASTER_PHOTO_FALLBACK = "faster_photo_fallback"
     const val FORCE_JPEG_UPLOADS = "force_jpeg_uploads"
-    const val CAMERA_BRIGHTNESS_BOOST = "camera_brightness_boost"
     const val CAMERA_ORIENTATION_ROTATION = "camera_orientation_rotation"
     const val CAMERA_ROLL_HOME_PREVIEW = "camera_roll_home_preview"
     const val HIDE_ROLLCALL_BANNERS = "hide_rollcall_banners"
     const val HIDE_HISTORY_FRIEND_CARD = "hide_history_friend_card"
-    const val FLASHLIST_GALLERY = "flashlist_gallery"
     const val NO_CROP_GALLERY_FIT = "no_crop_gallery_fit"
-    const val KEEP_DELETED_LOCKETS = "keep_deleted_lockets"
     const val KEEP_HOLIDAY_CAPTIONS = "keep_holiday_captions"
     const val MUSIC_CAPTION = "music_caption"
     const val GOLD_COLOR = "gold_color"
@@ -239,6 +235,12 @@ internal object PatchOptionId {
     const val GHOST_CHAT = "ghost_chat"
     const val GHOST_REACT_UNSEEN = "ghost_react_unseen"
     const val CUSTOM_FONT_FAMILY = "custom_font_family"
+    const val FLASHLIST_FAST_GALLERY = "flashlist_fast_gallery"
+    const val ANTI_UNSEND_CHAT_ENABLED = "anti_unsend_chat_enabled"
+    const val ANTI_UNSEND_KEEP_LOCKETS = "anti_unsend_keep_lockets"
+    const val ANTI_UNSEND_SHOW_LOCKET_BADGE = "anti_unsend_show_locket_badge"
+    const val TORCH_FRONT_BRIGHTNESS_BOOST = "torch_front_brightness_boost"
+    const val MIC_QUICK_TOGGLE = "mic_quick_toggle"
 }
 
 internal val mainApplicationOnCreateFingerprint = Fingerprint(
@@ -802,8 +804,7 @@ internal fun MutableMethod.guardReturnFirstObjectArgEarly(featureId: String) {
  * Idempotently hooks `HybridPreviewViewManager.createViewInstance(...)View` and
  * `onDropViewInstance(View)V` to attach/detach `LocketGridDrawable` on `PreviewView.getOverlay()`.
  * Safe to invoke from `CameraGridOverlayPatch`, `VolumeZoomAndTimerPatch`,
- * `CameraExposureAndFocusPatch`, `CameraBrightnessBoostPatch`, `MicrophoneTogglePatch`, and
- * `NoCropGalleryFitPatch`.
+ * `CameraExposureAndFocusPatch`, `MicrophoneTogglePatch`, and `NoCropGalleryFitPatch`.
  */
 internal fun ensurePreviewGridDrawableHooked(managerClass: MutableClass) {
     val androidViewType = "Landroid/view/View;"

@@ -10,6 +10,12 @@ Unlocks real microphone audio capture on in-app camera video recordings and adds
 - **Confirmed versions:** `1.247.3`, `1.247.1`
 - **Runtime:** Dalvik (`Lcom/margelo/nitro/camera/VideoOutputOptions;->getEnableAudio()Ljava/lang/Boolean;`) + `LocketMicrophone` + `LocketGridDrawable` / `LocketLifecycle`
 
+## Options
+
+| Option | Key | Default | Description |
+|---|---|---|---|
+| **Show viewfinder mic button** | `showMicQuickToggle` | `true` | Displays the quick microphone mute/unmute icon inside the camera viewfinder drawer (also toggleable live under **Akira Patches → MASTER → Viewfinder icons**) |
+
 ## How it works
 
 1. **Permission-safe camera recording audio hook (`VideoOutputOptions.getEnableAudio()`):**
@@ -22,7 +28,8 @@ Unlocks real microphone audio capture on in-app camera video recordings and adds
    - Displays a crisp monochrome microphone icon (gold when active + permission granted; muted white with a diagonal slash when off or missing permission) and refreshes immediately on `LocketLifecycle.onActivityResumed` after permission grants.
    - Tapping the drawer mic button toggles recording audio live for the next video (or triggers the `RECORD_AUDIO` permission dialog if not yet granted).
 3. **Settings integration:**
-   - Toggling **Microphone toggle** ON inside **Locket Patches → CAMERA & MEDIA** immediately requests `RECORD_AUDIO` permission if not yet granted, and is included under the **Viewfinder icons** visibility toggle.
+   - Toggling **Microphone toggle** ON inside **Akira Patches → CAMERA & MEDIA** immediately requests `RECORD_AUDIO` permission if not yet granted.
+   - The viewfinder drawer microphone icon can be shown or hidden independently live under **Akira Patches → MASTER → Viewfinder icons → Microphone button** (`lp_opt_mic_quick_toggle`).
 
 ## Attribution
 

@@ -33,12 +33,17 @@ import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_STORE_T
  * Implements the **Always-on flash (hold icon)** Hermes HBC v96 rewriter with 100% dynamic target
  * and slot discovery across 7 cohesive sites (10 relocated functions):
  *
- * 1. **`Home`** (`fn#52236`): extracts live registers, env slots, and child closures; enables
- *    `torchMode = "on"` whenever `flashMode === "torch"`, `device?.hasTorch` is true, and
- *    `captureStage` is not `POSTCAPTURE` / `SENDING` / `MEDIA_LOADING`.
+ * 1. **`Home`** (`fn#52236`): extracts live registers, env slots, and child closures; mirrors live
+ *    `cameraPosition` onto `globalThis["cameraPosition"]` (fixing the stale `useCallback(..., [])`
+ *    closure in `onToggleFlash`), enables hardware `torchMode = "on"` on back camera whenever
+ *    `flashMode === "torch"`, `device?.hasTorch` is true, and `captureStage` is not `POSTCAPTURE` /
+ *    `SENDING` / `MEDIA_LOADING`, and edge-diffs front-camera screen brightness boost
+ *    (`cameraPosition === "front" && flashMode === "torch" && frontBoostEnabled`) via
+ *    `VolumeKeyModule.addListener("locket:brightness:1" / "0")` on transitions only.
  * 2. **`onToggleFlash` + flash state reducer** (`fn#52270` + `fn#52271`): handles long-press
- *    `"torch"` sentinel (no-op on front camera; toggles `"torch"` <-> `"off"` on back camera via
- *    `globalThis["torch"] = 1`), reset-only sentinel (`mode === 2`), and 1-tap off on short tap.
+ *    `"torch"` sentinel (reads live `globalThis["cameraPosition"]`; allows `"torch"` <-> `"off"` on
+ *    back camera or on front camera when `frontBoostValueKey` is enabled), reset-only sentinel
+ *    (`mode === 2`), and 1-tap off on short tap.
  * 3. **Camera flip cleanup** (`fn#52268`): resets `"torch"` -> `"off"` (`mode === 2`) right after
  *    `setCameraPosition` so flipping Back -> Front never leaves a ghost torch state.
  * 4. **Optional auto-off after capture** (`fn#52263`, `captureStage` `useEffect`): when both
@@ -460,8 +465,8 @@ internal object AlwaysOnTorchRewriter {
         val origCode = doc.copySlice(fn.codeOffset, fn.codeSize)
         val excHandlers = HbcRelocator.readExceptionHandlers(doc, fn)
 
-        // Find 3 guaranteed-dead Call2-safe low registers at torchJoinPc (preserves Home's frameSize=125!).
-        val (s0, s1, s2) = MomentSaveShareRewriter.findDeadLowRegisters(
+        // Find 6 guaranteed-dead Call2-safe low registers at torchJoinPc (preserves Home's frameSize=125!).
+        val dead = MomentSaveShareRewriter.findDeadLowRegisters(
             code = origCode,
             atPc = ctx.torchJoinPc,
             frameSize = fn.frameSize,
@@ -473,18 +478,31 @@ internal object AlwaysOnTorchRewriter {
                 ctx.homeModuleEnvReg,
                 ctx.homeEnvReg,
             ),
-            count = 3,
+            count = 6,
             exceptionHandlers = excHandlers,
         )
+        val s0 = dead[0]
+        val s1 = dead[1]
+        val s2 = dead[2]
+        val s3 = dead[3]
+        val s4 = dead[4]
+        val s5 = dead[5]
 
         val onId = stringIds.getValue("on")
         val torchId = stringIds.getValue("torch")
+        val frontId = stringIds.getValue("front")
         val hasTorchId = stringIds.getValue("hasTorch")
         val homeCaptureStageId = stringIds.getValue("HomeCaptureStage")
         val postCaptureId = stringIds.getValue("POSTCAPTURE")
         val sendingId = stringIds.getValue("SENDING")
         val mediaLoadingId = stringIds.getValue("MEDIA_LOADING")
+        val cameraPositionId = stringIds.getValue("cameraPosition")
+        val useBrightnessId = stringIds.getValue("useBrightness")
+        val brightnessWordId = stringIds.getValue("brightness")
+        val zeroWordId = stringIds.getValue("0")
+        val oneWordId = stringIds.getValue("1")
         val configKeyId = stringIds.getValue(mutation.configKey)
+        val frontBoostKeyId = stringIds.getValue(mutation.frontBoostValueKey)
 
         // CRITICAL: redirectTargetsAtInsertOff = true so ALL 4 stock early-exit jumps of the
         // torchMode ternary land ON our trampoline instead of skipping past it!
@@ -503,19 +521,32 @@ internal object AlwaysOnTorchRewriter {
         val resumePc = insertion.origToNewPc.getValue(ctx.torchJoinPc)
 
         val baseCache = maxOf(fn.highestReadCacheIndex, HbcDecoder.maxUsedReadCacheIndex(body)) + 1
-        val asm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = body.size + 260)
+        val asm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = body.size + 480)
         asm.emitRaw(body)
 
         val lblActive = asm.createLabel("homeTorchActive")
+        val lblFrontBoost = asm.createLabel("homeFrontBoost")
+        val lblEdgeSync = asm.createLabel("homeBoostEdgeSync")
+        val lblPrevBoostTrue = asm.createLabel("homePrevBoostTrue")
+        val lblCompareBoost = asm.createLabel("homeCompareBoost")
+        val lblEmitOne = asm.createLabel("homeBoostOne")
+        val lblDoEmit = asm.createLabel("homeBoostEmit")
         val lblResume = asm.createLabel("homeTorchResume")
 
-        // Fast skip when stock already enabled torchMode === "on" or flashMode !== "torch".
-        asm.loadConstString(s0, onId)
-        asm.jStrictEqual(ctx.torchModeReg, s0, lblResume)
-        asm.loadConstString(s0, torchId)
-        asm.jStrictNotEqual(ctx.flashModeReg, s0, lblResume)
+        // Always mirror live cameraPosition onto globalThis["cameraPosition"] (fixes stale useCallback([], ...) closure in fn#52270).
+        asm.loadFromEnv(s4, ctx.homeEnvReg, ctx.cameraPositionEnvSlot)
+        asm.getGlobalObject(s0)
+        asm.loadConstString(s1, cameraPositionId)
+        asm.putByVal(s0, s1, s4)
 
-        // Guarded by RNFBConfigModule[configKey].
+        // Default wantBoost = false in s3; only evaluates to true when front camera + flashMode==="torch" + active + eligible stage.
+        asm.loadConstOp(OP_LOAD_CONST_FALSE, s3)
+
+        // Fast skip to brightness edge-sync when flashMode !== "torch".
+        asm.loadConstString(s0, torchId)
+        asm.jStrictNotEqual(ctx.flashModeReg, s0, lblEdgeSync)
+
+        // Guarded by RNFBConfigModule[configKey] (constants map returned in s1).
         RNFBConfigGuardRewriter.emitCachedConfigCheck(
             asm = asm,
             doc = doc,
@@ -525,26 +556,74 @@ internal object AlwaysOnTorchRewriter {
             r2 = s2,
             configKeyId = configKeyId,
             onTrue = lblActive,
-            onFalse = lblResume,
+            onFalse = lblEdgeSync,
         )
 
         asm.bind(lblActive)
-        // Require device != null && device.hasTorch.
-        asm.jmpFalse(ctx.deviceReg, lblResume)
-        asm.getProp(dst = s0, obj = ctx.deviceReg, keyScratchReg = s1, stringId = hasTorchId)
-        asm.jmpFalse(s0, lblResume)
+        asm.mov(s5, s1) // preserve cached RNFBConfigModule constants across captureStage checks
 
         // Require captureStage !== POSTCAPTURE && captureStage !== SENDING && captureStage !== MEDIA_LOADING.
         asm.loadFromEnv(s0, ctx.homeModuleEnvReg, ctx.homeCaptureStageModSlot)
         asm.getProp(dst = s0, obj = s0, keyScratchReg = s1, stringId = homeCaptureStageId)
         asm.getProp(dst = s2, obj = s0, keyScratchReg = s1, stringId = postCaptureId)
-        asm.jStrictEqual(ctx.captureStageReg, s2, lblResume)
+        asm.jStrictEqual(ctx.captureStageReg, s2, lblEdgeSync)
         asm.getProp(dst = s2, obj = s0, keyScratchReg = s1, stringId = sendingId)
-        asm.jStrictEqual(ctx.captureStageReg, s2, lblResume)
+        asm.jStrictEqual(ctx.captureStageReg, s2, lblEdgeSync)
         asm.getProp(dst = s2, obj = s0, keyScratchReg = s1, stringId = mediaLoadingId)
-        asm.jStrictEqual(ctx.captureStageReg, s2, lblResume)
+        asm.jStrictEqual(ctx.captureStageReg, s2, lblEdgeSync)
 
+        // Split by live cameraPosition (s4): front -> screen brightness boost; back -> hardware LED torch.
+        asm.loadConstString(s0, frontId)
+        asm.jStrictEqual(s4, s0, lblFrontBoost)
+
+        // Back camera: set torchMode = "on" when not already "on" && device?.hasTorch.
+        asm.loadConstString(s0, onId)
+        asm.jStrictEqual(ctx.torchModeReg, s0, lblEdgeSync)
+        asm.jmpFalse(ctx.deviceReg, lblEdgeSync)
+        asm.getProp(dst = s0, obj = ctx.deviceReg, keyScratchReg = s1, stringId = hasTorchId)
+        asm.jmpFalse(s0, lblEdgeSync)
         asm.loadConstString(ctx.torchModeReg, onId)
+        asm.jmp(lblEdgeSync)
+
+        // Front camera: wantBoost = Boolean(RNFBConfigModule[frontBoostValueKey]).
+        asm.bind(lblFrontBoost)
+        asm.loadConstString(s0, frontBoostKeyId)
+        asm.getByVal(s0, s5, s0)
+        asm.jmpFalse(s0, lblEdgeSync)
+        asm.loadConstOp(OP_LOAD_CONST_TRUE, s3)
+
+        // Edge-diff wantBoost (s3) against normalized Boolean(globalThis["useBrightness"]) and signal native ONLY on transitions.
+        asm.bind(lblEdgeSync)
+        asm.getGlobalObject(s0)
+        asm.loadConstString(s1, useBrightnessId)
+        asm.getByVal(s2, s0, s1)
+        asm.jmpTrue(s2, lblPrevBoostTrue)
+        asm.loadConstOp(OP_LOAD_CONST_FALSE, s2)
+        asm.jmp(lblCompareBoost)
+        asm.bind(lblPrevBoostTrue)
+        asm.loadConstOp(OP_LOAD_CONST_TRUE, s2)
+        asm.bind(lblCompareBoost)
+        asm.jStrictEqual(s3, s2, lblResume)
+
+        // Transition: update edge cache and emit VolumeKeyModule.addListener("locket:brightness:1" / "0").
+        asm.putByVal(s0, s1, s3)
+        asm.loadConstString(s4, brightnessWordId) // tag = "brightness" (StringKind::String)
+        asm.jmpTrue(s3, lblEmitOne)
+        asm.loadConstString(s5, zeroWordId) // payload = "0"
+        asm.jmp(lblDoEmit)
+        asm.bind(lblEmitOne)
+        asm.loadConstString(s5, oneWordId) // payload = "1"
+        asm.bind(lblDoEmit)
+        Wave5Stage1Rewriter.emitVolumeBridgeTaggedPayload(
+            asm = asm,
+            stringIds = stringIds,
+            rTagStr = s4,
+            rPayloadStr = s5,
+            rMod = s0,
+            rTmp0 = s1,
+            rTmp1 = s2,
+            rTmp2 = s3,
+        )
 
         asm.bind(lblResume)
         val backOff = asm.pc
@@ -579,7 +658,10 @@ internal object AlwaysOnTorchRewriter {
         val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
         val torchId = stringIds.getValue("torch")
         val backId = stringIds.getValue("back")
+        val frontId = stringIds.getValue("front")
+        val cameraPositionId = stringIds.getValue("cameraPosition")
         val configKeyId = stringIds.getValue(mutation.configKey)
+        val frontBoostKeyId = stringIds.getValue(mutation.frontBoostValueKey)
 
         // Uses r0..r4 (5 locals) + Call2 (8 outgoing slots) = 13.
         val newFrameSize = maxOf(orig.frameSize, 5 + CALL2_OUTGOING_SLOTS)
@@ -588,9 +670,11 @@ internal object AlwaysOnTorchRewriter {
         }
 
         val baseCache = maxOf(orig.highestReadCacheIndex, HbcDecoder.maxUsedReadCacheIndex(origCode)) + 1
-        val asm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = 220)
+        val asm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = 260)
 
         val lblLongPress = asm.createLabel("otfLongPress")
+        val lblHaveCamPos = asm.createLabel("otfHaveCamPos")
+        val lblAllowTorch = asm.createLabel("otfAllowTorch")
         val lblShortTap = asm.createLabel("otfShortTap")
         val lblInvokeSetter = asm.createLabel("otfInvokeSetter")
         val lblRetUndef = asm.createLabel("otfRetUndef")
@@ -600,7 +684,7 @@ internal object AlwaysOnTorchRewriter {
         asm.loadConstString(1, torchId)
         asm.jStrictNotEqual(0, 1, lblShortTap)
 
-        // Long-press path: guarded by RNFBConfigModule[configKey].
+        // Long-press path: guarded by RNFBConfigModule[configKey] (returns constants map in r1).
         RNFBConfigGuardRewriter.emitCachedConfigCheck(
             asm = asm,
             doc = doc,
@@ -614,12 +698,25 @@ internal object AlwaysOnTorchRewriter {
         )
 
         asm.bind(lblLongPress)
-        // Front-camera safety: only allow latching torch when cameraPosition === "back".
+        // Read live cameraPosition mirrored onto globalThis["cameraPosition"] by Home (fixing stale useCallback([], ...) env slot!).
         asm.getEnvironment(0, 0)
+        asm.getGlobalObject(2)
+        asm.loadConstString(3, cameraPositionId)
+        asm.getByVal(2, 2, 3)
+        asm.jmpTrue(2, lblHaveCamPos)
         asm.loadFromEnv(2, 0, ctx.cameraPositionEnvSlot)
-        asm.loadConstString(3, backId)
-        asm.jStrictNotEqual(2, 3, lblRetUndef)
 
+        asm.bind(lblHaveCamPos)
+        // Allow "torch" latch when cameraPosition === "back" OR (cameraPosition === "front" && cfg[frontBoostValueKey]).
+        asm.loadConstString(3, backId)
+        asm.jStrictEqual(2, 3, lblAllowTorch)
+        asm.loadConstString(3, frontId)
+        asm.jStrictNotEqual(2, 3, lblRetUndef)
+        asm.loadConstString(3, frontBoostKeyId)
+        asm.getByVal(2, 1, 3)
+        asm.jmpFalse(2, lblRetUndef)
+
+        asm.bind(lblAllowTorch)
         // Signal long-press toggle via globalThis["torch"] = 1, then invoke setFlashMode(reducer).
         asm.getGlobalObject(2)
         asm.loadConstString(3, torchId)

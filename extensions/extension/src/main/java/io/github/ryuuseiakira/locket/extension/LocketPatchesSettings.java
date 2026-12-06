@@ -75,6 +75,7 @@ public final class LocketPatchesSettings {
         LocketRemoteConfigStore.init(appContext);
         LocketPatchesLogger.init(appContext);
         LocketUnsentStore.init(appContext);
+        LocketDeletedMomentsStore.init(appContext);
         LocketVipStore.setStorageDirOnly(appContext);
         LocketLifecycle.ensureRegistered(appContext);
     }
@@ -237,6 +238,7 @@ public final class LocketPatchesSettings {
         LocketGridDrawable.refreshAll();
         if (paused) {
             LocketBridgeDispatcher.cancelTimerCountdown();
+            LocketBridgeDispatcher.clearFrontBrightnessBoost();
             LocketScreenFlash.restoreImmediate();
         }
         LocketCameraProController.applyCurrentEv();
@@ -269,6 +271,18 @@ public final class LocketPatchesSettings {
             LocketPatchesRuntime.pushLiveConfigFlag(
                     LocketPatchOption.HIDE_STREAK_COUNTERS_UI.valueKey,
                     hideCounters
+            );
+        }
+        if (isApplied(LocketPatchFeature.UNLOCK_OVERLAYS)) {
+            LocketPatchesRuntime.pushLiveConfigFlag(
+                    "overlayItemsConfig",
+                    isActive(LocketPatchFeature.UNLOCK_OVERLAYS)
+            );
+        }
+        if (isApplied(LocketPatchFeature.WEATHER_LOCATION_SPOOFER)) {
+            LocketPatchesRuntime.pushLiveConfigFlag(
+                    "weatherCaptionData",
+                    !isPaused()
             );
         }
     }
@@ -365,8 +379,7 @@ public final class LocketPatchesSettings {
         return isApplied(LocketPatchFeature.CAMERA_GRID_OVERLAY)
                 || isApplied(LocketPatchFeature.VOLUME_ZOOM_AND_TIMER)
                 || isApplied(LocketPatchFeature.MICROPHONE_AUDIO)
-                || isApplied(LocketPatchFeature.CAMERA_EXPOSURE_FOCUS)
-                || isApplied(LocketPatchFeature.CAMERA_BRIGHTNESS_BOOST);
+                || isApplied(LocketPatchFeature.CAMERA_EXPOSURE_FOCUS);
     }
 
     public static boolean isEnabled(LocketPatchFeature feature) {
@@ -403,9 +416,11 @@ public final class LocketPatchesSettings {
                 || feature == LocketPatchFeature.RECENTS_PRIVACY_SHIELD
                 || feature == LocketPatchFeature.KEEP_SCREEN_AWAKE) {
             LocketLifecycle.refreshWindowFlags();
-        } else if (feature == LocketPatchFeature.CAMERA_BRIGHTNESS_BOOST) {
-            LocketLifecycle.refreshWindowFlags();
-            LocketGridDrawable.refreshAll();
+        } else if (feature == LocketPatchFeature.ALWAYS_ON_TORCH) {
+            if (!enabled) {
+                LocketBridgeDispatcher.clearFrontBrightnessBoost();
+                LocketLifecycle.refreshWindowFlags();
+            }
         } else if (feature == LocketPatchFeature.CAMERA_EXPOSURE_FOCUS) {
             LocketCameraProController.applyCurrentEv();
             LocketGridDrawable.refreshAll();
@@ -454,6 +469,17 @@ public final class LocketPatchesSettings {
             LocketPatchesRuntime.pushLiveConfigFlag(
                     LocketPatchOption.HIDE_STREAK_COUNTERS_UI.valueKey,
                     hideCounters
+            );
+        }
+        if (feature == LocketPatchFeature.UNLOCK_OVERLAYS) {
+            LocketPatchesRuntime.pushLiveConfigFlag(
+                    "overlayItemsConfig",
+                    isActive(LocketPatchFeature.UNLOCK_OVERLAYS)
+            );
+        } else if (feature == LocketPatchFeature.WEATHER_LOCATION_SPOOFER) {
+            LocketPatchesRuntime.pushLiveConfigFlag(
+                    "weatherCaptionData",
+                    !isPaused()
             );
         }
     }
@@ -748,6 +774,7 @@ public final class LocketPatchesSettings {
             LocketBridgeDispatcher.pushTimerConfigFromSettings();
             LocketGridDrawable.refreshAll();
         } else if (option == LocketPatchOption.TIMER_QUICK_TOGGLE
+                || option == LocketPatchOption.MIC_QUICK_TOGGLE
                 || option == LocketPatchOption.EXPOSURE_QUICK_TOGGLE
                 || option == LocketPatchOption.FOCUS_RING_HUD) {
             LocketGridDrawable.refreshAll();
@@ -853,7 +880,10 @@ public final class LocketPatchesSettings {
         StringBuilder sb = new StringBuilder(64);
         for (int i = 0; i < options.size(); i++) {
             LocketPatchOption opt = options.get(i);
-            if (i > 0) {
+            if (LocketPatchOption.isViewfinderIconQuickToggle(opt)) {
+                continue;
+            }
+            if (sb.length() > 0) {
                 sb.append(" · ");
             }
             sb.append(formatCompactOptionToken(opt));
@@ -910,8 +940,16 @@ public final class LocketPatchesSettings {
                 int min = getOptionInt(option);
                 return min == 0 ? "Manual only" : ("Every " + min + " min");
             }
+            case ANTI_UNSEND_CHAT_ENABLED:
+                return getOptionBoolean(option) ? "Chat ON" : "Chat OFF";
             case ANTI_UNSEND_SHOW_BADGE:
                 return getOptionBoolean(option) ? "[unsent] badge ON" : "No badge";
+            case ANTI_UNSEND_KEEP_LOCKETS:
+                return getOptionBoolean(option) ? "Lockets ON" : "Lockets OFF";
+            case ANTI_UNSEND_SHOW_LOCKET_BADGE:
+                return getOptionBoolean(option) ? "Deleted badge ON" : "No Locket badge";
+            case FLASHLIST_FAST_GALLERY:
+                return getOptionBoolean(option) ? "FlashList ON" : "FlashList OFF";
             case VOLUME_KEY_ACTION: {
                 String mode = getOptionString(option);
                 if ("zoom_stops".equals(mode)) {
@@ -978,6 +1016,8 @@ public final class LocketPatchesSettings {
                 return getOptionBoolean(option) ? "100% brightness" : "Stock brightness";
             case TORCH_AUTO_OFF_AFTER_CAPTURE:
                 return getOptionBoolean(option) ? "Auto-off" : "Stay on";
+            case TORCH_FRONT_BRIGHTNESS_BOOST:
+                return getOptionBoolean(option) ? "Front boost ON" : "Front boost OFF";
             case FRIEND_MUTE_ALLOW_DMS:
                 return "Allow DMs: " + (getOptionBoolean(option) ? "ON" : "OFF");
             case VIDEO_START_MUTED:
@@ -1065,7 +1105,7 @@ public final class LocketPatchesSettings {
     public static String buildDebugSummary(Context context) {
         boolean paused = isPaused();
         StringBuilder sb = new StringBuilder();
-        sb.append("Locket Patches v").append(BuildConfig.BUNDLE_VERSION).append('\n');
+        sb.append("Akira Patches v").append(BuildConfig.BUNDLE_VERSION).append('\n');
         sb.append("Locket version: ").append(getLocketVersion(context)).append('\n');
         sb.append("Android: ").append(Build.VERSION.RELEASE)
                 .append(" (API ").append(Build.VERSION.SDK_INT).append(")\n");
@@ -1114,6 +1154,7 @@ public final class LocketPatchesSettings {
         LocketCameraProController.applyCurrentEv();
         LocketOverlayFallback.clearWeatherCache();
         LocketBridgeDispatcher.cancelTimerCountdown();
+        LocketBridgeDispatcher.clearFrontBrightnessBoost();
         LocketBackdropTheme.refreshMountedViews();
         LocketWidgetController.rescheduleNow(appContext);
         LocketCleanWidget.requestWidgetRefresh(appContext);

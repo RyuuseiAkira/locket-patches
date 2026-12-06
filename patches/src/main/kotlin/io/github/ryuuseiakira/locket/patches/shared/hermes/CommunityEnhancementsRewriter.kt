@@ -7,13 +7,18 @@ package io.github.ryuuseiakira.locket.patches.shared.hermes
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcDocument.Companion.FLAG_HAS_DEBUG_INFO
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcDocument.Companion.MAX_SMALL_FRAME_SIZE
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.CALL2_OUTGOING_SLOTS
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.CALL_HEADER_SLOTS
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_DEFINE_OWN_BY_INDEX
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_GET_ENVIRONMENT
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_JMP
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_JMP_FALSE
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_JMP_FALSE_LONG
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_JMP_LONG
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_NULL
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_TRUE
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_UNDEFINED
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_PARAM
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_NEW_ARRAY
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_UNREACHABLE
 
 /**
@@ -38,8 +43,18 @@ import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_UNREACH
  */
 internal object CommunityEnhancementsRewriter {
 
+    private const val CALL3_OUTGOING_SLOTS = CALL_HEADER_SLOTS + 3 // 9 slots
+    private const val MAX_DELETED_MOMENT_UIDS = 2000
     private const val OP_NOT: Byte = 0x0b
     private const val OP_LESS_EQ: Byte = 0x13
+
+    internal val DELETED_BADGE_CANDIDATES = listOf(
+        "bow-tie",
+        "boombox",
+        "cutlery",
+        "wpforms",
+        "user-md",
+    )
 
     private data class DecodedInsn(val pc: Int, val len: Int)
 
@@ -521,11 +536,23 @@ internal object CommunityEnhancementsRewriter {
     }
 
     /**
-     * Structurally locates the two `deletedMoments` reducer mutator closures (`setDeletedMoments`
-     * and `addDeletedMoments` inside the History reducer function referencing `addDeletedMoments`,
-     * `setDeletedMoments`, and `deletedMomentsInitTimestamp`) and guards each with
-     * `RNFBConfigModule[configKey]` so cached Moments stay in History after friends delete them
-     * while leaving the user's own manual `deleteMoment` actions untouched.
+     * Implements **Keep deleted Lockets** with self-delete passthrough, durable native persistence,
+     * live Immer re-rendering, and a top-left crimson **`Deleted`** visual pill badge across 4 sites:
+     *
+     * 1. **Self-delete passthrough (`deleteMoment` generator `fn#38400`, `frame=19`)**: records
+     *    `globalThis["deleteMoment"][canonical_uid] = 1` using zero-call dead low registers (`< 10`),
+     *    preserving `frameSize = 19` (required for `Construct`) and shifting its exception handler.
+     * 2. **Reducer mutators (`fn#43651` & `fn#43653`)**: when `RNFBConfigModule[configKey]` is
+     *    active and `!globalThis["deleteMoment"]?.[uid]`, lazily hydrates `globalThis["deletedMomentUids"]`
+     *    from `RNFBConfigModule[uidsDataKey]`, records `map[uid] = 1` (bounded at 2000 keys), emits
+     *    `VolumeKeyModule.addListener("locket:Deleted:" + uid)`, sets
+     *    `draft.moments[uid].deleted_moment = true` for immediate on-screen re-rendering, and returns
+     *    `undefined` so the moment stays in History.
+     * 3. **Visual badge (`HistoryCell` `fn#51707`, preserving `frameSize = 59`)**: expands the card
+     *    children array `2 -> 3` and renders a top-left `pointerEvents="none"` crimson `Deleted`
+     *    pill when `configKey` && `badgeValueKey` && (`moment.deleted_moment` ||
+     *    `deletedMap[moment.canonical_uid]`) are truthy. Composes commutatively (`FWD` & `REV`) with
+     *    `GhostModePatch` and `VideoPlaybackControlPatch`.
      *
      * Concept & upstream attribution (GPL-3.0): `toidicakhia/morphe-app-patches` (`79ee42de`).
      */
@@ -577,21 +604,733 @@ internal object CommunityEnhancementsRewriter {
             "Expected 2 deletedMoments mutator closures inside fn#${reducer.index}, found ${mutators.size}."
         }
 
-        val sites = ArrayList<AppliedSite>(2)
+        val sites = ArrayList<AppliedSite>(4)
+        sites.addAll(patchDeleteMomentSelfPassthrough(doc, stringIds, mutation).sites)
         for (mutator in mutators) {
-            val reloc = RNFBConfigGuardRewriter.guardFunctionBody(
-                doc = doc,
-                stringIds = stringIds,
-                orig = mutator,
-                configKey = mutation.configKey,
-                siteLabel = "${mutation.label}:fn#${mutator.index}",
-            ) { asm ->
-                asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, 0)
-                asm.ret(0)
-            }
-            sites.addAll(reloc.sites)
+            sites.addAll(patchDeletedMomentsMutator(doc, stringIds, mutator, mutation).sites)
         }
+        sites.addAll(patchHistoryCellDeletedBadge(doc, stringIds, mutation).sites)
         return RelocationResult(sites)
+    }
+
+    /**
+     * Marks `globalThis["deleteMoment"][canonical_uid] = 1` inside Locket's user-initiated
+     * `deleteMoment` generator (`fn#38400`, `frame=19`, `flags=0x0e`) right after
+     * `GetById(..., 'canonical_uid')` using 4 zero-call dead low registers (`< 10`), preserving
+     * `frameSize = 19` (required for `Construct` at `+0270`) and remapping its exception handler.
+     */
+    private fun patchDeleteMomentSelfPassthrough(
+        doc: HbcDocument,
+        stringIds: Map<String, Int>,
+        mutation: HermesMutation.KeepDeletedLockets,
+    ): RelocationResult {
+        val deleteMomentV2Id = stringIds.getValue("deleteMomentV2")
+        val addDeletedMomentsId = stringIds.getValue("addDeletedMoments")
+        val canonicalUidId = stringIds.getValue("canonical_uid")
+        val deleteMomentId = stringIds.getValue("deleteMoment") // StringKind::String -> LoadConstString + GetByVal/PutByVal only!
+
+        val reqIds = listOf(deleteMomentV2Id, addDeletedMomentsId, canonicalUidId)
+        val matches = ArrayList<FunctionMeta>(1)
+        for (idx in 0 until doc.functionCount) {
+            val meta = doc.readFunctionMeta(idx)
+            if (HbcDecoder.containsAllStringRefs(doc, meta, reqIds)) {
+                matches.add(meta)
+            }
+        }
+        require(matches.size == 1) {
+            "Expected 1 deleteMoment generator referencing deleteMomentV2 + addDeletedMoments + canonical_uid, found ${matches.size}."
+        }
+        val orig = matches.single()
+        require(!orig.overflowed && (orig.flags and FLAG_HAS_DEBUG_INFO) == 0) {
+            "deleteMoment fn#${orig.index} uses unsupported header/debug flags."
+        }
+        val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
+        val insns = decodeAll(origCode)
+
+        var uidReg = -1
+        var insertPc = -1
+        for (insn in insns) {
+            val g = HbcDecoder.decodeGetById(origCode, insn.pc, origCode.size) ?: continue
+            if (g.stringId == canonicalUidId) {
+                require(insertPc < 0) {
+                    "Ambiguous GetById('canonical_uid') inside deleteMoment fn#${orig.index}."
+                }
+                uidReg = g.dstReg
+                insertPc = insn.pc + g.len
+            }
+        }
+        require(uidReg >= 0 && insertPc > 0) {
+            "Could not locate GetById('canonical_uid') anchor inside deleteMoment fn#${orig.index}."
+        }
+
+        val excHandlers = HbcRelocator.readExceptionHandlers(doc, orig)
+        val dead = MomentSaveShareRewriter.findDeadLowRegisters(
+            code = origCode,
+            atPc = insertPc,
+            frameSize = orig.frameSize,
+            exclude = setOf(uidReg),
+            count = 4,
+            exceptionHandlers = excHandlers,
+        )
+        val d0 = dead[0]
+        val d1 = dead[1]
+        val d2 = dead[2]
+        val d3 = dead[3]
+
+        val jumpStub = byteArrayOf(OP_JMP_LONG, 0, 0, 0, 0)
+        val inserted = HbcRelocator.insertAndAdjustJumpsWithMap(
+            origCode = origCode,
+            insertOff = insertPc,
+            insertedBlock = jumpStub,
+            label = "${mutation.label}:selfDelete",
+            redirectTargetsAtInsertOff = false,
+        )
+        val body = inserted.code
+        val stubOff = inserted.insertedAtPc
+        val resumePc = inserted.origToNewPc.getValue(insertPc)
+
+        val baseCache = maxOf(orig.highestReadCacheIndex, HbcDecoder.maxUsedReadCacheIndex(body)) + 1
+        val asm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = body.size + 64)
+        asm.emitRaw(body)
+
+        val trampPc = asm.pc
+        val lblHaveMap = asm.createLabel("dmSelfHaveMap")
+        val lblBack = asm.createLabel("dmSelfBack")
+
+        // Zero Call* ops, zero GetById ops: globalThis["deleteMoment"][uid] = 1
+        asm.jmpFalse(uidReg, lblBack)
+        asm.getGlobalObject(d0)
+        asm.loadConstString(d1, deleteMomentId)
+        asm.getByVal(d2, d0, d1)
+        asm.jmpTrue(d2, lblHaveMap)
+        asm.newObject(d2)
+        asm.putByVal(d0, d1, d2)
+        asm.bind(lblHaveMap)
+        asm.loadConstInt(d3, 1)
+        asm.putByVal(d2, uidReg, d3)
+
+        asm.bind(lblBack)
+        val backOff = asm.pc
+        asm.emitByte(OP_JMP_LONG)
+        asm.emitI32Le(resumePc - backOff)
+
+        val finalCode = asm.finish()
+        HbcOpcodes.writeU32Le(finalCode, stubOff + 1, (trampPc - stubOff).toLong() and 0xffffffffL)
+
+        return HbcRelocator.relocateSmallFunction(
+            doc = doc,
+            orig = orig,
+            newCode = finalCode,
+            newFrameSize = orig.frameSize, // MUST stay 19 because fn#38400 contains stack-top Construct!
+            newHighestReadCacheIndex = maxOf(orig.highestReadCacheIndex, asm.highestReadCacheIndex),
+            siteLabel = "${mutation.label}:selfDelete",
+            exceptionHandlerMap = inserted.origToNewPc,
+        )
+    }
+
+    /**
+     * Guards one deleted-moment reducer mutator (`fn#43651` or `fn#43653`): when
+     * `RNFBConfigModule[configKey]` is truthy and `!globalThis["deleteMoment"]?.[uid]`, hydrates
+     * `globalThis["deletedMomentUids"]`, records `map[uid] = 1` (capped at 2000 keys), emits
+     * `VolumeKeyModule.addListener("locket:Deleted:" + uid)`, marks
+     * `draft.moments[uid].deleted_moment = true` for immediate Immer re-render, and returns
+     * `undefined`.
+     */
+    private fun patchDeletedMomentsMutator(
+        doc: HbcDocument,
+        stringIds: Map<String, Int>,
+        orig: FunctionMeta,
+        mutation: HermesMutation.KeepDeletedLockets,
+    ): RelocationResult {
+        require(!orig.overflowed && (orig.flags and FLAG_HAS_DEBUG_INFO) == 0) {
+            "deletedMoments mutator fn#${orig.index} uses unsupported header/debug flags."
+        }
+        val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
+        require(!HbcDecoder.containsStackTopCallOp(origCode)) {
+            "deletedMoments mutator fn#${orig.index} unexpectedly contains a stack-top call opcode."
+        }
+
+        val configKeyId = stringIds.getValue(mutation.configKey)
+        val badgeValueKeyId = stringIds.getValue(mutation.badgeValueKey)
+        val uidsDataKeyId = stringIds.getValue(mutation.uidsDataKey)
+        val deleteMomentId = stringIds.getValue("deleteMoment")
+        val deletedMomentUidsId = stringIds.getValue("deletedMomentUids")
+        val deletedWordId = stringIds.getValue("Deleted")
+        val deletedMomentsId = stringIds.getValue("deletedMoments")
+        val momentsId = stringIds.getValue("moments")
+        val objectId = stringIds.getValue("Object")
+        val keysId = stringIds.getValue("keys")
+        val lengthId = stringIds.getValue("length")
+
+        // Dynamically resolve the Immer `draft` env slot (level 0) feeding GetById('deletedMoments' / 'moments').
+        val insns = decodeAll(origCode)
+        var env0Reg = -1
+        val regToSlot = HashMap<Int, Int>()
+        var draftEnvSlot = -1
+        var maxOutgoing = CALL2_OUTGOING_SLOTS
+        for (insn in insns) {
+            val op = origCode[insn.pc]
+            val out = HbcOpcodes.fixedCallOutgoingSlots(op)
+            if (out > maxOutgoing) maxOutgoing = out
+            if (op == OP_GET_ENVIRONMENT && (origCode[insn.pc + 2].toInt() and 0xff) == 0) {
+                env0Reg = origCode[insn.pc + 1].toInt() and 0xff
+            } else {
+                val load = HbcDecoder.decodeLoadFromEnvironment(origCode, insn.pc)
+                if (load != null && load.envReg == env0Reg) {
+                    regToSlot[load.dstReg] = load.slot
+                }
+                val g = HbcDecoder.decodeGetById(origCode, insn.pc, origCode.size)
+                if (draftEnvSlot < 0 && g != null && (g.stringId == deletedMomentsId || g.stringId == momentsId)) {
+                    regToSlot[g.objReg]?.let { draftEnvSlot = it }
+                }
+            }
+        }
+        require(draftEnvSlot >= 0) {
+            "Could not resolve Immer draft env slot in deletedMoments mutator fn#${orig.index}."
+        }
+
+        // Prologue uses r0..r7 (8 locals) + maxOutgoing (9 for stock Call3) = 17 <= 127.
+        val newFrameSize = maxOf(orig.frameSize, 8 + maxOutgoing)
+        require(newFrameSize <= MAX_SMALL_FRAME_SIZE) {
+            "deletedMoments mutator fn#${orig.index} frameSize=$newFrameSize exceeds small header."
+        }
+
+        val baseCache = maxOf(orig.highestReadCacheIndex, HbcDecoder.maxUsedReadCacheIndex(origCode)) + 1
+        val asm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = origCode.size + 360)
+
+        val lblEnabled = asm.createLabel("kdlEnabled")
+        val lblNotSelfDeleted = asm.createLabel("kdlNotSelf")
+        val lblPutUid = asm.createLabel("kdlPutUid")
+        val lblMarkDraft = asm.createLabel("kdlMarkDraft")
+        val lblRetUndef = asm.createLabel("kdlRetUndef")
+        val lblOrig = asm.createLabel("kdlOrig")
+
+        RNFBConfigGuardRewriter.emitCachedConfigCheck(
+            asm = asm,
+            doc = doc,
+            stringIds = stringIds,
+            r0 = 0,
+            r1 = 1,
+            r2 = 2,
+            configKeyId = configKeyId,
+            onTrue = lblEnabled,
+            onFalse = lblOrig,
+        )
+
+        asm.bind(lblEnabled)
+        // r1 = cached RNFBConfigModule constants; r3 = uid (param 1).
+        asm.loadParam(3, 1)
+        asm.jmpFalse(3, lblOrig)
+
+        // Self-delete passthrough: if globalThis["deleteMoment"]?.[uid] is truthy, run stock removal!
+        asm.getGlobalObject(0)
+        asm.loadConstString(2, deleteMomentId)
+        asm.getByVal(4, 0, 2)
+        asm.jmpFalse(4, lblNotSelfDeleted)
+        asm.getByVal(4, 4, 3)
+        asm.jmpTrue(4, lblOrig)
+
+        asm.bind(lblNotSelfDeleted)
+        // Lazily hydrate globalThis["deletedMomentUids"] into r4 (r0=globalThis, r1=constants, r3=uid preserved).
+        emitHydrateDeletedMomentUidsMap(
+            asm = asm,
+            stringIds = stringIds,
+            rConst = 1,
+            rMapDst = 4,
+            rGlobal = 0,
+            rTmp0 = 2,
+            rTmp1 = 5,
+            rTmp2 = 6,
+            uidsDataKeyId = uidsDataKeyId,
+            labelPrefix = "kdlMut",
+        )
+
+        // If uid is already recorded in map, skip duplicate bridge call (still mark live draft.moments[uid]).
+        asm.getByVal(5, 4, 3)
+        asm.jmpTrue(5, lblMarkDraft)
+
+        // Bounded cap (2000 keys): reset map if Object.keys(map).length > 2000 before inserting.
+        asm.getProp(5, 0, 6, objectId)
+        asm.jmpFalse(5, lblPutUid)
+        asm.getProp(6, 5, 7, keysId)
+        asm.jmpFalse(6, lblPutUid)
+        asm.call2(6, 6, 5, 4)
+        asm.jmpFalse(6, lblPutUid)
+        asm.getProp(6, 6, 7, lengthId)
+        asm.loadConstInt(7, MAX_DELETED_MOMENT_UIDS)
+        asm.jLessEqual(6, 7, lblPutUid)
+        asm.newObject(4)
+        asm.loadConstString(2, deletedMomentUidsId)
+        asm.putByVal(0, 2, 4)
+
+        asm.bind(lblPutUid)
+        asm.loadConstInt(5, 1)
+        asm.putByVal(4, 3, 5) // map[uid] = 1
+        // Persist across restarts via VolumeKeyModule.addListener("locket:Deleted:" + uid).
+        asm.loadConstString(2, deletedWordId)
+        Wave5Stage1Rewriter.emitVolumeBridgeTaggedPayload(
+            asm = asm,
+            stringIds = stringIds,
+            rTagStr = 2,
+            rPayloadStr = 3,
+            rMod = 4,
+            rTmp0 = 5,
+            rTmp1 = 6,
+            rTmp2 = 7,
+        )
+
+        // Live Immer re-render: if draft.moments && draft.moments[uid], set deleted_moment = true.
+        asm.bind(lblMarkDraft)
+        asm.getEnvironment(4, 0)
+        asm.loadFromEnv(4, 4, draftEnvSlot)
+        asm.jmpFalse(4, lblRetUndef)
+        asm.getProp(4, 4, 5, momentsId)
+        asm.jmpFalse(4, lblRetUndef)
+        asm.getByVal(4, 4, 3)
+        asm.jmpFalse(4, lblRetUndef)
+        asm.loadConstString(5, badgeValueKeyId)
+        asm.loadConstOp(OP_LOAD_CONST_TRUE, 6)
+        asm.putByVal(4, 5, 6)
+
+        asm.bind(lblRetUndef)
+        asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, 0)
+        asm.ret(0)
+
+        asm.bind(lblOrig)
+        val prefixLen = asm.pc
+        asm.emitRaw(origCode)
+
+        return HbcRelocator.relocateSmallFunction(
+            doc = doc,
+            orig = orig,
+            newCode = asm.finish(),
+            newFrameSize = newFrameSize,
+            newHighestReadCacheIndex = maxOf(orig.highestReadCacheIndex, asm.highestReadCacheIndex),
+            siteLabel = "${mutation.label}:fn#${orig.index}",
+            exceptionHandlerDelta = prefixLen,
+        )
+    }
+
+    /**
+     * Injects the top-left crimson `Deleted` badge into `HistoryCell` (`fn#51707`) while preserving
+     * `orig.frameSize` (`59`, required for `CallBuiltin` / stack-top `Call`):
+     * 1. Expands the card children array `NewArray rArr, 2 -> 3`.
+     * 2. Splices a `JmpLong` trampoline right after `PutOwnByIndex rArr, _, 1` (before
+     *    `PutNewOwnByIdShort _, rArr, 'children'`) using 8 provably dead `Call3`-safe low registers
+     *    (`< 50`).
+     * 3. When `RNFBConfigModule[configKey]` && `RNFBConfigModule[badgeValueKey]` &&
+     *    (`moment.deleted_moment` || `deletedMap[moment.canonical_uid]`) are truthy, stores the
+     *    top-left `pointerEvents="none"` crimson pill into `rArr[2]`; otherwise `null`.
+     */
+    private fun patchHistoryCellDeletedBadge(
+        doc: HbcDocument,
+        stringIds: Map<String, Int>,
+        mutation: HermesMutation.KeepDeletedLockets,
+    ): RelocationResult {
+        val anchorNames = setOf(
+            "currentMomentIndex",
+            "shouldVideoPlay",
+            "VideoMoment",
+            "FadeInFastImage",
+            "AbusiveContentPreview",
+            "HistoryCellBottomData",
+            "item",
+        )
+        val resolvedAnchors = doc.resolveStringIds(anchorNames)
+        val missingAnchors = anchorNames.filter { it !in resolvedAnchors }
+        require(missingAnchors.isEmpty()) {
+            "HistoryCell anchor string(s) missing from bundle: ${missingAnchors.joinToString(", ")}."
+        }
+        val hcReqIds = listOf(
+            resolvedAnchors.getValue("currentMomentIndex"),
+            resolvedAnchors.getValue("shouldVideoPlay"),
+            resolvedAnchors.getValue("VideoMoment"),
+            resolvedAnchors.getValue("FadeInFastImage"),
+            resolvedAnchors.getValue("AbusiveContentPreview"),
+            resolvedAnchors.getValue("HistoryCellBottomData"),
+        )
+        val hcMatches = ArrayList<FunctionMeta>(1)
+        for (idx in 0 until doc.functionCount) {
+            val meta = doc.readFunctionMeta(idx)
+            if (HbcDecoder.containsAllStringRefs(doc, meta, hcReqIds)) {
+                hcMatches.add(meta)
+            }
+        }
+        require(hcMatches.size == 1) {
+            "Expected 1 HistoryCell function for Deleted badge, found ${hcMatches.size}."
+        }
+        val orig = hcMatches.single()
+        require(!orig.overflowed && (orig.flags and FLAG_HAS_DEBUG_INFO) == 0) {
+            "HistoryCell fn#${orig.index} uses unsupported header/debug flags."
+        }
+        val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
+        val insns = decodeAll(origCode)
+
+        val itemId = resolvedAnchors.getValue("item")
+        val abusiveId = resolvedAnchors.getValue("AbusiveContentPreview")
+        val bottomDataId = resolvedAnchors.getValue("HistoryCellBottomData")
+        val defaultId = stringIds.getValue("default")
+        val viewId = stringIds.getValue("View")
+        val textId = stringIds.getValue("Text")
+        val jsxId = stringIds.getValue("jsx")
+        val childrenId = stringIds.getValue("children")
+
+        // Dynamically resolve props/env/module slots and the card children array anchors.
+        var propsParamReg = -1
+        var momentReg = -1
+        var modEnvReg = -1
+        var rnModSlot = -1
+        var jsxModSlot = -1
+        var abusivePc = -1
+        var bottomDataPc = -1
+
+        for (i in insns.indices) {
+            val pc = insns[i].pc
+            val op = origCode[pc]
+            if (propsParamReg < 0 && op == OP_LOAD_PARAM && (origCode[pc + 2].toInt() and 0xff) == 1) {
+                propsParamReg = origCode[pc + 1].toInt() and 0xff
+            }
+            if (modEnvReg < 0 && op == OP_GET_ENVIRONMENT && (origCode[pc + 2].toInt() and 0xff) == 0) {
+                modEnvReg = origCode[pc + 1].toInt() and 0xff
+            }
+            val g = HbcDecoder.decodeGetById(origCode, pc, origCode.size) ?: continue
+            when (g.stringId) {
+                itemId -> if (momentReg < 0 && g.objReg == propsParamReg) {
+                    momentReg = g.dstReg
+                }
+                abusiveId -> if (abusivePc < 0) abusivePc = pc
+                bottomDataId -> if (bottomDataPc < 0) bottomDataPc = pc
+                jsxId -> if (jsxModSlot < 0 && i > 0 && modEnvReg >= 0) {
+                    val prevLoad = HbcDecoder.decodeLoadFromEnvironment(origCode, insns[i - 1].pc)
+                    if (prevLoad != null && prevLoad.envReg == modEnvReg && prevLoad.dstReg == g.objReg) {
+                        jsxModSlot = prevLoad.slot
+                    }
+                }
+                viewId, textId -> if (rnModSlot < 0 && i >= 2 && modEnvReg >= 0) {
+                    val prevDef = HbcDecoder.decodeGetById(origCode, insns[i - 1].pc, origCode.size)
+                    val prevLoad = HbcDecoder.decodeLoadFromEnvironment(origCode, insns[i - 2].pc)
+                    if (prevDef != null && prevDef.stringId == defaultId && prevDef.dstReg == g.objReg &&
+                        prevLoad != null && prevLoad.envReg == modEnvReg && prevLoad.dstReg == prevDef.objReg
+                    ) {
+                        rnModSlot = prevLoad.slot
+                    }
+                }
+            }
+        }
+        require(
+            momentReg >= 0 && modEnvReg >= 0 && rnModSlot >= 0 && jsxModSlot >= 0 &&
+                abusivePc > 0 && bottomDataPc > abusivePc,
+        ) {
+            "Could not resolve HistoryCell Deleted badge anchors in fn#${orig.index}."
+        }
+
+        // Between AbusiveContentPreview and HistoryCellBottomData, locate unique
+        // `PutOwnByIndex rArr, _, 1` -> `PutNewOwnById* _, rArr, 'children'` and its `NewArray rArr, 2`.
+        var cardChildrenReg = -1
+        var insertPc = -1
+        for (i in 0 until insns.size - 1) {
+            val pc = insns[i].pc
+            if (pc <= abusivePc || pc >= bottomDataPc) continue
+            if (origCode[pc] == OP_DEFINE_OWN_BY_INDEX && (origCode[pc + 3].toInt() and 0xff) == 1) {
+                val arrReg = origCode[pc + 1].toInt() and 0xff
+                val nextPc = insns[i + 1].pc
+                val putCh = HbcDecoder.decodePutNewOwnById(origCode, nextPc, origCode.size)
+                if (putCh != null && putCh.stringId == childrenId && putCh.valReg == arrReg) {
+                    require(insertPc < 0) {
+                        "Ambiguous card children PutOwnByIndex(1) -> children anchor in HistoryCell fn#${orig.index}."
+                    }
+                    cardChildrenReg = arrReg
+                    insertPc = nextPc
+                }
+            }
+        }
+        require(cardChildrenReg >= 0 && insertPc > abusivePc) {
+            "Could not locate card children PutOwnByIndex(1) -> children anchor in HistoryCell fn#${orig.index}."
+        }
+
+        var newArrayPc = -1
+        for (insn in insns) {
+            if (insn.pc <= abusivePc || insn.pc >= insertPc) continue
+            if (origCode[insn.pc] == OP_NEW_ARRAY &&
+                (origCode[insn.pc + 1].toInt() and 0xff) == cardChildrenReg &&
+                HbcOpcodes.readU16Le(origCode, insn.pc + 2) == 2
+            ) {
+                require(newArrayPc < 0) {
+                    "Ambiguous NewArray(r$cardChildrenReg, 2) anchor in HistoryCell fn#${orig.index}."
+                }
+                newArrayPc = insn.pc
+            }
+        }
+        require(newArrayPc > abusivePc) {
+            "Could not locate NewArray(r$cardChildrenReg, 2) anchor in HistoryCell fn#${orig.index}."
+        }
+
+        // Find 8 provably dead Call3-safe low registers (< frameSize - CALL3_OUTGOING_SLOTS = 50) at insertPc.
+        val excHandlers = HbcRelocator.readExceptionHandlers(doc, orig)
+        val maxCall3Reg = orig.frameSize - CALL3_OUTGOING_SLOTS - 1
+        require(maxCall3Reg >= 7) {
+            "HistoryCell fn#${orig.index} frameSize=${orig.frameSize} lacks Call3-safe register headroom."
+        }
+        val excludeRegs = buildSet {
+            add(modEnvReg)
+            add(momentReg)
+            add(cardChildrenReg)
+            for (r in (maxCall3Reg + 1) until orig.frameSize) add(r)
+        }
+        val dead = MomentSaveShareRewriter.findDeadLowRegisters(
+            code = origCode,
+            atPc = insertPc,
+            frameSize = orig.frameSize,
+            exclude = excludeRegs,
+            count = 8,
+            exceptionHandlers = excHandlers,
+        )
+        require(dead.all { it <= maxCall3Reg }) {
+            "Selected non-Call3-safe scratch registers $dead in HistoryCell fn#${orig.index} (max=$maxCall3Reg)."
+        }
+        val s0 = dead[0]
+        val s1 = dead[1]
+        val s2 = dead[2]
+        val s3 = dead[3]
+        val s4 = dead[4]
+        val s5 = dead[5]
+        val s6 = dead[6]
+        val s7 = dead[7]
+
+        // Bump `NewArray cardChildrenReg, 2 -> 3` on a copy before inserting the trampoline stub.
+        val patchedOrig = origCode.copyOf()
+        HbcOpcodes.writeU16Le(patchedOrig, newArrayPc + 2, 3)
+
+        val jumpStub = byteArrayOf(OP_JMP_LONG, 0, 0, 0, 0)
+        val inserted = HbcRelocator.insertAndAdjustJumpsWithMap(
+            origCode = patchedOrig,
+            insertOff = insertPc,
+            insertedBlock = jumpStub,
+            label = "${mutation.label}:HistoryCellBadge",
+            redirectTargetsAtInsertOff = true,
+        )
+        val body = inserted.code
+        val stubOff = inserted.insertedAtPc
+        val resumePc = inserted.origToNewPc.getValue(insertPc)
+
+        val configKeyId = stringIds.getValue(mutation.configKey)
+        val badgeValueKeyId = stringIds.getValue(mutation.badgeValueKey)
+        val uidsDataKeyId = stringIds.getValue(mutation.uidsDataKey)
+        val canonicalUidId = stringIds.getValue("canonical_uid")
+        val deletedWordId = stringIds.getValue("Deleted")
+        val styleId = stringIds.getValue("style")
+        val pointerEventsId = stringIds.getValue("pointerEvents")
+        val noneId = stringIds.getValue("none")
+        val positionId = stringIds.getValue("position")
+        val absoluteId = stringIds.getValue("absolute")
+        val topId = stringIds.getValue("top")
+        val leftId = stringIds.getValue("left")
+        val flexDirectionId = stringIds.getValue("flexDirection")
+        val rowId = stringIds.getValue("row")
+        val alignItemsId = stringIds.getValue("alignItems")
+        val centerId = stringIds.getValue("center")
+        val backgroundColorId = stringIds.getValue("backgroundColor")
+        val crimsonHexId = stringIds.getValue("#d32f2f")
+        val opacityId = stringIds.getValue("opacity")
+        val borderRadiusId = stringIds.getValue("borderRadius")
+        val paddingHorizontalId = stringIds.getValue("paddingHorizontal")
+        val paddingVerticalId = stringIds.getValue("paddingVertical")
+        val colorId = stringIds.getValue("color")
+        val whiteHexId = stringIds.getValue("#FFFFFF")
+        val fontSizeId = stringIds.getValue("fontSize")
+        val fontWeightId = stringIds.getValue("fontWeight")
+        val boldWeightId = stringIds.getValue("700")
+
+        val baseCache = maxOf(orig.highestReadCacheIndex, HbcDecoder.maxUsedReadCacheIndex(body)) + 1
+        val asm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = body.size + 480)
+        asm.emitRaw(body)
+
+        val trampPc = asm.pc
+        val lblCfgOk = asm.createLabel("hcDelCfgOk")
+        val lblRenderBadge = asm.createLabel("hcDelRender")
+        val lblNoBadge = asm.createLabel("hcDelNone")
+        val lblPutBadge = asm.createLabel("hcDelPut")
+
+        // 1. Require RNFBConfigModule[configKey] ("deletedMoments") && RNFBConfigModule[badgeValueKey] ("deleted_moment").
+        RNFBConfigGuardRewriter.emitCachedConfigCheck(
+            asm = asm,
+            doc = doc,
+            stringIds = stringIds,
+            r0 = s0,
+            r1 = s1,
+            r2 = s2,
+            configKeyId = configKeyId,
+            onTrue = lblCfgOk,
+            onFalse = lblNoBadge,
+        )
+
+        asm.bind(lblCfgOk)
+        asm.loadConstString(s2, badgeValueKeyId)
+        asm.getByVal(s0, s1, s2)
+        asm.jmpFalse(s0, lblNoBadge)
+        asm.jmpFalse(momentReg, lblNoBadge)
+
+        // 2. Fast path: moment.deleted_moment is truthy (live Immer flag set by fn#43651/fn#43653).
+        asm.loadConstString(s2, badgeValueKeyId)
+        asm.getByVal(s0, momentReg, s2)
+        asm.jmpTrue(s0, lblRenderBadge)
+
+        // 3. Persistent path: globalThis["deletedMomentUids"][moment.canonical_uid] (lazily hydrated from native store).
+        asm.getProp(s3, momentReg, s2, canonicalUidId)
+        asm.jmpFalse(s3, lblNoBadge)
+        emitHydrateDeletedMomentUidsMap(
+            asm = asm,
+            stringIds = stringIds,
+            rConst = s1,
+            rMapDst = s4,
+            rGlobal = s0,
+            rTmp0 = s2,
+            rTmp1 = s5,
+            rTmp2 = s6,
+            uidsDataKeyId = uidsDataKeyId,
+            labelPrefix = "hcDel",
+        )
+        asm.getByVal(s0, s4, s3)
+        asm.jmpFalse(s0, lblNoBadge)
+
+        // 4. Render top-left crimson "Deleted" pill badge via modEnv[6].default.View / .default.Text.
+        asm.bind(lblRenderBadge)
+        asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, s6)
+        asm.loadFromEnv(s0, modEnvReg, jsxModSlot)
+        asm.getProp(s0, s0, s4, jsxId)
+        asm.loadFromEnv(s1, modEnvReg, rnModSlot)
+        asm.getProp(s1, s1, s4, defaultId)
+        asm.getProp(s2, s1, s4, viewId)
+        asm.getProp(s3, s1, s4, textId)
+
+        // <Text style={{ color: "#FFFFFF", fontSize: 12, fontWeight: "700" }}>Deleted</Text>
+        asm.newObject(s4)
+        asm.loadConstString(s1, whiteHexId)
+        asm.putNewOwnById(s4, s1, colorId)
+        asm.loadConstInt(s1, 12)
+        asm.putNewOwnById(s4, s1, fontSizeId)
+        asm.loadConstString(s1, boldWeightId)
+        asm.putNewOwnById(s4, s1, fontWeightId)
+
+        asm.newObject(s5)
+        asm.putNewOwnById(s5, s4, styleId)
+        asm.loadConstString(s1, deletedWordId)
+        asm.putNewOwnById(s5, s1, childrenId)
+        asm.call3(s7, s0, s6, s3, s5)
+
+        // <View pointerEvents="none" style={{ position: "absolute", top: 14, left: 14, flexDirection: "row",
+        //   alignItems: "center", backgroundColor: "#d32f2f", opacity: 0.92, borderRadius: 999,
+        //   paddingHorizontal: 10, paddingVertical: 4 }}>{textEl}</View>
+        asm.newObject(s4)
+        asm.loadConstString(s1, absoluteId)
+        asm.putNewOwnById(s4, s1, positionId)
+        asm.loadConstInt(s1, 14)
+        asm.putNewOwnById(s4, s1, topId)
+        asm.putNewOwnById(s4, s1, leftId)
+        asm.loadConstString(s1, rowId)
+        asm.putNewOwnById(s4, s1, flexDirectionId)
+        asm.loadConstString(s1, centerId)
+        asm.putNewOwnById(s4, s1, alignItemsId)
+        asm.loadConstString(s1, crimsonHexId)
+        asm.putNewOwnById(s4, s1, backgroundColorId)
+        asm.loadConstDouble(s1, 0.92)
+        asm.putNewOwnById(s4, s1, opacityId)
+        asm.loadConstInt(s1, 999)
+        asm.putNewOwnById(s4, s1, borderRadiusId)
+        asm.loadConstInt(s1, 10)
+        asm.putNewOwnById(s4, s1, paddingHorizontalId)
+        asm.loadConstInt(s1, 4)
+        asm.putNewOwnById(s4, s1, paddingVerticalId)
+
+        asm.newObject(s5)
+        asm.loadConstString(s1, noneId)
+        asm.putNewOwnById(s5, s1, pointerEventsId)
+        asm.putNewOwnById(s5, s4, styleId)
+        asm.putNewOwnById(s5, s7, childrenId)
+        asm.call3(s7, s0, s6, s2, s5)
+        asm.jmp(lblPutBadge)
+
+        asm.bind(lblNoBadge)
+        asm.loadConstOp(OP_LOAD_CONST_NULL, s7)
+
+        asm.bind(lblPutBadge)
+        asm.putOwnByIndex(cardChildrenReg, s7, 2)
+        val backOff = asm.pc
+        asm.emitByte(OP_JMP_LONG)
+        asm.emitI32Le(resumePc - backOff)
+
+        val finalCode = asm.finish()
+        HbcOpcodes.writeU32Le(finalCode, stubOff + 1, (trampPc - stubOff).toLong() and 0xffffffffL)
+
+        return HbcRelocator.relocateSmallFunction(
+            doc = doc,
+            orig = orig,
+            newCode = finalCode,
+            newFrameSize = orig.frameSize, // MUST stay 59 because HistoryCell contains CallBuiltin/stack-top Call!
+            newHighestReadCacheIndex = maxOf(orig.highestReadCacheIndex, asm.highestReadCacheIndex),
+            siteLabel = "${mutation.label}:HistoryCellBadge",
+            exceptionHandlerMap = inserted.origToNewPc,
+        )
+    }
+
+    /**
+     * Lazily hydrates `globalThis["deletedMomentUids"]` into [rMapDst] from `rConst[uidsDataKeyId]`
+     * (via `JSON.parse` with null/string guard and `{}` fallback). Leaves [rGlobal] holding
+     * `globalThis` and preserves [rConst].
+     */
+    private fun emitHydrateDeletedMomentUidsMap(
+        asm: HbcAssembler,
+        stringIds: Map<String, Int>,
+        rConst: Int,
+        rMapDst: Int,
+        rGlobal: Int,
+        rTmp0: Int,
+        rTmp1: Int,
+        rTmp2: Int,
+        uidsDataKeyId: Int,
+        labelPrefix: String,
+    ) {
+        val deletedMomentUidsId = stringIds.getValue("deletedMomentUids")
+        val jsonId = stringIds.getValue("JSON")
+        val parseId = stringIds.getValue("parse")
+        val lengthId = stringIds.getValue("length")
+        val stringWordId = stringIds["string"]
+
+        val lblInitEmpty = asm.createLabel("${labelPrefix}InitEmpty")
+        val lblStoreMap = asm.createLabel("${labelPrefix}StoreMap")
+        val lblHaveMap = asm.createLabel("${labelPrefix}HaveMap")
+
+        asm.getGlobalObject(rGlobal)
+        asm.loadConstString(rTmp0, deletedMomentUidsId)
+        asm.getByVal(rMapDst, rGlobal, rTmp0)
+        asm.jmpTrue(rMapDst, lblHaveMap)
+
+        asm.loadConstString(rTmp1, uidsDataKeyId)
+        asm.getByVal(rTmp1, rConst, rTmp1)
+        asm.jmpFalse(rTmp1, lblInitEmpty)
+        if (stringWordId != null) {
+            asm.typeOf(rTmp2, rTmp1)
+            asm.loadConstString(rMapDst, stringWordId)
+            asm.jStrictNotEqual(rTmp2, rMapDst, lblInitEmpty)
+        } else {
+            asm.getProp(rTmp2, rTmp1, rMapDst, lengthId)
+            asm.jmpFalse(rTmp2, lblInitEmpty)
+        }
+        asm.getProp(rTmp2, rGlobal, rMapDst, jsonId)
+        asm.jmpFalse(rTmp2, lblInitEmpty)
+        asm.getProp(rMapDst, rTmp2, rTmp0, parseId)
+        asm.jmpFalse(rMapDst, lblInitEmpty)
+        asm.call2(rMapDst, rMapDst, rTmp2, rTmp1)
+        asm.jmpTrue(rMapDst, lblStoreMap)
+
+        asm.bind(lblInitEmpty)
+        asm.newObject(rMapDst)
+
+        asm.bind(lblStoreMap)
+        asm.loadConstString(rTmp0, deletedMomentUidsId)
+        asm.putByVal(rGlobal, rTmp0, rMapDst)
+
+        asm.bind(lblHaveMap)
     }
 
     /**

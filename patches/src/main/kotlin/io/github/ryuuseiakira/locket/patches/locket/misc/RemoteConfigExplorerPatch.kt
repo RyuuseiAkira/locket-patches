@@ -42,7 +42,7 @@ private const val BUNDLE_TYPE = "Landroid/os/Bundle;"
 @Suppress("unused")
 val remoteConfigExplorerPatch = patch(
     name = "Remote Config explorer",
-    description = "Adds an in-app Firebase Remote Config browser & typed override editor inside Locket Patches Settings (live for native getters, restart for JS). [Toggle in Settings: Live]",
+    description = "Adds an in-app Firebase Remote Config browser & typed override editor inside Akira Patches Settings (live for native getters, restart for JS). [Toggle in Settings: Live]",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_LOCKET)

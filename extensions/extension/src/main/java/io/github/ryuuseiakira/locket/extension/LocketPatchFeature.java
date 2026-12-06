@@ -13,7 +13,7 @@ import java.util.Map;
  */
 public enum LocketPatchFeature {
 
-    // ── APPEARANCE (14) ──────────────────────────────────────────────────────────────────────────
+    // ── APPEARANCE (13) ──────────────────────────────────────────────────────────────────────────
 
     UNLOCK_GOLD(
             "unlock_gold",
@@ -116,21 +116,8 @@ public enum LocketPatchFeature {
             ToggleMode.LIVE,
             "ic_flash_small",
             true,
-            "High refresh rate (120Hz)",
-            "Locks Locket's window to the highest display refresh rate (120Hz/90Hz/60Hz) to stop OEM 60Hz throttling"
-    ),
-    FLASHLIST_GALLERY(
-            "flashlist_gallery",
-            "flashlist_gallery",
-            "lp_flashlist_gallery",
-            "android_gallery_flash_list_enabled",
-            true,
-            Section.APPEARANCE,
-            ToggleMode.RESTART,
-            "ic_flash_small",
-            false,
-            "FlashList fast gallery",
-            "Enables the high-performance FlashList recycler for smoother 120Hz scrolling in History"
+            "High refresh rate & fast gallery",
+            "Locks Locket's window to the highest display refresh rate (120Hz/90Hz/60Hz) and enables FlashList fast gallery scrolling"
     ),
     DEFAULT_START_TAB(
             "default_start_tab",
@@ -292,7 +279,7 @@ public enum LocketPatchFeature {
             "Long-press any moment caption to copy it live, and copy group moment captions from the chat menu"
     ),
 
-    // ── CAMERA & MEDIA (29) ──────────────────────────────────────────────────────────────────────
+    // ── CAMERA & MEDIA (28) ──────────────────────────────────────────────────────────────────────
 
     HIGH_QUALITY_MEDIA(
             "high_quality_media",
@@ -593,19 +580,6 @@ public enum LocketPatchFeature {
             "Pro exposure (EV) & focus ring",
             "Hardware EV exposure compensation (-2.0..+2.0 EV), viewfinder EV button & animated golden tap-to-focus reticle"
     ),
-    CAMERA_BRIGHTNESS_BOOST(
-            "camera_brightness_boost",
-            "camera_brightness_boost",
-            "lp_camera_brightness_boost",
-            null,
-            false,
-            Section.CAMERA_MEDIA,
-            ToggleMode.LIVE,
-            "ic_sparkle",
-            true,
-            "Camera brightness boost",
-            "Boosts screen brightness to 100% (night selfie fill-light / QR helper) — also toggleable in the viewfinder drawer"
-    ),
     SELFIE_SCREEN_FLASH(
             "selfie_screen_flash",
             "selfie_screen_flash",
@@ -630,7 +604,7 @@ public enum LocketPatchFeature {
             "ic_flash_small",
             true,
             "Always-on flash (hold icon)",
-            "Hold the camera flash icon to latch continuous LED torch on across preview, photos, and video"
+            "Hold the flash icon on the back camera for continuous LED torch, or on the front camera for 100% screen brightness boost"
     ),
     FORCE_SILENT_SHUTTER(
             "force_silent_shutter",
@@ -672,7 +646,7 @@ public enum LocketPatchFeature {
             "Enables the 3D gyroscope QR profile card and in-app camera QR friend scanner"
     ),
 
-    // ── FEED & PRIVACY (22) ──────────────────────────────────────────────────────────────────────
+    // ── FEED & PRIVACY (21) ──────────────────────────────────────────────────────────────────────
 
     GHOST_MODE(
             "ghost_mode",
@@ -704,27 +678,14 @@ public enum LocketPatchFeature {
             "anti_unsend",
             "anti_unsend",
             "lp_anti_unsend",
-            "deletedMessageUids",
+            null,
             true,
             Section.FEED_PRIVACY,
             ToggleMode.RESTART,
             "ic_eye_slash",
             true,
-            "Anti-unsend (keep retracted messages)",
-            "Keeps DM and Group Chat messages when the other person unsends them (with restart persistence & auto-delete)"
-    ),
-    KEEP_DELETED_LOCKETS(
-            "keep_deleted_lockets",
-            "keep_deleted_lockets",
-            "lp_keep_deleted_lockets",
-            "deletedMoments",
-            true,
-            Section.FEED_PRIVACY,
-            ToggleMode.RESTART,
-            "ic_archive",
-            true,
-            "Keep deleted Lockets",
-            "Keeps Moments already cached in History visible after friends delete them (your own deletes still work)"
+            "Anti-unsend & keep deleted Lockets",
+            "Keeps retracted DM & Group Chat messages and deleted Locket moments (with a Deleted badge)"
     ),
     APP_CHAT_LOCK(
             "app_chat_lock",
@@ -961,7 +922,7 @@ public enum LocketPatchFeature {
             "Toggles native Play in-app update flows live (JS update/review prompts stay bypassed)"
     ),
 
-    // ── WIDGETS & SYSTEM (7) ─────────────────────────────────────────────────────────────────────
+    // ── WIDGETS & SYSTEM (6) ─────────────────────────────────────────────────────────────────────
 
     WIDGET_CONTROL(
             "widget_control",
@@ -1040,19 +1001,6 @@ public enum LocketPatchFeature {
             true,
             "Remote Config overrides",
             "Apply local Firebase Remote Config overrides (live for native, restart for JS)"
-    ),
-    LOCKET_WRAPPED_STATS(
-            "locket_wrapped_stats",
-            "locket_wrapped_stats",
-            "lp_locket_wrapped_stats",
-            null,
-            true,
-            Section.WIDGETS_SYSTEM,
-            ToggleMode.LIVE,
-            "ic_sparkle",
-            true,
-            "Locket Wrapped & activity analytics",
-            "Offline analytics dashboard (Top Friends, streak, peak hour) with 1-tap 1080x1080 Wrapped share card export"
     );
 
     public enum Section {

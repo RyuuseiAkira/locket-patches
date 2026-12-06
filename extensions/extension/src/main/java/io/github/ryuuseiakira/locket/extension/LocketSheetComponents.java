@@ -33,6 +33,7 @@ import android.widget.TextView;
 final class LocketSheetComponents {
 
     private static final String TAG_CARD_DIVIDER = "lp_card_divider";
+    public static final String TAG_SUBGROUP_HEADER = "lp_subgroup_header";
 
     interface ToggleListener {
         void onChanged(boolean checked);
@@ -736,9 +737,40 @@ final class LocketSheetComponents {
     }
 
     /**
+     * Adds a subtle uppercase muted sub-group header label inside a card (e.g. for grouped TOOLS).
+     */
+    TextView addSubGroupHeader(LinearLayout card, String label) {
+        if (card.getChildCount() > 0) {
+            View divider = new View(theme.context);
+            divider.setTag(TAG_CARD_DIVIDER);
+            divider.setBackgroundColor(LocketTheme.COLOR_WHITE_08);
+            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, 1);
+            dlp.leftMargin = theme.dp(16);
+            dlp.rightMargin = theme.dp(16);
+            divider.setLayoutParams(dlp);
+            card.addView(divider);
+        }
+        TextView header = new TextView(theme.context);
+        header.setTag(TAG_SUBGROUP_HEADER);
+        header.setText(label);
+        header.setTextColor(LocketTheme.COLOR_WHITE_50);
+        header.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+        header.setTypeface(theme.fontBold);
+        header.setLetterSpacing(0.08f);
+        header.setAllCaps(true);
+        header.setPadding(theme.dp(16), theme.dp(12), theme.dp(16), theme.dp(4));
+        header.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        card.addView(header);
+        return header;
+    }
+
+    /**
      * Synchronizes hairline divider visibility inside a filtered {@code card} so dividers appear
-     * strictly between visible content rows (never at the top or bottom). Returns {@code true} if
-     * the card has at least one visible non-divider child.
+     * strictly between visible content rows (never at the top, bottom, doubled, or immediately
+     * after a visible {@link #TAG_SUBGROUP_HEADER}). Returns {@code true} if the card has at least
+     * one visible non-divider, non-subgroup-header content child.
      */
     boolean syncCardDividers(LinearLayout card) {
         if (card == null) {
@@ -750,19 +782,39 @@ final class LocketSheetComponents {
         for (int i = count - 1; i >= 0; i--) {
             hasVisibleBelow[i] = seenBelow;
             View child = card.getChildAt(i);
-            if (!TAG_CARD_DIVIDER.equals(child.getTag()) && child.getVisibility() == View.VISIBLE) {
+            Object tag = child.getTag();
+            if (!TAG_CARD_DIVIDER.equals(tag)
+                    && !TAG_SUBGROUP_HEADER.equals(tag)
+                    && child.getVisibility() == View.VISIBLE) {
                 seenBelow = true;
             }
         }
         boolean seenAbove = false;
         boolean anyVisible = false;
+        boolean prevVisibleWasSubGroupHeader = false;
+        boolean lastVisibleWasDivider = false;
         for (int i = 0; i < count; i++) {
             View child = card.getChildAt(i);
-            if (TAG_CARD_DIVIDER.equals(child.getTag())) {
-                child.setVisibility(seenAbove && hasVisibleBelow[i] ? View.VISIBLE : View.GONE);
+            Object tag = child.getTag();
+            if (TAG_CARD_DIVIDER.equals(tag)) {
+                boolean show = seenAbove
+                        && hasVisibleBelow[i]
+                        && !prevVisibleWasSubGroupHeader
+                        && !lastVisibleWasDivider;
+                child.setVisibility(show ? View.VISIBLE : View.GONE);
+                if (show) {
+                    lastVisibleWasDivider = true;
+                }
+            } else if (TAG_SUBGROUP_HEADER.equals(tag)) {
+                if (child.getVisibility() == View.VISIBLE) {
+                    prevVisibleWasSubGroupHeader = true;
+                    lastVisibleWasDivider = false;
+                }
             } else if (child.getVisibility() == View.VISIBLE) {
                 seenAbove = true;
                 anyVisible = true;
+                prevVisibleWasSubGroupHeader = false;
+                lastVisibleWasDivider = false;
             }
         }
         return anyVisible;

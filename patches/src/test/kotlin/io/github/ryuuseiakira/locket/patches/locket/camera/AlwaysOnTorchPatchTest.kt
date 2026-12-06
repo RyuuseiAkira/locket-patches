@@ -27,7 +27,7 @@ class AlwaysOnTorchPatchTest {
         assertTrue(spoofSignaturePatch in alwaysOnTorchPatch.dependencies)
         assertTrue(locketSettingsMenuPatch in alwaysOnTorchPatch.dependencies)
 
-        assertEquals(setOf("holdDelayMs", "autoOffAfterCapture"), alwaysOnTorchPatch.options.keys)
+        assertEquals(setOf("holdDelayMs", "autoOffAfterCapture", "frontBrightnessBoost"), alwaysOnTorchPatch.options.keys)
 
         val holdDelayOption = alwaysOnTorchPatch.options["holdDelayMs"] as Option<Int>
         assertEquals(350, holdDelayOption.default)
@@ -43,6 +43,9 @@ class AlwaysOnTorchPatchTest {
 
         val autoOffOption = alwaysOnTorchPatch.options["autoOffAfterCapture"] as Option<Boolean>
         assertEquals(false, autoOffOption.default)
+
+        val frontBoostOption = alwaysOnTorchPatch.options["frontBrightnessBoost"] as Option<Boolean>
+        assertEquals(true, frontBoostOption.default)
     }
 
     @Test
@@ -57,6 +60,7 @@ class AlwaysOnTorchPatchTest {
         assertEquals("always_on_torch", PatchFeatureId.ALWAYS_ON_TORCH)
         assertEquals("torch_hold_delay_ms", PatchOptionId.TORCH_HOLD_DELAY_MS)
         assertEquals("torch_auto_off_after_capture", PatchOptionId.TORCH_AUTO_OFF_AFTER_CAPTURE)
+        assertEquals("torch_front_brightness_boost", PatchOptionId.TORCH_FRONT_BRIGHTNESS_BOOST)
 
         assertTrue(featureJava.contains("ALWAYS_ON_TORCH("))
         assertTrue(featureJava.contains("\"always_on_torch\""))
@@ -73,6 +77,11 @@ class AlwaysOnTorchPatchTest {
         assertTrue(optionJava.contains("\"torch_auto_off_after_capture\""))
         assertTrue(optionJava.contains("\"lp_opt_torch_auto_off\""))
         assertTrue(optionJava.contains("\"enableTorch\""))
+
+        assertTrue(optionJava.contains("TORCH_FRONT_BRIGHTNESS_BOOST("))
+        assertTrue(optionJava.contains("\"torch_front_brightness_boost\""))
+        assertTrue(optionJava.contains("\"lp_opt_torch_front_brightness_boost\""))
+        assertTrue(optionJava.contains("\"useBrightness\""))
     }
 
     private fun locateRepoRoot(): File? {

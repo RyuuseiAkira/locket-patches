@@ -239,7 +239,7 @@ public final class LocketPatchesLogger {
             return;
         }
         sessionHeaderLogged = true;
-        info("Init", "Session started: Locket Patches v" + BuildConfig.BUNDLE_VERSION
+        info("Init", "Session started: Akira Patches v" + BuildConfig.BUNDLE_VERSION
                 + " on Locket " + LocketPatchesSettings.getLocketVersion(appContext)
                 + " (Android " + Build.VERSION.RELEASE + " / API " + Build.VERSION.SDK_INT
                 + ", " + Build.MANUFACTURER + " " + Build.MODEL + ", logMode=" + mode.id + ")");
@@ -378,7 +378,7 @@ public final class LocketPatchesLogger {
 
     public static String buildFullLogReport(Context context) {
         StringBuilder sb = new StringBuilder(8192);
-        sb.append("=== LOCKET PATCHES DIAGNOSTIC REPORT ===\n");
+        sb.append("=== AKIRA PATCHES DIAGNOSTIC REPORT ===\n");
         sb.append("Generated: ").append(formatTimestamp(System.currentTimeMillis())).append('\n');
         sb.append("Log mode: ").append(currentMode.id).append('\n');
         sb.append("Device: ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL)
@@ -479,14 +479,14 @@ public final class LocketPatchesLogger {
                     try {
                         Intent share = new Intent(Intent.ACTION_SEND);
                         share.setType("text/plain");
-                        share.putExtra(Intent.EXTRA_SUBJECT, "Locket Patches Log (" + BuildConfig.BUNDLE_VERSION + ")");
+                        share.putExtra(Intent.EXTRA_SUBJECT, "Akira Patches Log (" + BuildConfig.BUNDLE_VERSION + ")");
                         if (finalUri != null) {
                             share.putExtra(Intent.EXTRA_STREAM, finalUri);
                             share.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                         } else {
                             share.putExtra(Intent.EXTRA_TEXT, truncatePreservingHeader(report, MAX_SHARE_TEXT_CHARS));
                         }
-                        target.startActivity(Intent.createChooser(share, "Export Locket Patches log"));
+                        target.startActivity(Intent.createChooser(share, "Export Akira Patches log"));
                         if (finalHint != null) {
                             Toast.makeText(target, "Saved log to " + finalHint, Toast.LENGTH_LONG).show();
                         }
@@ -582,7 +582,7 @@ public final class LocketPatchesLogger {
                     .getSystemService(Context.CLIPBOARD_SERVICE);
             if (clipboard != null) {
                 String text = truncatePreservingHeader(report, MAX_SHARE_TEXT_CHARS);
-                clipboard.setPrimaryClip(ClipData.newPlainText("Locket Patches Log", text));
+                clipboard.setPrimaryClip(ClipData.newPlainText("Akira Patches Log", text));
                 String msg = savedHint != null
                         ? "Saved to " + savedHint + " & copied to clipboard"
                         : "Copied log to clipboard";

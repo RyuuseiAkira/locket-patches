@@ -1,5 +1,8 @@
 // patches/src/main/kotlin/io/github/ryuuseiakira/locket/patches/locket/camera/AlwaysOnTorchPatch.kt
-// Kotlin / Morphe Patcher (JVM 11, Android API 26) / Locket Widget Always-on flash (hold icon) continuous LED torch patch
+// Kotlin / Morphe Patcher (JVM 11, Android API 26) / Locket Widget Always-on flash (back LED torch & front screen brightness boost) patch
+//
+// Upstream inspiration & attribution (GPL-3.0):
+// - k4z3x0r/kazexor-patches (MainActivity screen brightness boost concept)
 
 package io.github.ryuuseiakira.locket.patches.locket.camera
 
@@ -27,18 +30,22 @@ internal const val TORCH_HOLD_DELAY_DEFAULT_MS = 350
  * - HBC (`Home`, `onToggleFlash` + reducer, camera flip timeout, captureStage `useEffect`,
  *   `HomeCameraView`, `CameraOverlayButton` / `CameraOverlayFlashButton`, and `IconButton` /
  *   fallback flash button inside `assets/index.android.bundle`, HBC v96).
+ * - Native brightness bridge (`VolumeButtonModule.addListener("locket:brightness:1/0")` +
+ *   `VolumeButtonModule.consumeEvents` -> `LocketBridgeDispatcher` -> `LocketLifecycle`).
  * Mechanism: Reuses `Home`'s existing `flashMode` state with a third `"torch"` value driven by
- * long-pressing the camera flash icon (`onLongPress` + `delayLongPress`), latching NitroCamera's
- * hardware `torchMode = "on"` across live viewfinder preview, photo capture, and video recording,
- * with a distinct gold-pill / black-bolt active indicator, automatic pause on review/tab-switch/
- * background, deterministic re-arm on `onPreviewStarted`, and automatic clear on back-to-front flip.
- * Constraint: Reads startup `RNFBConfigModule` snapshot (`torchMode`, `delayLongPress`, `enableTorch`);
- * toggleable in `Locket Patches` Settings (Restart).
+ * long-pressing the camera flash icon (`onLongPress` + `delayLongPress`): on the **back camera**,
+ * latches NitroCamera's hardware `torchMode = "on"` across live viewfinder preview, photo capture,
+ * and video recording; on the **front (selfie) camera ONLY**, latches continuous 100% screen
+ * brightness boost as a live selfie fill-light — both sharing the gold-pill / black-bolt active
+ * indicator, automatic pause on review/tab-switch/background, deterministic re-arm on
+ * `onPreviewStarted`, and automatic clear on camera flip.
+ * Constraint: Reads startup `RNFBConfigModule` snapshot (`torchMode`, `delayLongPress`,
+ * `enableTorch`, `useBrightness`); toggleable in `Akira Patches` Settings (Restart).
  */
 @Suppress("unused")
 val alwaysOnTorchPatch = patch(
     name = "Always-on flash (hold icon)",
-    description = "Hold the camera flash icon to latch continuous hardware LED torch on across live preview, photo capture, and video recording, with automatic pause on review/background and 1-tap off. [Toggle in Settings: Restart]",
+    description = "Hold the camera flash icon to latch continuous hardware LED torch on the back camera or continuous full screen brightness boost on the front (selfie) camera, with automatic pause on review/background and 1-tap off. [Toggle in Settings: Restart]",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_LOCKET)
@@ -56,7 +63,7 @@ val alwaysOnTorchPatch = patch(
             "750 ms (Long)" to 750,
         ),
         title = "Flash icon hold delay (ms)",
-        description = "How long to press and hold the camera flash icon to toggle continuous LED torch (200–1000 ms).",
+        description = "How long to press and hold the camera flash icon to toggle continuous flash/brightness boost (200–1000 ms).",
         required = false,
     ) { value -> value == null || value in TORCH_HOLD_DELAY_MIN_MS..TORCH_HOLD_DELAY_MAX_MS }
 
@@ -68,6 +75,14 @@ val alwaysOnTorchPatch = patch(
         required = false,
     ) { value -> value == null || value == true || value == false }
 
+    val frontBrightnessBoost by booleanOption(
+        key = "frontBrightnessBoost",
+        default = true,
+        title = "Front-camera brightness boost",
+        description = "Long-pressing the flash icon on the front (selfie) camera latches 100% screen brightness as a continuous fill-light until tapped off, flipped to the back camera, or leaving the viewfinder.",
+        required = false,
+    ) { value -> value == null || value == true || value == false }
+
     execute {
         val resolvedHoldDelayMs = holdDelayMs ?: TORCH_HOLD_DELAY_DEFAULT_MS
         if (resolvedHoldDelayMs !in TORCH_HOLD_DELAY_MIN_MS..TORCH_HOLD_DELAY_MAX_MS) {
@@ -76,10 +91,12 @@ val alwaysOnTorchPatch = patch(
             )
         }
         val resolvedAutoOff = autoOffAfterCapture ?: false
+        val resolvedFrontBoost = frontBrightnessBoost ?: true
 
         markFeatureAppliedInMainApplication(PatchFeatureId.ALWAYS_ON_TORCH)
         applyPatchDefaultInMainApplication(PatchOptionId.TORCH_HOLD_DELAY_MS, resolvedHoldDelayMs.toString())
         applyPatchDefaultInMainApplication(PatchOptionId.TORCH_AUTO_OFF_AFTER_CAPTURE, resolvedAutoOff.toString())
+        applyPatchDefaultInMainApplication(PatchOptionId.TORCH_FRONT_BRIGHTNESS_BOOST, resolvedFrontBoost.toString())
 
         queueBundleMutations(
             "Always-on flash (hold icon)",
@@ -87,6 +104,7 @@ val alwaysOnTorchPatch = patch(
                 configKey = "torchMode",
                 holdDelayValueKey = "delayLongPress",
                 autoOffValueKey = "enableTorch",
+                frontBoostValueKey = "useBrightness",
             ),
         )
     }

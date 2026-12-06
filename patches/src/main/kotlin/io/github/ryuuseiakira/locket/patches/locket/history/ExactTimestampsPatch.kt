@@ -39,7 +39,7 @@ val exactTimestampsPatch = patch(
         key = "use24Hour",
         default = false,
         title = "24-hour clock",
-        description = "Format exact timestamps using 24-hour time (14:32) instead of 12-hour AM/PM (can be changed in Locket Patches settings).",
+        description = "Format exact timestamps using 24-hour time (14:32) instead of 12-hour AM/PM (can be changed in Akira Patches settings).",
         required = false,
     )
 

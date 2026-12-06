@@ -685,7 +685,7 @@ public final class LocketBackupManager {
         if (features.isEmpty() && options.isEmpty() && !hasRcOverrides
                 && !hasRecognizedPref && unsentVaultJson == null
                 && friendMutesJson == null && !hasVipFriends) {
-            throw new IllegalArgumentException("Backup contains no recognized Locket Patches settings.");
+            throw new IllegalArgumentException("Backup contains no recognized Akira Patches settings.");
         }
 
         return new ImportPlan(
@@ -825,6 +825,7 @@ public final class LocketBackupManager {
         LocketCameraProController.applyCurrentEv();
         LocketOverlayFallback.clearWeatherCache();
         LocketBridgeDispatcher.cancelTimerCountdown();
+        LocketBridgeDispatcher.clearFrontBrightnessBoost();
         LocketLifecycle.refreshWindowFlags();
         LocketBackdropTheme.refreshMountedViews();
         LocketWidgetController.rescheduleNow(appCtx);

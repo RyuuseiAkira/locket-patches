@@ -7,6 +7,7 @@ import io.github.ryuuseiakira.locket.patches.shared.HbcTestFixtures.assertValidS
 import io.github.ryuuseiakira.locket.patches.shared.HbcTestFixtures.buildBundle
 import io.github.ryuuseiakira.locket.patches.shared.HbcTestFixtures.i32Le
 import io.github.ryuuseiakira.locket.patches.shared.hermes.ChatGhostRewriter
+import io.github.ryuuseiakira.locket.patches.shared.hermes.CommunityEnhancementsRewriter
 import io.github.ryuuseiakira.locket.patches.shared.hermes.FunctionMeta
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcAssembler
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcDecoder
@@ -18,6 +19,7 @@ import io.github.ryuuseiakira.locket.patches.shared.hermes.HermesMutation
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HermesPatcher
 import io.github.ryuuseiakira.locket.patches.shared.hermes.MomentSaveShareRewriter
 import io.github.ryuuseiakira.locket.patches.shared.hermes.RNFBConfigGuardRewriter
+import io.github.ryuuseiakira.locket.patches.shared.hermes.RelocationResult
 import io.github.ryuuseiakira.locket.patches.shared.hermes.TaggedMutation
 import io.github.ryuuseiakira.locket.patches.shared.hermes.UnsendDeleteRewriter
 import io.github.ryuuseiakira.locket.patches.shared.hermes.Wave2FeaturesRewriter
@@ -876,8 +878,8 @@ class HermesHbc96Test {
         // UnlockCatchUpPreview (+1), ZoomTapStops (+1: useZoom maxZoom mirror M7), ExactTimestamps (+3), AntiUnsend (+6), CopyText (+1),
         // VolumeZoomAndTimer (+5), StreakNudgeSilencer (+1), CommandChannel (+1), AppChatLock (+1),
         // DefaultStartTab (+1), SelfieScreenFlash (+3), AlwaysOnTorch (+9), FriendDirectorySync (+1),
-        // LocalFriendMute (+1), VideoPlaybackControl (+8: HistoryCell + onLoad + 7) = +73 extra sites.
-        assertEquals(productionMutations.size + 73, fullResult.appliedSites.size)
+        // LocalFriendMute (+1), VideoPlaybackControl (+9: HistoryCell + onPressMute + onLoad + 7) = +74 extra sites.
+        assertEquals(productionMutations.size + 74, fullResult.appliedSites.size)
 
         // Verify all Hermes-wired runtime option value keys + Wave-5/torch keys + quick-reaction split strings resolve in the real bundle.
         val stockDoc = HbcDocument.parse(rawBundle)
@@ -911,6 +913,11 @@ class HermesHbc96Test {
             "torchMode",
             "delayLongPress",
             "enableTorch",
+            "useBrightness",
+            "deleted_moment",
+            "deletedMomentUids",
+            "overlayItemsConfig",
+            "weatherCaptionData",
             "toggleFriendHidden",
             "friendsMinusHidden",
             "videoPlaybackEnabled",
@@ -1349,7 +1356,9 @@ class HermesHbc96Test {
             "ic_flash_small", "WHITE", "YELLOW", "default", "backgroundColor", "#000000",
             "isCameraRollEnabled", "onCameraRollPress", "flashAvailable", "GOLD_PRIMARY",
             "ic_flash_big_off", "ic_flash_big_on", "IconButton", "iconContainer", "borderRadius",
-            "enableTorch", "__turboModuleProxy", "nativeModuleProxy", "RNFBConfigModule", "getConstants",
+            "enableTorch", "useBrightness", "cameraPosition",
+            "locket", ":", "brightness", "0", "1", "VolumeKeyModule", "NativeModules", "addListener",
+            "__turboModuleProxy", "nativeModuleProxy", "RNFBConfigModule", "getConstants",
         )
         fun sid(s: String): Int = strings.indexOf(s).also { require(it >= 0) { "Missing $s" } }
 
@@ -1628,7 +1637,7 @@ class HermesHbc96Test {
 
         val res = HermesPatcher.patch(
             bundle,
-            HermesMutation.AlwaysOnTorch("torchMode", "delayLongPress", "enableTorch"),
+            HermesMutation.AlwaysOnTorch("torchMode", "delayLongPress", "enableTorch", "useBrightness"),
         )
         assertValidSha1Footer(res.bytes)
         assertEquals(10, res.appliedSites.size)
@@ -1643,6 +1652,35 @@ class HermesHbc96Test {
                 highestReadCacheIndex = meta.highestReadCacheIndex,
             )
         }
+
+        // Verify Home preserves compact frameSize and mirrors live globalThis["cameraPosition"] + emits locket:brightness:1/0.
+        val homeMeta = postDoc.readFunctionMeta(0)
+        assertEquals(30, homeMeta.frameSize, "Synthetic Home frameSize must remain unchanged.")
+        val homePatched = postDoc.copySlice(homeMeta.codeOffset, homeMeta.codeSize)
+        assertTrue(
+            HbcDecoder.containsAllStringRefs(
+                homePatched,
+                listOf(
+                    sid("cameraPosition"),
+                    sid("useBrightness"),
+                    sid("locket"),
+                    sid("brightness"),
+                    sid("1"),
+                    sid("0"),
+                    sid("VolumeKeyModule"),
+                    sid("addListener"),
+                ),
+            ),
+            "Home trampoline must mirror live globalThis['cameraPosition'] and signal locket:brightness:1/0 on front-camera torch transitions.",
+        )
+
+        // Verify onToggleFlash reads live globalThis["cameraPosition"] and checks frontBoostValueKey ("useBrightness").
+        val toggleMeta = postDoc.readFunctionMeta(1)
+        val togglePatched = postDoc.copySlice(toggleMeta.codeOffset, toggleMeta.codeSize)
+        assertTrue(
+            HbcDecoder.containsAllStringRefs(togglePatched, listOf(sid("cameraPosition"), sid("useBrightness"), sid("front"), sid("back"))),
+            "onToggleFlash must read live globalThis['cameraPosition'] and gate front-camera torch latch on useBrightness.",
+        )
     }
 
     @Test
@@ -1707,7 +1745,7 @@ class HermesHbc96Test {
                 cellularValueKey = "cellular",
             ),
         )
-        assertEquals(9, soloVpc.appliedSites.size)
+        assertEquals(10, soloVpc.appliedSites.size)
         val vpcDoc = HbcDocument.parse(soloVpc.bytes)
         val historyCellSite = soloVpc.appliedSites.single { it.label.endsWith(":HistoryCell") }
         val vmSite = soloVpc.appliedSites.single { it.label.endsWith(":VideoMoment") }
@@ -1716,8 +1754,10 @@ class HermesHbc96Test {
         val cacheGenSite = soloVpc.appliedSites.single { it.label.endsWith(":cacheVideoAsync") }
         val tsSite = soloVpc.appliedSites.single { it.label.endsWith(":onTouchStart") }
         val teSite = soloVpc.appliedSites.single { it.label.endsWith(":onTouchEnd") }
+        val muteSite = soloVpc.appliedSites.single { it.label.endsWith(":onPressMute") }
         val rewindSite = soloVpc.appliedSites.single { it.label.endsWith(":RewindVideoCard") }
         assertTrue(focusEffectSite.functionIndex >= 0, "Expected focusEffect site to be patched.")
+        assertTrue(muteSite.functionIndex >= 0, "Expected onPressMute site to be patched.")
         assertTrue(rewindSite.functionIndex >= 0, "Expected RewindVideoCard site to be patched.")
         assertEquals(59, vpcDoc.readFunctionMeta(historyCellSite.functionIndex).frameSize, "HistoryCell frameSize must stay 59.")
         assertEquals(23, vpcDoc.readFunctionMeta(vmSite.functionIndex).envSize, "VideoMoment envSize must expand to 23.")
@@ -1806,7 +1846,7 @@ class HermesHbc96Test {
             rawBundle,
             stage2All.reversed() + listOf(HermesMutation.VolumeZoomAndTimer(), HermesMutation.CommandChannel),
         )
-        assertEquals(2 + 6 + 2 + 2 + 1 + 1 + 9, cmdVolStage2A.appliedSites.size)
+        assertEquals(2 + 6 + 2 + 2 + 1 + 1 + 10, cmdVolStage2A.appliedSites.size)
         assertEquals(cmdVolStage2A.appliedSites.size, cmdVolStage2B.appliedSites.size)
         assertAllSitesValid(cmdVolStage2A.bytes, cmdVolStage2A.appliedSites.map { it.functionIndex })
         assertAllSitesValid(cmdVolStage2B.bytes, cmdVolStage2B.appliedSites.map { it.functionIndex })
@@ -3002,5 +3042,701 @@ class HermesHbc96Test {
             "M5 getStreakConfig stub must populate calendarMinimumStreakVisualizationCount.",
         )
         HbcValidator.validateFunction(streakDoc, cfgCode, cfgMeta.frameSize, cfgMeta.highestReadCacheIndex)
+    }
+
+    @Test
+    fun `VideoMoment synthetic fixture emits collapsable-false touch catcher, TouchableOpacity speakerBadge, and mute toggle`() {
+        val strings = listOf(
+            "", "videosBeingCachedAtom", "VideoMoment", "cacheVideoAsync", "purgeVideoCache",
+            "cacheSizeMB", "videoUrl", "thumbnailUrl", "shouldVideoPlay", "isLocalMoment",
+            "onPlaybackStateChanged", "disableFocus", "size", "style", "cameraWidth", "appWidth",
+            "useState", "useEffect", "useMemo", "useCallback", "onLoad", "View", "Text", "jsxs", "jsx",
+            "children", "uri", "paused", "muted", "Video loading error",
+            "TouchableOpacity", "activeOpacity", "hitSlop", "onPress", "collapsable",
+            "position", "absolute", "top", "left", "right", "bottom",
+            "onTouchStart", "onTouchEnd", "pointerEvents", "none", "width", "height",
+            "borderRadius", "backgroundColor", "borderWidth", "borderColor",
+            "justifyContent", "alignItems", "flexDirection", "row", "center",
+            "marginLeft", "marginRight", "borderStyle", "solid",
+            "borderLeftWidth", "borderRightWidth", "borderTopWidth", "borderBottomWidth",
+            "borderLeftColor", "borderRightColor", "borderTopColor", "borderBottomColor", "transparent",
+            "transform", "rotate", "45deg", "-45deg",
+            "rgba(0, 0, 0, 0.6)", "rgba(255, 255, 255, 0.25)", "#FFFFFF",
+            "nativeEvent", "pageX", "pageY", "locationX", "locationY", "timestamp", "number",
+            "Date", "now", "Math", "abs", "round",
+            "videoPlaybackEnabled", "autoPlay", "VOLUME_MUTED", "cellular", "always", "off",
+            "audioTracks", "length", "sound", "volume", "hasAudio", "duration",
+            "__turboModuleProxy", "nativeModuleProxy", "RNFBConfigModule", "getConstants",
+            "globalThis",
+        )
+        fun sid(s: String): Int = strings.indexOf(s).also { require(it >= 0) { "Missing $s" } }
+        fun getByIdShort(dst: Int, obj: Int, cache: Int, s: String) = byteArrayOf(
+            HbcOpcodes.OP_GET_BY_ID_SHORT, dst.toByte(), obj.toByte(), cache.toByte(), sid(s).toByte(),
+        )
+        fun putNewOwnShort(obj: Int, v: Int, s: String) = byteArrayOf(
+            HbcOpcodes.OP_PUT_NEW_OWN_BY_ID_SHORT, obj.toByte(), v.toByte(), sid(s).toByte(),
+        )
+        fun loadStr(dst: Int, s: String) = byteArrayOf(
+            HbcOpcodes.OP_LOAD_CONST_STRING, dst.toByte(), sid(s).toByte(), 0,
+        )
+        fun createClosure(dst: Int, env: Int, fnIdx: Int) = byteArrayOf(
+            HbcOpcodes.OP_CREATE_CLOSURE, dst.toByte(), env.toByte(), (fnIdx and 0xff).toByte(), (fnIdx ushr 8).toByte(),
+        )
+        fun createGenClosure(dst: Int, env: Int, fnIdx: Int) = byteArrayOf(
+            HbcOpcodes.OP_CREATE_GENERATOR_CLOSURE, dst.toByte(), env.toByte(), (fnIdx and 0xff).toByte(), (fnIdx ushr 8).toByte(),
+        )
+        fun createGen(dst: Int, env: Int, fnIdx: Int) = byteArrayOf(
+            HbcOpcodes.OP_CREATE_GENERATOR, dst.toByte(), env.toByte(), (fnIdx and 0xff).toByte(), (fnIdx ushr 8).toByte(),
+        )
+
+        // fn#1: getVideoBufferConfig (paramCount=1, refs cacheSizeMB) -> repurposed to onTouchStart
+        val bufCfgCode = byteArrayOf(HbcOpcodes.OP_NEW_OBJECT, 0) +
+            putNewOwnShort(0, 0, "cacheSizeMB") +
+            byteArrayOf(HbcOpcodes.OP_RET, 0)
+
+        // fn#3: focusEffect
+        val focusEffectCode = byteArrayOf(
+            HbcOpcodes.OP_LOAD_CONST_UNDEFINED, 0,
+            HbcOpcodes.OP_RET, 0,
+        )
+
+        // fn#4 -> fn#5 -> fn#6 -> fn#7 (_cacheVideoAsync generator)
+        val loadEffectCode = byteArrayOf(HbcOpcodes.OP_CREATE_ENVIRONMENT, 0) + createClosure(0, 0, 5) + byteArrayOf(HbcOpcodes.OP_RET, 0)
+        val loadVideoCode = byteArrayOf(HbcOpcodes.OP_CREATE_ENVIRONMENT, 0) + createGenClosure(0, 0, 6) + byteArrayOf(HbcOpcodes.OP_RET, 0)
+        val cacheWrapCode = byteArrayOf(HbcOpcodes.OP_CREATE_ENVIRONMENT, 0) + createGen(0, 0, 7) + byteArrayOf(HbcOpcodes.OP_RET, 0)
+        val cacheGenCode = byteArrayOf(
+            HbcOpcodes.OP_LOAD_CONST_UNDEFINED, 0,
+            HbcOpcodes.OP_GET_ENVIRONMENT, 1, 3,
+            HbcOpcodes.OP_LOAD_FROM_ENVIRONMENT, 2, 1, 2, // isLocalSlot = 2
+            HbcOpcodes.OP_JMP_TRUE, 11, 2, // jumps over two 4B loadStr = 8B + 3B = 11 -> CompleteGenerator
+        ) + loadStr(3, "Video loading error") + loadStr(4, "VideoMoment") + byteArrayOf(
+            HbcOpcodes.OP_COMPLETE_GENERATOR,
+            HbcOpcodes.OP_RET, 0,
+        )
+
+        // fn#8: onLoad closure
+        val onLoadCode = byteArrayOf(
+            HbcOpcodes.OP_LOAD_CONST_UNDEFINED, 0,
+            HbcOpcodes.OP_RET, 0,
+        )
+
+        // fn#9: style-array useMemo closure () => [env[11]] -> repurposed to onPressMute!
+        val styleArrMemoCode = byteArrayOf(
+            HbcOpcodes.OP_GET_ENVIRONMENT, 0, 0,
+            HbcOpcodes.OP_LOAD_FROM_ENVIRONMENT, 1, 0, 3,
+            HbcOpcodes.OP_NEW_ARRAY, 2, 1, 0,
+            HbcOpcodes.OP_DEFINE_OWN_BY_INDEX, 2, 1, 0,
+            HbcOpcodes.OP_RET, 2,
+        )
+
+        // fn#10: source { uri } useMemo closure -> repurposed to onTouchEnd!
+        val srcMemoCode = byteArrayOf(
+            HbcOpcodes.OP_NEW_OBJECT, 0,
+            HbcOpcodes.OP_GET_ENVIRONMENT, 1, 0,
+            HbcOpcodes.OP_LOAD_FROM_ENVIRONMENT, 2, 1, 0,
+        ) + putNewOwnShort(0, 2, "uri") + byteArrayOf(HbcOpcodes.OP_RET, 0)
+
+        // fn#2: VideoMoment inner component
+        val vmCode = byteArrayOf(
+            HbcOpcodes.OP_CREATE_ENVIRONMENT, 10,
+            HbcOpcodes.OP_LOAD_PARAM, 1, 1,
+            HbcOpcodes.OP_LOAD_CONST_UNDEFINED, 11,
+            HbcOpcodes.OP_GET_ENVIRONMENT, 12, 0,
+        ) + getByIdShort(2, 1, 1, "videoUrl") + byteArrayOf(
+            HbcOpcodes.OP_STORE_TO_ENVIRONMENT, 10, 0, 2, // videoUrlSlot = 0
+        ) + getByIdShort(3, 1, 2, "shouldVideoPlay") + byteArrayOf(
+            HbcOpcodes.OP_STORE_TO_ENVIRONMENT, 10, 1, 3, // shouldPlaySlot = 1
+        ) + getByIdShort(4, 1, 3, "isLocalMoment") + byteArrayOf(
+            HbcOpcodes.OP_STORE_TO_ENVIRONMENT, 10, 2, 4, // isLocalSlot = 2
+        ) + getByIdShort(5, 1, 4, "size") + byteArrayOf(
+            HbcOpcodes.OP_STORE_TO_ENVIRONMENT, 10, 3, 5, // sizeEnvSlot = 3
+        ) + getByIdShort(6, 1, 5, "style") +
+            getByIdShort(7, 1, 6, "thumbnailUrl") +
+            getByIdShort(7, 1, 7, "onPlaybackStateChanged") +
+            getByIdShort(8, 12, 8, "cameraWidth") +
+            // reactReg = r12
+            getByIdShort(9, 12, 9, "useState") +
+            // First useEffect (focusEffect fn#3)
+            getByIdShort(9, 12, 10, "useEffect") + byteArrayOf(
+                HbcOpcodes.OP_NEW_ARRAY, 13, 1, 0,
+                HbcOpcodes.OP_DEFINE_OWN_BY_INDEX, 13, 3, 0,
+            ) + createClosure(14, 10, 3) + byteArrayOf(
+                HbcOpcodes.OP_CALL3, 14, 9, 11, 14, 13,
+            ) +
+            // Second useEffect (loadEffect fn#4)
+            getByIdShort(9, 12, 11, "useEffect") + byteArrayOf(
+                HbcOpcodes.OP_NEW_ARRAY, 13, 2, 0,
+                HbcOpcodes.OP_DEFINE_OWN_BY_INDEX, 13, 2, 0,
+                HbcOpcodes.OP_DEFINE_OWN_BY_INDEX, 13, 4, 1,
+            ) + createClosure(14, 10, 4) + byteArrayOf(
+                HbcOpcodes.OP_CALL3, 14, 9, 11, 14, 13,
+            ) +
+            // onLoad useCallback (fn#8) -> dst r15
+            getByIdShort(9, 12, 12, "useCallback") + byteArrayOf(
+                HbcOpcodes.OP_NEW_ARRAY, 13, 1, 0,
+                HbcOpcodes.OP_DEFINE_OWN_BY_INDEX, 13, 3, 0,
+            ) + createClosure(14, 10, 8) + byteArrayOf(
+                HbcOpcodes.OP_CALL3, 15, 9, 11, 14, 13,
+            ) +
+            // bufferConfig useMemo (loads bufferCfgModSlot = 13)
+            getByIdShort(9, 12, 13, "useMemo") + byteArrayOf(
+                HbcOpcodes.OP_LOAD_FROM_ENVIRONMENT, 14, 12, 13,
+                HbcOpcodes.OP_NEW_ARRAY, 13, 0, 0,
+                HbcOpcodes.OP_CALL3, 16, 9, 11, 14, 13,
+            ) +
+            // style-array useMemo (fn#9)
+            getByIdShort(9, 12, 14, "useMemo") + byteArrayOf(
+                HbcOpcodes.OP_NEW_ARRAY, 13, 1, 0,
+                HbcOpcodes.OP_DEFINE_OWN_BY_INDEX, 13, 6, 0,
+            ) + createClosure(14, 10, 9) + byteArrayOf(
+                HbcOpcodes.OP_CALL3, 17, 9, 11, 14, 13,
+            ) +
+            // source { uri } useMemo (fn#10)
+            getByIdShort(9, 12, 15, "useMemo") + byteArrayOf(
+                HbcOpcodes.OP_NEW_ARRAY, 13, 1, 0,
+                HbcOpcodes.OP_DEFINE_OWN_BY_INDEX, 13, 2, 0,
+            ) + createClosure(14, 10, 10) + byteArrayOf(
+                HbcOpcodes.OP_CALL3, 18, 9, 11, 14, 13,
+            ) +
+            // Root <View> JSX
+            byteArrayOf(HbcOpcodes.OP_LOAD_FROM_ENVIRONMENT, 19, 12, 7) + // jsxModSlot = 7
+            getByIdShort(19, 19, 16, "jsxs") +
+            byteArrayOf(HbcOpcodes.OP_LOAD_FROM_ENVIRONMENT, 20, 12, 3) + // rnModSlot = 3
+            getByIdShort(20, 20, 17, "View") +
+            byteArrayOf(HbcOpcodes.OP_NEW_OBJECT, 21) + // viewPropsReg = 21
+            putNewOwnShort(21, 17, "style") +
+            byteArrayOf(
+                HbcOpcodes.OP_NEW_ARRAY, 22, 2, 0, // rootChildrenArrayReg = 22
+                HbcOpcodes.OP_NEW_OBJECT, 23, // videoPropsReg = 23
+            ) +
+            putNewOwnShort(23, 15, "onLoad") +
+            putNewOwnShort(23, 3, "paused") +
+            putNewOwnShort(23, 3, "muted") +
+            putNewOwnShort(23, 3, "disableFocus") +
+            byteArrayOf(
+                HbcOpcodes.OP_DEFINE_OWN_BY_INDEX, 22, 23, 0,
+                HbcOpcodes.OP_DEFINE_OWN_BY_INDEX, 22, 23, 1,
+            ) +
+            putNewOwnShort(21, 22, "children") +
+            byteArrayOf(
+                HbcOpcodes.OP_CALL3, 0, 19, 11, 20, 21,
+                HbcOpcodes.OP_RET, 0,
+            )
+
+        // fn#0: CJS module containing videosBeingCachedAtom, VideoMoment, cacheVideoAsync, purgeVideoCache
+        val cjsCode = byteArrayOf(HbcOpcodes.OP_CREATE_ENVIRONMENT, 0) +
+            loadStr(1, "videosBeingCachedAtom") +
+            loadStr(1, "VideoMoment") +
+            loadStr(1, "cacheVideoAsync") +
+            loadStr(1, "purgeVideoCache") +
+            createClosure(2, 0, 1) + // getVideoBufferConfig
+            byteArrayOf(HbcOpcodes.OP_STORE_TO_ENVIRONMENT, 0, 13, 2) + // bufferCfgModSlot = 13
+            createClosure(3, 0, 2) + // VideoMoment
+            byteArrayOf(HbcOpcodes.OP_RET, 3)
+
+        val bundle = buildBundle(
+            strings = strings,
+            nonIdentifierStrings = setOf(
+                "RNFBConfigModule", "always", "off", "rgba(0, 0, 0, 0.6)", "rgba(255, 255, 255, 0.25)",
+                "#FFFFFF", "45deg", "-45deg", "transparent",
+            ),
+            functions = listOf(
+                SyntheticFunction(nameId = sid(""), code = cjsCode, paramCount = 1, frameSize = 10, environmentSize = 16),
+                SyntheticFunction(nameId = sid(""), code = bufCfgCode, paramCount = 1, frameSize = 4),
+                SyntheticFunction(nameId = sid(""), code = vmCode, paramCount = 2, frameSize = 40, environmentSize = 12),
+                SyntheticFunction(nameId = sid(""), code = focusEffectCode, paramCount = 1, frameSize = 4),
+                SyntheticFunction(nameId = sid(""), code = loadEffectCode, paramCount = 1, frameSize = 4),
+                SyntheticFunction(nameId = sid(""), code = loadVideoCode, paramCount = 1, frameSize = 4),
+                SyntheticFunction(nameId = sid(""), code = cacheWrapCode, paramCount = 1, frameSize = 4),
+                SyntheticFunction(nameId = sid(""), code = cacheGenCode, paramCount = 1, frameSize = 18),
+                SyntheticFunction(nameId = sid(""), code = onLoadCode, paramCount = 1, frameSize = 4),
+                SyntheticFunction(nameId = sid(""), code = styleArrMemoCode, paramCount = 1, frameSize = 4),
+                SyntheticFunction(nameId = sid(""), code = srcMemoCode, paramCount = 1, frameSize = 4),
+            ),
+        )
+
+        val doc = HbcDocument.parse(bundle)
+        val sids = doc.resolveStringIds(strings.toSet())
+        doc.indexWantedFunctions(setOf(sids.getValue("")))
+        val patchVmMod = Wave5Stage2Rewriter::class.java.getDeclaredMethod(
+            "patchVideoMomentSuite",
+            HbcDocument::class.java,
+            Map::class.java,
+            HermesMutation.VideoPlaybackControl::class.java,
+        )
+        patchVmMod.isAccessible = true
+        val reloc = patchVmMod.invoke(Wave5Stage2Rewriter, doc, sids, HermesMutation.VideoPlaybackControl()) as RelocationResult
+        assertEquals(7, reloc.sites.size, "patchVideoMomentModule must patch 7 sites including onPressMute.")
+        assertTrue(reloc.sites.any { it.label.endsWith(":onPressMute") }, "Expected :onPressMute site.")
+
+        // Validate all 7 patched functions with HbcValidator.
+        for (site in reloc.sites) {
+            val meta = doc.readFunctionMeta(site.functionIndex)
+            HbcValidator.validateFunction(doc, doc.copySlice(meta.codeOffset, meta.codeSize), meta.frameSize, meta.highestReadCacheIndex)
+        }
+
+        // Verify VideoMoment (fn#2): children expanded 2 -> 5, collapsable=false catcher, TouchableOpacity speakerBadge, single pointerEvents="none" (only pausedBadge).
+        val vmMeta = doc.readFunctionMeta(2)
+        val vmPatched = doc.copySlice(vmMeta.codeOffset, vmMeta.codeSize)
+        assertTrue(
+            HbcDecoder.containsAllStringRefs(
+                vmPatched,
+                listOf(sid("collapsable"), sid("TouchableOpacity"), sid("activeOpacity"), sid("hitSlop"), sid("onPress")),
+            ),
+            "VideoMoment must emit collapsable=false touch catcher and TouchableOpacity speakerBadge.",
+        )
+        var foundNewArray5 = false
+        var foundChild2 = false
+        var foundChild3 = false
+        var foundChild4 = false
+        var pointerEventsPuts = 0
+        var p = 0
+        while (p < vmPatched.size) {
+            if (vmPatched[p] == HbcOpcodes.OP_NEW_ARRAY && HbcOpcodes.readU16Le(vmPatched, p + 2) == 5) {
+                foundNewArray5 = true
+            }
+            if (vmPatched[p] == HbcOpcodes.OP_DEFINE_OWN_BY_INDEX) {
+                when (vmPatched[p + 3].toInt() and 0xff) {
+                    2 -> foundChild2 = true
+                    3 -> foundChild3 = true
+                    4 -> foundChild4 = true
+                }
+            }
+            val put = HbcDecoder.decodePutNewOwnById(vmPatched, p, vmPatched.size)
+            if (put != null && put.stringId == sid("pointerEvents")) {
+                pointerEventsPuts++
+            }
+            p += HbcOpcodes.stepInstruction(vmPatched, p, vmPatched.size)
+        }
+        assertTrue(foundNewArray5, "VideoMoment must expand root View children array 2 -> 5.")
+        assertTrue(foundChild2 && foundChild3 && foundChild4, "VideoMoment must populate children [2], [3], and [4].")
+        assertEquals(1, pointerEventsPuts, "Only pausedBadge should set pointerEvents='none'; TouchableOpacity speakerBadge must NOT set pointerEvents='none'.")
+
+        // Verify fn#9 (onPressMute) toggles !mutedState (contains OP_NOT).
+        val muteMeta = doc.readFunctionMeta(9)
+        val muteCode = doc.copySlice(muteMeta.codeOffset, muteMeta.codeSize)
+        assertTrue(muteCode.contains(HbcOpcodes.OP_NOT), "onPressMute (fn#33307) must negate mutedState via OP_NOT.")
+
+        // Verify fn#10 (onTouchEnd) no longer contains brittle locationX corner math.
+        val teMeta = doc.readFunctionMeta(10)
+        val teCode = doc.copySlice(teMeta.codeOffset, teMeta.codeSize)
+        assertFalse(
+            HbcDecoder.containsAllStringRefs(teCode, listOf(sid("locationX"))),
+            "onTouchEnd (fn#33312) must not use brittle locationX corner math.",
+        )
+    }
+
+    @Test
+    fun `KeepDeletedLockets synthetic fixture validates self-delete passthrough, mutators, and HistoryCell Deleted pill FWD and REV`() {
+        val strings = listOf(
+            "", "bow-tie", // 7-byte exclusive donor repurposed to "Deleted"
+            "deleteMomentV2", "addDeletedMoments", "setDeletedMoments", "deletedMomentsInitTimestamp",
+            "deletedMoments", "unsortedMoments", "filteredAndSorted", "momentsByFriend", "splice",
+            "deleted_moment", "deletedMomentUids", "deleteMoment", "canonical_uid", "moments",
+            "locket", ":", "VolumeKeyModule", "NativeModules", "__turboModuleProxy", "nativeModuleProxy", "addListener",
+            "RNFBConfigModule", "getConstants", "JSON", "parse", "Object", "keys", "length",
+            "default", "View", "Text", "jsx", "jsxs", "children", "style", "pointerEvents", "none",
+            "position", "absolute", "top", "left", "flexDirection", "row", "alignItems", "center",
+            "backgroundColor", "#d32f2f", "opacity", "borderRadius", "paddingHorizontal", "paddingVertical",
+            "color", "#FFFFFF", "fontSize", "fontWeight", "700",
+            // HistoryCell + GhostMode + VideoPlaybackControl anchors for FWD/REV composition:
+            "currentMomentIndex", "shouldVideoPlay", "VideoMoment", "FadeInFastImage",
+            "AbusiveContentPreview", "HistoryCellBottomData", "item", "androidVideoPlayerEnabled",
+            "capture", "history", "videoPlaybackEnabled",
+            "showGoldBadge", "showCelebrityBadge", "senderFirstName", "senderUserId", "itsMe", "captionOverlay",
+            "group_id", "momentUid",
+        )
+        fun sid(s: String): Int = strings.indexOf(s).also { require(it >= 0) { "Missing $s" } }
+        fun getByIdShort(dst: Int, obj: Int, cache: Int, s: String) = byteArrayOf(
+            HbcOpcodes.OP_GET_BY_ID_SHORT, dst.toByte(), obj.toByte(), cache.toByte(), sid(s).toByte(),
+        )
+        fun putNewOwnShort(obj: Int, v: Int, s: String) = byteArrayOf(
+            HbcOpcodes.OP_PUT_NEW_OWN_BY_ID_SHORT, obj.toByte(), v.toByte(), sid(s).toByte(),
+        )
+        fun loadStr(dst: Int, s: String) = byteArrayOf(
+            HbcOpcodes.OP_LOAD_CONST_STRING, dst.toByte(), sid(s).toByte(), 0,
+        )
+
+        // fn#0: deleteMoment generator (frameSize=19, carries exception handler [14, 24) -> 24)
+        val deleteMomentCode = byteArrayOf(
+            HbcOpcodes.OP_LOAD_PARAM, 2, 1,
+        ) + getByIdShort(9, 2, 1, "canonical_uid") +
+            loadStr(1, "deleteMomentV2") +
+            loadStr(3, "addDeletedMoments") + byteArrayOf(
+            HbcOpcodes.OP_RET, 9,
+            HbcOpcodes.OP_CATCH, 4,
+            HbcOpcodes.OP_RET, 4,
+        )
+        // Exception handler covers loadStr("deleteMomentV2")..Ret r9 -> Catch r4
+        val excStart = 3 + 5 // after LoadParam(3) + GetByIdShort(5) = 8
+        val excEnd = deleteMomentCode.size - 4 // right before Catch(2) + Ret(2)
+        val excTarget = excEnd
+
+        // fn#1 & fn#2: setDeletedMoments & addDeletedMoments mutator closures
+        val mutatorCode = byteArrayOf(
+            HbcOpcodes.OP_GET_ENVIRONMENT, 0, 0,
+            HbcOpcodes.OP_LOAD_FROM_ENVIRONMENT, 1, 0, 2, // draftEnvSlot = 2
+        ) + getByIdShort(2, 1, 1, "deletedMoments") +
+            getByIdShort(3, 1, 2, "unsortedMoments") +
+            getByIdShort(3, 1, 3, "filteredAndSorted") +
+            getByIdShort(3, 1, 4, "momentsByFriend") +
+            getByIdShort(3, 2, 5, "splice") + byteArrayOf(
+            HbcOpcodes.OP_LOAD_CONST_UNDEFINED, 0,
+            HbcOpcodes.OP_RET, 0,
+        )
+
+        // fn#3: History reducer hosting fn#1 & fn#2
+        val reducerCode = byteArrayOf(HbcOpcodes.OP_CREATE_ENVIRONMENT, 0) +
+            loadStr(1, "setDeletedMoments") +
+            loadStr(1, "addDeletedMoments") +
+            loadStr(1, "deletedMomentsInitTimestamp") + byteArrayOf(
+            HbcOpcodes.OP_CREATE_CLOSURE, 2, 0, 1, 0,
+            HbcOpcodes.OP_CREATE_CLOSURE, 3, 0, 2, 0,
+            HbcOpcodes.OP_RET, 3,
+        )
+
+        // fn#4: HistoryCell metadata closure for GhostMode composition
+        val metaClosureCode = byteArrayOf(
+            HbcOpcodes.OP_GET_ENVIRONMENT, 1, 0,
+            HbcOpcodes.OP_LOAD_FROM_ENVIRONMENT, 2, 1, 5,
+        ) + getByIdShort(3, 2, 1, "group_id") + byteArrayOf(
+            HbcOpcodes.OP_LOAD_FROM_ENVIRONMENT, 2, 1, 7,
+            HbcOpcodes.OP_NEW_OBJECT, 0,
+        ) + putNewOwnShort(0, 2, "itsMe") +
+            putNewOwnShort(0, 2, "showGoldBadge") +
+            putNewOwnShort(0, 2, "showCelebrityBadge") +
+            putNewOwnShort(0, 2, "senderFirstName") +
+            putNewOwnShort(0, 2, "senderUserId") +
+            putNewOwnShort(0, 2, "captionOverlay") + byteArrayOf(
+            HbcOpcodes.OP_JMP_FALSE, 5, 3,
+            HbcOpcodes.OP_RET, 0,
+            HbcOpcodes.OP_RET, 0,
+        )
+
+        // fn#5: HistoryCell (frameSize=59) with Deleted badge + GhostMode metadataDeps + VideoPlaybackControl focus anchors
+        val hcBytes = java.io.ByteArrayOutputStream()
+        hcBytes.write(
+            byteArrayOf(
+                HbcOpcodes.OP_CREATE_ENVIRONMENT, 26,
+                HbcOpcodes.OP_LOAD_PARAM, 1, 1,
+                HbcOpcodes.OP_GET_ENVIRONMENT, 27, 0, // modEnvReg = 27
+            ) + getByIdShort(2, 1, 1, "item") + // momentReg = 2
+                getByIdShort(3, 2, 2, "canonical_uid") + byteArrayOf(
+                HbcOpcodes.OP_STORE_TO_ENVIRONMENT, 26, 19, 3,
+            ) + getByIdShort(3, 1, 3, "currentMomentIndex") +
+                getByIdShort(4, 1, 4, "shouldVideoPlay") +
+                getByIdShort(5, 1, 5, "VideoMoment") +
+                getByIdShort(6, 1, 6, "FadeInFastImage") +
+                getByIdShort(7, 1, 7, "androidVideoPlayerEnabled") +
+                // rnModSlot = 6 (.default.View), jsxModSlot = 7 (.jsx)
+                byteArrayOf(HbcOpcodes.OP_LOAD_FROM_ENVIRONMENT, 8, 27, 6) +
+                getByIdShort(8, 8, 8, "default") +
+                getByIdShort(8, 8, 9, "View") +
+                byteArrayOf(HbcOpcodes.OP_LOAD_FROM_ENVIRONMENT, 8, 27, 7) +
+                getByIdShort(8, 8, 10, "jsx") +
+                // shouldVideoPlay block (M6)
+                byteArrayOf(
+                    HbcOpcodes.OP_SUB, 8, 3, 4,
+                    HbcOpcodes.OP_STRICT_EQ, 12, 4, 9,
+                    HbcOpcodes.OP_JMP_FALSE, 11, 12,
+                ) + loadStr(13, "capture") + byteArrayOf(
+                    0x11, 12, 14, 13,
+                    HbcOpcodes.OP_JMP_TRUE, 11, 12,
+                ) + loadStr(13, "history") + byteArrayOf(
+                    HbcOpcodes.OP_STRICT_EQ, 12, 14, 13,
+                    // 12-item useMemo deps (H1)
+                    HbcOpcodes.OP_NEW_ARRAY, 10, 12, 0,
+                ),
+        )
+        for (i in 0 until 12) {
+            hcBytes.write(byteArrayOf(HbcOpcodes.OP_DEFINE_OWN_BY_INDEX, 10, 1, i.toByte()))
+        }
+        hcBytes.write(
+            byteArrayOf(
+                HbcOpcodes.OP_CREATE_CLOSURE, 11, 26, 4, 0, // fn#4
+                HbcOpcodes.OP_CALL3, 15, 5, 6, 11, 10,
+            ) + getByIdShort(16, 27, 11, "AbusiveContentPreview") + byteArrayOf(
+                HbcOpcodes.OP_NEW_ARRAY, 17, 2, 0, // cardChildrenReg = 17
+                HbcOpcodes.OP_NEW_OBJECT, 18,
+                HbcOpcodes.OP_DEFINE_OWN_BY_INDEX, 17, 16, 0,
+                HbcOpcodes.OP_DEFINE_OWN_BY_INDEX, 17, 15, 1,
+            ) + putNewOwnShort(18, 17, "children") +
+                getByIdShort(16, 27, 12, "HistoryCellBottomData") + byteArrayOf(
+                HbcOpcodes.OP_RET, 18,
+            ),
+        )
+
+        val bundle = buildBundle(
+            strings = strings,
+            nonIdentifierStrings = setOf("bow-tie", "RNFBConfigModule", "deleteMoment", "#d32f2f", "#FFFFFF", "700", "capture", "history"),
+            functions = listOf(
+                SyntheticFunction(
+                    nameId = sid(""),
+                    code = deleteMomentCode,
+                    paramCount = 2,
+                    frameSize = 19,
+                    flags = 0x06,
+                    exceptionHandlers = listOf(Triple(excStart, excEnd, excTarget)),
+                ),
+                SyntheticFunction(nameId = sid(""), code = mutatorCode, paramCount = 2, frameSize = 15),
+                SyntheticFunction(nameId = sid(""), code = mutatorCode, paramCount = 2, frameSize = 15),
+                SyntheticFunction(nameId = sid(""), code = reducerCode, paramCount = 1, frameSize = 10),
+                SyntheticFunction(nameId = sid(""), code = metaClosureCode, paramCount = 1, frameSize = 4),
+                SyntheticFunction(nameId = sid(""), code = hcBytes.toByteArray(), paramCount = 2, frameSize = 59),
+            ),
+        )
+
+        // 1. Standalone KeepDeletedLockets pass
+        val kdl = HermesPatcher.patch(bundle, HermesMutation.KeepDeletedLockets())
+        assertValidSha1Footer(kdl.bytes)
+        assertEquals(4, kdl.appliedSites.size, "KeepDeletedLockets must patch 4 sites (selfDelete + 2 mutators + HistoryCellBadge).")
+
+        val kdlDoc = HbcDocument.parse(kdl.bytes)
+        val deletedId = checkNotNull(kdlDoc.resolveStringIds(setOf("Deleted"))["Deleted"]) {
+            "Expected 'bow-tie' donor to be repurposed in-place to 'Deleted'."
+        }
+        assertEquals(sid("bow-tie"), deletedId)
+
+        // Verify deleteMoment (fn#0) preserved frameSize=19 and shifted its exception handler cleanly!
+        val dmMeta = kdlDoc.readFunctionMeta(0)
+        assertEquals(19, dmMeta.frameSize, "deleteMoment frameSize must stay 19.")
+        val dmExc = HbcRelocator.readExceptionHandlers(kdlDoc, dmMeta)
+        assertEquals(1, dmExc.size, "deleteMoment must retain its exception handler.")
+        assertTrue(dmExc[0].first > excStart, "Exception handler start must shift past inserted 5-byte JmpLong stub.")
+        HbcValidator.validateFunction(kdlDoc, kdlDoc.copySlice(dmMeta.codeOffset, dmMeta.codeSize), dmMeta.frameSize, dmMeta.highestReadCacheIndex, dmExc)
+
+        // Verify both mutators (fn#1, fn#2) emit Immer deleted_moment=true & locket:Deleted: bridge call.
+        for (mutIdx in listOf(1, 2)) {
+            val mm = kdlDoc.readFunctionMeta(mutIdx)
+            val mc = kdlDoc.copySlice(mm.codeOffset, mm.codeSize)
+            assertTrue(
+                HbcDecoder.containsAllStringRefs(
+                    mc,
+                    listOf(sid("deleteMoment"), sid("deletedMomentUids"), deletedId, sid("deleted_moment"), sid("VolumeKeyModule"), sid("addListener")),
+                ),
+                "Mutator fn#$mutIdx must handle self-delete bypass, deletedMomentUids, VolumeKeyModule bridge, and draft.moments[uid].deleted_moment.",
+            )
+            HbcValidator.validateFunction(kdlDoc, mc, mm.frameSize, mm.highestReadCacheIndex)
+        }
+
+        // Verify HistoryCell (fn#5) preserved frameSize=59 and expanded NewArray 2 -> 3 with crimson #d32f2f Deleted badge!
+        val hcMeta = kdlDoc.readFunctionMeta(5)
+        assertEquals(59, hcMeta.frameSize, "HistoryCell frameSize must stay 59.")
+        val hcPatched = kdlDoc.copySlice(hcMeta.codeOffset, hcMeta.codeSize)
+        assertTrue(
+            HbcDecoder.containsAllStringRefs(hcPatched, listOf(deletedId, sid("#d32f2f"), sid("deleted_moment"), sid("pointerEvents"))),
+            "HistoryCell must render top-left crimson Deleted badge.",
+        )
+        HbcValidator.validateFunction(kdlDoc, hcPatched, hcMeta.frameSize, hcMeta.highestReadCacheIndex)
+
+        // 2. FWD & REV composition of KeepDeletedLockets + GhostMode + VideoPlaybackControl on HistoryCell (fn#5)!
+        val patchMetaProps = ChatGhostRewriter::class.java.getDeclaredMethod(
+            "patchHistoryCellMetadataProps",
+            HbcDocument::class.java,
+            Map::class.java,
+            String::class.java,
+        ).apply { isAccessible = true }
+        val patchVideoFocus = Wave5Stage2Rewriter::class.java.getDeclaredMethod(
+            "patchHistoryCellVideoFocus",
+            HbcDocument::class.java,
+            Map::class.java,
+            HermesMutation.VideoPlaybackControl::class.java,
+        ).apply { isAccessible = true }
+
+        for (order in listOf("FWD", "REV")) {
+            val compDoc = HbcDocument.parse(bundle.copyOf())
+            compDoc.repurposeExclusiveStringInPlace(listOf("bow-tie"), "Deleted", requireIdentifier = false)
+            val compSids = compDoc.resolveStringIds((strings - "bow-tie" + "Deleted").toSet())
+            compDoc.indexWantedFunctions(setOf(compSids.getValue("")))
+            if (order == "FWD") {
+                CommunityEnhancementsRewriter.applyKeepDeletedLockets(compDoc, compSids, HermesMutation.KeepDeletedLockets())
+                patchMetaProps.invoke(ChatGhostRewriter, compDoc, compSids, "GhostTest")
+                patchVideoFocus.invoke(Wave5Stage2Rewriter, compDoc, compSids, HermesMutation.VideoPlaybackControl())
+            } else {
+                patchVideoFocus.invoke(Wave5Stage2Rewriter, compDoc, compSids, HermesMutation.VideoPlaybackControl())
+                patchMetaProps.invoke(ChatGhostRewriter, compDoc, compSids, "GhostTest")
+                CommunityEnhancementsRewriter.applyKeepDeletedLockets(compDoc, compSids, HermesMutation.KeepDeletedLockets())
+            }
+            val finalHcMeta = compDoc.readFunctionMeta(5)
+            assertEquals(59, finalHcMeta.frameSize, "[$order] Composed HistoryCell frameSize must stay 59.")
+            val finalHcCode = compDoc.copySlice(finalHcMeta.codeOffset, finalHcMeta.codeSize)
+            HbcValidator.validateFunction(compDoc, finalHcCode, finalHcMeta.frameSize, finalHcMeta.highestReadCacheIndex)
+        }
+    }
+
+    @Test
+    fun `InjectCaptionsPickerShortcuts synthetic OverlaySheet fixture is standalone idempotent and emits caption plus weather pills`() {
+        val strings = listOf(
+            "", "build-outline", // 13-byte exclusive donor repurposed standalone to "Akira Patches"
+            "overlays_sheet_title", "contentContainerStyle", "sectionTitle", "sectionItemsContainer",
+            "children", "View", "Text", "HapticPressable", "jsx", "jsxs", "style", "onPress",
+            "RNFBConfigModule", "getConstants", "overlayItemsConfig", "weatherCaptionData",
+            "VolumeKeyModule", "NativeModules", "__turboModuleProxy", "nativeModuleProxy", "addListener",
+            "apply", "bind", "locket", ":", "open", "caption", "weather",
+            "\u2728", " ", "Custom", "Captions", "\uD83D\uDCCD", "Weather", "&", "Location",
+            "backgroundColor", "#2C2C2E", "borderRadius", "borderWidth", "borderColor", "#FFB800",
+            "paddingHorizontal", "paddingVertical", "color", "#FFFFFF", "fontSize", "fontWeight", "700",
+        )
+        fun sid(s: String): Int = strings.indexOf(s).also { require(it >= 0) { "Missing $s" } }
+        fun getByIdShort(dst: Int, obj: Int, cache: Int, s: String) = byteArrayOf(
+            HbcOpcodes.OP_GET_BY_ID_SHORT, dst.toByte(), obj.toByte(), cache.toByte(), sid(s).toByte(),
+        )
+        fun putNewOwnShort(obj: Int, v: Int, s: String) = byteArrayOf(
+            HbcOpcodes.OP_PUT_NEW_OWN_BY_ID_SHORT, obj.toByte(), v.toByte(), sid(s).toByte(),
+        )
+        fun loadStr(dst: Int, s: String) = byteArrayOf(
+            HbcOpcodes.OP_LOAD_CONST_STRING, dst.toByte(), sid(s).toByte(), 0,
+        )
+
+        // fn#0: OverlaySheet render function (modEnv slots: 1=RN, 3=HapticPressable, 7=jsx, 9=styles)
+        val overlaySheetCode = byteArrayOf(
+            HbcOpcodes.OP_GET_ENVIRONMENT, 11, 0,
+            HbcOpcodes.OP_LOAD_CONST_UNDEFINED, 10,
+            HbcOpcodes.OP_LOAD_FROM_ENVIRONMENT, 2, 11, 1, // slotRn = 1
+        ) + getByIdShort(2, 2, 1, "View") + byteArrayOf(
+            HbcOpcodes.OP_LOAD_FROM_ENVIRONMENT, 3, 11, 3, // slotHaptic = 3
+        ) + getByIdShort(3, 3, 2, "HapticPressable") + byteArrayOf(
+            HbcOpcodes.OP_LOAD_FROM_ENVIRONMENT, 4, 11, 7, // slotJsx = 7
+        ) + getByIdShort(4, 4, 3, "jsx") + byteArrayOf(
+            HbcOpcodes.OP_LOAD_FROM_ENVIRONMENT, 6, 11, 9, // slotStyles = 9
+        ) + getByIdShort(6, 6, 4, "contentContainerStyle") +
+            loadStr(7, "overlays_sheet_title") + byteArrayOf(
+            HbcOpcodes.OP_NEW_OBJECT, 1,
+            HbcOpcodes.OP_NEW_ARRAY, 5, 0, 0, // r5 = sections children
+            // Overwrite r11 before PutNewOwnByIdShort 'children' (matching real OverlaySheet +0494)!
+            HbcOpcodes.OP_MOV, 11, 10,
+        ) + putNewOwnShort(1, 5, "children") + byteArrayOf(
+            HbcOpcodes.OP_RET, 1,
+        )
+
+        val bundle = buildBundle(
+            strings = strings,
+            nonIdentifierStrings = setOf(
+                "build-outline", "RNFBConfigModule", "overlays_sheet_title",
+                "\u2728", " ", "\uD83D\uDCCD", "&", "#2C2C2E", "#FFB800", "#FFFFFF", "700",
+            ),
+            functions = listOf(
+                SyntheticFunction(nameId = sid(""), code = overlaySheetCode, paramCount = 2, frameSize = 24),
+            ),
+        )
+
+        // Queue TWICE via patchTagged (mirroring UnlockOverlaysPatch + WeatherLocationSpooferPatch) with NO SettingsMenu patch!
+        val res = HermesPatcher.patchTagged(
+            bundle,
+            listOf(
+                TaggedMutation("UnlockOverlays", HermesMutation.InjectCaptionsPickerShortcuts),
+                TaggedMutation("WeatherSpoofer", HermesMutation.InjectCaptionsPickerShortcuts),
+            ),
+        )
+        assertValidSha1Footer(res.bytes)
+        assertEquals(1, res.appliedSites.size, "InjectCaptionsPickerShortcuts must deduplicate cleanly to 1 applied site.")
+
+        val postDoc = HbcDocument.parse(res.bytes)
+        val akiraId = checkNotNull(postDoc.resolveStringIds(setOf("Akira Patches"))["Akira Patches"]) {
+            "Standalone InjectCaptionsPickerShortcuts must repurpose 'build-outline' to 'Akira Patches'."
+        }
+        assertEquals(sid("build-outline"), akiraId)
+
+        val meta = postDoc.readFunctionMeta(0)
+        val patchedCode = postDoc.copySlice(meta.codeOffset, meta.codeSize)
+        assertTrue(
+            HbcDecoder.containsAllStringRefs(
+                patchedCode,
+                listOf(
+                    akiraId,
+                    sid("overlayItemsConfig"),
+                    sid("weatherCaptionData"),
+                    sid("VolumeKeyModule"),
+                    sid("open"),
+                    sid("caption"),
+                    sid("weather"),
+                    sid("Custom"),
+                    sid("Captions"),
+                    sid("Weather"),
+                    sid("Location"),
+                ),
+            ),
+            "Patched OverlaySheet must reference Akira Patches, config keys, VolumeKeyModule, and caption/weather pill strings.",
+        )
+        HbcValidator.validateFunction(postDoc, patchedCode, meta.frameSize, meta.highestReadCacheIndex)
+    }
+
+    @Test
+    fun `SettingsMenuRewriter synthetic AccountManagementSheet fixture repurposes 13-byte donor to Akira Patches`() {
+        val strings = listOf(
+            "AccountManagementSheet",
+            "flame-outline", // 13-byte exclusive donor repurposed to "Akira Patches"
+            "credit-card-wireless-outline", // 29-byte exclusive donor repurposed to "com.locket.locket://x/extras"
+            "ActivityIndicator", "betaFeaturesEnabled", "jsx", "Cell", "LocketVectorDrawable",
+            "giftIcon", "ic_settings", "resourceName", "style", "icon", "title", "onPress",
+            "Linking", "openURL", "bind",
+        )
+        fun sid(s: String): Int = strings.indexOf(s).also { require(it >= 0) { "Missing $s" } }
+        fun getByIdShort(dst: Int, obj: Int, cache: Int, s: String) = byteArrayOf(
+            HbcOpcodes.OP_GET_BY_ID_SHORT, dst.toByte(), obj.toByte(), cache.toByte(), sid(s).toByte(),
+        )
+
+        // Build beta block first so we know its exact byte length for JmpFalse!
+        val betaBlock = byteArrayOf(HbcOpcodes.OP_LOAD_FROM_ENVIRONMENT, 6, 1, 2) +
+            getByIdShort(6, 6, 3, "jsx") +
+            byteArrayOf(HbcOpcodes.OP_LOAD_FROM_ENVIRONMENT, 7, 1, 3) +
+            getByIdShort(7, 7, 4, "Cell") +
+            byteArrayOf(HbcOpcodes.OP_LOAD_FROM_ENVIRONMENT, 8, 1, 4) +
+            getByIdShort(8, 8, 5, "LocketVectorDrawable") +
+            byteArrayOf(HbcOpcodes.OP_LOAD_FROM_ENVIRONMENT, 9, 1, 5) +
+            getByIdShort(9, 9, 6, "giftIcon") +
+            byteArrayOf(HbcOpcodes.OP_CALL3, 10, 6, 2, 7, 9) // rUndef=2, rBetaOut=10
+
+        val amsCode = byteArrayOf(
+            HbcOpcodes.OP_GET_ENVIRONMENT, 1, 0, // rEnvBase = 1
+            HbcOpcodes.OP_LOAD_CONST_UNDEFINED, 2, // rUndef = 2
+            HbcOpcodes.OP_NEW_ARRAY, 3, 4, 0, // rMemoArr = 3
+            HbcOpcodes.OP_LOAD_CONST_ZERO, 4, // rSlotReg = 4
+            // ActivityIndicator -> rnSlot = 1
+            HbcOpcodes.OP_LOAD_FROM_ENVIRONMENT, 5, 1, 1,
+        ) + getByIdShort(5, 5, 1, "ActivityIndicator") +
+            // betaFeaturesEnabled() -> Call1 -> JmpFalse over betaBlock
+            byteArrayOf(HbcOpcodes.OP_LOAD_FROM_ENVIRONMENT, 5, 1, 6) +
+            getByIdShort(5, 5, 2, "betaFeaturesEnabled") +
+            byteArrayOf(
+                HbcOpcodes.OP_CALL1, 5, 5, 2,
+                HbcOpcodes.OP_JMP_FALSE, (3 + betaBlock.size).toByte(), 5,
+            ) + betaBlock + byteArrayOf(
+                // Memo store: PutByVal r3, r4, r10; Mov r11, r10
+                HbcOpcodes.OP_PUT_BY_VAL, 3, 4, 10,
+                HbcOpcodes.OP_MOV, 11, 10,
+                HbcOpcodes.OP_RET, 11,
+            )
+
+        val bundle = buildBundle(
+            strings = strings,
+            nonIdentifierStrings = setOf("flame-outline", "credit-card-wireless-outline"),
+            functions = listOf(
+                SyntheticFunction(nameId = sid("AccountManagementSheet"), code = amsCode, paramCount = 1, frameSize = 32),
+            ),
+        )
+
+        val res = HermesPatcher.patch(bundle, HermesMutation.InjectSettingsRowInAccountManagementSheet())
+        assertValidSha1Footer(res.bytes)
+        assertEquals(1, res.appliedSites.size)
+        assertEquals("InjectSettingsRowInAccountManagementSheet(Akira Patches)", res.appliedSites.single().label)
+
+        val postDoc = HbcDocument.parse(res.bytes)
+        val akiraId = checkNotNull(postDoc.resolveStringIds(setOf("Akira Patches"))["Akira Patches"]) {
+            "Expected 13-byte 'flame-outline' donor to be repurposed in-place to 'Akira Patches'."
+        }
+        assertEquals(sid("flame-outline"), akiraId)
+        val urlId = checkNotNull(postDoc.resolveStringIds(setOf("com.locket.locket://x/extras"))["com.locket.locket://x/extras"]) {
+            "Expected deep link donor to be repurposed in-place."
+        }
+        assertEquals(sid("credit-card-wireless-outline"), urlId)
+
+        val meta = postDoc.readFunctionMeta(0)
+        val patchedCode = postDoc.copySlice(meta.codeOffset, meta.codeSize)
+        assertTrue(
+            HbcDecoder.containsAllStringRefs(patchedCode, listOf(akiraId, urlId, sid("Linking"), sid("openURL"))),
+            "Patched AccountManagementSheet must wire Akira Patches title and Linking.openURL deep link.",
+        )
+        HbcValidator.validateFunction(postDoc, patchedCode, meta.frameSize, meta.highestReadCacheIndex)
     }
 }

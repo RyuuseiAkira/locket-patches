@@ -41,10 +41,15 @@ internal object HbcTestFixtures {
         val storage = ByteArrayOutputStream()
         val smallStrings = ByteArray(strings.size * 4)
         for ((idx, value) in strings.withIndex()) {
-            val encoded = value.toByteArray(StandardCharsets.ISO_8859_1)
+            val isUtf16 = value.any { it.code > 0xff }
+            val encoded = if (isUtf16) {
+                value.toByteArray(StandardCharsets.UTF_16LE)
+            } else {
+                value.toByteArray(StandardCharsets.ISO_8859_1)
+            }
             val off = storage.size()
             storage.write(encoded)
-            val entry = (off shl 1) or (encoded.size shl 24)
+            val entry = (if (isUtf16) 1 else 0) or (off shl 1) or (value.length shl 24)
             writeI32Le(smallStrings, idx * 4, entry)
         }
         val storageBytes = storage.toByteArray()

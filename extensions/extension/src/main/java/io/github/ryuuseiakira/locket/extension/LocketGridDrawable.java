@@ -68,7 +68,6 @@ public final class LocketGridDrawable extends Drawable {
     public static final int BTN_TIMER = 2;
     public static final int BTN_DRAWER = 3;
     public static final int BTN_MIC = 4;
-    public static final int BTN_BRIGHTNESS = 5;
     public static final int BTN_EXPOSURE = 7;
 
     /** Home capture stages reported by JS over {@code locket:camera:<stage>}. */
@@ -659,7 +658,7 @@ public final class LocketGridDrawable extends Drawable {
 
     /**
      * Returns the ordered list of custom viewfinder icon IDs enabled right now
-     * (Exposure, Grid, Timer, Mic, Brightness).
+     * (Exposure, Grid, Timer, Mic).
      * Empty when master Pause is ON, master Viewfinder icons is OFF, or every icon toggle is OFF.
      */
     private static int[] resolveVisibleIcons() {
@@ -672,15 +671,14 @@ public final class LocketGridDrawable extends Drawable {
         boolean showGrid = isGridButtonVisible();
         boolean showTimer = isTimerButtonVisible();
         boolean showMic = isMicButtonVisible();
-        boolean showBrightness = isBrightnessButtonVisible();
         int count = (showExposure ? 1 : 0) + (showGrid ? 1 : 0)
-                + (showTimer ? 1 : 0) + (showMic ? 1 : 0) + (showBrightness ? 1 : 0);
+                + (showTimer ? 1 : 0) + (showMic ? 1 : 0);
         if (count == 0) {
             return new int[0];
         }
         int[] icons = new int[count];
         int idx = 0;
-        // Ordered bottom-to-top from the thumb handle: Exposure, Grid, Timer, Mic, Brightness.
+        // Ordered bottom-to-top from the thumb handle: Exposure, Grid, Timer, Mic.
         if (showExposure) {
             icons[idx++] = BTN_EXPOSURE;
         }
@@ -691,10 +689,7 @@ public final class LocketGridDrawable extends Drawable {
             icons[idx++] = BTN_TIMER;
         }
         if (showMic) {
-            icons[idx++] = BTN_MIC;
-        }
-        if (showBrightness) {
-            icons[idx] = BTN_BRIGHTNESS;
+            icons[idx] = BTN_MIC;
         }
         return icons;
     }
@@ -704,12 +699,6 @@ public final class LocketGridDrawable extends Drawable {
                 && LocketPatchesSettings.isActive(LocketPatchFeature.CAMERA_EXPOSURE_FOCUS)
                 && LocketPatchesSettings.isViewfinderIconsVisible()
                 && LocketPatchesSettings.getOptionBoolean(LocketPatchOption.EXPOSURE_QUICK_TOGGLE);
-    }
-
-    private static boolean isBrightnessButtonVisible() {
-        return LocketPatchesSettings.isApplied(LocketPatchFeature.CAMERA_BRIGHTNESS_BOOST)
-                && !LocketPatchesSettings.isPaused()
-                && LocketPatchesSettings.isViewfinderIconsVisible();
     }
 
     private static boolean isGridButtonVisible() {
@@ -729,7 +718,8 @@ public final class LocketGridDrawable extends Drawable {
     private static boolean isMicButtonVisible() {
         return LocketPatchesSettings.isApplied(LocketPatchFeature.MICROPHONE_AUDIO)
                 && !LocketPatchesSettings.isPaused()
-                && LocketPatchesSettings.isViewfinderIconsVisible();
+                && LocketPatchesSettings.isViewfinderIconsVisible()
+                && LocketPatchesSettings.getOptionBoolean(LocketPatchOption.MIC_QUICK_TOGGLE);
     }
 
     private static boolean hasAnyActiveTool(int[] visibleIcons, Context context) {
@@ -750,11 +740,6 @@ public final class LocketGridDrawable extends Drawable {
                 }
             }
             if (icon == BTN_MIC && LocketMicrophone.isEffectivelyEnabled(context)) {
-                return true;
-            }
-            if (icon == BTN_BRIGHTNESS
-                    && LocketPatchesSettings.isApplied(LocketPatchFeature.CAMERA_BRIGHTNESS_BOOST)
-                    && LocketPatchesSettings.isEnabled(LocketPatchFeature.CAMERA_BRIGHTNESS_BOOST)) {
                 return true;
             }
         }
@@ -987,11 +972,6 @@ public final class LocketGridDrawable extends Drawable {
                         LocketPatchesLogger.debug("Mic", "Viewfinder tap disabled mic");
                     }
                     performSafeHaptic(v, HapticFeedbackConstants.KEYBOARD_TAP);
-                } else if (btn == BTN_BRIGHTNESS) {
-                    boolean nextBright = !LocketPatchesSettings.isEnabled(LocketPatchFeature.CAMERA_BRIGHTNESS_BOOST);
-                    LocketPatchesSettings.setEnabled(v.getContext(), LocketPatchFeature.CAMERA_BRIGHTNESS_BOOST, nextBright);
-                    performSafeHaptic(v, HapticFeedbackConstants.KEYBOARD_TAP);
-                    LocketPatchesLogger.debug("Brightness", "Viewfinder tap toggled brightness boost -> " + nextBright);
                 } else if (btn == BTN_EXPOSURE) {
                     int currentEv = LocketPatchesSettings.getOptionInt(LocketPatchOption.CAMERA_EXPOSURE_EV_TENTHS);
                     int nextEv = LocketCameraProController.cycleNextExposureTenths(currentEv);
@@ -1692,9 +1672,6 @@ public final class LocketGridDrawable extends Drawable {
                         drawDrawerTimerItem(canvas, slot, timerSec, iconAlpha);
                     } else if (iconId == BTN_MIC) {
                         drawDrawerMicItem(canvas, slot, micEffectiveOn, iconAlpha);
-                    } else if (iconId == BTN_BRIGHTNESS) {
-                        boolean brightOn = LocketPatchesSettings.isEnabled(LocketPatchFeature.CAMERA_BRIGHTNESS_BOOST);
-                        drawDrawerBrightnessItem(canvas, slot, brightOn, iconAlpha);
                     }
                 }
             }
@@ -1942,46 +1919,6 @@ public final class LocketGridDrawable extends Drawable {
                 view.invalidate();
             }, HUD_PILL_DURATION_MS + 40L);
         }
-    }
-
-    private void drawDrawerBrightnessItem(
-            Canvas canvas,
-            float[] rect,
-            boolean boostEnabled,
-            float alphaFactor
-    ) {
-        float cx = (rect[0] + rect[2]) * 0.5f;
-        float cy = (rect[1] + rect[3]) * 0.5f;
-        float radius = (rect[2] - rect[0]) * 0.5f;
-
-        canvas.save();
-        float scale = (0.86f + 0.14f * alphaFactor) * (pressedButton == BTN_BRIGHTNESS ? 0.90f : 1.0f);
-        canvas.scale(scale, scale, cx, cy);
-
-        btnFillPaint.setColor(withAlpha(boostEnabled ? COLOR_BTN_BG_ON : COLOR_BTN_BG_OFF, alphaFactor));
-        canvas.drawCircle(cx, cy, radius, btnFillPaint);
-
-        btnStrokePaint.setColor(withAlpha(boostEnabled ? COLOR_BTN_STROKE_ON : COLOR_BTN_STROKE_OFF, alphaFactor));
-        btnStrokePaint.setStrokeWidth((boostEnabled ? 1.15f : 0.9f) * density);
-        canvas.drawCircle(cx, cy, radius - btnStrokePaint.getStrokeWidth() * 0.5f, btnStrokePaint);
-        scaleDrawerGlyphToSlot(canvas, rect, cx, cy);
-
-        btnIconPaint.setColor(withAlpha(boostEnabled ? COLOR_BTN_ICON_ON : COLOR_BTN_ICON_OFF, alphaFactor));
-        btnIconPaint.setStrokeWidth(1.45f * density);
-
-        // Crisp sun core + 8 radial rays
-        float coreR = 3.1f * density;
-        canvas.drawCircle(cx, cy, coreR, btnIconPaint);
-        float innerR = 5.0f * density;
-        float outerR = 6.9f * density;
-        for (int i = 0; i < 8; i++) {
-            double rad = Math.PI * i / 4.0;
-            float cos = (float) Math.cos(rad);
-            float sin = (float) Math.sin(rad);
-            canvas.drawLine(cx + cos * innerR, cy + sin * innerR, cx + cos * outerR, cy + sin * outerR, btnIconPaint);
-        }
-
-        canvas.restore();
     }
 
     private void drawDrawerExposureItem(

@@ -86,7 +86,7 @@ val notificationPrivacyShieldPatch = patch(
             "Always Stealth" to "always",
         ),
         title = "Default privacy masking mode",
-        description = "Hide previews only on the lockscreen or always mask notifications even when unlocked (live customizable in Locket Patches Settings).",
+        description = "Hide previews only on the lockscreen or always mask notifications even when unlocked (live customizable in Akira Patches Settings).",
         required = false,
     ) { value -> value == null || value in ALLOWED_NOTIF_PRIVACY_MODES }
 
@@ -99,7 +99,7 @@ val notificationPrivacyShieldPatch = patch(
             "• • •" to "dots",
         ),
         title = "Default masked text",
-        description = "Neutral text displayed in place of sender names and message content (live customizable in Locket Patches Settings).",
+        description = "Neutral text displayed in place of sender names and message content (live customizable in Akira Patches Settings).",
         required = false,
     ) { value -> value == null || value in ALLOWED_NOTIF_PRIVACY_TEXTS }
 

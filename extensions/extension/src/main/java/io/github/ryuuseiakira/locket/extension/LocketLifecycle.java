@@ -292,8 +292,8 @@ public final class LocketLifecycle implements Application.ActivityLifecycleCallb
 
     /**
      * Single coordinator for {@link WindowManager.LayoutParams#screenBrightness} across
-     * {@link LocketScreenFlash} and viewfinder-scoped {@link LocketPatchFeature#CAMERA_BRIGHTNESS_BOOST}
-     * so front-camera flash end never wipes an active camera brightness boost.
+     * {@link LocketScreenFlash} and front-camera {@link LocketPatchFeature#ALWAYS_ON_TORCH}
+     * brightness boost so screen-flash end never wipes an active front-camera torch boost.
      */
     public static void syncWindowBrightnessOnUi(Activity activity) {
         syncWindowBrightnessOnUi(activity, WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE);
@@ -304,13 +304,15 @@ public final class LocketLifecycle implements Application.ActivityLifecycleCallb
             return;
         }
         boolean flashActive = LocketScreenFlash.isPeakBrightnessActive();
-        boolean cameraBoostActive = LocketPatchesSettings.isApplied(LocketPatchFeature.CAMERA_BRIGHTNESS_BOOST)
-                && LocketPatchesSettings.isActive(LocketPatchFeature.CAMERA_BRIGHTNESS_BOOST);
-        boolean hasPreview = cameraBoostActive && LocketGridDrawable.hasAnyAttachedPreview();
+        boolean frontBoostActive = LocketBridgeDispatcher.isFrontBrightnessBoostActive()
+                && LocketPatchesSettings.isApplied(LocketPatchFeature.ALWAYS_ON_TORCH)
+                && LocketPatchesSettings.isActive(LocketPatchFeature.ALWAYS_ON_TORCH)
+                && LocketPatchesSettings.getOptionBoolean(LocketPatchOption.TORCH_FRONT_BRIGHTNESS_BOOST);
+        boolean cameraActive = frontBoostActive && LocketBridgeDispatcher.isCameraConsumingEvents();
         float desired = computeDesiredWindowBrightness(
                 flashActive,
-                cameraBoostActive,
-                hasPreview,
+                frontBoostActive,
+                cameraActive,
                 fallbackBrightness
         );
         try {
@@ -327,11 +329,11 @@ public final class LocketLifecycle implements Application.ActivityLifecycleCallb
                     lp.screenBrightness = 1.0f;
                     window.setAttributes(lp);
                 }
-                if (cameraBoostActive && hasPreview) {
+                if (frontBoostActive && cameraActive) {
                     brightnessBoostOwnerRef = new WeakReference<>(activity);
                 }
                 LocketPatchesLogger.debug("BrightnessBoost",
-                        "Synced screenBrightness=1.0 (flash=" + flashActive + ", camBoost=" + hasPreview + ")");
+                        "Synced screenBrightness=1.0 (flash=" + flashActive + ", frontBoost=" + cameraActive + ")");
             } else {
                 boolean wasOwner = brightnessBoostOwnerRef.get() == activity;
                 if (wasOwner) {
@@ -350,7 +352,7 @@ public final class LocketLifecycle implements Application.ActivityLifecycleCallb
 
     /**
      * Applies or restores the window {@code screenBrightness = 1.0f} override for
-     * {@link LocketPatchFeature#CAMERA_BRIGHTNESS_BOOST} via {@link #syncWindowBrightnessOnUi(Activity)}.
+     * front-camera {@link LocketPatchFeature#ALWAYS_ON_TORCH} via {@link #syncWindowBrightnessOnUi(Activity)}.
      */
     public static void applyBrightnessBoost(Activity activity) {
         syncWindowBrightnessOnUi(activity);
@@ -479,6 +481,7 @@ public final class LocketLifecycle implements Application.ActivityLifecycleCallb
             try {
                 LocketFriendMuteStore.init(warmupCtx);
                 LocketVipStore.init(warmupCtx);
+                LocketDeletedMomentsStore.init(warmupCtx);
             } catch (Throwable ignored) {
                 // Best-effort async store warmup.
             }
@@ -552,6 +555,7 @@ public final class LocketLifecycle implements Application.ActivityLifecycleCallb
             if (keepScreenOnOwnerRef.get() == activity) {
                 keepScreenOnOwnerRef = new WeakReference<>(null);
             }
+            LocketBridgeDispatcher.clearFrontBrightnessBoost();
             clearBrightnessBoostOnLeave(activity);
             LocketGridDrawable.clearTouchTracking();
             LocketScreenFlash.onActivityPaused(activity);

@@ -39,7 +39,7 @@ class Tier1PatchesTest {
             Triple(notificationPrivacyShieldPatch, "Notification privacy shield", Constants.CATEGORY_FEED_PRIVACY),
             Triple(recentsPrivacyShieldPatch, "Hide Locket in Recents", Constants.CATEGORY_FEED_PRIVACY),
             Triple(cleanMinimalWidgetPatch, "Minimalist home-screen widget", Constants.CATEGORY_WIDGETS_SYSTEM),
-            Triple(highRefreshRatePatch, "High refresh rate (120Hz)", Constants.CATEGORY_APPEARANCE),
+            Triple(highRefreshRatePatch, "High refresh rate & fast gallery", Constants.CATEGORY_APPEARANCE),
             Triple(monthlyRewind247Patch, "Monthly Rewind 24/7", Constants.CATEGORY_FEED_PRIVACY),
             Triple(usernameInFriendListsPatch, "Show usernames in friend lists", Constants.CATEGORY_FEED_PRIVACY),
             Triple(keepScreenAwakePatch, "Keep screen awake", Constants.CATEGORY_WIDGETS_SYSTEM),
@@ -89,12 +89,13 @@ class Tier1PatchesTest {
         assertEquals(false, cleanMinimalWidgetPatch.options["hideFrame"]?.default)
         assertEquals(4, cleanMinimalWidgetPatch.options.size)
 
-        // High refresh rate (1 option)
+        // High refresh rate & fast gallery (2 options)
         val refreshOption = checkNotNull(highRefreshRatePatch.options["refreshMode"])
         assertEquals("max", refreshOption.default)
         assertEquals(setOf("max", "120", "90", "system"), ALLOWED_HIGH_REFRESH_RATE_MODES)
         assertEquals(setOf("max", "120", "90", "system"), refreshOption.values?.values?.toSet())
-        assertEquals(1, highRefreshRatePatch.options.size)
+        assertEquals(true, highRefreshRatePatch.options["flashListGallery"]?.default)
+        assertEquals(2, highRefreshRatePatch.options.size)
 
         // Option-less Tier 1 patches (6 patches)
         assertTrue(fixWeatherLocationOverlaysPatch.options.isEmpty())
@@ -126,6 +127,7 @@ class Tier1PatchesTest {
         assertEquals("widget_hide_badges", PatchOptionId.WIDGET_HIDE_BADGES)
         assertEquals("widget_hide_frame", PatchOptionId.WIDGET_HIDE_FRAME)
         assertEquals("high_refresh_rate_mode", PatchOptionId.HIGH_REFRESH_RATE_MODE)
+        assertEquals("flashlist_fast_gallery", PatchOptionId.FLASHLIST_FAST_GALLERY)
 
         val repoRoot = checkNotNull(locateRepoRoot()) {
             "Could not locate repository root from user.dir=${System.getProperty("user.dir")}"

@@ -179,8 +179,8 @@ public final class LocketPatchesEntry {
             }
 
             ShortcutInfo.Builder builder = new ShortcutInfo.Builder(activity, SHORTCUT_ID)
-                    .setShortLabel("Locket Patches")
-                    .setLongLabel("Locket Patches settings")
+                    .setShortLabel("Akira Patches")
+                    .setLongLabel("Akira Patches settings")
                     .setIntent(intent);
             if (iconResId != 0) {
                 builder.setIcon(Icon.createWithResource(activity, iconResId));

@@ -112,11 +112,12 @@ class VideoPlaybackControlPatchTest {
                 "cacheVideoAsync",
                 "onTouchStart",
                 "onTouchEnd",
+                "onPressMute",
                 "onLoad",
                 "RewindVideoCard",
             ),
             vpSuffixes,
-            "Expected all 9 VideoPlaybackControl sites (including HistoryCell and onLoad).",
+            "Expected all 10 VideoPlaybackControl sites (including HistoryCell, onPressMute, and onLoad).",
         )
 
         val patchedDoc = HbcDocument.parse(result.bytes)
@@ -152,16 +153,26 @@ class VideoPlaybackControlPatchTest {
         }
         assertTrue(foundJumpToTrampoline, "Preceding JmpFalse (+0909 -> +0939) must land on inserted JmpLong trampoline (M6).")
 
-        // 2. Item 5B: VideoMoment (envSize == 23), onLoad (paramCount == 2), onTouchEnd, and repurposed "audioTracks" string.
+        // 2. Item 5B + Mute Fix: VideoMoment (envSize == 23, TouchableOpacity speakerBadge + collapsable=false catcher),
+        //    onPressMute (fn#33307), onLoad (paramCount == 2), onTouchEnd, and repurposed "audioTracks" string.
         val vmSite = vpSites.single { it.label.endsWith(":VideoMoment") }
         val onLoadSite = vpSites.single { it.label.endsWith(":onLoad") }
         val onTouchEndSite = vpSites.single { it.label.endsWith(":onTouchEnd") }
+        val onPressMuteSite = vpSites.single { it.label.endsWith(":onPressMute") }
         val patchedVmMeta = patchedDoc.readFunctionMeta(vmSite.functionIndex)
         val patchedOnLoadMeta = patchedDoc.readFunctionMeta(onLoadSite.functionIndex)
         val patchedTouchEndMeta = patchedDoc.readFunctionMeta(onTouchEndSite.functionIndex)
+        val patchedMutePressMeta = patchedDoc.readFunctionMeta(onPressMuteSite.functionIndex)
         assertEquals(23, patchedVmMeta.envSize, "VideoMoment envSize must expand to 23 for hasAudioUrl/setHasAudioUrl.")
         assertEquals(2, patchedOnLoadMeta.paramCount, "onLoad closure must be relocated with paramCount == 2 to read event e.")
         assertTrue(patchedTouchEndMeta.codeSize > 0, "onTouchEnd closure must be patched.")
+        assertTrue(patchedMutePressMeta.codeSize > 0, "onPressMute closure must be patched.")
+        val vmCode = patchedDoc.copySlice(patchedVmMeta.codeOffset, patchedVmMeta.codeSize)
+        val vmSids = patchedDoc.resolveStringIds(setOf("TouchableOpacity", "collapsable", "activeOpacity", "hitSlop", "onPress"))
+        assertTrue(
+            HbcDecoder.containsAllStringRefs(vmCode, vmSids.values.toList()),
+            "VideoMoment must emit collapsable=false touch catcher and TouchableOpacity speakerBadge with onPress/hitSlop/activeOpacity.",
+        )
         val audioTracksId = patchedDoc.resolveStringIds(setOf("audioTracks"))["audioTracks"]
         assertTrue(audioTracksId != null && audioTracksId >= 0, "Repurposed 'audioTracks' string must resolve in patched bundle.")
 

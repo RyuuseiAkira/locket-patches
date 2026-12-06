@@ -343,7 +343,7 @@ final class LocketBackupDialog extends Dialog {
             share.setType("text/plain");
             share.putExtra(Intent.EXTRA_SUBJECT, LocketBackupManager.DEFAULT_FILENAME);
             share.putExtra(Intent.EXTRA_TEXT, json);
-            hostActivity.startActivity(Intent.createChooser(share, "Share Locket Patches backup"));
+            hostActivity.startActivity(Intent.createChooser(share, "Share Akira Patches backup"));
         } catch (RuntimeException ex) {
             LocketPatchesLogger.warn("Backup", "Share backup failed: " + ex.getMessage());
             if (isOversizedPayloadFailure(ex, json)) {
@@ -373,7 +373,7 @@ final class LocketBackupDialog extends Dialog {
             json = LocketBackupManager.exportBackupJson(hostActivity, withVault);
             ClipboardManager cm = (ClipboardManager) hostActivity.getSystemService(Context.CLIPBOARD_SERVICE);
             if (cm != null) {
-                cm.setPrimaryClip(ClipData.newPlainText("Locket Patches Backup", json));
+                cm.setPrimaryClip(ClipData.newPlainText("Akira Patches Backup", json));
                 toast("Copied backup JSON to clipboard");
             } else {
                 toast("Clipboard unavailable");
@@ -497,7 +497,7 @@ final class LocketBackupDialog extends Dialog {
         if (plan.bundleVersion != null && !plan.bundleVersion.isEmpty()) {
             msg.append("\n\nSource bundle: v").append(plan.bundleVersion);
         }
-        msg.append("\n\nExisting Locket Patches toggles and options will be replaced.");
+        msg.append("\n\nExisting Akira Patches toggles and options will be replaced.");
         LocketSheetComponents sheetUi = (liveHost == hostActivity)
                 ? ui
                 : new LocketSheetComponents(new LocketTheme(liveHost));
