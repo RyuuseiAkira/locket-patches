@@ -1,3 +1,9 @@
+## [1.5.0-dev.10](https://github.com/RyuuseiAkira/locket-patches/compare/v1.5.0-dev.9...v1.5.0-dev.10) (2026-12-06)
+
+### ✨ New Features
+
+* **locket:** expand to 82 non-root patches, unmuted video playback, live mic toggle, creative studios & post-review hardening ([28a3212](https://github.com/RyuuseiAkira/locket-patches/commit/28a3212da13c8927a8bec7304545a59915991634))
+
 ## [1.5.0-dev.9](https://github.com/RyuuseiAkira/locket-patches/compare/v1.5.0-dev.8...v1.5.0-dev.9) (2026-12-06)
 
 ### 🐛 Bug Fixes
