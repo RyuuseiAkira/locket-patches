@@ -1,3 +1,9 @@
+## [1.5.0-dev.7](https://github.com/RyuuseiAkira/locket-patches/compare/v1.5.0-dev.6...v1.5.0-dev.7) (2026-12-06)
+
+### 🐛 Bug Fixes
+
+* **video:** use audio-aware sub-5 MiB bitrate budget and log transcoded output size ([c4d1b62](https://github.com/RyuuseiAkira/locket-patches/commit/c4d1b624456b07328acbdc1ce55c4e99e4744247))
+
 ## [1.5.0-dev.6](https://github.com/RyuuseiAkira/locket-patches/compare/v1.5.0-dev.5...v1.5.0-dev.6) (2026-12-05)
 
 ### ✨ New Features
