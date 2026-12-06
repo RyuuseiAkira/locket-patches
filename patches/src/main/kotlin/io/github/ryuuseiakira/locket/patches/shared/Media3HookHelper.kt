@@ -9,6 +9,7 @@ import app.morphe.patcher.extensions.InstructionExtensions.instructions
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.mutableClassDefBy
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
+import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
@@ -40,13 +41,16 @@ private val defaultEncoderFactoryAnchorFingerprint = Fingerprint(
 )
 
 /**
- * Idempotent DEX hook installer shared by `HighQualityMediaPatch` and `VideoPassthroughPatch`:
+ * Idempotent DEX hook installer shared by `HighQualityMediaPatch`, `VideoPassthroughPatch`, and
+ * `VideoUploadPatch`:
  *
  * 1. Hooks `VideoTransformer.cropVideo` right after `File.createTempFile` + both `DOUBLE_TO_INT`
  *    conversions to call `LocketVideoHelper.tryPassthroughOrPrepareTranscode(...)` (returning early
  *    when lossless square passthrough handled the video) and calls `clearTargetVideoBitrate()` on
  *    every normal/catch exit path.
- * 2. Dynamically resolves Media3's obfuscated `VideoEncoderSettings`, its `Builder`, its `setBitrate(I)`
+ * 2. Hooks `VideoTransformer`'s completion listener (`onCompleted`) to report the actual finished
+ *    `.mp4` output file to `LocketVideoHelper.onTranscodeCompleted(File)` for size telemetry.
+ * 3. Dynamically resolves Media3's obfuscated `VideoEncoderSettings`, its `Builder`, its `setBitrate(I)`
  *    and `build()` methods, and `DefaultEncoderFactory.<init>(Builder)` without hardcoding any R8
  *    names, injecting an adaptive bitrate override right before `DefaultEncoderFactory.<init>` returns.
  */
@@ -56,7 +60,23 @@ internal fun installVideoTransformerAndEncoderHooks() {
         return
     }
 
+    val listenerPrefix = VIDEO_TRANSFORMER_CLASS.removeSuffix(";") + "$"
+    val listenerTypes = cropMethod.instructions
+        .asSequence()
+        .filter { it.opcode == Opcode.NEW_INSTANCE }
+        .mapNotNull { ((it as? ReferenceInstruction)?.reference as? TypeReference)?.type }
+        .filter { it.startsWith(listenerPrefix) }
+        .distinct()
+        .toList()
+    if (listenerTypes.size != 1) {
+        throw PatchException(
+            "Expected 1 VideoTransformer completion listener class in cropVideo, found ${listenerTypes.size}.",
+        )
+    }
+    val listenerType = listenerTypes.single()
+
     hookVideoTransformerCropVideo(cropMethod)
+    hookVideoTransformerCompletionListener(listenerType)
     hookMedia3DefaultEncoderFactory()
 }
 
@@ -142,6 +162,52 @@ private fun hookVideoTransformerCropVideo(cropMethod: MutableMethod) {
             if-eqz $scratchName, :cond_continue_transcode
             return-void
             :cond_continue_transcode
+        """.trimIndent(),
+    )
+}
+
+private fun hookVideoTransformerCompletionListener(listenerType: String) {
+    val listenerClass = mutableClassDefBy(listenerType)
+
+    val outputFileFields = listenerClass.fields.filter { field ->
+        !AccessFlags.STATIC.isSet(field.accessFlags) && field.type == FILE_TYPE
+    }
+    if (outputFileFields.size != 1) {
+        throw PatchException(
+            "Expected 1 $FILE_TYPE instance field on $listenerType, found ${outputFileFields.size}.",
+        )
+    }
+    val outputFileField = outputFileFields.single()
+
+    val onCompletedCandidates = listenerClass.virtualMethods.filter { method ->
+        method.returnType == "V" &&
+            method.parameterTypes.size == 2 &&
+            method.implementation != null &&
+            method.invokesPromiseResolve()
+    }
+    if (onCompletedCandidates.size != 1) {
+        throw PatchException(
+            "Expected 1 completion method invoking Promise.resolve(Object) on $listenerType, found ${onCompletedCandidates.size}.",
+        )
+    }
+    val onCompleted = onCompletedCandidates.single()
+    if (onCompleted.containsCallTo(LOCKET_VIDEO_HELPER_CLASS)) {
+        return
+    }
+
+    val locals = onCompleted.localRegisterCount()
+    val p0RawReg = locals
+    if (locals < 1 || p0RawReg > 15) {
+        throw PatchException(
+            "$listenerType->${onCompleted.name} has unsupported register layout (locals=$locals, p0RawReg=$p0RawReg).",
+        )
+    }
+
+    onCompleted.addInstructions(
+        0,
+        """
+            iget-object v0, p0, $listenerType->${outputFileField.name}:$FILE_TYPE
+            invoke-static {v0}, $LOCKET_VIDEO_HELPER_CLASS->onTranscodeCompleted($FILE_TYPE)V
         """.trimIndent(),
     )
 }
@@ -304,6 +370,17 @@ private fun MutableMethod.writesInstanceField(ownerType: String, fieldName: Stri
             ((insn as? ReferenceInstruction)?.reference as? FieldReference)?.let { ref ->
                 ref.definingClass == ownerType && ref.name == fieldName
             } == true
+    }
+
+private fun MutableMethod.invokesPromiseResolve(): Boolean =
+    instructions.any { insn ->
+        val ref = (insn as? ReferenceInstruction)?.reference as? MethodReference
+        ref != null &&
+            ref.definingClass == REACT_PROMISE_TYPE &&
+            ref.name == "resolve" &&
+            ref.parameterTypes.size == 1 &&
+            ref.parameterTypes[0].toString() == OBJECT_TYPE &&
+            ref.returnType == "V"
     }
 
 private fun MutableMethod.containsCallTo(targetClass: String): Boolean =

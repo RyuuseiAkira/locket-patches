@@ -12,6 +12,11 @@ This patch applies three coordinated changes inside the Hermes bytecode bundle (
 2. **Preserve picked media type & raise pre-transcode limit**: Tags the picker callback payload with `fileType: asset.type` in-place inside `openCameraRoll`, and raises the pre-transcode file-size check from `100 MiB` to `512 MiB`.
 3. **Route videos through native Media3 transcoding**: Relocates `Home`'s `useCameraRoll` `onSuccess` callback to route `fileType === 'video'` (with the `file://` URI scheme stripped cleanly to satisfy `VideoThumbnails.getThumbnailAsync`) into `Home`'s existing `onRecordingFinished` handler, running Locket's native Media3 `VideoTransformer.cropVideo` (720x720 center-cropped MP4), `HomeCapturedVideo` preview, overlays/captions, thumbnail generation, and Firebase Storage moment upload.
 
+In addition, this patch installs the shared idempotent Dalvik Media3 hooks (`VideoTransformer.cropVideo`, `VideoTransformer` completion listener, and Media3 `DefaultEncoderFactory` via `installVideoTransformerAndEncoderHooks()`) so gallery uploads always receive audio-aware adaptive bitrate capping and post-transcode size logging even when **High-quality media** and **Lossless square video passthrough** are disabled:
+
+- **Audio-aware `4.4 MB` adaptive budget**: Probes duration (`MediaMetadataRetriever`) and audio/video track bitrates and frame rate (`MediaExtractor`), subtracting `80 KB` MP4 container overhead and `1.05×` the probed AAC audio size from the `4.4 MB` (`4_400_000 B`) total upload budget (`300 kbps–6 Mbps` video clamp). Small or short clips whose expected uncapped Media3 rate already fits within the budget (and whose source is `<= 4.9 MB`) stay uncapped to prevent bitrate bloat, while longer, high-bitrate, `60 fps`, or audio-heavy clips are capped to stay strictly under Firebase Storage's `5 MiB` upload limit.
+- **Post-transcode size telemetry**: Hooks `VideoTransformer`'s completion listener (`onCompleted`) to call `LocketVideoHelper.onTranscodeCompleted(File)`, logging actual finished `.mp4` output sizes in **Locket Patches → Export logs** and warning if an output exceeds `4.9 MB`.
+
 Picked images continue through the original `HomeImageCrop` path unchanged.
 
 - Depends on **Unlock Gold** and signature spoofing so the `camera_roll` feature gate is unlocked on the Home screen.

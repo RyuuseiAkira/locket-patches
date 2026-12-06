@@ -14,6 +14,7 @@ import io.github.ryuuseiakira.locket.patches.shared.PatchFeatureId
 import io.github.ryuuseiakira.locket.patches.shared.PatchOptionId
 import io.github.ryuuseiakira.locket.patches.shared.applyPatchDefaultInMainApplication
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HermesMutation
+import io.github.ryuuseiakira.locket.patches.shared.installVideoTransformerAndEncoderHooks
 import io.github.ryuuseiakira.locket.patches.shared.markFeatureAppliedInMainApplication
 import io.github.ryuuseiakira.locket.patches.shared.queueBundleMutations
 
@@ -47,6 +48,7 @@ val videoUploadPatch = patch(
 
     execute {
         markFeatureAppliedInMainApplication(PatchFeatureId.VIDEO_UPLOAD)
+        installVideoTransformerAndEncoderHooks()
 
         val sizeMiB = maxVideoSizeMiB ?: 512
         if (sizeMiB !in 16..2047) {
