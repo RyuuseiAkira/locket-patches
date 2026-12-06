@@ -3,6 +3,7 @@
 
 package io.github.ryuuseiakira.locket.extension;
 
+import java.util.Calendar;
 import java.util.List;
 import java.util.Map;
 
@@ -52,6 +53,47 @@ public final class LocketPatchesRuntime {
                         detailBuf.append(", ");
                     }
                     detailBuf.append("deletedMoment=<len=").append(vaultJson.length()).append('>');
+                }
+            }
+            if (feature == LocketPatchFeature.DEFAULT_START_TAB) {
+                boolean coldLauncher = LocketPatchesSettings.isPlainColdLauncherStart();
+                values.put("coldStart", Boolean.valueOf(coldLauncher));
+                if (detailBuf != null) {
+                    if (detailBuf.length() > 0) {
+                        detailBuf.append(", ");
+                    }
+                    detailBuf.append("coldStart=").append(coldLauncher);
+                }
+            }
+            if (feature == LocketPatchFeature.LOCAL_FRIEND_MUTE) {
+                String rawMutedJson = LocketFriendMuteStore.buildFeedMutedUidsStartupJson();
+                String mutedJson = rawMutedJson != null ? rawMutedJson : "[]";
+                values.put("friendsMinusHidden", mutedJson);
+                if (detailBuf != null) {
+                    if (detailBuf.length() > 0) {
+                        detailBuf.append(", ");
+                    }
+                    detailBuf.append("friendsMinusHidden=<len=").append(mutedJson.length()).append('>');
+                }
+            }
+            if (feature == LocketPatchFeature.VIDEO_PLAYBACK_CONTROL) {
+                boolean metered = LocketNetworkMonitor.isActiveNetworkMetered();
+                values.put("cellular", Boolean.valueOf(metered));
+                if (detailBuf != null) {
+                    if (detailBuf.length() > 0) {
+                        detailBuf.append(", ");
+                    }
+                    detailBuf.append("cellular=").append(metered);
+                }
+            }
+            if (feature == LocketPatchFeature.MONTHLY_REWIND_247) {
+                String rewindScheduleJson = buildMonthlyRewindScheduleJsonNow();
+                values.put("RewindScheduleJsonCodec", rewindScheduleJson);
+                if (detailBuf != null) {
+                    if (detailBuf.length() > 0) {
+                        detailBuf.append(", ");
+                    }
+                    detailBuf.append("RewindScheduleJsonCodec=<len=").append(rewindScheduleJson.length()).append('>');
                 }
             }
             List<LocketPatchOption> options = LocketPatchOption.forFeature(feature);
@@ -107,6 +149,11 @@ public final class LocketPatchesRuntime {
                             LocketUnsentStore.parseModeCode(LocketPatchesSettings.getOptionString(option))
                     );
                 }
+                if (option == LocketPatchOption.SELFIE_FLASH_TONE) {
+                    return LocketScreenFlash.resolveToneHex(LocketPatchesSettings.getOptionString(option));
+                }
+                // DEFAULT_START_TAB_TARGET and VIDEO_AUTOPLAY_MODE publish raw preset strings
+                // ("camera"/"history"/"chat", "always"/"wifi_only"/"off") directly.
                 return LocketPatchesSettings.getOptionString(option);
             }
             case INT_PERCENT_TO_DOUBLE:
@@ -149,5 +196,29 @@ public final class LocketPatchesRuntime {
             default:
                 return null;
         }
+    }
+
+    /**
+     * Builds a 24/7 Monthly Rewind schedule JSON accepted by Locket's {@code RewindScheduleJsonCodec}.
+     *
+     * <p>Adapted from {@code k4z3x0r/kazexor-patches} (GPL-3.0). Setting
+     * {@code opens_hours_before_month_turn = 0} and
+     * {@code closes_hours_after_month_turn = min(744, max(48, dayOfMonth * 24 + 24))} keeps the
+     * active window open across every day of the current calendar month cleanly without
+     * month-boundary overlap.
+     */
+    public static String buildMonthlyRewindScheduleJson(int dayOfMonth) {
+        int clampedDay = Math.max(1, Math.min(31, dayOfMonth));
+        int closesHours = Math.min(744, Math.max(48, clampedDay * 24 + 24));
+        return "{\"opens_hours_before_month_turn\":0"
+                + ",\"closes_hours_after_month_turn\":" + closesHours
+                + ",\"time_zone\":\"current\""
+                + ",\"event_id_template\":\"rewind_monthly_#month#_#year#\""
+                + ",\"prefetch_moments\":false"
+                + ",\"playback_config\":{}}";
+    }
+
+    public static String buildMonthlyRewindScheduleJsonNow() {
+        return buildMonthlyRewindScheduleJson(Calendar.getInstance().get(Calendar.DAY_OF_MONTH));
     }
 }

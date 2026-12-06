@@ -99,7 +99,7 @@ val screenshotPrivacyPatch = patch(
         // 2. Live DEX shield: block Sentry UI screenshot processor (`process(Event, Hint)` & Bitmap->byte[] helper).
         val sentryProcessor = mutableClassDefBy(SENTRY_SCREENSHOT_PROCESSOR_CLASS)
         var processHooked = 0
-        for (method in sentryProcessor.methods) {
+        for (method in sentryProcessor.methods.toList()) {
             if (method.implementation == null) continue
             val params = method.parameterTypes.map { it.toString() }
             when {

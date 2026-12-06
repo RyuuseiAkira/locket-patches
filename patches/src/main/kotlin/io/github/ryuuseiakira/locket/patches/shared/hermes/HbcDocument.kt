@@ -126,6 +126,8 @@ internal class HbcDocument private constructor(
     val smallStrOff: Int,
     val ovfStrOff: Int,
     val strStorageOff: Int,
+    val objValueBufferOff: Int,
+    val objValueBufferSize: Int,
     private val identifierMask: BooleanArray?,
     val hasStringKindTable: Boolean,
 ) {
@@ -276,12 +278,20 @@ internal class HbcDocument private constructor(
         newFrameSize: Int,
         newHighestReadCacheIndex: Int,
         newInfoOffset: Int = orig.infoOffset,
+        newEnvSize: Int = orig.envSize,
+        newParamCount: Int = orig.paramCount,
     ) {
+        require(newEnvSize in orig.envSize..0xff) {
+            "Relocated fn#$funcIdx newEnvSize ($newEnvSize) out of range [${orig.envSize}, 255]."
+        }
+        require(newParamCount in 1..0x7f) {
+            "Relocated fn#$funcIdx newParamCount ($newParamCount) out of SmallFuncHeader range [1, 127]."
+        }
         val hOff = HEADER_SIZE + funcIdx * SMALL_FUNC_HEADER_SIZE
-        val w0 = (newOffset and 0x1ffffff) or ((orig.paramCount and 0x7f) shl 25)
+        val w0 = (newOffset and 0x1ffffff) or ((newParamCount and 0x7f) shl 25)
         val w1 = (newSize and 0x7fff) or ((orig.nameId and 0x1ffff) shl 15)
         val w2 = (newInfoOffset and 0x1ffffff) or ((newFrameSize and 0x7f) shl 25)
-        val w3 = (orig.envSize and 0xff) or
+        val w3 = (newEnvSize and 0xff) or
             ((newHighestReadCacheIndex and 0xff) shl 8) or
             ((orig.highestWriteCacheIndex and 0xff) shl 16) or
             ((orig.flags and 0xff) shl 24)
@@ -649,6 +659,9 @@ internal class HbcDocument private constructor(
         const val OFF_STRING_COUNT: Int = 0x34
         const val OFF_OVERFLOW_STRING_COUNT: Int = 0x38
         const val OFF_STRING_STORAGE_SIZE: Int = 0x3c
+        const val OFF_ARRAY_BUFFER_SIZE: Int = 0x50
+        const val OFF_OBJ_KEY_BUFFER_SIZE: Int = 0x54
+        const val OFF_OBJ_VALUE_BUFFER_SIZE: Int = 0x58
 
         fun parse(bundle: ByteArray): HbcDocument {
             require(bundle.size >= HEADER_SIZE + SHA1_SIZE) {
@@ -698,6 +711,17 @@ internal class HbcDocument private constructor(
                 "Hermes string storage end ($strStorageEnd) exceeds bundle content ($contentEnd)."
             }
 
+            val arrayBufferSize = readCount(bundle, OFF_ARRAY_BUFFER_SIZE, contentEnd, "arrayBufferSize")
+            val objKeyBufferSize = readCount(bundle, OFF_OBJ_KEY_BUFFER_SIZE, contentEnd, "objKeyBufferSize")
+            val objValueBufferSize = readCount(bundle, OFF_OBJ_VALUE_BUFFER_SIZE, contentEnd, "objValueBufferSize")
+            val bufCursor0 = HbcOpcodes.align4(strStorageEnd)
+            val bufCursor1 = HbcOpcodes.align4(bufCursor0 + arrayBufferSize.toLong())
+            val objValueBufferOffLong = HbcOpcodes.align4(bufCursor1 + objKeyBufferSize.toLong())
+            val validObjVal = objValueBufferSize > 0 &&
+                objValueBufferOffLong + objValueBufferSize.toLong() <= contentEnd.toLong()
+            val objValueBufferOff = if (validObjVal) objValueBufferOffLong.toInt() else 0
+            val safeObjValueBufferSize = if (validObjVal) objValueBufferSize else 0
+
             val hasStringKindTable = stringKindCount > 0
             val identifierMask = if (hasStringKindTable) {
                 decodeStringKindMask(bundle, stringKindOff.toInt(), stringKindCount, stringCount)
@@ -719,6 +743,8 @@ internal class HbcDocument private constructor(
                 smallStrOff = smallStrOff.toInt(),
                 ovfStrOff = ovfStrOff.toInt(),
                 strStorageOff = strStorageOff.toInt(),
+                objValueBufferOff = objValueBufferOff,
+                objValueBufferSize = safeObjValueBufferSize,
                 identifierMask = identifierMask,
                 hasStringKindTable = hasStringKindTable,
             )

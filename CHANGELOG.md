@@ -1,3 +1,76 @@
+## [1.5.0-dev.11](https://github.com/RyuuseiAkira/locket-patches/compare/v1.5.0-dev.10...v1.5.0-dev.11) (2026-12-06)
+
+### ✨ New Features
+
+* **locket:** add 5 community patches (keep deleted Lockets, holiday captions, music caption, gold colour, custom font) ([b211fc6](https://github.com/RyuuseiAkira/locket-patches/commit/b211fc6876ece2e1fd4e6b6f697558ee68fccf2b))
+* **locket:** streamline to 79 patches, fix video audio & silent mute icon, unify Ghost/No-Crop/Bulk/Overlays, reorganize Settings UI & harden post-review ([7f0d19f](https://github.com/RyuuseiAkira/locket-patches/commit/7f0d19f162b15c2f2870408fbf7ebb3cd83b32d7))
+
+## [1.5.0-dev.11](https://github.com/RyuuseiAkira/locket-patches/compare/v1.5.0-dev.10...v1.5.0-dev.11) (2026-12-06)
+
+### ✨ New Features
+
+* **locket:** add 5 community patches (keep deleted Lockets, holiday captions, music caption, gold colour, custom font) ([b211fc6](https://github.com/RyuuseiAkira/locket-patches/commit/b211fc6876ece2e1fd4e6b6f697558ee68fccf2b))
+
+## [1.5.0-dev.10](https://github.com/RyuuseiAkira/locket-patches/compare/v1.5.0-dev.9...v1.5.0-dev.10) (2026-12-06)
+
+### ✨ New Features
+
+* **locket:** expand to 82 non-root patches, unmuted video playback, live mic toggle, creative studios & post-review hardening ([28a3212](https://github.com/RyuuseiAkira/locket-patches/commit/28a3212da13c8927a8bec7304545a59915991634))
+
+## [1.5.0-dev.9](https://github.com/RyuuseiAkira/locket-patches/compare/v1.5.0-dev.8...v1.5.0-dev.9) (2026-12-06)
+
+### 🐛 Bug Fixes
+
+* **backup:** initialize content view before WindowInsetsController in LocketBackupDialog ([8fd4315](https://github.com/RyuuseiAkira/locket-patches/commit/8fd43153d327adde47d79257671fd63b9c3df6b1))
+
+## [1.5.0-dev.8](https://github.com/RyuuseiAkira/locket-patches/compare/v1.5.0-dev.7...v1.5.0-dev.8) (2026-12-06)
+
+### ✨ New Features
+
+* **video,camera:** mute uploaded videos, add play/pause badge, and hide drawer on selected media ([8fa3554](https://github.com/RyuuseiAkira/locket-patches/commit/8fa35541d938b6985adf53b8c1f8d3db49b9dd22))
+
+## [1.5.0-dev.7](https://github.com/RyuuseiAkira/locket-patches/compare/v1.5.0-dev.6...v1.5.0-dev.7) (2026-12-06)
+
+### 🐛 Bug Fixes
+
+* **video:** use audio-aware sub-5 MiB bitrate budget and log transcoded output size ([c4d1b62](https://github.com/RyuuseiAkira/locket-patches/commit/c4d1b624456b07328acbdc1ce55c4e99e4744247))
+
+## [1.5.0-dev.6](https://github.com/RyuuseiAkira/locket-patches/compare/v1.5.0-dev.5...v1.5.0-dev.6) (2026-12-05)
+
+### ✨ New Features
+
+* **wave5-stage2:** add local friend mute, notif mute, bulk save, chat export, and video playback control ([09f7ad7](https://github.com/RyuuseiAkira/locket-patches/commit/09f7ad77635ccb316c69b3ebcbfd094d69619b00))
+
+## [1.5.0-dev.5](https://github.com/RyuuseiAkira/locket-patches/compare/v1.5.0-dev.4...v1.5.0-dev.5) (2026-12-05)
+
+### 🐛 Bug Fixes
+
+* **camera:** fix selfie screen-flash warm-up timing and stuck max brightness ([a520e00](https://github.com/RyuuseiAkira/locket-patches/commit/a520e00b22974b68ea5919723439e6de95306347))
+
+## [1.5.0-dev.4](https://github.com/RyuuseiAkira/locket-patches/compare/v1.5.0-dev.3...v1.5.0-dev.4) (2026-12-05)
+
+### ✨ New Features
+
+* **camera:** add Always-on flash (hold icon) patch ([a34974e](https://github.com/RyuuseiAkira/locket-patches/commit/a34974e8f08c9488f126197842ec716d4f0b7276))
+
+## [1.5.0-dev.3](https://github.com/RyuuseiAkira/locket-patches/compare/v1.5.0-dev.2...v1.5.0-dev.3) (2026-12-05)
+
+### 🐛 Bug Fixes
+
+* **app-lock,camera:** fix lock shield layout width and preserve front-camera register for flash ([33d884d](https://github.com/RyuuseiAkira/locket-patches/commit/33d884d0b927aca06e04efa1486f83fbb585502d))
+
+## [1.5.0-dev.2](https://github.com/RyuuseiAkira/locket-patches/compare/v1.5.0-dev.1...v1.5.0-dev.2) (2026-12-05)
+
+### ✨ New Features
+
+* Add Wave-5 Stage 1 patches, settings backup/restore, and audit fixes ([ffcbeda](https://github.com/RyuuseiAkira/locket-patches/commit/ffcbeda72c0150311875c81ddca129eb0bde37fc))
+
+## [1.5.0-dev.1](https://github.com/RyuuseiAkira/locket-patches/compare/v1.4.0...v1.5.0-dev.1) (2026-12-05)
+
+### ✨ New Features
+
+* **settings:** add credits section with GitHub and Discord links ([1da4178](https://github.com/RyuuseiAkira/locket-patches/commit/1da4178e41fe0631b0b703cc6632f3537865e693))
+
 ## [1.4.0](https://github.com/RyuuseiAkira/locket-patches/compare/v1.3.0...v1.4.0) (2026-12-05)
 
 ### ✨ New Features

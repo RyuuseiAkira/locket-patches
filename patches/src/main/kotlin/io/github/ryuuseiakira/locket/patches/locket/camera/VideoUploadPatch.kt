@@ -14,13 +14,22 @@ import io.github.ryuuseiakira.locket.patches.shared.PatchFeatureId
 import io.github.ryuuseiakira.locket.patches.shared.PatchOptionId
 import io.github.ryuuseiakira.locket.patches.shared.applyPatchDefaultInMainApplication
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HermesMutation
+import io.github.ryuuseiakira.locket.patches.shared.installVideoTransformerAndEncoderHooks
 import io.github.ryuuseiakira.locket.patches.shared.markFeatureAppliedInMainApplication
 import io.github.ryuuseiakira.locket.patches.shared.queueBundleMutations
 
+/**
+ * Attachment: Media3 `VideoTransformer.cropVideo` DEX hook (`installVideoTransformerAndEncoderHooks`)
+ * and HBC `EnableCameraRollVideoUpload` mutation inside `assets/index.android.bundle`.
+ * Mechanism: Enables selecting and uploading videos from the device gallery alongside photos with
+ * configurable pre-transcode size cap while preserving full audio (both lossless square passthrough
+ * and audio-aware adaptive transcoding).
+ * Constraint: Patch-time only; depends on `Unlock Gold`.
+ */
 @Suppress("unused")
 val videoUploadPatch = patch(
     name = "Upload videos from camera roll",
-    description = "Allows selecting and uploading videos from the device gallery alongside photos. [Patch-time only; requires Unlock Gold]",
+    description = "Allows selecting and uploading videos from the device gallery alongside photos with full audio preserved. [Patch-time only; requires Unlock Gold]",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_LOCKET)
@@ -47,6 +56,7 @@ val videoUploadPatch = patch(
 
     execute {
         markFeatureAppliedInMainApplication(PatchFeatureId.VIDEO_UPLOAD)
+        installVideoTransformerAndEncoderHooks()
 
         val sizeMiB = maxVideoSizeMiB ?: 512
         if (sizeMiB !in 16..2047) {

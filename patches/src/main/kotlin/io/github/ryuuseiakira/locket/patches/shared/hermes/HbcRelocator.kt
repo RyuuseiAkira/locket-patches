@@ -193,12 +193,20 @@ internal object HbcRelocator {
         exceptionHandlerDelta: Int = 0,
         exceptionHandlerMap: Map<Int, Int>? = null,
         explicitExceptionHandlers: List<Triple<Int, Int, Int>>? = null,
+        newEnvSize: Int = orig.envSize,
+        newParamCount: Int = orig.paramCount,
     ): RelocationResult {
         require(!orig.overflowed) {
             "Relocated fn#${orig.index} ($siteLabel) unexpectedly uses LargeFuncHeader."
         }
         require(newFrameSize <= MAX_SMALL_FRAME_SIZE) {
             "Relocated fn#${orig.index} frameSize ($newFrameSize) exceeds SmallFuncHeader max ($MAX_SMALL_FRAME_SIZE)."
+        }
+        require(newEnvSize in orig.envSize..0xff) {
+            "Relocated fn#${orig.index} ($siteLabel) envSize ($newEnvSize) out of range [${orig.envSize}, 255]."
+        }
+        require(newParamCount in 1..0x7f) {
+            "Relocated fn#${orig.index} ($siteLabel) paramCount ($newParamCount) out of SmallFuncHeader range [1, 127]."
         }
         if (newFrameSize != orig.frameSize) {
             require(!HbcDecoder.containsStackTopCallOp(newCode)) {
@@ -273,6 +281,8 @@ internal object HbcRelocator {
             newFrameSize = newFrameSize,
             newHighestReadCacheIndex = newHighestReadCacheIndex,
             newInfoOffset = newInfoOff,
+            newEnvSize = newEnvSize,
+            newParamCount = newParamCount,
         )
 
         val updatedMeta = doc.readFunctionMeta(orig.index)

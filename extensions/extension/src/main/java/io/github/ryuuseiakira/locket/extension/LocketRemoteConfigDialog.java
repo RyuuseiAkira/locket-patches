@@ -84,6 +84,14 @@ final class LocketRemoteConfigDialog extends Dialog {
     }
 
     @Override
+    public void show() {
+        if (hostActivity == null || hostActivity.isFinishing() || hostActivity.isDestroyed()) {
+            return;
+        }
+        super.show();
+    }
+
+    @Override
     protected void onStart() {
         super.onStart();
         Window window = getWindow();
