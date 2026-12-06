@@ -1,3 +1,9 @@
+## [1.5.0-dev.9](https://github.com/RyuuseiAkira/locket-patches/compare/v1.5.0-dev.8...v1.5.0-dev.9) (2026-12-06)
+
+### 🐛 Bug Fixes
+
+* **backup:** initialize content view before WindowInsetsController in LocketBackupDialog ([8fd4315](https://github.com/RyuuseiAkira/locket-patches/commit/8fd43153d327adde47d79257671fd63b9c3df6b1))
+
 ## [1.5.0-dev.8](https://github.com/RyuuseiAkira/locket-patches/compare/v1.5.0-dev.7...v1.5.0-dev.8) (2026-12-06)
 
 ### ✨ New Features
