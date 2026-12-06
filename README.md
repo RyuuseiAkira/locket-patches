@@ -51,7 +51,7 @@ Open **Locket → Profile / Settings → Locket Patches** (Support section) — 
 | **Force-silent shutter** | ON | **Toggleable (`Live`)** | Suppresses camera shutter clicks even under `shutterSound="on"` Remote Config overrides or JP/KR regional defaults |
 | **Selfie screen-flash boost** | ON | **Toggleable (`Live`)** | Boosts screen brightness to 100% during front-camera flash (with guaranteed restore) and customizes the softbox color tone (White / Warm / Rose / Gold) |
 | **Always-on flash (hold icon)** | ON | **Toggleable (`Restart`)** | Hold the back-camera flash icon to latch continuous LED torch across preview, photos, and video with a 3-state gold pill indicator, configurable hold delay (`200–1000 ms`), and optional auto-off after capture |
-| **Video autoplay & data saver** | ON | **Toggleable (`Restart`)** | Controls video moment autoplay (`Always`, `Wi-Fi / unmetered only`, or `Tap to play`), blocks cellular `.mp4` prefetching until tapped, and optionally starts videos muted with tap-to-unmute |
+| **Video autoplay & data saver** | ON | **Toggleable (`Restart`)** | Controls video moment autoplay (`Always`, `Wi-Fi / unmetered only`, or `Tap to play`), blocks cellular `.mp4` prefetching until tapped, adds tap-to-play/pause toggling, and displays a bottom-right badge when paused |
 | **Save & share any moment** | ON | **Toggleable (`Restart`)** | Unlocks History sharing on restricted/celebrity accounts, exports raw `.mp4` video Memories, and removes Rewind watermarks |
 | **Bulk save moments** | ON | **Toggleable (`Live`)** | Batch-downloads loaded History photos & `.mp4` videos in full resolution to `DCIM/Locket` with original capture dates, friend/scope filters, and duplicate skip tracking |
 | **Unlimited captions** | ON | **Toggleable (`Restart`)** | Configurable caps (`12` lines, `1,000` multiline chars, `240` single-line chars) + full-length History caption display |
@@ -60,7 +60,7 @@ Open **Locket → Profile / Settings → Locket Patches** (Support section) — 
 | **Custom quick reactions** | ON | **Toggleable (`Restart`)** | Customizes the Moment quick-reaction emoji bar (`"❤️ 🔥 😂 😭 💀"` default, pinned order; **default OFF in Settings**) |
 | **Faster camera shutter** | ON | **Toggleable (`Restart`)** | Restores fast `takeSnapshot` on Android 14+ and bypasses remote `captureMethod: "takePhoto"` overrides |
 | **Remove share watermarks** | ON | **Toggleable (`Live`)** | Takes effect immediately without restarting |
-| **Upload videos from camera roll** | ON | **Patch-time only** | Baked into APK with configurable MiB size option (requires Unlock Gold) |
+| **Upload videos from camera roll** | ON | **Patch-time only** | Baked into APK with configurable MiB size option and automatic upload audio muting (requires Unlock Gold) |
 | **Default back camera** | ON | **Toggleable (`Restart`)** | Starts main camera on the rear lens instead of the front selfie lens |
 | **Ghost mode** | ON | **Toggleable (`Restart`)** | Stops auto-marking viewed History moments as seen and adds a manual Mark-as-viewed eye button on friend moments (**default OFF in Settings**) |
 | **Local friend feed mute** | ON | **Toggleable (`Restart`)** | Hides chosen friends' moments from History and Catch Up locally without unadding or notifying them, while keeping recipient pickers intact |
@@ -106,7 +106,7 @@ Technical notes, Hermes HBC v96 / DEX patching layout, defaults, and client/serv
 - [Force-silent shutter](docs/force-silent-shutter.md) — live callback-safe shutter click silencer overriding `shutterSound="on"` and JP/KR defaults (`default: true`, Live)
 - [Selfie screen-flash boost](docs/selfie-screen-flash.md) — live 100% display brightness boost with guaranteed restore + customizable softbox tint (`default: true`, Live)
 - [Always-on flash (hold icon)](docs/always-on-torch.md) — hold the camera flash icon to latch continuous rear LED torch across live preview, photos, and video (`default: true`, Restart)
-- [Video autoplay & data saver](docs/video-playback-control.md) — video moment autoplay (`Always` / `Wi-Fi only` / `Tap to play`), cellular prefetch gate, and start-muted tap-to-unmute (`default: true`, Restart)
+- [Video autoplay & data saver](docs/video-playback-control.md) — video moment autoplay (`Always` / `Wi-Fi only` / `Tap to play`), cellular prefetch gate, tap-to-play/pause, and bottom-right paused indicator badge (`default: true`, Restart)
 - [Save & share any moment](docs/save-moments.md) — celebrity/restricted share unlock, raw MP4 video Memory shares, and watermark-free Rewinds (`default: true`)
 - [Bulk save moments](docs/bulk-save-moments.md) — batch full-resolution photo & video downloader to `DCIM/Locket` with scope filters, original timestamps, and duplicate tracking (`default: true`, Live)
 - [Unlimited captions](docs/unlimited-captions.md) — configurable multi-line & single-line caption limits + uncapped History caption display (`default: true`)

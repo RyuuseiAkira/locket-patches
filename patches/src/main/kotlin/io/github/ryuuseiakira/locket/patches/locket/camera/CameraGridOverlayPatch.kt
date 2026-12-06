@@ -19,7 +19,9 @@ import io.github.ryuuseiakira.locket.patches.shared.PatchOptionId
 import io.github.ryuuseiakira.locket.patches.shared.applyPatchDefaultInMainApplication
 import io.github.ryuuseiakira.locket.patches.shared.ensureMainActivityTouchHooked
 import io.github.ryuuseiakira.locket.patches.shared.ensurePreviewGridDrawableHooked
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HermesMutation
 import io.github.ryuuseiakira.locket.patches.shared.markFeatureAppliedInMainApplication
+import io.github.ryuuseiakira.locket.patches.shared.queueBundleMutations
 
 /**
  * Attachment: `HybridPreviewViewManager.createViewInstance(...)View`,
@@ -89,5 +91,11 @@ val cameraGridOverlayPatch = patch(
 
         // 2. Intercept viewfinder quick-toggle button touches in MainActivity.dispatchTouchEvent (idempotent).
         ensureMainActivityTouchHooked(mutableClassDefBy(MAIN_ACTIVITY_CLASS))
+
+        // 3. Sync Home captureStage to LocketGridDrawable so the arrow drawer hides over selected/captured media.
+        queueBundleMutations(
+            "Camera grid overlay",
+            HermesMutation.ViewfinderDrawerStageSync,
+        )
     }
 }

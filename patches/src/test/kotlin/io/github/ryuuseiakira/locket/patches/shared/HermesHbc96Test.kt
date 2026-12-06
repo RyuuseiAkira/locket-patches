@@ -813,6 +813,7 @@ class HermesHbc96Test {
             HermesMutation.CopyText("getBodyText"),
             HermesMutation.FullResAvatarSave,
             HermesMutation.VolumeZoomAndTimer(defaultStops = listOf(0.5, 1.0, 2.0, 3.0)),
+            HermesMutation.ViewfinderDrawerStageSync,
             // Wave-4 Phase 3 patches (Streak & nudge silencer)
             HermesMutation.StreakNudgeSilencer("streak_count", hideStreakCountersDefault = false),
             // Wave-5 Stage 1 patches (CommandChannel, AppChatLock, DefaultStartTab, SelfieScreenFlash)
@@ -827,7 +828,7 @@ class HermesHbc96Test {
             HermesMutation.LocalFriendMute("toggleFriendHidden", "friendsMinusHidden"),
             HermesMutation.BulkSaveMoments,
             HermesMutation.ChatExport,
-            HermesMutation.VideoPlaybackControl("videoPlaybackEnabled", "autoPlay", "VOLUME_MUTED", "cellular"),
+            HermesMutation.VideoPlaybackControl("videoPlaybackEnabled", "autoPlay", "cellular"),
         )
 
         // Single-pass patch matching real Morphe finalize execution!
@@ -879,7 +880,6 @@ class HermesHbc96Test {
             "friendsMinusHidden",
             "videoPlaybackEnabled",
             "autoPlay",
-            "VOLUME_MUTED",
             "cellular",
             "split",
             "|",
@@ -908,17 +908,19 @@ class HermesHbc96Test {
         assertValidSha1Footer(skipConfirmResult.bytes)
         assertEquals(2 + 1 + 1 + 3 + 7 + 4 + 1, skipConfirmResult.appliedSites.size)
 
-        // Verify 3-way composition on captureButtonOnPress (fn#52297) in reverse order too!
+        // Verify 3-way composition on captureButtonOnPress (fn#52297) and 2-way composition on captureStage useEffect (fn#52263) in reverse order too!
         val reverseComposition = HermesPatcher.patch(
             rawBundle,
             listOf(
                 HermesMutation.FilterSnapshotFallbackCatch("Camera is not ready for a snapshot"),
                 HermesMutation.BypassCaptureMethodTakePhoto("take_photo_api_levels"),
                 HermesMutation.UnmirrorFrontCameraSelfie("is_mirrored"),
+                HermesMutation.AlwaysOnTorch("torchMode", "delayLongPress", "enableTorch"),
+                HermesMutation.ViewfinderDrawerStageSync,
             ),
         )
         assertValidSha1Footer(reverseComposition.bytes)
-        assertEquals(1 + 1 + 4, reverseComposition.appliedSites.size)
+        assertEquals(1 + 1 + 4 + 10 + 1, reverseComposition.appliedSites.size)
 
         // Verify Wave-5 Stage 1 bidirectional compositions:
         // (1) CommandChannel <-> VolumeZoomAndTimer (both orders)
@@ -1659,13 +1661,13 @@ class HermesHbc96Test {
         val cacheGenSite = soloVpc.appliedSites.single { it.label.endsWith(":cacheVideoAsync") }
         val tsSite = soloVpc.appliedSites.single { it.label.endsWith(":onTouchStart") }
         val teSite = soloVpc.appliedSites.single { it.label.endsWith(":onTouchEnd") }
-        assertEquals(19, vpcDoc.readFunctionMeta(vmSite.functionIndex).envSize, "VideoMoment envSize must expand to 19.")
+        assertEquals(17, vpcDoc.readFunctionMeta(vmSite.functionIndex).envSize, "VideoMoment envSize must expand to 17.")
         assertEquals(18, vpcDoc.readFunctionMeta(cacheGenSite.functionIndex).frameSize, "_cacheVideoAsync frameSize must stay 18 for Construct.")
         assertEquals(2, vpcDoc.readFunctionMeta(tsSite.functionIndex).paramCount, "onTouchStart paramCount must be 2.")
         assertEquals(2, vpcDoc.readFunctionMeta(teSite.functionIndex).paramCount, "onTouchEnd paramCount must be 2.")
         assertAllSitesValid(soloVpc.bytes, soloVpc.appliedSites.map { it.functionIndex })
 
-        // 2. Singleton deduplication when multiple patches enqueue CommandChannel & FriendDirectorySync.
+        // 2. Singleton deduplication when multiple patches enqueue CommandChannel, FriendDirectorySync, and ViewfinderDrawerStageSync.
         val dedupRes = HermesPatcher.patchTagged(
             rawBundle,
             listOf(
@@ -1677,9 +1679,11 @@ class HermesHbc96Test {
                 TaggedMutation("PatchC", HermesMutation.BulkSaveMoments),
                 TaggedMutation("PatchC", HermesMutation.ChatExport),
                 TaggedMutation("PatchD", HermesMutation.ChatExport),
+                TaggedMutation("PatchD", HermesMutation.ViewfinderDrawerStageSync),
+                TaggedMutation("PatchE", HermesMutation.ViewfinderDrawerStageSync),
             ),
         )
-        assertEquals(2 + 2 + 1 + 1, dedupRes.appliedSites.size)
+        assertEquals(2 + 2 + 1 + 1 + 1, dedupRes.appliedSites.size)
         assertAllSitesValid(dedupRes.bytes, dedupRes.appliedSites.map { it.functionIndex })
 
         // 3. Bidirectional composition on ConversationsProvider (ChatExport <-> AntiUnsend <-> ExactTimestamps).

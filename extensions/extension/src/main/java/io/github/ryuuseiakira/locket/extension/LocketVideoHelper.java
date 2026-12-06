@@ -22,17 +22,19 @@ import java.nio.charset.StandardCharsets;
  *
  * <ol>
  *   <li><b>Lossless square video passthrough</b> ({@link LocketPatchFeature#VIDEO_PASSTHROUGH}):
- *       when a video already matches the target square dimensions (accounting for 90/270-degree
- *       display rotation) and stays under Locket's safe upload ceiling ({@code <= 4.9 MB}),
- *       stream-copies the file directly to {@code outputFile} and resolves the React Native
- *       {@code Promise} without re-encoding.</li>
- *   <li><b>Audio-aware adaptive video bitrate</b> ({@link LocketPatchFeature#HIGH_QUALITY_MEDIA}
+ *       when a silent video already matches the target square dimensions (accounting for
+ *       90/270-degree display rotation) and stays under Locket's safe upload ceiling
+ *       ({@code <= 4.9 MB}), stream-copies the file directly to {@code outputFile} and resolves
+ *       the React Native {@code Promise} without re-encoding. Videos containing audio are routed
+ *       through Media3 when audio stripping is active so all uploaded videos are muted.</li>
+ *   <li><b>Muted upload + adaptive video bitrate</b> ({@link LocketPatchFeature#HIGH_QUALITY_MEDIA}
  *       or {@link LocketPatchFeature#VIDEO_UPLOAD}):
- *       probes audio track bitrate, video bitrate, and frame rate via API-16 {@link MediaExtractor}
- *       + {@link MediaMetadataRetriever}, reserves audio + MP4 container overhead out of a
- *       {@code 4.4 MB} total budget, and stages a clamped video bitrate ({@code 300 kbps..6 Mbps})
- *       only when Media3's uncapped rate or source file size would risk exceeding the {@code 5 MiB}
- *       upload ceiling — keeping short/small clips lean with zero bitrate bloat.</li>
+ *       strips audio in Media3 ({@code EditedMediaItem.Builder.setRemoveAudio(true)}) to match
+ *       stock Locket's silent video pipeline, probes source video bitrate and frame rate via
+ *       API-16 {@link MediaExtractor} + {@link MediaMetadataRetriever}, and stages a clamped video
+ *       bitrate ({@code 300 kbps..6 Mbps}) from a {@code 4.4 MB} total budget only when Media3's
+ *       uncapped rate or source file size would risk exceeding the {@code 5 MiB} upload ceiling —
+ *       keeping short/small clips lean with zero bitrate bloat.</li>
  *   <li><b>Completion size telemetry</b> ({@link #onTranscodeCompleted(File)}):
  *       logs the actual Media3 output size and warns if it exceeds the {@code 4.9 MB} ceiling.</li>
  * </ol>
@@ -82,9 +84,26 @@ public final class LocketVideoHelper {
     }
 
     /**
+     * Returns {@code true} when {@code VideoTransformer.cropVideo} should strip audio via Media3
+     * {@code EditedMediaItem.Builder.setRemoveAudio(true)}. Stock Locket records silent videos
+     * ({@code enableAudio: false}) and hardcodes {@code muted: true} on all playback surfaces, so
+     * muting gallery uploads avoids wasting upload budget on unplayed audio while respecting Pause.
+     */
+    public static boolean shouldStripUploadAudio() {
+        if (LocketPatchesSettings.isPaused()) {
+            return false;
+        }
+        return LocketPatchesSettings.isApplied(LocketPatchFeature.VIDEO_UPLOAD)
+                || (LocketPatchesSettings.isApplied(LocketPatchFeature.HIGH_QUALITY_MEDIA)
+                && LocketPatchesSettings.isActive(LocketPatchFeature.HIGH_QUALITY_MEDIA))
+                || (LocketPatchesSettings.isApplied(LocketPatchFeature.VIDEO_PASSTHROUGH)
+                && LocketPatchesSettings.isActive(LocketPatchFeature.VIDEO_PASSTHROUGH));
+    }
+
+    /**
      * Inspects the source video, performs a lossless stream-copy passthrough when eligible and
-     * enabled, or stages an audio-aware adaptive target bitrate for the upcoming Media3
-     * {@code Transformer} build on the current thread.
+     * enabled, or stages an adaptive target bitrate for the upcoming Media3 {@code Transformer}
+     * build on the current thread.
      *
      * @return {@code true} if the video was copied and {@code promise} was already resolved (caller
      *         must return early); {@code false} to proceed with Media3 transcoding.
@@ -98,6 +117,7 @@ public final class LocketVideoHelper {
     ) {
         clearTargetVideoBitrate();
 
+        boolean stripAudio = shouldStripUploadAudio();
         boolean passthroughActive = LocketPatchesSettings.isApplied(LocketPatchFeature.VIDEO_PASSTHROUGH)
                 && LocketPatchesSettings.isActive(LocketPatchFeature.VIDEO_PASSTHROUGH);
         boolean adaptiveActive = (LocketPatchesSettings.isApplied(LocketPatchFeature.HIGH_QUALITY_MEDIA)
@@ -153,6 +173,7 @@ public final class LocketVideoHelper {
         }
 
         if (passthroughActive
+                && !(stripAudio && trackProbe.hasAudio)
                 && outputFile != null
                 && promise != null
                 && targetW > 0
@@ -175,7 +196,9 @@ public final class LocketVideoHelper {
             }
         } else if (passthroughActive && LocketPatchesLogger.isDetailed()) {
             String reason;
-            if (displayedW != targetW || displayedH != targetH) {
+            if (stripAudio && trackProbe.hasAudio) {
+                reason = "source contains audio track; routing through Media3 to strip audio";
+            } else if (displayedW != targetW || displayedH != targetH) {
                 reason = "dimension mismatch (" + displayedW + "x" + displayedH + " != " + targetW + "x" + targetH + ")";
             } else if (sourceBytes > PASSTHROUGH_MAX_BYTES) {
                 reason = "file exceeds 4.9 MB ceiling (" + (sourceBytes / 1024L) + " KB)";
@@ -189,10 +212,14 @@ public final class LocketVideoHelper {
             long effectiveDurationMs = durationMs > 0L ? durationMs : 30_000L;
             int effectiveW = targetW > 0 ? targetW : Math.max(displayedW, 1);
             int effectiveH = targetH > 0 ? targetH : Math.max(displayedH, 1);
+            long effectiveAudioBps = stripAudio ? 0L : trackProbe.audioBitrateBps;
+            String audioDesc = !trackProbe.hasAudio
+                    ? "none"
+                    : (stripAudio ? "stripped" : (trackProbe.audioBitrateBps / 1000L) + " kbps");
             int targetBps = selectStagedVideoBitrateBps(
                     effectiveDurationMs,
                     sourceBytes,
-                    trackProbe.audioBitrateBps,
+                    effectiveAudioBps,
                     trackProbe.videoBitrateBps,
                     effectiveW,
                     effectiveH,
@@ -202,15 +229,13 @@ public final class LocketVideoHelper {
                 PENDING_BITRATE_BPS.set(targetBps);
                 LocketPatchesLogger.info("Video", "Staged adaptive bitrate " + (targetBps / 1000) + " kbps for "
                         + effectiveDurationMs + " ms clip (" + (sourceBytes / 1024L) + " KB source, audio="
-                        + (trackProbe.hasAudio ? (trackProbe.audioBitrateBps / 1000L) + " kbps" : "none")
-                        + ", fps=" + Math.round(trackProbe.videoFps) + ")");
+                        + audioDesc + ", fps=" + Math.round(trackProbe.videoFps) + ")");
             } else {
                 PENDING_BITRATE_BPS.remove();
                 if (LocketPatchesLogger.isDetailed()) {
                     LocketPatchesLogger.debug("Video", "Keeping uncapped Media3 bitrate for "
                             + effectiveDurationMs + " ms clip (" + (sourceBytes / 1024L) + " KB source, audio="
-                            + (trackProbe.hasAudio ? (trackProbe.audioBitrateBps / 1000L) + " kbps" : "none")
-                            + ", fps=" + Math.round(trackProbe.videoFps) + ")");
+                            + audioDesc + ", fps=" + Math.round(trackProbe.videoFps) + ")");
                 }
             }
         } else {

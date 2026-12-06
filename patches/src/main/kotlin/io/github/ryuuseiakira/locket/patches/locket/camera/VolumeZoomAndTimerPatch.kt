@@ -139,10 +139,11 @@ val volumeZoomAndTimerPatch = patch(
             """.trimIndent(),
         )
 
-        // 3. Hermes bytecode rewrites for live Volume Zoom, timer config sync, and self-timer capture.
+        // 3. Hermes bytecode rewrites for live Volume Zoom, timer config sync, self-timer capture, and drawer stage sync.
         queueBundleMutations(
             "Volume zoom & self-timer",
             HermesMutation.VolumeZoomAndTimer(),
+            HermesMutation.ViewfinderDrawerStageSync,
         )
     }
 }

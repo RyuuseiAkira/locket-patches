@@ -386,11 +386,14 @@ sealed interface HermesMutation {
     data class VideoPlaybackControl(
         val configKey: String = "videoPlaybackEnabled",
         val autoplayModeValueKey: String = "autoPlay",
-        val startMutedValueKey: String = "VOLUME_MUTED",
         val cellularValueKey: String = "cellular",
     ) : HermesMutation {
         override val label: String
             get() = "VideoPlaybackControl($configKey,$autoplayModeValueKey)"
+    }
+
+    data object ViewfinderDrawerStageSync : HermesMutation {
+        override val label: String = "ViewfinderDrawerStageSync"
     }
 
     companion object {
@@ -632,6 +635,10 @@ object HermesPatcher {
                         add(stringIds.getValue("useCatchUpPrefetch"))
                         add(stringIds.getValue(""))
                     }
+                    is HermesMutation.ViewfinderDrawerStageSync -> {
+                        add(stringIds.getValue("Home"))
+                        add(stringIds.getValue(""))
+                    }
                 }
             }
         }
@@ -732,6 +739,8 @@ object HermesPatcher {
                         appliedSites.addAll(Wave5Stage2Rewriter.applyChatExport(doc, stringIds, m).sites)
                     is HermesMutation.VideoPlaybackControl ->
                         appliedSites.addAll(Wave5Stage2Rewriter.applyVideoPlaybackControl(doc, stringIds, m).sites)
+                    is HermesMutation.ViewfinderDrawerStageSync ->
+                        appliedSites.addAll(Wave4Phase2Rewriter.applyViewfinderDrawerStageSync(doc, stringIds, m).sites)
                 }
             } catch (ex: RuntimeException) {
                 // Keep going so one patch run reports every incompatible patch at once; the partially
@@ -758,7 +767,8 @@ object HermesPatcher {
                 m is HermesMutation.AppChatLock ||
                 m is HermesMutation.FriendDirectorySync ||
                 m is HermesMutation.BulkSaveMoments ||
-                m is HermesMutation.ChatExport
+                m is HermesMutation.ChatExport ||
+                m is HermesMutation.ViewfinderDrawerStageSync
             if (isSingleton && !seenSingletons.add(m)) continue
             out.add(entry)
         }
@@ -1204,14 +1214,30 @@ object HermesPatcher {
                     add("videoUrl"); add("thumbnailUrl"); add("shouldVideoPlay")
                     add("isLocalMoment"); add("onPlaybackStateChanged"); add("disableFocus"); add("size")
                     add("useState"); add("useEffect"); add("useMemo"); add("View"); add("Video")
-                    add("uri"); add("muted"); add("Video loading error")
+                    add("jsx"); add("jsxs"); add("style"); add("children")
+                    add("uri"); add("paused"); add("Video loading error")
                     add("onTouchStart"); add("onTouchEnd"); add("nativeEvent")
                     add("pageX"); add("pageY"); add("timestamp"); add("number")
                     add("Math"); add("abs"); add("always"); add("off")
-                    add(m.configKey); add(m.autoplayModeValueKey)
-                    add(m.startMutedValueKey); add(m.cellularValueKey)
+                    add("position"); add("absolute"); add("right"); add("bottom")
+                    add("width"); add("height"); add("borderRadius"); add("backgroundColor")
+                    add("borderWidth"); add("borderColor"); add("alignItems"); add("justifyContent")
+                    add("center"); add("pointerEvents"); add("none"); add("marginLeft")
+                    add("borderStyle"); add("solid"); add("borderLeftWidth"); add("borderTopWidth")
+                    add("borderBottomWidth"); add("borderLeftColor"); add("borderTopColor")
+                    add("borderBottomColor"); add("transparent")
+                    add("rgba(0, 0, 0, 0.6)"); add("rgba(255, 255, 255, 0.25)"); add("#FFFFFF")
+                    add(m.configKey); add(m.autoplayModeValueKey); add(m.cellularValueKey)
                     add("__turboModuleProxy"); add("nativeModuleProxy"); add("RNFBConfigModule")
                     add("getConstants")
+                }
+                is HermesMutation.ViewfinderDrawerStageSync -> {
+                    add("Home"); add(""); add("useCameraDevice")
+                    add("HomeCaptureStage"); add("PRECAPTURE"); add("VIDEO_RECORDING")
+                    add("torchMode"); add("runOnUI")
+                    add("locket"); add(":"); add("camera"); add("0"); add("1"); add("2")
+                    add("VolumeKeyModule"); add("addListener")
+                    add("NativeModules"); add("__turboModuleProxy"); add("nativeModuleProxy")
                 }
             }
         }

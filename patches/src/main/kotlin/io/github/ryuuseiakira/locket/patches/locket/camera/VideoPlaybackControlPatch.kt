@@ -4,7 +4,6 @@
 package io.github.ryuuseiakira.locket.patches.locket.camera
 
 import app.morphe.patcher.patch.PatchException
-import app.morphe.patcher.patch.booleanOption
 import app.morphe.patcher.patch.patch
 import app.morphe.patcher.patch.stringOption
 import app.morphe.patches.all.misc.fix.spoofsignature.spoofSignaturePatch
@@ -29,15 +28,16 @@ internal val VALID_VIDEO_AUTOPLAY_MODES = setOf("always", "wifi_only", "off")
  *   state on `RNFBConfigModule["cellular"]` and pushes live connectivity transitions via `CommandChannel`.
  * Mechanism: Gates both imperative `VideoMoment` playback and `.mp4` `cacheVideoAsync` downloads
  * (plus Catch Up video prefetching) when autoplay is `"off"` or `"wifi_only"` on a metered network,
- * wires `<Video muted={...}>`, and attaches passive slop-checked tap-to-play / tap-to-unmute handlers
- * on full-screen video cards without stealing swipes or grid cell taps.
- * Constraint: Reads `RNFBConfigModule` (`videoPlaybackEnabled`, `autoPlay`, `VOLUME_MUTED`, `cellular`)
+ * wires `<Video paused={!effectiveShouldPlay}>`, attaches passive slop-checked tap-to-play / tap-to-pause
+ * handlers on full-screen video cards without stealing swipes or grid cell taps, and renders a frosted
+ * bottom-right play indicator badge whenever a video is paused.
+ * Constraint: Reads `RNFBConfigModule` (`videoPlaybackEnabled`, `autoPlay`, `cellular`)
  * on mount (`Restart` to apply setting changes); live Wi-Fi/cellular switches update `globalThis.cellular`.
  */
 @Suppress("unused")
 val videoPlaybackControlPatch = patch(
     name = "Video autoplay & data saver",
-    description = "Controls video moment autoplay (Always, Wi-Fi / unmetered only, or Tap to play), gates cellular video prefetching until tapped, and optionally starts videos muted with tap-to-unmute. [Toggle in Settings: Restart]",
+    description = "Controls video moment autoplay (Always, Wi-Fi / unmetered only, or Tap to play), gates cellular video prefetching until tapped, adds tap-to-play/pause toggling, and shows a bottom-right indicator badge when paused. [Toggle in Settings: Restart]",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_LOCKET)
@@ -58,14 +58,6 @@ val videoPlaybackControlPatch = patch(
         required = true,
     ) { value -> value in VALID_VIDEO_AUTOPLAY_MODES }
 
-    val startMuted by booleanOption(
-        key = "startMuted",
-        default = false,
-        title = "Start videos muted",
-        description = "Mute video moments initially until you tap the video to toggle audio.",
-        required = false,
-    )
-
     execute {
         val resolvedMode = autoplayMode ?: "always"
         if (resolvedMode !in VALID_VIDEO_AUTOPLAY_MODES) {
@@ -73,11 +65,9 @@ val videoPlaybackControlPatch = patch(
                 "autoplayMode must be one of $VALID_VIDEO_AUTOPLAY_MODES (got '$resolvedMode').",
             )
         }
-        val resolvedMuted = startMuted ?: false
 
         markFeatureAppliedInMainApplication(PatchFeatureId.VIDEO_PLAYBACK_CONTROL)
         applyPatchDefaultInMainApplication(PatchOptionId.VIDEO_AUTOPLAY_MODE, resolvedMode)
-        applyPatchDefaultInMainApplication(PatchOptionId.VIDEO_START_MUTED, resolvedMuted.toString())
 
         queueBundleMutations(
             "Video autoplay & data saver",
@@ -85,7 +75,6 @@ val videoPlaybackControlPatch = patch(
             HermesMutation.VideoPlaybackControl(
                 configKey = "videoPlaybackEnabled",
                 autoplayModeValueKey = "autoPlay",
-                startMutedValueKey = "VOLUME_MUTED",
                 cellularValueKey = "cellular",
             ),
         )

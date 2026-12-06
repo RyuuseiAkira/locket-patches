@@ -32,7 +32,7 @@ class VideoPlaybackControlPatchTest {
         assertTrue(spoofSignaturePatch in videoPlaybackControlPatch.dependencies)
         assertTrue(locketSettingsMenuPatch in videoPlaybackControlPatch.dependencies)
 
-        assertEquals(setOf("autoplayMode", "startMuted"), videoPlaybackControlPatch.options.keys)
+        assertEquals(setOf("autoplayMode"), videoPlaybackControlPatch.options.keys)
 
         val autoplayOpt = videoPlaybackControlPatch.options["autoplayMode"] as Option<String>
         assertEquals("always", autoplayOpt.default)
@@ -42,9 +42,6 @@ class VideoPlaybackControlPatchTest {
         assertTrue(autoplayOpt.validator(autoplayOpt, "off"))
         assertFalse(autoplayOpt.validator(autoplayOpt, "cellular"))
         assertFalse(autoplayOpt.validator(autoplayOpt, ""))
-
-        val mutedOpt = videoPlaybackControlPatch.options["startMuted"] as Option<Boolean>
-        assertEquals(false, mutedOpt.default)
     }
 
     @Test
@@ -58,7 +55,6 @@ class VideoPlaybackControlPatchTest {
 
         assertEquals("video_playback_control", PatchFeatureId.VIDEO_PLAYBACK_CONTROL)
         assertEquals("video_autoplay_mode", PatchOptionId.VIDEO_AUTOPLAY_MODE)
-        assertEquals("video_start_muted", PatchOptionId.VIDEO_START_MUTED)
 
         assertTrue(featureJava.contains("VIDEO_PLAYBACK_CONTROL("))
         assertTrue(featureJava.contains("\"video_playback_control\""))
@@ -70,11 +66,7 @@ class VideoPlaybackControlPatchTest {
         assertTrue(optionJava.contains("\"video_autoplay_mode\""))
         assertTrue(optionJava.contains("\"lp_opt_video_autoplay_mode\""))
         assertTrue(optionJava.contains("\"autoPlay\""))
-
-        assertTrue(optionJava.contains("VIDEO_START_MUTED("))
-        assertTrue(optionJava.contains("\"video_start_muted\""))
-        assertTrue(optionJava.contains("\"lp_opt_video_start_muted\""))
-        assertTrue(optionJava.contains("\"VOLUME_MUTED\""))
+        assertFalse(optionJava.contains("VIDEO_START_MUTED("))
     }
 
     @Test
@@ -89,7 +81,6 @@ class VideoPlaybackControlPatchTest {
                 HermesMutation.VideoPlaybackControl(
                     configKey = "videoPlaybackEnabled",
                     autoplayModeValueKey = "autoPlay",
-                    startMutedValueKey = "VOLUME_MUTED",
                     cellularValueKey = "cellular",
                 ),
             ),

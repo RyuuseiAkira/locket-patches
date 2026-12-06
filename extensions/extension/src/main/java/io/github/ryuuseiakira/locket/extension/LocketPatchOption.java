@@ -743,21 +743,6 @@ public enum LocketPatchOption {
                     new Preset("Tap to play (Off)", "off"),
             },
             false
-    ),
-    VIDEO_START_MUTED(
-            "video_start_muted",
-            LocketPatchFeature.VIDEO_PLAYBACK_CONTROL,
-            "lp_opt_video_start_muted",
-            "VOLUME_MUTED",
-            Type.BOOL,
-            0,
-            1,
-            "false",
-            "",
-            "Start videos muted",
-            "Mute video moments initially until you tap the video to toggle audio",
-            new Preset[0],
-            false
     );
 
     public enum Type {

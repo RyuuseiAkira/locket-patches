@@ -39,6 +39,7 @@ public final class LocketBridgeDispatcher {
     public static final String TAG_FRIENDS = "locket:friends:";
     public static final String TAG_MOMENTS = "locket:moments:";
     public static final String TAG_CHAT = "locket:chat:";
+    public static final String TAG_CAMERA = "locket:camera:";
 
     public static final String VOLUME_MODE_ZOOM_STOPS = "zoom_stops";
     public static final String VOLUME_MODE_ZOOM_SMOOTH = "zoom_smooth";
@@ -102,6 +103,7 @@ public final class LocketBridgeDispatcher {
             pushTimerConfigFromSettings();
         } else {
             cancelTimerCountdown();
+            LocketGridDrawable.collapseDrawerIfExpanded();
         }
     }
 
@@ -113,6 +115,11 @@ public final class LocketBridgeDispatcher {
     public static boolean dispatch(String raw) {
         if (raw == null || !raw.startsWith(BRIDGE_PREFIX)) {
             return false;
+        }
+        if (raw.startsWith(TAG_CAMERA)) {
+            int stage = parseNonNegativeInt(raw.substring(TAG_CAMERA.length()).trim());
+            LocketGridDrawable.setCaptureStage(stage);
+            return true;
         }
         if (LocketPatchesSettings.isPaused()) {
             return true;

@@ -14,6 +14,8 @@ import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.SystemClock;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
@@ -62,6 +64,11 @@ public final class LocketGridDrawable extends Drawable {
     public static final int BTN_GRID = 1;
     public static final int BTN_TIMER = 2;
     public static final int BTN_DRAWER = 3;
+
+    /** Home capture stages reported by JS over {@code locket:camera:<stage>}. */
+    public static final int STAGE_PRECAPTURE = 0;
+    public static final int STAGE_RECORDING = 1;
+    public static final int STAGE_MEDIA_SELECTED = 2;
 
     /** Golden ratio conjugate: 1 / (1 + phi) = (3 - sqrt(5)) / 2 ~= 0.38196601. */
     static final float GOLDEN_LOWER = 0.38196601f;
@@ -114,6 +121,7 @@ public final class LocketGridDrawable extends Drawable {
     private static volatile float drawerAnimFrom;
     private static volatile float drawerAnimTo;
     private static volatile long drawerAnimStartMs;
+    private static volatile int captureStage = STAGE_PRECAPTURE;
 
     // Self-timer countdown HUD state (monotonic uptimeMillis; 0 = inactive).
     private static volatile long timerStartMs;
@@ -263,6 +271,7 @@ public final class LocketGridDrawable extends Drawable {
             removed = ATTACHED.remove(previewView);
             becameEmpty = ATTACHED.isEmpty();
             if (becameEmpty) {
+                captureStage = STAGE_PRECAPTURE;
                 resetDrawerImmediate();
             }
         }
@@ -303,6 +312,11 @@ public final class LocketGridDrawable extends Drawable {
             final View v = views.get(i);
             final LocketGridDrawable d = drawables.get(i);
             v.post(() -> {
+                if (captureStage != STAGE_PRECAPTURE
+                        || LocketPatchesSettings.isPaused()
+                        || !LocketPatchesSettings.isViewfinderIconsVisible()) {
+                    cancelTracking();
+                }
                 d.setBounds(0, 0, v.getWidth(), v.getHeight());
                 d.invalidateSelf();
                 v.invalidate();
@@ -316,6 +330,63 @@ public final class LocketGridDrawable extends Drawable {
         drawerAnimFrom = 0f;
         drawerAnimTo = 0f;
         drawerAnimStartMs = 0L;
+    }
+
+    /**
+     * Updates the live Home capture stage ({@link #STAGE_PRECAPTURE}, {@link #STAGE_RECORDING},
+     * or {@link #STAGE_MEDIA_SELECTED}). Leaving live preview immediately collapses the arrow
+     * drawer and redraws all attached overlays so the drawer never lingers over selected media.
+     */
+    public static void setCaptureStage(int stage) {
+        int clamped = stage == STAGE_RECORDING
+                ? STAGE_RECORDING
+                : (stage >= STAGE_MEDIA_SELECTED ? STAGE_MEDIA_SELECTED : STAGE_PRECAPTURE);
+        int prev = captureStage;
+        captureStage = clamped;
+        if (clamped != STAGE_PRECAPTURE) {
+            cancelTrackingOnMainThread();
+            resetDrawerImmediate();
+        }
+        if (prev != clamped) {
+            refreshAll();
+        }
+    }
+
+    public static int getCaptureStage() {
+        return captureStage;
+    }
+
+    /** Immediately collapses the drawer when leaving the Camera screen. */
+    public static void collapseDrawerIfExpanded() {
+        if (drawerExpanded || drawerProgress > 0f || drawerAnimStartMs > 0L) {
+            cancelTrackingOnMainThread();
+            resetDrawerImmediate();
+            refreshAll();
+        }
+    }
+
+    private static void cancelTrackingOnMainThread() {
+        if (isMainThreadSafe()) {
+            cancelTracking();
+            return;
+        }
+        try {
+            Looper main = Looper.getMainLooper();
+            if (main != null) {
+                new Handler(main).post(LocketGridDrawable::cancelTracking);
+            }
+        } catch (RuntimeException ignored) {
+            // Pure-JVM unit test without Android Looper.
+        }
+    }
+
+    private static boolean isMainThreadSafe() {
+        try {
+            Looper main = Looper.getMainLooper();
+            return main != null && Looper.myLooper() == main;
+        } catch (RuntimeException ignored) {
+            return false;
+        }
     }
 
     private static void setDrawerExpanded(final View view, final LocketGridDrawable drawable, boolean expanded) {
@@ -468,7 +539,9 @@ public final class LocketGridDrawable extends Drawable {
      * Empty when master Pause is ON, master Viewfinder icons is OFF, or every icon toggle is OFF.
      */
     private static int[] resolveVisibleIcons() {
-        if (LocketPatchesSettings.isPaused() || !LocketPatchesSettings.isViewfinderIconsVisible()) {
+        if (captureStage != STAGE_PRECAPTURE
+                || LocketPatchesSettings.isPaused()
+                || !LocketPatchesSettings.isViewfinderIconsVisible()) {
             return new int[0];
         }
         boolean showTimer = isTimerButtonVisible();
@@ -1194,7 +1267,7 @@ public final class LocketGridDrawable extends Drawable {
 
     @Override
     public void draw(Canvas canvas) {
-        if (LocketPatchesSettings.isPaused()) {
+        if (LocketPatchesSettings.isPaused() || captureStage == STAGE_MEDIA_SELECTED) {
             return;
         }
         Rect bounds = getBounds();

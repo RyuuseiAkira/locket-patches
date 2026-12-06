@@ -57,8 +57,9 @@ import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_STORE_T
  *   `ConversationsProvider` within its existing `frameSize` (composing bidirectionally with `AntiUnsend`).
  * - [applyVideoPlaybackControl]: gates `useCatchUpPrefetch`, `VideoMoment` playback (`env[2]`), and
  *   `_cacheVideoAsync` `.mp4` downloads (`env[12]`, preserving `frameSize = 18` for `Construct`),
- *   wires `<Video muted={...}>`, and repurposes `VideoMoment`'s two private memo closures into
- *   passive slop-checked `onTouchStart` / `onTouchEnd` tap-to-play & tap-to-unmute handlers.
+ *   wires `<Video paused={!effectiveShouldPlay}>`, repurposes `VideoMoment`'s two private memo
+ *   closures into passive slop-checked `onTouchStart` / `onTouchEnd` tap-to-play/pause handlers,
+ *   and renders a frosted bottom-right play badge on full-screen cards whenever paused.
  */
 internal object Wave5Stage2Rewriter {
 
@@ -68,20 +69,19 @@ internal object Wave5Stage2Rewriter {
     private const val OP_JNOT_EQUAL: Byte = 0xba.toByte()
     private const val OP_JSTRICT_EQUAL: Byte = 0xbc.toByte()
 
-    // Extended VideoMoment environment slots (orig.envSize = 12 -> newEnvSize = 19).
+    // Extended VideoMoment environment slots (orig.envSize = 12 -> newEnvSize = 17).
     private const val VM_ENV_SHOULD_PLAY = 2
     private const val VM_ENV_IS_LOCAL = 3
     private const val VM_ENV_CAN_DOWNLOAD = 12
     private const val VM_ENV_TOUCH_X = 13
     private const val VM_ENV_TOUCH_Y = 14
     private const val VM_ENV_TOUCH_TS = 15
-    private const val VM_ENV_SET_MANUAL_PLAY = 16
-    private const val VM_ENV_SET_MUTED = 17
-    private const val VM_ENV_MUTED = 18
-    private const val VM_NEW_ENV_SIZE = 19
+    private const val VM_ENV_SET_PLAY_OVERRIDE = 16
+    private const val VM_NEW_ENV_SIZE = 17
 
     private const val TAP_SLOP_PX = 14
     private const val TAP_MAX_DURATION_MS = 400
+    private const val FULL_CARD_MIN_SIZE_DP = 200
 
     // =========================================================================
     // 1. FRIEND DIRECTORY SYNC (MainNavigator + FriendsProvider sync helper)
@@ -980,10 +980,12 @@ internal object Wave5Stage2Rewriter {
         val useEffectId = stringIds.getValue("useEffect")
         val useMemoId = stringIds.getValue("useMemo")
         val viewId = stringIds.getValue("View")
+        val jsxsId = stringIds.getValue("jsxs")
+        val childrenId = stringIds.getValue("children")
         val disableFocusId = stringIds.getValue("disableFocus")
         val cacheSizeMbId = stringIds.getValue("cacheSizeMB")
         val uriId = stringIds.getValue("uri")
-        val mutedId = stringIds.getValue("muted")
+        val pausedId = stringIds.getValue("paused")
         val onTouchStartId = stringIds.getValue("onTouchStart")
         val onTouchEndId = stringIds.getValue("onTouchEnd")
         val videoLoadingErrId = stringIds.getValue("Video loading error")
@@ -999,7 +1001,7 @@ internal object Wave5Stage2Rewriter {
         var shouldPlayReg = -1
         var isLocalReg = -1
         var rawSizeReg = -1
-        var afterSizeGetPc = -1
+        var sizeEnvSlot = -1
         var reactReg = -1
         var undefReg = -1
         var firstUseEffectPc = -1
@@ -1008,9 +1010,21 @@ internal object Wave5Stage2Rewriter {
         for (i in insnPcs.indices) {
             val pc = insnPcs[i]
             val op = origCode[pc]
-            val len = HbcOpcodes.stepInstruction(origCode, pc, origCode.size)
             if (op == OP_LOAD_CONST_UNDEFINED && undefReg < 0) {
                 undefReg = origCode[pc + 1].toInt() and 0xff
+            }
+            if (rawSizeReg >= 0 && sizeEnvSlot < 0 &&
+                (op == OP_STORE_TO_ENVIRONMENT || op == OP_STORE_TO_ENVIRONMENT_L)
+            ) {
+                val envReg = origCode[pc + 1].toInt() and 0xff
+                val valReg = origCode[pc + if (op == OP_STORE_TO_ENVIRONMENT) 3 else 4].toInt() and 0xff
+                if (envReg == compEnvInitReg && valReg == rawSizeReg) {
+                    sizeEnvSlot = if (op == OP_STORE_TO_ENVIRONMENT) {
+                        origCode[pc + 2].toInt() and 0xff
+                    } else {
+                        HbcOpcodes.readU16Le(origCode, pc + 2)
+                    }
+                }
             }
             val g = HbcDecoder.decodeGetById(origCode, pc)
             if (g != null) {
@@ -1019,7 +1033,6 @@ internal object Wave5Stage2Rewriter {
                     isLocalMomentId -> if (isLocalReg < 0) isLocalReg = g.dstReg
                     sizeId -> if (rawSizeReg < 0) {
                         rawSizeReg = g.dstReg
-                        afterSizeGetPc = pc + len
                     }
                     useStateId -> if (reactReg < 0) reactReg = g.objReg
                     useEffectId -> if (firstUseEffectPc < 0) {
@@ -1031,7 +1044,7 @@ internal object Wave5Stage2Rewriter {
             }
         }
         require(
-            shouldPlayReg >= 0 && isLocalReg >= 0 && rawSizeReg >= 0 && afterSizeGetPc > 0 &&
+            shouldPlayReg >= 0 && isLocalReg >= 0 && rawSizeReg >= 0 && sizeEnvSlot >= 0 &&
                 reactReg >= 0 && undefReg >= 0 && firstUseEffectPc > 0 && secondUseEffectIdx > 0,
         ) {
             "Could not resolve core prop/hook registers in VideoMoment fn#${orig.index}."
@@ -1115,49 +1128,81 @@ internal object Wave5Stage2Rewriter {
             "Invalid source useMemo registers in VideoMoment fn#${orig.index}."
         }
 
-        // Locate root `<View>` props `NewObject viewPropsReg` (first View after srcMemoEndPc) and `<Video>` `PutNewOwnById videoPropsReg, _, 'disableFocus'`.
+        // Locate root `<View>` props, jsxRuntime module slot, root children `NewArray(..., 2)`,
+        // `<Video>` `PutNewOwnById(..., 'disableFocus')`, and final `PutNewOwnById(viewPropsReg, childrenReg, 'children')`.
+        var jsxModSlot = -1
         var rootViewPropsEndPc = -1
         var viewPropsReg = -1
+        var rootViewCompReg = -1
+        var rootChildrenArrayPc = -1
+        var rootChildrenArrayReg = -1
         var videoDisableFocusEndPc = -1
         var videoPropsReg = -1
+        var rootChildrenPutPc = -1
         for (i in insnPcs.indices) {
             val pc = insnPcs[i]
             if (pc < srcMemoEndPc) continue
             val g = HbcDecoder.decodeGetById(origCode, pc)
+            if (jsxModSlot < 0 && g != null && g.stringId == jsxsId && i > 0) {
+                val prevLoad = HbcDecoder.decodeLoadFromEnvironment(origCode, insnPcs[i - 1])
+                if (prevLoad != null && prevLoad.dstReg == g.objReg) {
+                    jsxModSlot = prevLoad.slot
+                }
+            }
             if (rootViewPropsEndPc < 0 && g != null && g.stringId == viewId && i + 1 < insnPcs.size) {
                 val nextPc = insnPcs[i + 1]
                 if (origCode[nextPc] == OP_NEW_OBJECT) {
+                    rootViewCompReg = g.dstReg
                     viewPropsReg = origCode[nextPc + 1].toInt() and 0xff
                     rootViewPropsEndPc = nextPc + HbcOpcodes.stepInstruction(origCode, nextPc, origCode.size)
                 }
+            }
+            if (rootViewPropsEndPc > 0 && rootChildrenArrayPc < 0 &&
+                origCode[pc] == OP_NEW_ARRAY && HbcOpcodes.readU16Le(origCode, pc + 2) == 2
+            ) {
+                rootChildrenArrayPc = pc
+                rootChildrenArrayReg = origCode[pc + 1].toInt() and 0xff
             }
             val put = HbcDecoder.decodePutNewOwnById(origCode, pc)
             if (put != null && put.stringId == disableFocusId) {
                 videoPropsReg = put.objReg
                 videoDisableFocusEndPc = pc + put.len
             }
+            if (put != null && put.stringId == childrenId &&
+                put.objReg == viewPropsReg && put.valReg == rootChildrenArrayReg
+            ) {
+                rootChildrenPutPc = pc
+            }
         }
-        require(rootViewPropsEndPc > 0 && viewPropsReg >= 0 && videoDisableFocusEndPc > rootViewPropsEndPc && videoPropsReg >= 0) {
-            "Could not locate root View / Video props anchors in VideoMoment fn#${orig.index}."
+        require(
+            jsxModSlot >= 0 &&
+                rootViewPropsEndPc > 0 && viewPropsReg >= 0 && rootViewCompReg >= 0 &&
+                rootChildrenArrayPc > rootViewPropsEndPc && rootChildrenArrayReg >= 0 &&
+                videoDisableFocusEndPc > rootChildrenArrayPc && videoPropsReg >= 0 &&
+                rootChildrenPutPc > videoDisableFocusEndPc,
+        ) {
+            "Could not locate root View / children / Video props anchors in VideoMoment fn#${orig.index}."
         }
 
-        // Allocate 8 dedicated high registers completely disjoint from stock r0..maxReg.
+        // Allocate 10 dedicated high registers completely disjoint from stock r0..maxReg.
         val maxReg = HbcDecoder.maxUsedLocalRegister(origCode)
         val rEnv = maxReg + 1
-        val rRawSize = maxReg + 2
-        val rEnabled = maxReg + 3
-        val rCanDl = maxReg + 4
-        val rS0 = maxReg + 5
-        val rS1 = maxReg + 6
-        val rS2 = maxReg + 7
-        val rS3 = maxReg + 8
-        val newFrameSize = maxOf(orig.frameSize, rS3 + 1 + CALL3_OUTGOING_SLOTS)
+        val rEnabled = maxReg + 2
+        val rCanDl = maxReg + 3
+        val rRawShouldPlay = maxReg + 4
+        val rAutoAllowed = maxReg + 5
+        val rS0 = maxReg + 6
+        val rS1 = maxReg + 7
+        val rS2 = maxReg + 8
+        val rS3 = maxReg + 9
+        val rS4 = maxReg + 10
+        val newFrameSize = maxOf(orig.frameSize, rS4 + 1 + CALL3_OUTGOING_SLOTS)
         require(newFrameSize <= MAX_SMALL_FRAME_SIZE) {
             "VideoMoment fn#${orig.index} frameSize=$newFrameSize exceeds small header."
         }
 
         val baseCache = maxOf(orig.highestReadCacheIndex, HbcDecoder.maxUsedReadCacheIndex(origCode)) + 1
-        val asm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = origCode.size + 420)
+        val asm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = origCode.size + 720)
 
         // Pre-bind symbolic labels for every jump target in origCode.
         val jumpTargetLabels = HashMap<Int, HbcAssembler.Label>()
@@ -1176,9 +1221,6 @@ internal object Wave5Stage2Rewriter {
             if (cursor == afterEnvCreatePc) {
                 asm.mov(rEnv, compEnvInitReg)
             }
-            if (cursor == afterSizeGetPc) {
-                asm.mov(rRawSize, rawSizeReg)
-            }
             if (cursor == firstUseEffectPc) {
                 emitVideoMomentStateAndGateBlock(
                     asm = asm,
@@ -1192,6 +1234,8 @@ internal object Wave5Stage2Rewriter {
                     rEnv = rEnv,
                     rEnabled = rEnabled,
                     rCanDl = rCanDl,
+                    rRawShouldPlay = rRawShouldPlay,
+                    rAutoAllowed = rAutoAllowed,
                     rS0 = rS0,
                     rS1 = rS1,
                     rS2 = rS2,
@@ -1203,10 +1247,14 @@ internal object Wave5Stage2Rewriter {
                 asm.putOwnByIndex(loadDepsReg, rCanDl, 2)
             }
             if (cursor == rootViewPropsEndPc) {
+                val lblAttachTouch = asm.createLabel("vmAttachTouch")
                 val lblSkipTouch = asm.createLabel("vmSkipTouch")
                 asm.jmpFalse(rEnabled, lblSkipTouch)
-                asm.loadConstOp(OP_LOAD_CONST_NULL, rS0)
-                asm.jNotEqual(rRawSize, rS0, lblSkipTouch)
+                asm.loadFromEnv(rS0, rEnv, sizeEnvSlot)
+                asm.loadConstInt(rS1, FULL_CARD_MIN_SIZE_DP)
+                asm.jGreaterEqual(rS0, rS1, lblAttachTouch)
+                asm.jmp(lblSkipTouch)
+                asm.bind(lblAttachTouch)
                 asm.createClosure(rS0, rEnv, touchStartFnIdx)
                 asm.putNewOwnById(viewPropsReg, rS0, onTouchStartId)
                 asm.createClosure(rS0, rEnv, resolvedSourceMemoFn.index)
@@ -1214,12 +1262,32 @@ internal object Wave5Stage2Rewriter {
                 asm.bind(lblSkipTouch)
             }
             if (cursor == videoDisableFocusEndPc) {
-                val lblSkipMuted = asm.createLabel("vmSkipMuted")
-                asm.jmpFalse(rEnabled, lblSkipMuted)
-                asm.loadFromEnv(rS0, rEnv, VM_ENV_MUTED)
-                asm.loadConstString(rS1, mutedId)
-                asm.putByVal(videoPropsReg, rS1, rS0)
-                asm.bind(lblSkipMuted)
+                val lblSkipPaused = asm.createLabel("vmSkipPaused")
+                asm.jmpFalse(rEnabled, lblSkipPaused)
+                asm.loadFromEnv(rS0, rEnv, VM_ENV_SHOULD_PLAY)
+                asm.emitByte(OP_NOT); asm.emitByte(rS0.toByte()); asm.emitByte(rS0.toByte())
+                asm.putNewOwnById(videoPropsReg, rS0, pausedId)
+                asm.bind(lblSkipPaused)
+            }
+            if (cursor == rootChildrenPutPc) {
+                emitPausedIndicatorBadgeChild(
+                    asm = asm,
+                    stringIds = stringIds,
+                    jsxModSlot = jsxModSlot,
+                    sizeEnvSlot = sizeEnvSlot,
+                    rootViewCompReg = rootViewCompReg,
+                    undefReg = undefReg,
+                    rootChildrenArrayReg = rootChildrenArrayReg,
+                    rEnv = rEnv,
+                    rEnabled = rEnabled,
+                    rRawShouldPlay = rRawShouldPlay,
+                    rAutoAllowed = rAutoAllowed,
+                    rS0 = rS0,
+                    rS1 = rS1,
+                    rS2 = rS2,
+                    rS3 = rS3,
+                    rS4 = rS4,
+                )
             }
 
             if (cursor == bufMemoStartPc) {
@@ -1245,6 +1313,8 @@ internal object Wave5Stage2Rewriter {
             val len = HbcOpcodes.stepInstruction(origCode, cursor, origCode.size)
             if (cursor == loadDepsArrayPc) {
                 asm.newArray(loadDepsReg, 3)
+            } else if (cursor == rootChildrenArrayPc) {
+                asm.newArray(rootChildrenArrayReg, 3)
             } else {
                 val jmp = HbcDecoder.decodeJump(origCode, cursor, origCode.size)
                 if (jmp != null) {
@@ -1285,6 +1355,8 @@ internal object Wave5Stage2Rewriter {
         rEnv: Int,
         rEnabled: Int,
         rCanDl: Int,
+        rRawShouldPlay: Int,
+        rAutoAllowed: Int,
         rS0: Int,
         rS1: Int,
         rS2: Int,
@@ -1293,20 +1365,18 @@ internal object Wave5Stage2Rewriter {
     ) {
         val configKeyId = stringIds.getValue(mutation.configKey)
         val autoplayModeKeyId = stringIds.getValue(mutation.autoplayModeValueKey)
-        val startMutedKeyId = stringIds.getValue(mutation.startMutedValueKey)
         val cellularKeyId = stringIds.getValue(mutation.cellularValueKey)
         val alwaysId = stringIds.getValue("always") // StringKind::String — LoadConstString only!
         val offId = stringIds.getValue("off")
 
         val lblCfgLoaded = asm.createLabel("vmCfgLoaded")
-        val lblCheckMode = asm.createLabel("vmCheckMode")
         val lblHaveCel = asm.createLabel("vmHaveCel")
         val lblAutoDisallowed = asm.createLabel("vmAutoDisallowed")
         val lblCfgDone = asm.createLabel("vmCfgDone")
 
+        asm.mov(rRawShouldPlay, shouldPlayReg)
         asm.loadConstOp(OP_LOAD_CONST_FALSE, rEnabled)
-        asm.loadConstOp(OP_LOAD_CONST_TRUE, rCanDl) // holds autoAllowed initially
-        asm.loadConstOp(OP_LOAD_CONST_FALSE, rS3)   // holds initialMuted initially
+        asm.loadConstOp(OP_LOAD_CONST_TRUE, rAutoAllowed)
 
         RNFBConfigGuardRewriter.emitLoadConfigObject(
             asm = asm,
@@ -1325,12 +1395,6 @@ internal object Wave5Stage2Rewriter {
         asm.jmpFalse(rS0, lblCfgDone)
         asm.loadConstOp(OP_LOAD_CONST_TRUE, rEnabled)
 
-        asm.loadConstString(rS2, startMutedKeyId)
-        asm.getByVal(rS0, rS1, rS2)
-        asm.jmpFalse(rS0, lblCheckMode)
-        asm.loadConstOp(OP_LOAD_CONST_TRUE, rS3)
-
-        asm.bind(lblCheckMode)
         asm.loadConstString(rS2, autoplayModeKeyId)
         asm.getByVal(rS0, rS1, rS2)
         asm.jStrictEqual(rS0, undefReg, lblCfgDone)
@@ -1350,46 +1414,41 @@ internal object Wave5Stage2Rewriter {
         asm.jmpFalse(rS0, lblCfgDone)
 
         asm.bind(lblAutoDisallowed)
-        asm.loadConstOp(OP_LOAD_CONST_FALSE, rCanDl)
+        asm.loadConstOp(OP_LOAD_CONST_FALSE, rAutoAllowed)
 
         asm.bind(lblCfgDone)
-        // Unconditional Hook 1: [manualPlay, setManualPlay] = React.useState(false)
+        // Unconditional Hook: [playOverride, setPlayOverride] = React.useState(null)
+        // null = follow autoAllowed, true = user tapped play, false = user tapped pause.
         asm.getById(rS0, reactReg, useStateId)
-        asm.loadConstOp(OP_LOAD_CONST_FALSE, rS1)
+        asm.loadConstOp(OP_LOAD_CONST_NULL, rS1)
         asm.call2(rS0, rS0, undefReg, rS1)
         asm.loadConstInt(rS2, 0)
-        asm.getByVal(rS1, rS0, rS2) // rS1 = manualPlay
+        asm.getByVal(rS1, rS0, rS2) // rS1 = playOverride
         asm.loadConstInt(rS2, 1)
-        asm.getByVal(rS2, rS0, rS2) // rS2 = setManualPlay
-        asm.storeToEnv(rEnv, VM_ENV_SET_MANUAL_PLAY, rS2)
+        asm.getByVal(rS2, rS0, rS2) // rS2 = setPlayOverride
+        asm.storeToEnv(rEnv, VM_ENV_SET_PLAY_OVERRIDE, rS2)
 
-        // Unconditional Hook 2: [mutedState, setMutedState] = React.useState(initialMuted)
-        asm.getById(rS0, reactReg, useStateId)
-        asm.call2(rS0, rS0, undefReg, rS3)
-        asm.loadConstInt(rS2, 0)
-        asm.getByVal(rS3, rS0, rS2) // rS3 = mutedState
-        asm.storeToEnv(rEnv, VM_ENV_MUTED, rS3)
-        asm.loadConstInt(rS2, 1)
-        asm.getByVal(rS2, rS0, rS2) // rS2 = setMutedState
-        asm.storeToEnv(rEnv, VM_ENV_SET_MUTED, rS2)
-
-        // Reset manualPlay when card leaves focus (!rawShouldVideoPlay && manualPlay).
+        // Reset playOverride -> null when card leaves focus (!rRawShouldPlay && playOverride !== null).
         val lblComputeCanDl = asm.createLabel("vmComputeCanDl")
         val lblCanDlTrue = asm.createLabel("vmCanDlTrue")
         val lblCanDlDone = asm.createLabel("vmCanDlDone")
+        val lblEffTrue = asm.createLabel("vmEffTrue")
         val lblEffFalse = asm.createLabel("vmEffFalse")
         val lblEffDone = asm.createLabel("vmEffDone")
 
-        asm.jmpTrue(shouldPlayReg, lblComputeCanDl)
-        asm.jmpFalse(rS1, lblComputeCanDl)
-        asm.loadFromEnv(rS0, rEnv, VM_ENV_SET_MANUAL_PLAY)
-        asm.loadConstOp(OP_LOAD_CONST_FALSE, rS1)
-        asm.call2(rS2, rS0, undefReg, rS1)
+        asm.jmpTrue(rRawShouldPlay, lblComputeCanDl)
+        asm.loadConstOp(OP_LOAD_CONST_NULL, rS3)
+        asm.jStrictEqual(rS1, rS3, lblComputeCanDl)
+        asm.loadFromEnv(rS0, rEnv, VM_ENV_SET_PLAY_OVERRIDE)
+        asm.call2(rS2, rS0, undefReg, rS3)
+        asm.mov(rS1, rS3)
 
+        // canDownload = isLocalMoment || autoAllowed || (playOverride === true).
         asm.bind(lblComputeCanDl)
         asm.jmpTrue(isLocalReg, lblCanDlTrue)
-        asm.jmpTrue(rCanDl, lblCanDlTrue)
-        asm.jmpTrue(rS1, lblCanDlTrue)
+        asm.jmpTrue(rAutoAllowed, lblCanDlTrue)
+        asm.loadConstOp(OP_LOAD_CONST_TRUE, rS3)
+        asm.jStrictEqual(rS1, rS3, lblCanDlTrue)
         asm.loadConstOp(OP_LOAD_CONST_FALSE, rCanDl)
         asm.jmp(lblCanDlDone)
 
@@ -1399,16 +1458,174 @@ internal object Wave5Stage2Rewriter {
         asm.bind(lblCanDlDone)
         asm.storeToEnv(rEnv, VM_ENV_CAN_DOWNLOAD, rCanDl)
 
-        asm.jmpFalse(shouldPlayReg, lblEffFalse)
-        asm.jmpFalse(rCanDl, lblEffFalse)
-        asm.loadConstOp(OP_LOAD_CONST_TRUE, shouldPlayReg)
-        asm.jmp(lblEffDone)
+        // effectiveShouldPlay = rRawShouldPlay && (!rEnabled || (playOverride === null ? (isLocal || autoAllowed) : playOverride === true))
+        asm.jmpFalse(rRawShouldPlay, lblEffFalse)
+        asm.jmpFalse(rEnabled, lblEffTrue)
+        asm.loadConstOp(OP_LOAD_CONST_TRUE, rS3)
+        asm.jStrictEqual(rS1, rS3, lblEffTrue)
+        asm.loadConstOp(OP_LOAD_CONST_FALSE, rS3)
+        asm.jStrictEqual(rS1, rS3, lblEffFalse)
+        asm.jmpTrue(isLocalReg, lblEffTrue)
+        asm.jmpTrue(rAutoAllowed, lblEffTrue)
 
         asm.bind(lblEffFalse)
         asm.loadConstOp(OP_LOAD_CONST_FALSE, shouldPlayReg)
+        asm.jmp(lblEffDone)
+
+        asm.bind(lblEffTrue)
+        asm.loadConstOp(OP_LOAD_CONST_TRUE, shouldPlayReg)
 
         asm.bind(lblEffDone)
         asm.storeToEnv(rEnv, VM_ENV_SHOULD_PLAY, shouldPlayReg)
+    }
+
+    /**
+     * Emits index `2` of `VideoMoment`'s root `<View>` children array: a frosted bottom-right
+     * `36x36` circular play badge (`right: 20, bottom: 20`, clearing Locket's rounded card corner)
+     * whenever a full-size video card (`resolvedSize >= 200`, covering History, Catch Up, Pager,
+     * and chat replies while excluding 3-column grid thumbnails) is paused, or `null` while playing / disabled.
+     */
+    private fun emitPausedIndicatorBadgeChild(
+        asm: HbcAssembler,
+        stringIds: Map<String, Int>,
+        jsxModSlot: Int,
+        sizeEnvSlot: Int,
+        rootViewCompReg: Int,
+        undefReg: Int,
+        rootChildrenArrayReg: Int,
+        rEnv: Int,
+        rEnabled: Int,
+        rRawShouldPlay: Int,
+        rAutoAllowed: Int,
+        rS0: Int,
+        rS1: Int,
+        rS2: Int,
+        rS3: Int,
+        rS4: Int,
+    ) {
+        val jsxId = stringIds.getValue("jsx")
+        val styleId = stringIds.getValue("style")
+        val childrenId = stringIds.getValue("children")
+        val pointerEventsId = stringIds.getValue("pointerEvents")
+        val noneId = stringIds.getValue("none")
+        val positionId = stringIds.getValue("position")
+        val absoluteId = stringIds.getValue("absolute")
+        val rightId = stringIds.getValue("right")
+        val bottomId = stringIds.getValue("bottom")
+        val widthId = stringIds.getValue("width")
+        val heightId = stringIds.getValue("height")
+        val borderRadiusId = stringIds.getValue("borderRadius")
+        val backgroundColorId = stringIds.getValue("backgroundColor")
+        val borderWidthId = stringIds.getValue("borderWidth")
+        val borderColorId = stringIds.getValue("borderColor")
+        val alignItemsId = stringIds.getValue("alignItems")
+        val justifyContentId = stringIds.getValue("justifyContent")
+        val centerId = stringIds.getValue("center")
+        val marginLeftId = stringIds.getValue("marginLeft")
+        val borderStyleId = stringIds.getValue("borderStyle")
+        val solidId = stringIds.getValue("solid")
+        val borderLeftWidthId = stringIds.getValue("borderLeftWidth")
+        val borderTopWidthId = stringIds.getValue("borderTopWidth")
+        val borderBottomWidthId = stringIds.getValue("borderBottomWidth")
+        val borderLeftColorId = stringIds.getValue("borderLeftColor")
+        val borderTopColorId = stringIds.getValue("borderTopColor")
+        val borderBottomColorId = stringIds.getValue("borderBottomColor")
+        val transparentId = stringIds.getValue("transparent")
+        val pillBgId = stringIds.getValue("rgba(0, 0, 0, 0.6)")
+        val pillBorderId = stringIds.getValue("rgba(255, 255, 255, 0.25)")
+        val whiteHexId = stringIds.getValue("#FFFFFF")
+
+        val lblSizeOk = asm.createLabel("vmBadgeSizeOk")
+        val lblCheckOffscreen = asm.createLabel("vmBadgeCheckOffscreen")
+        val lblRenderBadge = asm.createLabel("vmBadgeRender")
+        val lblHideBadge = asm.createLabel("vmBadgeHide")
+        val lblPutBadge = asm.createLabel("vmBadgePut")
+
+        // Only show on full-size cards (rEnabled && resolvedSize >= 200; NaN-safe positive branch).
+        asm.jmpFalse(rEnabled, lblHideBadge)
+        asm.loadFromEnv(rS0, rEnv, sizeEnvSlot)
+        asm.loadConstInt(rS1, FULL_CARD_MIN_SIZE_DP)
+        asm.jGreaterEqual(rS0, rS1, lblSizeOk)
+        asm.jmp(lblHideBadge)
+        asm.bind(lblSizeOk)
+
+        // When focused (rRawShouldPlay): show iff !effectiveShouldPlay.
+        // When off-screen during swipe (!rRawShouldPlay): show iff !isLocalMoment && !autoAllowed (prevents flash on Always mode).
+        asm.jmpFalse(rRawShouldPlay, lblCheckOffscreen)
+        asm.loadFromEnv(rS0, rEnv, VM_ENV_SHOULD_PLAY)
+        asm.jmpTrue(rS0, lblHideBadge)
+        asm.jmp(lblRenderBadge)
+
+        asm.bind(lblCheckOffscreen)
+        asm.jmpTrue(rAutoAllowed, lblHideBadge)
+        asm.loadFromEnv(rS0, rEnv, VM_ENV_IS_LOCAL)
+        asm.jmpTrue(rS0, lblHideBadge)
+
+        asm.bind(lblRenderBadge)
+        // rS0 = moduleEnv[jsxModSlot].jsx
+        asm.getEnvironment(rS0, 0)
+        asm.loadFromEnv(rS0, rS0, jsxModSlot)
+        asm.getById(rS0, rS0, jsxId)
+
+        // Inner play triangle: pure RN border triangle <View style={...} />
+        asm.newObject(rS3)
+        asm.loadConstInt(rS1, 0)
+        asm.putNewOwnById(rS3, rS1, widthId)
+        asm.putNewOwnById(rS3, rS1, heightId)
+        asm.loadConstInt(rS1, 3)
+        asm.putNewOwnById(rS3, rS1, marginLeftId)
+        asm.loadConstString(rS1, solidId)
+        asm.putNewOwnById(rS3, rS1, borderStyleId)
+        asm.loadConstInt(rS1, 11)
+        asm.putNewOwnById(rS3, rS1, borderLeftWidthId)
+        asm.loadConstInt(rS1, 7)
+        asm.putNewOwnById(rS3, rS1, borderTopWidthId)
+        asm.putNewOwnById(rS3, rS1, borderBottomWidthId)
+        asm.loadConstString(rS1, whiteHexId)
+        asm.putNewOwnById(rS3, rS1, borderLeftColorId)
+        asm.loadConstString(rS1, transparentId)
+        asm.putNewOwnById(rS3, rS1, borderTopColorId)
+        asm.putNewOwnById(rS3, rS1, borderBottomColorId)
+
+        asm.newObject(rS2)
+        asm.putNewOwnById(rS2, rS3, styleId)
+        asm.call3(rS4, rS0, undefReg, rootViewCompReg, rS2)
+
+        // Outer circular frosted pill: <View pointerEvents="none" style={...}>{triangle}</View>
+        asm.newObject(rS3)
+        asm.loadConstString(rS1, absoluteId)
+        asm.putNewOwnById(rS3, rS1, positionId)
+        asm.loadConstInt(rS1, 20)
+        asm.putNewOwnById(rS3, rS1, rightId)
+        asm.putNewOwnById(rS3, rS1, bottomId)
+        asm.loadConstInt(rS1, 36)
+        asm.putNewOwnById(rS3, rS1, widthId)
+        asm.putNewOwnById(rS3, rS1, heightId)
+        asm.loadConstInt(rS1, 18)
+        asm.putNewOwnById(rS3, rS1, borderRadiusId)
+        asm.loadConstString(rS1, pillBgId)
+        asm.putNewOwnById(rS3, rS1, backgroundColorId)
+        asm.loadConstInt(rS1, 1)
+        asm.putNewOwnById(rS3, rS1, borderWidthId)
+        asm.loadConstString(rS1, pillBorderId)
+        asm.putNewOwnById(rS3, rS1, borderColorId)
+        asm.loadConstString(rS1, centerId)
+        asm.putNewOwnById(rS3, rS1, alignItemsId)
+        asm.putNewOwnById(rS3, rS1, justifyContentId)
+
+        asm.newObject(rS2)
+        asm.loadConstString(rS1, noneId)
+        asm.putNewOwnById(rS2, rS1, pointerEventsId)
+        asm.putNewOwnById(rS2, rS3, styleId)
+        asm.putNewOwnById(rS2, rS4, childrenId)
+        asm.call3(rS4, rS0, undefReg, rootViewCompReg, rS2)
+        asm.jmp(lblPutBadge)
+
+        asm.bind(lblHideBadge)
+        asm.loadConstOp(OP_LOAD_CONST_NULL, rS4)
+
+        asm.bind(lblPutBadge)
+        asm.putOwnByIndex(rootChildrenArrayReg, rS4, 2)
     }
 
     /**
@@ -1554,8 +1771,8 @@ internal object Wave5Stage2Rewriter {
 
     /**
      * Repurposes `fn#33312` (`newParamCount = 2`) as `VideoMoment`'s passive `onTouchEnd(e)`
-     * handler: when `|dx| <= 14`, `|dy| <= 14`, and `0 <= dt <= 400`, triggers `setManualPlay(true)`
-     * if `!effectiveShouldPlay`, or toggles `setMutedState(!mutedState)` while playing.
+     * handler: when `|dx| <= 14`, `|dy| <= 14`, and `0 <= dt <= 400`, toggles playback via
+     * `setPlayOverride(!effectiveShouldPlay)`.
      */
     private fun patchTouchEndHandler(
         doc: HbcDocument,
@@ -1582,7 +1799,6 @@ internal object Wave5Stage2Rewriter {
         val lblYOk = asm.createLabel("teYOk")
         val lblDtMinOk = asm.createLabel("teDtMinOk")
         val lblDtMaxOk = asm.createLabel("teDtMaxOk")
-        val lblToggleMute = asm.createLabel("teToggleMute")
         val lblRet = asm.createLabel("teRet")
 
         asm.loadParam(0, 1)
@@ -1633,21 +1849,10 @@ internal object Wave5Stage2Rewriter {
         asm.jmp(lblRet)
         asm.bind(lblDtMaxOk)
 
-        // Dispatch tap action: start playback if paused, else toggle audio mute.
-        asm.loadFromEnv(3, 2, VM_ENV_SHOULD_PLAY)
-        asm.jmpTrue(3, lblToggleMute)
-
-        asm.loadFromEnv(4, 2, VM_ENV_SET_MANUAL_PLAY)
+        // Toggle play <-> pause: setPlayOverride(!effectiveShouldPlay).
+        asm.loadFromEnv(4, 2, VM_ENV_SET_PLAY_OVERRIDE)
         asm.jmpFalse(4, lblRet)
-        asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, 5)
-        asm.loadConstOp(OP_LOAD_CONST_TRUE, 6)
-        asm.call2(0, 4, 5, 6)
-        asm.jmp(lblRet)
-
-        asm.bind(lblToggleMute)
-        asm.loadFromEnv(4, 2, VM_ENV_SET_MUTED)
-        asm.jmpFalse(4, lblRet)
-        asm.loadFromEnv(6, 2, VM_ENV_MUTED)
+        asm.loadFromEnv(6, 2, VM_ENV_SHOULD_PLAY)
         asm.emitByte(OP_NOT); asm.emitByte(6); asm.emitByte(6)
         asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, 5)
         asm.call2(0, 4, 5, 6)

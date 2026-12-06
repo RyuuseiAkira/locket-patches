@@ -11,8 +11,12 @@ import app.morphe.patcher.patch.mutableClassDefBy
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
+import com.android.tools.smali.dexlib2.iface.instruction.FiveRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
+import com.android.tools.smali.dexlib2.iface.instruction.RegisterRangeInstruction
+import com.android.tools.smali.dexlib2.iface.instruction.ThreeRegisterInstruction
+import com.android.tools.smali.dexlib2.iface.instruction.TwoRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.reference.FieldReference
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 import com.android.tools.smali.dexlib2.iface.reference.StringReference
@@ -38,6 +42,18 @@ private val videoEncoderSettingsToStringFingerprint = Fingerprint(
 
 private val defaultEncoderFactoryAnchorFingerprint = Fingerprint(
     strings = listOf("No MIME type is supported by both encoder and muxer."),
+)
+
+private val editedMediaItemToJsonFingerprint = Fingerprint(
+    strings = listOf("removeAudio", "removeVideo", "EditedMediaItem"),
+    returnType = "Lorg/json/JSONObject;",
+)
+
+private data class EditedMediaItemStripAudioBinding(
+    val buildIndex: Int,
+    val builderRawReg: Int,
+    val builderType: String,
+    val setRemoveAudioName: String,
 )
 
 /**
@@ -139,6 +155,26 @@ private fun hookVideoTransformerCropVideo(cropMethod: MutableMethod) {
     val promiseName = cropMethod.smaliRegisterName(promiseRawReg)
     val scratchName = cropMethod.smaliRegisterName(scratchRawReg)
 
+    // Resolve EditedMediaItem.Builder.setRemoveAudio(boolean) and its build() call site in cropVideo.
+    val stripAudioBinding = resolveEditedMediaItemStripAudio(cropMethod)
+    require(stripAudioBinding.buildIndex > insertIndex) {
+        "EditedMediaItem.Builder.build() at ${stripAudioBinding.buildIndex} unexpectedly precedes DOUBLE_TO_INT at $insertIndex."
+    }
+    val audioScratchRawReg = (0 until locals).firstOrNull { r ->
+        r != outputFileRawReg &&
+            r != stripAudioBinding.builderRawReg &&
+            !isRegisterReadFrom(insns, stripAudioBinding.buildIndex, r)
+    } ?: throw PatchException(
+        "No dead local scratch register at EditedMediaItem.Builder.build() in VideoTransformer.cropVideo.",
+    )
+    if (stripAudioBinding.builderRawReg > 15 || audioScratchRawReg > 15) {
+        throw PatchException(
+            "EditedMediaItem.Builder register indices exceed 4-bit invoke limit: builder=${stripAudioBinding.builderRawReg}, scratch=$audioScratchRawReg.",
+        )
+    }
+    val builderName = cropMethod.smaliRegisterName(stripAudioBinding.builderRawReg)
+    val audioScratchName = cropMethod.smaliRegisterName(audioScratchRawReg)
+
     // 1. Insert ThreadLocal cleanup before every original `return-void` (descending index order).
     val returnIndices = insns.withIndex()
         .filter { it.value.opcode == Opcode.RETURN_VOID }
@@ -151,8 +187,22 @@ private fun hookVideoTransformerCropVideo(cropMethod: MutableMethod) {
         )
     }
 
-    // 2. Insert passthrough / adaptive-bitrate staging right after the two DOUBLE_TO_INT ops,
-    //    accounting for any original `return-void` instructions that preceded `insertIndex`.
+    // 2. Strip audio on EditedMediaItem.Builder right before build() when LocketVideoHelper.shouldStripUploadAudio() is true.
+    val adjustedBuildIndex = stripAudioBinding.buildIndex + returnIndices.count { it <= stripAudioBinding.buildIndex }
+    cropMethod.addInstructions(
+        adjustedBuildIndex,
+        """
+            invoke-static {}, $LOCKET_VIDEO_HELPER_CLASS->shouldStripUploadAudio()Z
+            move-result $audioScratchName
+            if-eqz $audioScratchName, :cond_keep_upload_audio
+            invoke-virtual {$builderName, $audioScratchName}, ${stripAudioBinding.builderType}->${stripAudioBinding.setRemoveAudioName}(Z)${stripAudioBinding.builderType}
+            move-result-object $builderName
+            :cond_keep_upload_audio
+        """.trimIndent(),
+    )
+
+    // 3. Insert passthrough / adaptive-bitrate staging right after the two DOUBLE_TO_INT ops.
+    //    Since buildIndex > insertIndex, step 2 does not shift insertIndex.
     val adjustedInsertIndex = insertIndex + returnIndices.count { it <= insertIndex }
     cropMethod.addInstructions(
         adjustedInsertIndex,
@@ -381,6 +431,162 @@ private fun MutableMethod.invokesPromiseResolve(): Boolean =
             ref.parameterTypes.size == 1 &&
             ref.parameterTypes[0].toString() == OBJECT_TYPE &&
             ref.returnType == "V"
+    }
+
+private fun resolveEditedMediaItemStripAudio(cropMethod: MutableMethod): EditedMediaItemStripAudioBinding {
+    val toJsonMethod = editedMediaItemToJsonFingerprint.method
+    val emiClassType = toJsonMethod.definingClass
+
+    // 1. Identify `EditedMediaItem.removeAudio` boolean field right after `"removeAudio"` in `toJson()`.
+    val emiRemoveAudioField = findBooleanFieldAfterString(toJsonMethod, emiClassType, "removeAudio")
+
+    // 2. Locate `EditedMediaItem$Builder.build()` inside `VideoTransformer.cropVideo`.
+    val insns = cropMethod.instructions
+    val emiPrefix = emiClassType.removeSuffix(";") + "$"
+    var buildIndex = -1
+    var builderRawReg = -1
+    var builderType = ""
+    for (i in insns.indices) {
+        val insn = insns[i]
+        if (insn.opcode != Opcode.INVOKE_VIRTUAL && insn.opcode != Opcode.INVOKE_VIRTUAL_RANGE) continue
+        val ref = (insn as? ReferenceInstruction)?.reference as? MethodReference ?: continue
+        if (ref.definingClass.startsWith(emiPrefix) &&
+            ref.returnType == emiClassType &&
+            ref.parameterTypes.isEmpty()
+        ) {
+            if (buildIndex >= 0) {
+                throw PatchException("Ambiguous EditedMediaItem.Builder.build() call in VideoTransformer.cropVideo.")
+            }
+            buildIndex = i
+            builderType = ref.definingClass
+            builderRawReg = when (insn) {
+                is FiveRegisterInstruction -> insn.registerC
+                is RegisterRangeInstruction -> insn.startRegister
+                else -> throw PatchException("Unsupported invoke format at EditedMediaItem.Builder.build().")
+            }
+        }
+    }
+    if (buildIndex < 0 || builderRawReg < 0) {
+        throw PatchException("Could not locate EditedMediaItem.Builder.build() call in VideoTransformer.cropVideo.")
+    }
+
+    // 3. Identify `Builder.removeAudio` boolean field via `<init>(EditedMediaItem)V` copy constructor.
+    val builderClass = mutableClassDefBy(builderType)
+    val copyCtor = builderClass.methods.firstOrNull { method ->
+        method.name == "<init>" &&
+            method.parameterTypes.size == 1 &&
+            method.parameterTypes[0].toString() == emiClassType
+    } ?: throw PatchException("Could not locate copy constructor $builderType.<init>($emiClassType).")
+    val builderRemoveAudioField = findBuilderBooleanField(copyCtor, emiClassType, emiRemoveAudioField, builderType)
+
+    // 4. Identify unique `setRemoveAudio(Z)Builder` virtual method writing `builderRemoveAudioField`.
+    val setterCandidates = builderClass.virtualMethods.filter { method ->
+        method.returnType == builderType &&
+            method.parameterTypes.size == 1 &&
+            method.parameterTypes[0].toString() == "Z" &&
+            method.writesBooleanInstanceField(builderType, builderRemoveAudioField)
+    }
+    if (setterCandidates.size != 1) {
+        throw PatchException(
+            "Expected 1 setRemoveAudio(Z) method on $builderType writing '$builderRemoveAudioField', found ${setterCandidates.size}.",
+        )
+    }
+
+    return EditedMediaItemStripAudioBinding(
+        buildIndex = buildIndex,
+        builderRawReg = builderRawReg,
+        builderType = builderType,
+        setRemoveAudioName = setterCandidates.single().name,
+    )
+}
+
+private fun findBooleanFieldAfterString(
+    method: MutableMethod,
+    ownerType: String,
+    anchorString: String,
+): String {
+    var seenAnchor = false
+    for (insn in method.instructions) {
+        val ref = (insn as? ReferenceInstruction)?.reference
+        if (!seenAnchor) {
+            if (ref is StringReference && ref.string == anchorString) {
+                seenAnchor = true
+            }
+        } else if (insn.opcode == Opcode.IGET_BOOLEAN && ref is FieldReference && ref.definingClass == ownerType) {
+            return ref.name
+        }
+    }
+    throw PatchException("Could not resolve boolean field after '$anchorString' in $ownerType.${method.name}.")
+}
+
+private fun findBuilderBooleanField(
+    copyCtor: MutableMethod,
+    ownerType: String,
+    ownerField: String,
+    builderType: String,
+): String {
+    var seenRead = false
+    for (insn in copyCtor.instructions) {
+        val ref = (insn as? ReferenceInstruction)?.reference as? FieldReference ?: continue
+        if (!seenRead) {
+            if (insn.opcode == Opcode.IGET_BOOLEAN && ref.definingClass == ownerType && ref.name == ownerField) {
+                seenRead = true
+            }
+        } else if (insn.opcode == Opcode.IPUT_BOOLEAN && ref.definingClass == builderType && ref.type == "Z") {
+            return ref.name
+        }
+    }
+    throw PatchException(
+        "Could not resolve Builder boolean field in $builderType.<init>($ownerType).",
+    )
+}
+
+private fun isRegisterReadFrom(
+    insns: List<com.android.tools.smali.dexlib2.iface.instruction.Instruction>,
+    startIndex: Int,
+    reg: Int,
+): Boolean {
+    for (i in startIndex until insns.size) {
+        val insn = insns[i]
+        when (insn) {
+            is FiveRegisterInstruction -> {
+                val c = insn.registerCount
+                if ((c >= 1 && insn.registerC == reg) ||
+                    (c >= 2 && insn.registerD == reg) ||
+                    (c >= 3 && insn.registerE == reg) ||
+                    (c >= 4 && insn.registerF == reg) ||
+                    (c >= 5 && insn.registerG == reg)
+                ) {
+                    return true
+                }
+            }
+            is RegisterRangeInstruction -> {
+                if (reg in insn.startRegister until (insn.startRegister + insn.registerCount)) {
+                    return true
+                }
+            }
+            is ThreeRegisterInstruction -> {
+                if (insn.registerB == reg || insn.registerC == reg) return true
+                if (!insn.opcode.setsRegister() && !insn.opcode.setsWideRegister() && insn.registerA == reg) return true
+            }
+            is TwoRegisterInstruction -> {
+                if (insn.registerB == reg) return true
+                if (!insn.opcode.setsRegister() && !insn.opcode.setsWideRegister() && insn.registerA == reg) return true
+            }
+            is OneRegisterInstruction -> {
+                if (!insn.opcode.setsRegister() && !insn.opcode.setsWideRegister() && insn.registerA == reg) return true
+            }
+        }
+    }
+    return false
+}
+
+private fun MutableMethod.writesBooleanInstanceField(ownerType: String, fieldName: String): Boolean =
+    instructions.any { insn ->
+        insn.opcode == Opcode.IPUT_BOOLEAN &&
+            ((insn as? ReferenceInstruction)?.reference as? FieldReference)?.let { ref ->
+                ref.definingClass == ownerType && ref.name == fieldName
+            } == true
     }
 
 private fun MutableMethod.containsCallTo(targetClass: String): Boolean =

@@ -21,7 +21,7 @@ import io.github.ryuuseiakira.locket.patches.shared.queueBundleMutations
 @Suppress("unused")
 val videoUploadPatch = patch(
     name = "Upload videos from camera roll",
-    description = "Allows selecting and uploading videos from the device gallery alongside photos. [Patch-time only; requires Unlock Gold]",
+    description = "Allows selecting and uploading videos from the device gallery alongside photos, automatically muting uploaded clips to match stock silent video moments and maximize video bitrate. [Patch-time only; requires Unlock Gold]",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_LOCKET)

@@ -148,7 +148,6 @@ internal object PatchOptionId {
     const val FRIEND_MUTE_ALLOW_DMS = "friend_mute_allow_dms"
     const val CHAT_EXPORT_FORMAT = "chat_export_format"
     const val VIDEO_AUTOPLAY_MODE = "video_autoplay_mode"
-    const val VIDEO_START_MUTED = "video_start_muted"
 }
 
 internal val mainApplicationOnCreateFingerprint = Fingerprint(
