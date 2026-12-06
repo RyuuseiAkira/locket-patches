@@ -1,3 +1,9 @@
+## [1.5.0-dev.8](https://github.com/RyuuseiAkira/locket-patches/compare/v1.5.0-dev.7...v1.5.0-dev.8) (2026-12-06)
+
+### ✨ New Features
+
+* **video,camera:** mute uploaded videos, add play/pause badge, and hide drawer on selected media ([8fa3554](https://github.com/RyuuseiAkira/locket-patches/commit/8fa35541d938b6985adf53b8c1f8d3db49b9dd22))
+
 ## [1.5.0-dev.7](https://github.com/RyuuseiAkira/locket-patches/compare/v1.5.0-dev.6...v1.5.0-dev.7) (2026-12-06)
 
 ### 🐛 Bug Fixes
