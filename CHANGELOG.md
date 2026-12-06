@@ -1,3 +1,9 @@
+## [1.5.0-dev.13](https://github.com/RyuuseiAkira/locket-patches/compare/v1.5.0-dev.12...v1.5.0-dev.13) (2026-12-06)
+
+### ✨ New Features
+
+* **locket:** merge patches to 75, fix Fabric video mute, front-flash boost, Deleted badge, Akira Patches UI & Captions picker shortcuts ([8c581a7](https://github.com/RyuuseiAkira/locket-patches/commit/8c581a711f01e196b578a0315b291196201bbc2a)), closes [fn#38400](https://github.com/RyuuseiAkira/fn/issues/38400) [fn#51707](https://github.com/RyuuseiAkira/fn/issues/51707) [fn#52236](https://github.com/RyuuseiAkira/fn/issues/52236) [fn#33298](https://github.com/RyuuseiAkira/fn/issues/33298) [fn#33307](https://github.com/RyuuseiAkira/fn/issues/33307) [fn#55354](https://github.com/RyuuseiAkira/fn/issues/55354)
+
 ## [1.5.0-dev.12](https://github.com/RyuuseiAkira/locket-patches/compare/v1.5.0-dev.11...v1.5.0-dev.12) (2026-12-06)
 
 ### 🐛 Bug Fixes
