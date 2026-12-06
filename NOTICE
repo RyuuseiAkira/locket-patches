@@ -52,4 +52,8 @@ re-engineered for Locket Patches by RyuuseiAkira in 2026:
   Upstream Locket microphone toggle & RECORD_AUDIO permission bridge, empirical
   Firebase Storage 10 MiB upload size-limit testing, friend-list @username
   visibility research, VisionCamera FHD_4_3 photo resolution cap & speed-first
-  ZSL fallback research, and community Locket patch research.
+  ZSL fallback research, Keep deleted Lockets (History reducer deletedMoments
+  mutators), Keep holiday captions (isItemEnabled date-window bypass), Music
+  caption (android_music_caption_send_enabled), Gold accent colour (HBC
+  object-value buffer palette swap), Custom font (React Native Typeface loader
+  hook), and community Locket patch research.

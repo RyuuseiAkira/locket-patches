@@ -20,11 +20,11 @@ Provide an unmodified APK / APKM (such as `com.locket.Locket` `1.247.3`).
 ## 🩹 Patches
 
 <!-- PATCHES_START EXPANDED -->
-> **[v1.5.0-dev.10](https://github.com/RyuuseiAkira/locket-patches/releases/tag/v1.5.0-dev.10)**&nbsp;&nbsp;&middot;&nbsp;&nbsp;`dev`&nbsp;&nbsp;&middot;&nbsp;&nbsp;**82 patches** across **1 app**&nbsp;&nbsp;&middot;&nbsp;&nbsp;[Full details](PATCHES.md)
+> **[v1.5.0-dev.10](https://github.com/RyuuseiAkira/locket-patches/releases/tag/v1.5.0-dev.10)**&nbsp;&nbsp;&middot;&nbsp;&nbsp;`dev`&nbsp;&nbsp;&middot;&nbsp;&nbsp;**87 patches** across **1 app**&nbsp;&nbsp;&middot;&nbsp;&nbsp;[Full details](PATCHES.md)
 
 | # | App | Patches | Version | Package |
 |---|---|---|---|---|
-| 1 | [**Locket Widget**](PATCHES.md#locket-widget-comlocketlocket) | 82 | `1.247.3`, `1.247.1` | [`com.locket.Locket`](https://play.google.com/store/apps/details?id=com.locket.Locket) |
+| 1 | [**Locket Widget**](PATCHES.md#locket-widget-comlocketlocket) | 87 | `1.247.3`, `1.247.1` | [`com.locket.Locket`](https://play.google.com/store/apps/details?id=com.locket.Locket) |
 <!-- PATCHES_END -->
 
 ## ⚙️ In-App Settings Toggles
@@ -36,6 +36,8 @@ Open **Locket → Profile / Settings → Locket Patches** (Support section) — 
 | **Settings menu** | ON | Master **Pause all patches** (`Restart`) + live `EN / VI` toggle + live search bar + **Backup & restore** | Locket-native bilingual (English / Vietnamese) settings sheet with diacritic-insensitive live search across patches/options/actions, JSON settings backup/restore, and master pause |
 | **Unlock Gold** | ON | **Toggleable (`Restart`)** | Also preserves custom Gold icon/frame/theme & unlocks Year of the Horse icon |
 | **Locket Gold ring & badge** | ON | **Toggleable (`Restart`)** | Separate switches: **Gold avatar ring** (default ON) and self-only **Gold heart badge** (default OFF in Settings; friends stay stock) |
+| **Gold colour** | OFF | **Patch-time only** | Swaps Locket Gold's yellow theme, badge & profile accent to any of 8 built-in palette colours at patch time |
+| **Custom font** | ON | **Toggleable (`Restart`)** | Replaces Locket's UI text with a chosen Android system font while preserving all vector icon fonts (**default OFF in Settings**) |
 | **Frosted background blur** | ON | **Toggleable (`Restart`)** | Enables frosted glass blur across 55+ Android screens |
 | **Disable haptic feedback** | ON | **Toggleable (`Restart`)** | Turns off vibration feedback across camera, tabs, and buttons (**default OFF in Settings**) |
 | **Default start tab** | ON | **Toggleable (`Restart`)** | Choose whether a plain launcher cold start opens Camera, History, or Chat without affecting widget taps or notifications |
@@ -45,6 +47,8 @@ Open **Locket → Profile / Settings → Locket Patches** (Support section) — 
 | **FlashList fast gallery** | ON | **Toggleable (`Restart`)** | Enables Locket's high-performance FlashList gallery grid recycler for smoother 120Hz scrolling in History |
 | **High-quality media** | ON | **Toggleable (`Restart`)** | Configurable photo size (`1440 px` default, up to `2160 px`), quality (`92%` default), 1080p extended camera video with adaptive Media3 bitrate (`> 15 s`), lossless snapshot intermediate, and full-res History |
 | **Unlock all caption overlays** | ON | **Toggleable (`Restart`)** | Unlocks Music, Weather, Location, Review, Streak & all time-locked overlays 24/7 |
+| **Keep holiday captions** | ON | **Toggleable (`Restart`)** | Keeps seasonal & dated Remote Config caption overlays available year-round outside their date and daily hour windows |
+| **Music caption** | ON | **Toggleable (`Restart`)** | Brings back the iOS-gated Now Playing music caption card in the Android caption picker |
 | **Fix Weather & Location overlays** | ON | **Toggleable (`Live`)** | Restores live Weather (MET Norway / wttr.in / Open-Meteo failover) and Location search (OpenStreetMap Photon / Nominatim) overlays broken by App Check on re-signed APKs |
 | **Weather & location overlay spoofer** | ON | **Toggleable (`Live`)** | Spoofs custom temperature (`-30..+50 °C`), weather condition icons, day/night state, and custom city names inside live Weather & Location overlays (**default OFF in Settings**) |
 | **Pro exposure (EV), focus ring & dual-lens filters** | ON | **Toggleable (`Live`)** | Live hardware EV exposure compensation (`-2.0..+2.0 EV`), viewfinder drawer EV quick-cycle button, animated golden Tap-to-Focus reticle, and separate Front (selfie) vs Back camera filter presets |
@@ -95,6 +99,7 @@ Open **Locket → Profile / Settings → Locket Patches** (Support section) — 
 | **Chat conversation export** | ON | **Toggleable (`Live`)** | Exports 1-on-1 DM threads (loaded messages + kept unsent vault) and full Group Chat SQLite histories to formatted `.txt` or structured `.json` |
 | **Unsend & delete** | ON | **Toggleable (`Restart`)** | Unlocks Group Chat message unsend, removes the 24h DM unsend limit, enables deleting unmerged History moments, plus optional `skipConfirmation` |
 | **Anti-unsend (keep retracted messages)** | ON | **Toggleable (`Restart`)** | Keeps DM & Group Chat messages when the other person unsends them, with 1-on-1 DM persistence modes (`Full vault` / `Live unsends` / `Session RAM`), auto-delete interval (`7d` default), clear button, and optional `[unsent]` badge |
+| **Keep deleted Lockets** | ON | **Toggleable (`Restart`)** | Keeps Moments already cached in History visible after friends delete them while leaving your own manual deletes unaffected |
 | **Long-press copy captions** | ON | **Toggleable (`Live`)** | Long-press any moment caption to copy it live, and copy Group Chat moment captions from the chat menu |
 | **Full-res avatar viewer & save** | ON | **Toggleable (`Live`)** | Long-press any profile avatar to preview in full resolution and save to `Pictures/Locket` |
 | **Screenshot & recording privacy** | ON | **Toggleable (`Live`)** | Blocks Android 14+ `ScreenCaptureCallback`, clears `FLAG_SECURE`, and disables Sentry UI bitmap capture |
@@ -123,6 +128,8 @@ Technical notes, Hermes HBC v96 / DEX patching layout, defaults, and client/serv
 - [Settings menu](docs/settings-menu.md) — Locket-styled bottom sheet inside Support settings with live search bar and JSON backup/restore (`default: true`)
 - [Unlock Gold & Hermes HBC v96 patching](docs/unlock-gold.md) — client-side Gold subscription override, customization preservation & seasonal icon (`default: true`)
 - [Locket Gold ring & badge](docs/locket-gold-ring.md) — client-side `#FFB800` Gold avatar ring and self-only Gold heart badge (`default: true`, badge switch OFF by default)
+- [Gold colour](docs/gold-color.md) — swaps Locket Gold's `#FFD871` accent/badge/profile colour across 8 built-in palette options (`default: false`, Patch-time)
+- [Custom font](docs/custom-font.md) — icon-safe Android system font override for Locket UI text (`default: true`, toggle OFF by default in Settings, Restart)
 - [Frosted background blur](docs/background-blur.md) — enables frosted glass blur across Android navigation and sheets (`default: true`)
 - [Disable haptic feedback](docs/disable-haptics.md) — disables vibration feedback across camera and UI (`default: true`, toggle OFF by default in Settings)
 - [Default start tab](docs/default-start-tab.md) — choose Camera, History, or Chat on a plain launcher cold start (`default: true`)
@@ -132,6 +139,8 @@ Technical notes, Hermes HBC v96 / DEX patching layout, defaults, and client/serv
 - [FlashList fast gallery](docs/flashlist-gallery.md) — enables Locket's FlashList gallery grid recycler for smoother 120Hz History scrolling (`default: true`, Restart)
 - [High-quality media](docs/high-quality-media.md) — configurable upload resolution & quality, 1080p extended camera video with adaptive Media3 bitrate, and full-res History (`default: true`)
 - [Unlock all caption overlays](docs/unlock-overlays.md) — Music, Weather, Location, Review, Streak & 24/7 decorative overlays (`default: true`)
+- [Keep holiday captions](docs/keep-holiday-captions.md) — keeps seasonal/dated Remote Config captions available year-round (`default: true`, Restart)
+- [Music caption](docs/music-caption.md) — restores the iOS-gated Now Playing music caption card on Android (`default: true`, Restart)
 - [Fix Weather & Location overlays](docs/fix-weather-location-overlays.md) — restores live Weather (MET Norway / wttr.in / Open-Meteo) and Location search (Photon / Nominatim) overlays on re-signed APKs (`default: true`, Live)
 - [Weather & location overlay spoofer](docs/weather-location-spoofer.md) — spoof custom temperature, weather condition icons, day/night state, and custom city names live (`default: true`, toggle OFF by default in Settings, Live)
 - [Pro exposure (EV), focus ring & dual-lens filters](docs/camera-exposure-focus.md) — live hardware EV exposure compensation (`-2.0..+2.0 EV`), viewfinder EV button, golden Tap-to-Focus reticle, and separate Front vs Back camera filter presets (`default: true`, Live)
@@ -200,6 +209,7 @@ Technical notes, Hermes HBC v96 / DEX patching layout, defaults, and client/serv
 - [Minimalist home-screen widget](docs/clean-minimal-widget.md) — selectively hides widget captions, sender avatar, unread/streak badges, or decorative frames live (`default: true`, toggle OFF by default in Settings, Live)
 - [Bypass remaining reCAPTCHA gates](docs/bypass-recaptcha-gates.md) — disables broken Android reCAPTCHA checks on friending, group joins, username edits, data export, and signup (`default: true`, Restart)
 - [Keep screen awake](docs/keep-screen-awake.md) — keeps the screen awake while Locket is in the foreground (`default: true`, toggle OFF by default in Settings, Live)
+- [Keep deleted Lockets](docs/keep-deleted-lockets.md) — keeps cached History Moments visible after friends delete them while leaving your own deletes unaffected (`default: true`, Restart)
 - [Locket Wrapped & activity analytics](docs/locket-wrapped-stats.md) — offline Locket Wrapped dashboard in Settings with 1-tap `1080×1080` PNG card export (`default: true`, Live)
 - [Streak & nudge silencer](docs/streak-nudge-silencer.md) — unlocks Locket's Notifications sheet, silences daily streak reminders & Rollcall prompts live, and optionally hides streak UI counters (`default: true`, Live)
 
@@ -220,4 +230,4 @@ Technical notes, Hermes HBC v96 / DEX patching layout, defaults, and client/serv
 - Built with [MorpheApp/morphe-patches-template](https://github.com/MorpheApp/morphe-patches-template), [MorpheApp/morphe-patcher](https://github.com/MorpheApp/morphe-patcher), and [MorpheApp/morphe-patches-library](https://github.com/MorpheApp/morphe-patches-library) (GPLv3).
 - **Community attributions (GPL-3.0):**
   - [k4z3x0r/kazexor-patches](https://github.com/k4z3x0r/kazexor-patches) — `DisableTrackingPatch` Master Pause cold-start NPE fix, `AppChatLock` biometric action gates & hardening, viewfinder drawer microphone toggle integration, Weather & Location overlay failover, reCAPTCHA gate bypasses, auto-save sent moments, notification & Recents privacy shields, minimalist widget customizer, high refresh rate (120Hz), Monthly Rewind 24/7, keep screen awake, in-app cache & storage manager, AMOLED black & custom backdrop themes, 35-icon App Icon Studio, pro camera EV exposure, Tap-to-Focus reticle & dual-lens filters, offline Locket Wrapped analytics dashboard, VIP friends incoming auto-save, live Weather & Location overlay spoofer, crisp JPEG uploads, camera brightness boost, camera orientation rotation, camera roll home preview, Rollcall banner & History friend-suggestion hiding, FlashList fast gallery, live GPU camera filters (15 iOS & Film presets), No-Crop gallery blur fit & Polaroid frames, retro film date stamp, Pro-Mist glow, Leica/35mm archival frames & Photobooth collage studio, Media3 GPU video filters/date stamp/no-crop, Vietnamese viral caption pack & Custom Captions Studio, bilingual EN/VI Settings UI, and community patch research.
-  - [toidicakhia/morphe-app-patches](https://github.com/toidicakhia/morphe-app-patches) — upstream Locket microphone toggle & `RECORD_AUDIO` permission bridge, empirical Firebase Storage `10 MiB` upload size-limit testing, friend-list `@username` visibility research, VisionCamera `FHD_4_3` photo resolution cap & speed-first ZSL fallback research, and community Locket patch research.
+  - [toidicakhia/morphe-app-patches](https://github.com/toidicakhia/morphe-app-patches) — upstream Locket microphone toggle & `RECORD_AUDIO` permission bridge, empirical Firebase Storage `10 MiB` upload size-limit testing, friend-list `@username` visibility research, VisionCamera `FHD_4_3` photo resolution cap & speed-first ZSL fallback research, Keep deleted Lockets, Keep holiday captions, Music caption, Gold accent colour, Custom font (`79ee42de`), and community Locket patch research.

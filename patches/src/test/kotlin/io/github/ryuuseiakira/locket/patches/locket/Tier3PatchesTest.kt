@@ -201,7 +201,7 @@ class Tier3PatchesTest {
             "LocketPatchesRuntime must publish dynamic JSON via LocketCaptionPresets.buildOverlayItemsJson().",
         )
 
-        // Verify LocketI18n covers ALL 82 LocketPatchFeature constants and ALL 75 LocketPatchOption constants.
+        // Verify LocketI18n covers ALL 87 LocketPatchFeature constants and ALL 76 LocketPatchOption constants.
         val featureJava = File(extRoot, "LocketPatchFeature.java").readText()
         val optionJava = File(extRoot, "LocketPatchOption.java").readText()
         val i18nJava = File(extRoot, "LocketI18n.java").readText()
@@ -210,13 +210,13 @@ class Tier3PatchesTest {
             """([A-Z0-9_]+)\(\s*"[^"]+",\s*"[^"]+",\s*(?:"[^"]+"|null),\s*(?:"[^"]+"|null),\s*(?:true|false)""",
             RegexOption.DOT_MATCHES_ALL,
         ).findAll(featureJava).map { it.groupValues[1] }.toList()
-        assertEquals(82, featureConsts.size, "Expected 82 enum constants in LocketPatchFeature.java.")
+        assertEquals(87, featureConsts.size, "Expected 87 enum constants in LocketPatchFeature.java.")
 
         val optionConsts = Regex(
             """([A-Z0-9_]+)\(\s*"[^"]+",\s*LocketPatchFeature\.[A-Z0-9_]+,\s*"[^"]+",\s*(?:"[^"]+"|null)""",
             RegexOption.DOT_MATCHES_ALL,
         ).findAll(optionJava).map { it.groupValues[1] }.toList()
-        assertEquals(75, optionConsts.size, "Expected 75 enum constants in LocketPatchOption.java.")
+        assertEquals(76, optionConsts.size, "Expected 76 enum constants in LocketPatchOption.java.")
 
         val featTitleBody = checkNotNull(
             extractJavaMethodBody(i18nJava, Regex("""\bString\s+vietnameseFeatureTitle\s*\([^)]*\)\s*\{""")),

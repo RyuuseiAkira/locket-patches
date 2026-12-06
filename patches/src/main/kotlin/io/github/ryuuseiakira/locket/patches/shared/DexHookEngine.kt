@@ -31,6 +31,8 @@ internal const val LOCKET_PATCHES_ENTRY_CLASS =
     "Lio/github/ryuuseiakira/locket/extension/LocketPatchesEntry;"
 internal const val LOCKET_PATCHES_RUNTIME_CLASS =
     "Lio/github/ryuuseiakira/locket/extension/LocketPatchesRuntime;"
+internal const val LOCKET_FONTS_CLASS =
+    "Lio/github/ryuuseiakira/locket/extension/LocketFonts;"
 internal const val LOCKET_VIDEO_HELPER_CLASS =
     "Lio/github/ryuuseiakira/locket/extension/LocketVideoHelper;"
 internal const val LOCKET_GRID_DRAWABLE_CLASS =
@@ -160,6 +162,11 @@ internal object PatchFeatureId {
     const val PRO_CAMERA_STUDIO = "pro_camera_studio"
     const val VIDEO_FILTERS_AND_STAMP = "video_filters_and_stamp"
     const val VIETNAMESE_CAPTION_PRESETS = "vietnamese_caption_presets"
+    const val KEEP_DELETED_LOCKETS = "keep_deleted_lockets"
+    const val KEEP_HOLIDAY_CAPTIONS = "keep_holiday_captions"
+    const val MUSIC_CAPTION = "music_caption"
+    const val GOLD_COLOR = "gold_color"
+    const val CUSTOM_FONT = "custom_font"
 }
 
 /** Option IDs matching `LocketPatchOption.id` in the Java extension (verified 1:1 by `ExtensionSyncTest`). */
@@ -239,6 +246,7 @@ internal object PatchOptionId {
     const val VIDEO_FILTER_SYNC = "video_filter_sync"
     const val VIDEO_DATE_STAMP_SYNC = "video_date_stamp_sync"
     const val VIDEO_NO_CROP_FIT = "video_no_crop_fit"
+    const val CUSTOM_FONT_FAMILY = "custom_font_family"
 }
 
 internal val mainApplicationOnCreateFingerprint = Fingerprint(

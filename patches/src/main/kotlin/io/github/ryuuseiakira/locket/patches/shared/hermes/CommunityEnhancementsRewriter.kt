@@ -12,6 +12,7 @@ import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_JMP
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_JMP_FALSE
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_JMP_FALSE_LONG
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_JMP_LONG
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_TRUE
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_UNDEFINED
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_UNREACHABLE
 
@@ -553,6 +554,248 @@ internal object CommunityEnhancementsRewriter {
             patchOffset = patchOffset,
             byteCount = idWidth,
             register = dstReg,
+        )
+    }
+
+    /**
+     * Structurally locates the two `deletedMoments` reducer mutator closures (`setDeletedMoments`
+     * and `addDeletedMoments` inside the History reducer function referencing `addDeletedMoments`,
+     * `setDeletedMoments`, and `deletedMomentsInitTimestamp`) and guards each with
+     * `RNFBConfigModule[configKey]` so cached Moments stay in History after friends delete them
+     * while leaving the user's own manual `deleteMoment` actions untouched.
+     *
+     * Concept & upstream attribution (GPL-3.0): `toidicakhia/morphe-app-patches` (`79ee42de`).
+     */
+    fun applyKeepDeletedLockets(
+        doc: HbcDocument,
+        stringIds: Map<String, Int>,
+        mutation: HermesMutation.KeepDeletedLockets,
+    ): RelocationResult {
+        val parentIds = listOf(
+            stringIds.getValue("addDeletedMoments"),
+            stringIds.getValue("setDeletedMoments"),
+            stringIds.getValue("deletedMomentsInitTimestamp"),
+        )
+        val reducerMatches = ArrayList<FunctionMeta>(1)
+        for (idx in 0 until doc.functionCount) {
+            val meta = doc.readFunctionMeta(idx)
+            if (HbcDecoder.containsAllStringRefs(doc, meta, parentIds)) {
+                reducerMatches.add(meta)
+            }
+        }
+        require(reducerMatches.size == 1) {
+            "Expected 1 History deletedMoments reducer parent, found ${reducerMatches.size}."
+        }
+
+        val reducer = reducerMatches.single()
+        val reducerCode = doc.copySlice(reducer.codeOffset, reducer.codeSize)
+        val mutatorReqIds = listOf(
+            stringIds.getValue("deletedMoments"),
+            stringIds.getValue("unsortedMoments"),
+            stringIds.getValue("filteredAndSorted"),
+            stringIds.getValue("momentsByFriend"),
+            stringIds.getValue("splice"),
+        )
+
+        val seenFuncIds = LinkedHashSet<Int>(2)
+        val mutators = ArrayList<FunctionMeta>(2)
+        var pos = 0
+        while (pos < reducerCode.size) {
+            val cl = HbcDecoder.decodeCreateClosure(reducerCode, pos, reducerCode.size, generatorsOnly = false)
+            if (cl != null && cl.funcIdx in 0 until doc.functionCount && seenFuncIds.add(cl.funcIdx)) {
+                val cm = doc.readFunctionMeta(cl.funcIdx)
+                if (HbcDecoder.containsAllStringRefs(doc, cm, mutatorReqIds)) {
+                    mutators.add(cm)
+                }
+            }
+            pos += HbcOpcodes.stepInstruction(reducerCode, pos, reducerCode.size)
+        }
+        require(mutators.size == 2) {
+            "Expected 2 deletedMoments mutator closures inside fn#${reducer.index}, found ${mutators.size}."
+        }
+
+        val sites = ArrayList<AppliedSite>(2)
+        for (mutator in mutators) {
+            val reloc = RNFBConfigGuardRewriter.guardFunctionBody(
+                doc = doc,
+                stringIds = stringIds,
+                orig = mutator,
+                configKey = mutation.configKey,
+                siteLabel = "${mutation.label}:fn#${mutator.index}",
+            ) { asm ->
+                asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, 0)
+                asm.ret(0)
+            }
+            sites.addAll(reloc.sites)
+        }
+        return RelocationResult(sites)
+    }
+
+    /**
+     * Structurally locates the unique `GetById(..., "startDate")` check inside `isItemEnabled`
+     * (after the `source === "local"` branch) and splices a non-clobbering `RNFBConfig` guard
+     * trampoline that returns `true` when enabled so holiday/dated Remote Config captions remain
+     * available year-round. Composes bidirectionally with `UnlockAllCaptionOverlays`.
+     *
+     * Concept & upstream attribution (GPL-3.0): `toidicakhia/morphe-app-patches` (`79ee42de`).
+     */
+    fun applyKeepHolidayCaptions(
+        doc: HbcDocument,
+        stringIds: Map<String, Int>,
+        mutation: HermesMutation.KeepHolidayCaptions,
+    ): RelocationResult {
+        val orig = RNFBConfigGuardRewriter.findUniqueTarget(
+            doc = doc,
+            stringIds = stringIds,
+            functionName = "isItemEnabled",
+            requiredStrings = listOf("startDate", "endDate", "local", "source"),
+        )
+        require(!orig.overflowed && (orig.flags and FLAG_HAS_DEBUG_INFO) == 0) {
+            "isItemEnabled fn#${orig.index} uses unsupported header/debug flags."
+        }
+        val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
+        val startDateId = stringIds.getValue("startDate")
+        val configKeyId = stringIds.getValue(mutation.configKey)
+
+        var startDatePc = -1
+        var pos = 0
+        while (pos < origCode.size) {
+            val g = HbcDecoder.decodeGetById(origCode, pos, origCode.size)
+            if (g != null && g.stringId == startDateId) {
+                require(startDatePc < 0) {
+                    "Ambiguous GetById('startDate') site in isItemEnabled fn#${orig.index}."
+                }
+                startDatePc = pos
+            }
+            pos += HbcOpcodes.stepInstruction(origCode, pos, origCode.size)
+        }
+        require(startDatePc > 0) {
+            "Could not locate GetById('startDate') anchor in isItemEnabled fn#${orig.index}."
+        }
+
+        val maxReg = HbcDecoder.maxUsedLocalRegister(origCode)
+        val s0 = maxReg + 1
+        val s1 = maxReg + 2
+        val s2 = maxReg + 3
+        val newFrameSize = maxOf(orig.frameSize, s2 + 1 + CALL2_OUTGOING_SLOTS)
+        require(newFrameSize <= MAX_SMALL_FRAME_SIZE) {
+            "isItemEnabled fn#${orig.index} frameSize=$newFrameSize exceeds small header."
+        }
+
+        val jumpStub = byteArrayOf(OP_JMP_LONG, 0, 0, 0, 0)
+        val inserted = HbcRelocator.insertAndAdjustJumpsWithMap(
+            origCode = origCode,
+            insertOff = startDatePc,
+            insertedBlock = jumpStub,
+            label = mutation.label,
+        )
+        val body = inserted.code
+        val stubOff = inserted.insertedAtPc
+        val resumePc = inserted.origToNewPc.getValue(startDatePc)
+
+        val baseCache = maxOf(orig.highestReadCacheIndex, HbcDecoder.maxUsedReadCacheIndex(body)) + 1
+        val asm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = body.size + 128)
+        asm.emitRaw(body)
+
+        val trampPc = asm.pc
+        val lblBypass = asm.createLabel("holidayBypass")
+        val lblResume = asm.createLabel("holidayResume")
+        RNFBConfigGuardRewriter.emitCachedConfigCheck(
+            asm = asm,
+            doc = doc,
+            stringIds = stringIds,
+            r0 = s0,
+            r1 = s1,
+            r2 = s2,
+            configKeyId = configKeyId,
+            onTrue = lblBypass,
+            onFalse = lblResume,
+        )
+        asm.bind(lblBypass)
+        asm.loadConstOp(OP_LOAD_CONST_TRUE, s0)
+        asm.ret(s0)
+
+        asm.bind(lblResume)
+        val backOff = asm.pc
+        asm.emitByte(OP_JMP_LONG)
+        asm.emitI32Le(resumePc - backOff)
+
+        val finalCode = asm.finish()
+        HbcOpcodes.writeU32Le(finalCode, stubOff + 1, (trampPc - stubOff).toLong() and 0xffffffffL)
+
+        return HbcRelocator.relocateSmallFunction(
+            doc = doc,
+            orig = orig,
+            newCode = finalCode,
+            newFrameSize = newFrameSize,
+            newHighestReadCacheIndex = maxOf(orig.highestReadCacheIndex, asm.highestReadCacheIndex),
+            siteLabel = mutation.label,
+            exceptionHandlerMap = inserted.origToNewPc,
+        )
+    }
+
+    /**
+     * Structurally locates the Gold theme object inside the HBC v96 object-value buffer (`#FFD871`
+     * identity + accent pair `[0x51, goldLo, goldHi, 0x01, 0x53, <labelLo>, <labelHi>, goldLo, goldHi]`)
+     * and replaces both 16-bit string IDs in-place with the target built-in palette color string ID.
+     *
+     * Concept & upstream attribution (GPL-3.0): `toidicakhia/morphe-app-patches` (`79ee42de`).
+     */
+    fun applyReplaceGoldAccentColor(
+        doc: HbcDocument,
+        stringIds: Map<String, Int>,
+        mutation: HermesMutation.ReplaceGoldAccentColor,
+    ): AppliedSite? {
+        val target = mutation.targetHex.trim().uppercase()
+        require(target in HermesMutation.ALLOWED_GOLD_HEX_COLORS) {
+            "Unsupported Gold accent colour '$target'."
+        }
+        if (target == HermesMutation.STOCK_GOLD_HEX) {
+            return null
+        }
+
+        val stockId = stringIds.getValue(HermesMutation.STOCK_GOLD_HEX)
+        val targetId = stringIds.getValue(target)
+        require(stockId <= 0xffff && targetId <= 0xffff) {
+            "Gold colour string ID exceeds 16-bit object-value buffer width (stock=$stockId, target=$targetId)."
+        }
+        require(doc.objValueBufferSize >= 9) {
+            "Bundle lacks a valid HBC v96 object-value buffer for Gold colour patching."
+        }
+
+        val stockLo = (stockId and 0xff).toByte()
+        val stockHi = ((stockId ushr 8) and 0xff).toByte()
+        val buf = doc.copySlice(doc.objValueBufferOff, doc.objValueBufferSize)
+
+        var matchRel = -1
+        for (i in 0..(buf.size - 9)) {
+            if (buf[i] == 0x51.toByte() &&
+                buf[i + 1] == stockLo &&
+                buf[i + 2] == stockHi &&
+                buf[i + 3] == 0x01.toByte() &&
+                buf[i + 4] == 0x53.toByte() &&
+                buf[i + 7] == stockLo &&
+                buf[i + 8] == stockHi
+            ) {
+                require(matchRel < 0) {
+                    "Ambiguous Gold theme object-value buffer match inside HBC bundle."
+                }
+                matchRel = i
+            }
+        }
+        require(matchRel >= 0) {
+            "Could not locate Gold theme (#FFD871) entry inside HBC object-value buffer."
+        }
+
+        val absOff = doc.objValueBufferOff + matchRel
+        doc.writeU16Le(absOff + 1, targetId)
+        doc.writeU16Le(absOff + 7, targetId)
+        return AppliedSite(
+            label = mutation.label,
+            functionIndex = -1,
+            patchOffset = absOff + 1,
+            byteCount = 4,
+            register = 0,
         )
     }
 

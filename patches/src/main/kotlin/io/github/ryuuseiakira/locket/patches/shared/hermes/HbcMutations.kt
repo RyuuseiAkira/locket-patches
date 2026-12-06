@@ -428,8 +428,40 @@ sealed interface HermesMutation {
             get() = "InjectVietnameseCaptionPresets($configKey)"
     }
 
+    data class KeepDeletedLockets(
+        val configKey: String = "deletedMoments",
+    ) : HermesMutation {
+        override val label: String
+            get() = "KeepDeletedLockets($configKey)"
+    }
+
+    data class KeepHolidayCaptions(
+        val configKey: String = "isItemEnabled",
+    ) : HermesMutation {
+        override val label: String
+            get() = "KeepHolidayCaptions($configKey)"
+    }
+
+    data class ReplaceGoldAccentColor(
+        val targetHex: String,
+    ) : HermesMutation {
+        override val label: String
+            get() = "ReplaceGoldAccentColor($targetHex)"
+    }
+
     companion object {
         const val DEFAULT_VIDEO_PICKER_MAX_FILE_BYTES: Int = 536_870_912 // 512 MiB
+        const val STOCK_GOLD_HEX: String = "#FFD871"
+        val ALLOWED_GOLD_HEX_COLORS: Set<String> = setOf(
+            "#FFD871",
+            "#FF2D65",
+            "#19F1FF",
+            "#88FF6A",
+            "#EAAAFF",
+            "#FFB800",
+            "#FFFFFF",
+            "#000000",
+        )
     }
 }
 
@@ -682,6 +714,10 @@ object HermesPatcher {
                         add(stringIds.getValue("usePhotoOutput"))
                     is HermesMutation.InjectVietnameseCaptionPresets ->
                         add(stringIds.getValue("overlayItems"))
+                    is HermesMutation.KeepDeletedLockets -> Unit
+                    is HermesMutation.KeepHolidayCaptions ->
+                        add(stringIds.getValue("isItemEnabled"))
+                    is HermesMutation.ReplaceGoldAccentColor -> Unit
                 }
             }
         }
@@ -804,6 +840,17 @@ object HermesPatcher {
                         appliedSites.addAll(
                             CommunityEnhancementsRewriter.applyInjectVietnameseCaptionPresets(doc, stringIds, m).sites,
                         )
+                    is HermesMutation.KeepDeletedLockets ->
+                        appliedSites.addAll(
+                            CommunityEnhancementsRewriter.applyKeepDeletedLockets(doc, stringIds, m).sites,
+                        )
+                    is HermesMutation.KeepHolidayCaptions ->
+                        appliedSites.addAll(
+                            CommunityEnhancementsRewriter.applyKeepHolidayCaptions(doc, stringIds, m).sites,
+                        )
+                    is HermesMutation.ReplaceGoldAccentColor ->
+                        CommunityEnhancementsRewriter.applyReplaceGoldAccentColor(doc, stringIds, m)
+                            ?.let(appliedSites::add)
                 }
             } catch (ex: RuntimeException) {
                 // Keep going so one patch run reports every incompatible patch at once; the partially
@@ -1338,6 +1385,24 @@ object HermesPatcher {
                     add(m.configKey); add(m.payloadValueKey)
                     add("__turboModuleProxy"); add("nativeModuleProxy"); add("RNFBConfigModule")
                     add("getConstants")
+                }
+                is HermesMutation.KeepDeletedLockets -> {
+                    add("addDeletedMoments"); add("setDeletedMoments"); add("deletedMomentsInitTimestamp")
+                    add("deletedMoments"); add("unsortedMoments"); add("filteredAndSorted")
+                    add("momentsByFriend"); add("splice")
+                    add(m.configKey)
+                    add("__turboModuleProxy"); add("nativeModuleProxy"); add("RNFBConfigModule")
+                    add("getConstants")
+                }
+                is HermesMutation.KeepHolidayCaptions -> {
+                    add("isItemEnabled"); add("startDate"); add("endDate"); add("local"); add("source")
+                    add(m.configKey)
+                    add("__turboModuleProxy"); add("nativeModuleProxy"); add("RNFBConfigModule")
+                    add("getConstants")
+                }
+                is HermesMutation.ReplaceGoldAccentColor -> {
+                    add(HermesMutation.STOCK_GOLD_HEX)
+                    add(m.targetHex)
                 }
             }
         }

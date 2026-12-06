@@ -1072,8 +1072,8 @@ final class LocketPatchesDialog extends Dialog {
                 LocketTheme.COLOR_WHITE_08,
                 TOIDICAKHIA_REPO_LABEL,
                 LocketI18n.t(
-                        "Microphone bridge, 10 MiB video limit, @username & FHD/ZSL camera research (GPL-3.0)",
-                        "Cầu nối mic, giới hạn video 10 MiB, @username & nghiên cứu camera FHD/ZSL (GPL-3.0)"
+                        "Keep Deleted Lockets, Music & Holiday Captions, Gold Colour, Custom Font, Mic, 10 MiB video & @username research (GPL-3.0)",
+                        "Gi\u1EEF Locket \u0111\u00E3 x\u00F3a, Ch\u00FA th\u00EDch Nh\u1EA1c & D\u1ECBp l\u1EC5, M\u00E0u Gold, Ph\u00F4ng ch\u1EEF, Mic, 10 MiB & @username (GPL-3.0)"
                 ),
                 "ic_chevron_right",
                 () -> openExternalUrl(TOIDICAKHIA_REPO_URL, TOIDICAKHIA_REPO_LABEL),
@@ -1086,7 +1086,7 @@ final class LocketPatchesDialog extends Dialog {
         registerSearchEntry(
                 toidicakhiaRow,
                 null,
-                "credits kazexor k4z3x0r toidicakhia morphe-app-patches github gpl mic video 10mib username fhd zsl",
+                "credits kazexor k4z3x0r toidicakhia morphe-app-patches github gpl mic video 10mib username fhd zsl deleted lockets holiday music caption gold color custom font",
                 ""
         );
         registerSearchSection(ui.addSection(content, "CREDITS", creditsCard), creditsCard);

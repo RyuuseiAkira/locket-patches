@@ -498,6 +498,16 @@ public final class LocketI18n {
                 return "Giữ màn hình luôn sáng";
             case LOCKET_WRAPPED_STATS:
                 return "Locket Wrapped & bảng thống kê tương tác";
+            case KEEP_DELETED_LOCKETS:
+                return "Giữ lại Locket bạn bè đã xóa";
+            case KEEP_HOLIDAY_CAPTIONS:
+                return "Giữ chú thích dịp lễ quanh năm";
+            case MUSIC_CAPTION:
+                return "Mở thẻ chú thích Nhạc (Now Playing)";
+            case GOLD_COLOR:
+                return "Đổi màu chủ đạo Locket Gold";
+            case CUSTOM_FONT:
+                return "Đổi phông chữ hệ thống tùy chỉnh";
             default:
                 return null;
         }
@@ -677,6 +687,16 @@ public final class LocketI18n {
                 return "Giữ màn hình không tắt hay giảm sáng khi đang mở Locket (tiện chụp hẹn giờ & đọc chat)";
             case LOCKET_WRAPPED_STATS:
                 return "Bảng thống kê ngoại tuyến 100% (Top bạn thân, chuỗi ngày, khung giờ đỉnh) kèm nút xuất thẻ Wrapped 1080×1080 để đăng Locket";
+            case KEEP_DELETED_LOCKETS:
+                return "Giữ lại các khoảnh khắc đã lưu đệm trong Lịch sử sau khi bạn bè xóa (bạn vẫn xóa Locket của mình bình thường)";
+            case KEEP_HOLIDAY_CAPTIONS:
+                return "Bỏ giới hạn ngày/giờ của các nhãn chú thích dịp lễ từ Remote Config để dùng quanh năm";
+            case MUSIC_CAPTION:
+                return "Khôi phục thẻ chú thích bài hát đang phát (Now Playing) vốn bị ẩn trên Android";
+            case GOLD_COLOR:
+                return "Đổi tông màu vàng Gold của giao diện, huy hiệu và hồ sơ sang màu khác trong bảng màu gốc khi vá";
+            case CUSTOM_FONT:
+                return "Thay phông chữ giao diện Locket bằng phông hệ thống Android tùy chọn (giữ nguyên toàn bộ bộ icon vector)";
             default:
                 return null;
         }
@@ -839,6 +859,8 @@ public final class LocketI18n {
                 return "Đóng dấu ngày Retro lên Video";
             case VIDEO_NO_CROP_FIT:
                 return "Không cắt khung hình Video (Letterbox)";
+            case CUSTOM_FONT_FAMILY:
+                return "Kiểu phông chữ hệ thống";
             default:
                 return null;
         }
@@ -1001,6 +1023,8 @@ public final class LocketI18n {
                 return "Phủ lớp dấu ngày phim Retro lên video qua GPU OverlayEffect khi tính năng Đóng dấu ngày đang bật";
             case VIDEO_NO_CROP_FIT:
                 return "Giữ trọn toàn bộ khung hình dọc/ngang của video tải lên trong khung vuông 1:1 thay vì tự cắt giữa";
+            case CUSTOM_FONT_FAMILY:
+                return "Chọn họ phông chữ Android cho chữ giao diện Locket (giữ nguyên icon; cần khởi động lại)";
             default:
                 return null;
         }
@@ -1329,6 +1353,16 @@ public final class LocketI18n {
                 if ("leica_white".equals(v)) return "Khung Leica Trắng cổ điển";
                 if ("leica_black".equals(v)) return "Khung Leica Đen phòng tối";
                 if ("film_35mm".equals(v)) return "Cuộn phim 35mm Kodak Portra";
+                return safeFallback;
+            case CUSTOM_FONT_FAMILY:
+                if ("default".equals(v)) return "Mặc định (Locket)";
+                if ("sans-serif".equals(v)) return "Sans Serif (Không chân)";
+                if ("serif".equals(v)) return "Serif (Có chân)";
+                if ("monospace".equals(v)) return "Monospace (Cố định độ rộng)";
+                if ("sans-serif-condensed".equals(v)) return "Condensed (Gọn chữ)";
+                if ("sans-serif-light".equals(v)) return "Light (Nét mảnh)";
+                if ("sans-serif-medium".equals(v)) return "Medium (Nét vừa)";
+                if ("cursive".equals(v)) return "Cursive (Chữ viết tay)";
                 return safeFallback;
             default:
                 return safeFallback;

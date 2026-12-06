@@ -1078,6 +1078,71 @@ public enum LocketPatchFeature {
             true,
             "Locket Wrapped & activity analytics",
             "Offline analytics dashboard (Top Friends, streak, peak hour) with 1-tap 1080x1080 Wrapped share card export"
+    ),
+    KEEP_DELETED_LOCKETS(
+            "keep_deleted_lockets",
+            "keep_deleted_lockets",
+            "lp_keep_deleted_lockets",
+            "deletedMoments",
+            true,
+            Section.FEED_PRIVACY,
+            ToggleMode.RESTART,
+            "ic_archive",
+            true,
+            "Keep deleted Lockets",
+            "Keeps Moments already cached in History visible after friends delete them (your own deletes still work)"
+    ),
+    KEEP_HOLIDAY_CAPTIONS(
+            "keep_holiday_captions",
+            "keep_holiday_captions",
+            "lp_keep_holiday_captions",
+            "isItemEnabled",
+            true,
+            Section.CAMERA_MEDIA,
+            ToggleMode.RESTART,
+            "ic_sparkle",
+            false,
+            "Keep holiday captions",
+            "Keeps seasonal and dated Remote Config caption overlays available year-round outside their date window"
+    ),
+    MUSIC_CAPTION(
+            "music_caption",
+            "music_caption",
+            "lp_music_caption",
+            "android_music_caption_send_enabled",
+            true,
+            Section.CAMERA_MEDIA,
+            ToggleMode.RESTART,
+            "ic_music_note",
+            false,
+            "Music caption (Now Playing)",
+            "Brings back the iOS-gated Now Playing music caption card in the Android caption picker"
+    ),
+    GOLD_COLOR(
+            "gold_color",
+            "gold_color",
+            null,
+            null,
+            true,
+            Section.GOLD_APPEARANCE,
+            ToggleMode.PATCH_TIME,
+            "ic_gold_heart",
+            true,
+            "Gold accent colour",
+            "Replaces Locket Gold's yellow theme, badge & profile accent with your chosen palette colour at patch time"
+    ),
+    CUSTOM_FONT(
+            "custom_font",
+            "custom_font",
+            "lp_custom_font",
+            null,
+            false,
+            Section.GOLD_APPEARANCE,
+            ToggleMode.RESTART,
+            "ic_text",
+            false,
+            "Custom system font",
+            "Replaces Locket's UI text with a chosen Android system font while preserving all vector icon fonts"
     );
 
     public enum Section {

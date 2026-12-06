@@ -1394,6 +1394,29 @@ public enum LocketPatchOption {
             "Keeps full portrait/landscape uploaded videos uncropped inside 1:1 square instead of center-cropping",
             new Preset[0],
             true
+    ),
+    CUSTOM_FONT_FAMILY(
+            "custom_font_family",
+            LocketPatchFeature.CUSTOM_FONT,
+            "lp_opt_custom_font_family",
+            null,
+            Type.PRESET_CHOICE,
+            0,
+            7,
+            "default",
+            "",
+            "System font family",
+            "Font family used for Locket UI text (vector icon fonts stay untouched; restart required)",
+            new Preset[]{
+                    new Preset("Default (Locket)", "default"),
+                    new Preset("Sans Serif", "sans-serif"),
+                    new Preset("Serif", "serif"),
+                    new Preset("Monospace", "monospace"),
+                    new Preset("Condensed", "sans-serif-condensed"),
+                    new Preset("Light", "sans-serif-light"),
+                    new Preset("Medium", "sans-serif-medium"),
+                    new Preset("Cursive", "cursive"),
+            }
     );
 
     public enum Type {
