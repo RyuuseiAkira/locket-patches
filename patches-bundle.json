@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-06T12:12:54",
-  "description": "## [1.5.0-dev.10](https://github.com/RyuuseiAkira/locket-patches/compare/v1.5.0-dev.9...v1.5.0-dev.10) (2026-12-06)\n\n### ✨ New Features\n\n* **locket:** expand to 82 non-root patches, unmuted video playback, live mic toggle, creative studios & post-review hardening ([28a3212](https://github.com/RyuuseiAkira/locket-patches/commit/28a3212da13c8927a8bec7304545a59915991634))",
-  "download_url": "https://github.com/RyuuseiAkira/locket-patches/releases/download/v1.5.0-dev.10/patches-1.5.0-dev.10.mpp",
+  "created_at": "2026-12-06T15:24:28",
+  "description": "## [1.5.0-dev.11](https://github.com/RyuuseiAkira/locket-patches/compare/v1.5.0-dev.10...v1.5.0-dev.11) (2026-12-06)\n\n### ✨ New Features\n\n* **locket:** add 5 community patches (keep deleted Lockets, holiday captions, music caption, gold colour, custom font) ([b211fc6](https://github.com/RyuuseiAkira/locket-patches/commit/b211fc6876ece2e1fd4e6b6f697558ee68fccf2b))\n* **locket:** streamline to 79 patches, fix video audio & silent mute icon, unify Ghost/No-Crop/Bulk/Overlays, reorganize Settings UI & harden post-review ([7f0d19f](https://github.com/RyuuseiAkira/locket-patches/commit/7f0d19f162b15c2f2870408fbf7ebb3cd83b32d7))",
+  "download_url": "https://github.com/RyuuseiAkira/locket-patches/releases/download/v1.5.0-dev.11/patches-1.5.0-dev.11.mpp",
   "signature_download_url": "",
-  "version": "1.5.0-dev.10"
+  "version": "1.5.0-dev.11"
 }
