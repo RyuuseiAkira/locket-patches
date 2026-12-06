@@ -1,6 +1,6 @@
 # Patches
 
-> Generated from `patches-list.json` — **v1.5.0-dev.10** (`dev`) · **87 patches** across **1 app** · back to [README](README.md)
+> Generated from `patches-list.json` — **v1.5.0-dev.11** (`dev`) · **87 patches** across **1 app** · back to [README](README.md)
 
 ---
 
@@ -65,7 +65,7 @@
 | **Minimalist home-screen widget** | Turns Locket's home-screen widget into a clean minimalist photo frame by selectively hiding caption overlays, sender avatar, unread/streak badges, or decorative frames live. [Toggle in Settings: Live, default OFF]<br><sub>Options: Hide widget captions &amp; overlays, Hide sender avatar badge, Hide unread &amp; streak badges, +1 more</sub> |
 | **Monthly Rewind 24/7** | Unlocks Locket's Monthly Rewind video recap generator and Journal banner every day of the month instead of only during the brief end-of-month window. [Toggle in Settings: Restart] |
 | **Music caption** | Brings back the iOS-gated Now Playing music caption card in the Android caption picker. [Toggle in Settings: Restart] |
-| **No-Crop gallery blur fit &amp; Polaroid** | Keeps full portrait/landscape gallery photos uncropped inside a 1:1 Gaussian-blurred background or white/black Polaroid / Cinema Matte frame instead of slicing them square. [Toggle in Settings: Live, default OFF]<br><sub>Options: Default No-Crop frame style</sub> |
+| **No-Crop gallery blur fit &amp; Polaroid** | Keeps full portrait/landscape gallery photos uncropped inside a 1:1 Gaussian-blurred background or white/black Polaroid frame instead of slicing them square. [Toggle in Settings: Live, default OFF]<br><sub>Options: Default No-Crop frame style</sub> |
 | **Notification privacy shield** | Masks sender names, DM text, captions, and preview thumbnails on incoming push notifications (Lockscreen-only or Always Stealth mode) while keeping notification taps working. [Toggle in Settings: Live, default OFF]<br><sub>Options: Default privacy masking mode, Default masked text</sub> |
 | **Per-friend notification mute** | Silences push notifications (moments, Group Chats, reactions, and Rollcalls) from chosen friends live while optionally still delivering their 1-on-1 direct messages. [Toggle in Settings: Live]<br><sub>Options: Allow 1-on-1 direct messages</sub> |
 | **Prevent double shutter firing** | Prevents duplicate full-photo shutter fallback on snapshot errors unless the camera preview truly had no frame ready. [Toggle in Settings: Restart] |
