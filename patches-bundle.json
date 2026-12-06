@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-06T05:31:57",
-  "description": "## [1.5.0-dev.7](https://github.com/RyuuseiAkira/locket-patches/compare/v1.5.0-dev.6...v1.5.0-dev.7) (2026-12-06)\n\n### 🐛 Bug Fixes\n\n* **video:** use audio-aware sub-5 MiB bitrate budget and log transcoded output size ([c4d1b62](https://github.com/RyuuseiAkira/locket-patches/commit/c4d1b624456b07328acbdc1ce55c4e99e4744247))",
-  "download_url": "https://github.com/RyuuseiAkira/locket-patches/releases/download/v1.5.0-dev.7/patches-1.5.0-dev.7.mpp",
+  "created_at": "2026-12-06T06:22:50",
+  "description": "## [1.5.0-dev.8](https://github.com/RyuuseiAkira/locket-patches/compare/v1.5.0-dev.7...v1.5.0-dev.8) (2026-12-06)\n\n### ✨ New Features\n\n* **video,camera:** mute uploaded videos, add play/pause badge, and hide drawer on selected media ([8fa3554](https://github.com/RyuuseiAkira/locket-patches/commit/8fa35541d938b6985adf53b8c1f8d3db49b9dd22))",
+  "download_url": "https://github.com/RyuuseiAkira/locket-patches/releases/download/v1.5.0-dev.8/patches-1.5.0-dev.8.mpp",
   "signature_download_url": "",
-  "version": "1.5.0-dev.7"
+  "version": "1.5.0-dev.8"
 }
