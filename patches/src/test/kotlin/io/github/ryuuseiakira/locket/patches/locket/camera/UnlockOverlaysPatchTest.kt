@@ -6,6 +6,7 @@ package io.github.ryuuseiakira.locket.patches.locket.camera
 import app.morphe.patches.all.misc.fix.spoofsignature.spoofSignaturePatch
 import io.github.ryuuseiakira.locket.patches.locket.settings.locketSettingsMenuPatch
 import io.github.ryuuseiakira.locket.patches.shared.Constants
+import io.github.ryuuseiakira.locket.patches.shared.HbcTestFixtures
 import io.github.ryuuseiakira.locket.patches.shared.HbcTestFixtures.assertValidSha1Footer
 import io.github.ryuuseiakira.locket.patches.shared.HbcTestFixtures.buildBundle
 import io.github.ryuuseiakira.locket.patches.shared.SyntheticFunction
@@ -20,6 +21,7 @@ import io.github.ryuuseiakira.locket.patches.shared.hermes.TaggedMutation
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -33,9 +35,52 @@ class UnlockOverlaysPatchTest {
         assertTrue(spoofSignaturePatch in unlockOverlaysPatch.dependencies)
         assertTrue(locketSettingsMenuPatch in unlockOverlaysPatch.dependencies)
         assertTrue(unlockOverlaysPatch.description?.contains("Toggle in Settings: Restart") == true)
-        assertEquals(setOf("customCaptionPresets", "customPresets"), unlockOverlaysPatch.options.keys)
+        assertEquals(
+            setOf("unlockMusicCaption", "keepHolidayCaptions", "customCaptionPresets", "customPresets"),
+            unlockOverlaysPatch.options.keys,
+        )
+        assertEquals(true, unlockOverlaysPatch.options["unlockMusicCaption"]?.default)
+        assertEquals(true, unlockOverlaysPatch.options["keepHolidayCaptions"]?.default)
         assertEquals(true, unlockOverlaysPatch.options["customCaptionPresets"]?.default)
         assertEquals("", unlockOverlaysPatch.options["customPresets"]?.default)
+    }
+
+    @Test
+    fun `C6 androidMusicCaptionSendEnabled is guarded once exclusively and customPresets validator rejects malformed specs`() {
+        val repoRoot = checkNotNull(locateRepoRoot())
+        val patchSrc = File(
+            repoRoot,
+            "patches/src/main/kotlin/io/github/ryuuseiakira/locket/patches/locket/camera/UnlockOverlaysPatch.kt",
+        ).readText()
+        val musicGuardMatches = Regex("""functionName\s*=\s*"androidMusicCaptionSendEnabled"""").findAll(patchSrc).toList()
+        assertEquals(
+            1,
+            musicGuardMatches.size,
+            "UnlockOverlaysPatch must guard androidMusicCaptionSendEnabled exactly once (C6).",
+        )
+        assertFalse(
+            Regex("""functionName\s*=\s*"androidMusicCaptionSendEnabled"[^)]*configKey\s*=\s*"android_overlay_items_enabled"""", RegexOption.DOT_MATCHES_ALL)
+                .containsMatchIn(patchSrc),
+            "androidMusicCaptionSendEnabled must not be double-guarded under android_overlay_items_enabled (C6).",
+        )
+        assertTrue(isValidCustomPresetsSpec(""))
+        assertTrue(isValidCustomPresetsSpec("🚀|To the moon|#0F2027|#2C5364;☕|Coffee break"))
+        assertFalse(isValidCustomPresetsSpec("🚀|Bad|#ZZZZZZ|#2C5364"))
+        assertFalse(isValidCustomPresetsSpec("only_one_part"))
+        assertFalse(isValidCustomPresetsSpec("🚀|ThreeParts|#0F2027"))
+    }
+
+    private fun locateRepoRoot(): File? {
+        var dir: File? = File(System.getProperty("user.dir")).canonicalFile
+        repeat(4) {
+            if (dir != null) {
+                if (File(dir, "extensions/extension/src/main/java").isDirectory) return dir
+                val nested = File(dir, "locket-patches")
+                if (File(nested, "extensions/extension/src/main/java").isDirectory) return nested
+            }
+            dir = dir?.parentFile
+        }
+        return null
     }
 
     @Test
@@ -216,8 +261,7 @@ class UnlockOverlaysPatchTest {
 
     @Test
     fun `LiveReloadCaptionOverlays commutes SOLO, FWD, and REV with overlay mutations and CommandChannel on real bundle`() {
-        val bundlePath = System.getenv("LOCKET_BUNDLE_PATH")?.let(::File)?.takeIf(File::isFile) ?: return
-        val rawBundle = bundlePath.readBytes()
+        val rawBundle = HbcTestFixtures.requireRealBundle()
 
         fun validatePatched(bytes: ByteArray, siteFunctionIndices: List<Int>, label: String) {
             assertValidSha1Footer(bytes)

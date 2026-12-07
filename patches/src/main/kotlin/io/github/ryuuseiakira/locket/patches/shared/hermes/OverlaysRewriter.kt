@@ -38,18 +38,20 @@ internal object OverlaysRewriter {
         val captionId = stringIds.getValue("caption")
         val typeId = stringIds.getValue("type")
         val hasId = stringIds.getValue("has")
+        val startDateId = stringIds.getValue("startDate")
+        val endDateId = stringIds.getValue("endDate")
 
         // Dynamically locate the closure env slot holding `supportedLocalTypes` (Set<LocalCaptionType>):
         // `LoadFromEnvironment rX, rEnv, slot` immediately followed by `GetById* ..., "has"`.
         val supportedTypesSlot = findSupportedLocalTypesEnvSlot(origCode, hasId)
 
-        return RNFBConfigGuardRewriter.guardFunctionBody(
+        return RNFBConfigGuardRewriter.guardFunctionBodyWithFallback(
             doc = doc,
             stringIds = stringIds,
             orig = orig,
             configKey = mutation.configKey,
             siteLabel = mutation.label,
-        ) { asm ->
+        ) { asm, lblOrig, _ ->
             val lblLocal = asm.createLabel("localOverlay")
 
             asm.loadParam(0, 1) // r0 = item
@@ -57,7 +59,18 @@ internal object OverlaysRewriter {
             asm.loadConstString(2, localId) // r2 = "local"
             asm.jStrictEqual(1, 2, lblLocal)
 
-            // Remote decorative overlay: unlock unconditionally regardless of startAt/dailyStartHour.
+            // Holiday / date-windowed remote overlays fall through to stock `isItemEnabled` so
+            // `KeepHolidayCaptions` independently controls them instead of being shadowed here.
+            // Use GetByVal (not GetById) so KeepHolidayCaptions still finds the unique stock
+            // GetById('startDate') anchor regardless of mutation order.
+            asm.loadConstString(2, startDateId)
+            asm.getByVal(1, 0, 2)
+            asm.jmpTrue(1, lblOrig)
+            asm.loadConstString(2, endDateId)
+            asm.getByVal(1, 0, 2)
+            asm.jmpTrue(1, lblOrig)
+
+            // Non-dated remote decorative overlay: unlock regardless of dailyStartHour/rollout flags.
             asm.loadConstOp(OP_LOAD_CONST_TRUE, 0)
             asm.ret(0)
 

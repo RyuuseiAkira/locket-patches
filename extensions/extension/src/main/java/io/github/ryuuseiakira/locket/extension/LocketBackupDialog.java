@@ -85,8 +85,13 @@ final class LocketBackupDialog extends Dialog {
         if (hostActivity == null || hostActivity.isFinishing() || hostActivity.isDestroyed()) {
             return;
         }
-        super.show();
-        LocketLifecycle.registerDialog(this);
+        try {
+            super.show();
+            LocketLifecycle.registerDialog(this);
+        } catch (RuntimeException t) {
+            LocketLifecycle.unregisterDialog(this);
+            LocketPatchesLogger.warn("Dialog", "LocketBackupDialog show failed: " + t.getClass().getSimpleName());
+        }
     }
 
     @Override
@@ -336,22 +341,40 @@ final class LocketBackupDialog extends Dialog {
     }
 
     private void performShareBackupText(final boolean withVault) {
-        String json = null;
-        try {
-            json = LocketBackupManager.exportBackupJson(hostActivity, withVault);
-            Intent share = new Intent(Intent.ACTION_SEND);
-            share.setType("text/plain");
-            share.putExtra(Intent.EXTRA_SUBJECT, LocketBackupManager.DEFAULT_FILENAME);
-            share.putExtra(Intent.EXTRA_TEXT, json);
-            hostActivity.startActivity(Intent.createChooser(share, "Share Akira Patches backup"));
-        } catch (RuntimeException ex) {
-            LocketPatchesLogger.warn("Backup", "Share backup failed: " + ex.getMessage());
-            if (isOversizedPayloadFailure(ex, json)) {
-                toast("Backup too large to share as text — use \"Save backup to file\"");
-            } else {
-                toast("Could not share backup — try \"Save backup to file\"");
+        IO_EXECUTOR.execute(() -> {
+            String json = null;
+            try {
+                json = LocketBackupManager.exportBackupJson(appContext, withVault);
+                final String payload = json;
+                mainHandler.post(() -> {
+                    Activity liveHost = resolveLiveHostActivity();
+                    if (liveHost == null) {
+                        return;
+                    }
+                    try {
+                        Intent share = new Intent(Intent.ACTION_SEND);
+                        share.setType("text/plain");
+                        share.putExtra(Intent.EXTRA_SUBJECT, LocketBackupManager.DEFAULT_FILENAME);
+                        share.putExtra(Intent.EXTRA_TEXT, payload);
+                        liveHost.startActivity(Intent.createChooser(share, "Share Akira Patches backup"));
+                    } catch (RuntimeException ex) {
+                        LocketPatchesLogger.warn("Backup", "Share backup failed: " + ex.getMessage());
+                        if (isOversizedPayloadFailure(ex, payload)) {
+                            toast("Backup too large to share as text — use \"Save backup to file\"");
+                        } else {
+                            toast("Could not share backup — try \"Save backup to file\"");
+                        }
+                    }
+                });
+            } catch (RuntimeException ex) {
+                LocketPatchesLogger.warn("Backup", "Share backup failed: " + ex.getMessage());
+                if (isOversizedPayloadFailure(ex, json)) {
+                    postToast("Backup too large to share as text — use \"Save backup to file\"");
+                } else {
+                    postToast("Could not share backup — try \"Save backup to file\"");
+                }
             }
-        }
+        });
     }
 
     private void copyBackupToClipboard() {
@@ -368,24 +391,40 @@ final class LocketBackupDialog extends Dialog {
     }
 
     private void performCopyBackupToClipboard(final boolean withVault) {
-        String json = null;
-        try {
-            json = LocketBackupManager.exportBackupJson(hostActivity, withVault);
-            ClipboardManager cm = (ClipboardManager) hostActivity.getSystemService(Context.CLIPBOARD_SERVICE);
-            if (cm != null) {
-                cm.setPrimaryClip(ClipData.newPlainText("Akira Patches Backup", json));
-                toast("Copied backup JSON to clipboard");
-            } else {
-                toast("Clipboard unavailable");
+        IO_EXECUTOR.execute(() -> {
+            String json = null;
+            try {
+                json = LocketBackupManager.exportBackupJson(appContext, withVault);
+                final String payload = json;
+                mainHandler.post(() -> {
+                    try {
+                        Activity liveHost = resolveLiveHostActivity();
+                        Context targetCtx = liveHost != null ? liveHost : appContext;
+                        ClipboardManager cm = (ClipboardManager) targetCtx.getSystemService(Context.CLIPBOARD_SERVICE);
+                        if (cm != null) {
+                            cm.setPrimaryClip(ClipData.newPlainText("Akira Patches Backup", payload));
+                            toast("Copied backup JSON to clipboard");
+                        } else {
+                            toast("Clipboard unavailable");
+                        }
+                    } catch (RuntimeException ex) {
+                        LocketPatchesLogger.warn("Backup", "Copy backup to clipboard failed: " + ex.getMessage());
+                        if (isOversizedPayloadFailure(ex, payload)) {
+                            toast("Backup too large for clipboard — use \"Save backup to file\"");
+                        } else {
+                            toast("Clipboard copy failed: " + (ex.getMessage() != null ? ex.getMessage() : "unexpected error"));
+                        }
+                    }
+                });
+            } catch (RuntimeException ex) {
+                LocketPatchesLogger.warn("Backup", "Copy backup to clipboard failed: " + ex.getMessage());
+                if (isOversizedPayloadFailure(ex, json)) {
+                    postToast("Backup too large for clipboard — use \"Save backup to file\"");
+                } else {
+                    postToast("Clipboard copy failed: " + (ex.getMessage() != null ? ex.getMessage() : "unexpected error"));
+                }
             }
-        } catch (RuntimeException ex) {
-            LocketPatchesLogger.warn("Backup", "Copy backup to clipboard failed: " + ex.getMessage());
-            if (isOversizedPayloadFailure(ex, json)) {
-                toast("Backup too large for clipboard — use \"Save backup to file\"");
-            } else {
-                toast("Clipboard copy failed: " + (ex.getMessage() != null ? ex.getMessage() : "unexpected error"));
-            }
-        }
+        });
     }
 
     private static boolean isOversizedPayloadFailure(Throwable ex, String json) {

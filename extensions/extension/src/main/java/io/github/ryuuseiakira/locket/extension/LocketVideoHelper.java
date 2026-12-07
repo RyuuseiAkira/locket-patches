@@ -1269,16 +1269,40 @@ public final class LocketVideoHelper {
         }
         try {
             Looper looper = Looper.myLooper();
+            Looper main = Looper.getMainLooper();
             if (looper == null) {
-                looper = Looper.getMainLooper();
+                looper = main;
             }
             if (looper == null) {
                 return false;
+            }
+            if (looper == main) {
+                Handler h = getMainHandler();
+                return h != null && h.post(task);
             }
             return new Handler(looper).post(task);
         } catch (Throwable ignored) {
             return false;
         }
+    }
+
+    private static volatile Handler cachedMainHandler;
+
+    private static Handler getMainHandler() {
+        Handler cached = cachedMainHandler;
+        if (cached != null) {
+            return cached;
+        }
+        try {
+            Looper main = Looper.getMainLooper();
+            if (main != null) {
+                Handler h = new Handler(main);
+                cachedMainHandler = h;
+                return h;
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
     }
 
     private static Method resolveCropVideoMethod(Object videoTransformer, Object promise) {
@@ -1324,11 +1348,11 @@ public final class LocketVideoHelper {
                 return;
             }
             final String msg = formatOversizeToastMessage(actualBytes);
-            Looper mainLooper = Looper.getMainLooper();
-            if (mainLooper == null) {
+            Handler mainHandler = getMainHandler();
+            if (mainHandler == null) {
                 return;
             }
-            new Handler(mainLooper).post(new Runnable() {
+            mainHandler.post(new Runnable() {
                 @Override
                 public void run() {
                     try {

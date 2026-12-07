@@ -60,9 +60,13 @@ public final class LocketMusicSpooferDialog extends Dialog {
     private final LocketTheme theme;
     private final Runnable onChanged;
 
+    private View rootView;
+    private View sheetView;
+    private TextView accessStatusView;
     private EditText titleInput;
     private EditText artistInput;
     private EditText artUrlInput;
+    private String selectedProvider;
 
     public static void show(Activity activity) {
         show(activity, null);
@@ -169,6 +173,7 @@ public final class LocketMusicSpooferDialog extends Dialog {
         this.hostActivity = activity;
         this.theme = new LocketTheme(activity);
         this.onChanged = onChanged;
+        this.selectedProvider = getProvider();
         requestWindowFeature(Window.FEATURE_NO_TITLE);
         setCancelable(true);
         setCanceledOnTouchOutside(true);
@@ -178,7 +183,22 @@ public final class LocketMusicSpooferDialog extends Dialog {
     @Override
     protected void onStart() {
         super.onStart();
-        LocketSheetComponents.applyEdgeToEdgeDialogWindow(getWindow(), true);
+        LocketSheetComponents.applyBottomSheetWindowInsets(
+                getWindow(), rootView, sheetView, theme.dp(48), theme.dp(24), true);
+    }
+
+    @Override
+    protected void onStop() {
+        clearActiveRef();
+        super.onStop();
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) {
+            refreshAccessStatusUi();
+        }
     }
 
     @Override
@@ -186,16 +206,32 @@ public final class LocketMusicSpooferDialog extends Dialog {
         if (hostActivity == null || hostActivity.isFinishing() || hostActivity.isDestroyed()) {
             return;
         }
-        super.show();
-        LocketLifecycle.registerDialog(this);
+        try {
+            super.show();
+            LocketLifecycle.registerDialog(this);
+        } catch (RuntimeException t) {
+            LocketLifecycle.unregisterDialog(this);
+            clearActiveRef();
+            LocketPatchesLogger.warn("Dialog", "LocketMusicSpooferDialog show failed: " + t.getClass().getSimpleName());
+        }
     }
 
     @Override
     public void dismiss() {
+        clearActiveRef();
         LocketLifecycle.unregisterDialog(this);
         try {
-            super.dismiss();
+            if (isShowing()) {
+                super.dismiss();
+            }
         } catch (RuntimeException ignored) {
+        }
+    }
+
+    private void clearActiveRef() {
+        WeakReference<LocketMusicSpooferDialog> ref = activeDialogRef;
+        if (ref != null && ref.get() == this) {
+            activeDialogRef = null;
         }
     }
 
@@ -205,13 +241,13 @@ public final class LocketMusicSpooferDialog extends Dialog {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
         ));
-        root.setBackgroundColor(LocketTheme.COLOR_BACKDROP);
         root.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 dismiss();
             }
         });
+        this.rootView = root;
 
         LinearLayout sheet = new LinearLayout(hostActivity);
         sheet.setOrientation(LinearLayout.VERTICAL);
@@ -223,6 +259,7 @@ public final class LocketMusicSpooferDialog extends Dialog {
                 // Consume clicks inside sheet
             }
         });
+        this.sheetView = sheet;
 
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -295,32 +332,12 @@ public final class LocketMusicSpooferDialog extends Dialog {
         toggleRow.addView(liveToggle);
         syncCard.addView(toggleRow);
 
-        boolean granted = LocketMediaListenerService.isPermissionGranted(hostActivity);
-        String nowPlaying = granted ? LocketLiveMusicReader.getCurrentLivePreviewLabel(hostActivity) : "";
         TextView accessStatus = new TextView(hostActivity);
         accessStatus.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
         accessStatus.setTypeface(theme.fontMedium);
         accessStatus.setPadding(0, theme.dp(6), 0, 0);
-        if (granted) {
-            accessStatus.setText(nowPlaying.isEmpty()
-                    ? "Notification Access granted — start a song and tap Now Playing"
-                    : "Detected now: " + nowPlaying);
-            accessStatus.setTextColor(LocketTheme.COLOR_LIVE_TEXT);
-        } else {
-            accessStatus.setText("Notification Access not granted — tap here to enable YT Music / Spotify auto-sync");
-            accessStatus.setTextColor(LocketTheme.COLOR_GOLD);
-            accessStatus.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    try {
-                        Intent intent = new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS);
-                        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                        hostActivity.startActivity(intent);
-                    } catch (Throwable ignored) {
-                    }
-                }
-            });
-        }
+        this.accessStatusView = accessStatus;
+        refreshAccessStatusUi();
         syncCard.addView(accessStatus);
         form.addView(syncCard);
 
@@ -368,7 +385,7 @@ public final class LocketMusicSpooferDialog extends Dialog {
                 public void onClick(View v) {
                     titleInput.setText(preset[0]);
                     artistInput.setText(preset[1]);
-                    LocketPatchesSettings.setOptionString(hostActivity, LocketPatchOption.MUSIC_SPOOF_PROVIDER, preset[2]);
+                    selectedProvider = normalizeProvider(preset[2]);
                 }
             });
             form.addView(pill, plp);
@@ -403,6 +420,11 @@ public final class LocketMusicSpooferDialog extends Dialog {
                 savePref(PREF_MUSIC_TITLE, title);
                 savePref(PREF_MUSIC_ARTIST, artist);
                 savePref(PREF_MUSIC_ART_URL, artUrl);
+                LocketPatchesSettings.setOptionString(
+                        hostActivity,
+                        LocketPatchOption.MUSIC_SPOOF_PROVIDER,
+                        normalizeProvider(selectedProvider)
+                );
                 Toast.makeText(
                         hostActivity,
                         title.isEmpty() ? "Cleared spoofed track" : "Saved spoofed track (live)",
@@ -422,6 +444,37 @@ public final class LocketMusicSpooferDialog extends Dialog {
         form.addView(actions);
 
         return root;
+    }
+
+    private void refreshAccessStatusUi() {
+        TextView accessStatus = accessStatusView;
+        if (accessStatus == null || hostActivity == null || hostActivity.isFinishing() || hostActivity.isDestroyed()) {
+            return;
+        }
+        boolean granted = LocketMediaListenerService.isPermissionGranted(hostActivity);
+        String nowPlaying = granted ? LocketLiveMusicReader.getCurrentLivePreviewLabel(hostActivity) : "";
+        if (granted) {
+            accessStatus.setText(nowPlaying.isEmpty()
+                    ? "Notification Access granted — start a song and tap Now Playing"
+                    : "Detected now: " + nowPlaying);
+            accessStatus.setTextColor(LocketTheme.COLOR_LIVE_TEXT);
+            accessStatus.setOnClickListener(null);
+            accessStatus.setClickable(false);
+        } else {
+            accessStatus.setText("Notification Access not granted — tap here to enable YT Music / Spotify auto-sync");
+            accessStatus.setTextColor(LocketTheme.COLOR_GOLD);
+            accessStatus.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    try {
+                        Intent intent = new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS);
+                        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        hostActivity.startActivity(intent);
+                    } catch (Throwable ignored) {
+                    }
+                }
+            });
+        }
     }
 
     private EditText createField(String hint, String value, int maxLen) {

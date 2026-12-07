@@ -28,6 +28,7 @@ import io.github.ryuuseiakira.locket.patches.shared.LOCKET_NOTIFICATION_PRIVACY_
 import io.github.ryuuseiakira.locket.patches.shared.PatchFeatureId
 import io.github.ryuuseiakira.locket.patches.shared.PatchOptionId
 import io.github.ryuuseiakira.locket.patches.shared.applyPatchDefaultInMainApplication
+import io.github.ryuuseiakira.locket.patches.shared.hookBeforeInstructionPreservingLabels
 import io.github.ryuuseiakira.locket.patches.shared.localRegisterCount
 import io.github.ryuuseiakira.locket.patches.shared.markFeatureAppliedInMainApplication
 import io.github.ryuuseiakira.locket.patches.shared.smaliRegisterName
@@ -38,6 +39,7 @@ private const val CONTEXT_TYPE = "Landroid/content/Context;"
 private const val MAP_TYPE = "Ljava/util/Map;"
 private const val NOTIFICATION_TYPE = "Landroid/app/Notification;"
 private const val NOTIFICATION_MANAGER_TYPE = "Landroid/app/NotificationManager;"
+private const val NOTIFICATION_MANAGER_COMPAT_TYPE = "Landroidx/core/app/NotificationManagerCompat;"
 private const val STRING_TYPE = "Ljava/lang/String;"
 
 internal val ALLOWED_NOTIF_PRIVACY_MODES = setOf("lockscreen", "always")
@@ -136,14 +138,17 @@ val notificationPrivacyShieldPatch = patch(
             """.trimIndent(),
         )
 
-        // 2. Hook ALL NotificationManager.notify call sites on NotificationHandler's fallback method.
+        // 2. Hook ALL NotificationManager / NotificationManagerCompat.notify call sites on NotificationHandler's fallback method.
         val handlerClass = mutableClassDefBy(NOTIFICATION_HANDLER_CLASS)
         val handlerNotifyMethod = handlerClass.methods.firstOrNull { method ->
             method.implementation != null &&
                 !AccessFlags.STATIC.isSet(method.accessFlags) &&
                 method.returnType == "V" &&
                 method.parameterTypes.size == 2 &&
-                method.parameterTypes[0].toString() == NOTIFICATION_MANAGER_TYPE &&
+                (
+                    method.parameterTypes[0].toString() == NOTIFICATION_MANAGER_TYPE ||
+                        method.parameterTypes[0].toString() == NOTIFICATION_MANAGER_COMPAT_TYPE
+                    ) &&
                 method.instructions.any { extractNotifRegFromNotifyCall(it) != null }
         } ?: throw PatchException(
             "Could not locate instance NotificationManager.notify method on $NOTIFICATION_HANDLER_CLASS.",
@@ -162,7 +167,7 @@ val notificationPrivacyShieldPatch = patch(
                 )
             }
             val notifRegName = handlerNotifyMethod.smaliRegisterName(notifReg)
-            handlerNotifyMethod.addInstructions(
+            handlerNotifyMethod.hookBeforeInstructionPreservingLabels(
                 idx,
                 """
                     invoke-static {p0, $notifRegName}, $LOCKET_NOTIFICATION_PRIVACY_CLASS->sanitizeSimpleNotification($CONTEXT_TYPE$NOTIFICATION_TYPE)$NOTIFICATION_TYPE
@@ -184,7 +189,7 @@ val notificationPrivacyShieldPatch = patch(
                 } else {
                     "invoke-static/range {$notifRegName .. $notifRegName}, $LOCKET_NOTIFICATION_PRIVACY_CLASS->sanitizeNotificationWithAppContext($NOTIFICATION_TYPE)$NOTIFICATION_TYPE"
                 }
-                fcmMethod.addInstructions(
+                fcmMethod.hookBeforeInstructionPreservingLabels(
                     idx,
                     """
                         $invokeLine
@@ -199,7 +204,9 @@ val notificationPrivacyShieldPatch = patch(
 private fun extractNotifRegFromNotifyCall(insn: Instruction): Int? {
     if (insn.opcode != Opcode.INVOKE_VIRTUAL) return null
     val ref = (insn as? ReferenceInstruction)?.reference as? MethodReference ?: return null
-    if (ref.definingClass != NOTIFICATION_MANAGER_TYPE || ref.name != "notify") return null
+    val isSupportedManager = ref.definingClass == NOTIFICATION_MANAGER_TYPE ||
+        ref.definingClass == NOTIFICATION_MANAGER_COMPAT_TYPE
+    if (!isSupportedManager || ref.name != "notify") return null
     val five = insn as? FiveRegisterInstruction ?: return null
     return when {
         ref.parameterTypes.size == 2 &&

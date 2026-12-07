@@ -81,6 +81,7 @@ internal object GoldCosmeticsRewriter {
             maxLocalRegs = safeLimit,
             count = 3,
             excluded = emptySet(),
+            frameSize = fn.frameSize,
         )
         val (r0, r1, r2) = freeRegs
 
@@ -92,6 +93,7 @@ internal object GoldCosmeticsRewriter {
             insertOff = insertOff,
             insertedBlock = jumpStub,
             label = "getDynamicStyles",
+            redirectTargetsAtInsertOff = true,
         )
         val bodyWithStub = insertion.code
         val stubOff = insertion.insertedAtPc

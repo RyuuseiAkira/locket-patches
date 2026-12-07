@@ -55,7 +55,11 @@ public final class LocketUsernameLookup {
     private static final int TIMEOUT_MS = 12_000;
     private static final int MAX_RESPONSE_CHARS = 1_000_000;
 
-    private static final ExecutorService EXECUTOR = Executors.newSingleThreadExecutor();
+    private static final ExecutorService EXECUTOR = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "LocketUsernameLookup");
+        t.setDaemon(true);
+        return t;
+    });
 
     private static volatile String resultWrapperClassName;
     private static volatile Constructor<?> cachedResultCtor;
@@ -92,7 +96,10 @@ public final class LocketUsernameLookup {
             return null;
         }
         String username = extractUsername(data);
-        if (TextUtils.isEmpty(username) || !HANDLE_PATTERN.matcher(username).matches()) {
+        if (TextUtils.isEmpty(username)
+                || ".".equals(username)
+                || "..".equals(username)
+                || !HANDLE_PATTERN.matcher(username).matches()) {
             return null;
         }
 
@@ -206,6 +213,7 @@ public final class LocketUsernameLookup {
         HttpURLConnection conn = (HttpURLConnection) url.openConnection();
         conn.setConnectTimeout(TIMEOUT_MS);
         conn.setReadTimeout(TIMEOUT_MS);
+        conn.setInstanceFollowRedirects(false);
         conn.setRequestMethod("POST");
         conn.setDoOutput(true);
         conn.setFixedLengthStreamingMode(payload.length);

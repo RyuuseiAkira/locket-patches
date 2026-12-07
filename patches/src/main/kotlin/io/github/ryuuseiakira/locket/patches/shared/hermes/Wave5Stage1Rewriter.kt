@@ -307,11 +307,15 @@ internal object Wave5Stage1Rewriter {
         val hasLiveOverlaysBranch = overlaysId != null && overlayItemsKeyId != null && overlayItemsFnId != null
 
         // Uses r0..r15 (16 locals) + Call3 (9 outgoing slots) = 25 <= 127.
-        val newFrameSize = maxOf(orig.frameSize, 16 + CALL3_OUTGOING_SLOTS)
+        val newFrameSize = maxOf(
+            orig.frameSize,
+            16 + maxOf(CALL3_OUTGOING_SLOTS, HbcOpcodes.maxFixedCallOutgoingSlots(origCode)),
+        )
         require(newFrameSize <= MAX_SMALL_FRAME_SIZE) { "CommandChannel handler frameSize=$newFrameSize exceeds small header." }
 
         val baseCache = maxOf(orig.highestReadCacheIndex, HbcDecoder.maxUsedReadCacheIndex(origCode)) + 1
         val asm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = origCode.size + 640)
+        val extraHandlers = ArrayList<Triple<Int, Int, Int>>(2)
 
         val lblOrig = asm.createLabel("cmdHandlerOrig")
         val lblNav = asm.createLabel("cmdHandlerNav")
@@ -410,12 +414,18 @@ internal object Wave5Stage1Rewriter {
         asm.jmpTrue(3, lblParseFriends)
         asm.loadConstString(3, emptyArrJsonId) // "[]" (StringKind::String — LoadConstString only)
         asm.bind(lblParseFriends)
+        extraHandlers.add(
+            asm.emitSafeJsonParse(
+                rDst = 3,
+                rInput = 3,
+                rTmp0 = 4,
+                rTmp1 = 5,
+                jsonStrId = jsonId,
+                parseStrId = parseId,
+                onError = lblRet,
+            ),
+        )
         asm.getGlobalObject(2)
-        asm.getProp(4, 2, 5, jsonId)
-        asm.jmpFalse(4, lblRet)
-        asm.getProp(5, 4, 6, parseId)
-        asm.jmpFalse(5, lblRet)
-        asm.call2(3, 5, 4, 3)
         asm.loadConstString(4, hiddenFriendUidsId)
         asm.putByVal(2, 4, 3)
         asm.jmp(lblRet)
@@ -541,11 +551,17 @@ internal object Wave5Stage1Rewriter {
         asm.bind(lblLoadDraft)
         asm.getProp(4, 0, 5, keyId)
         asm.jmpFalse(4, lblRet)
-        asm.getProp(5, 2, 6, jsonId)
-        asm.jmpFalse(5, lblRet)
-        asm.getProp(6, 5, 7, parseId)
-        asm.jmpFalse(6, lblRet)
-        asm.call2(4, 6, 5, 4) // r4 = p = JSON.parse(event.key)
+        extraHandlers.add(
+            asm.emitSafeJsonParse(
+                rDst = 4,
+                rInput = 4,
+                rTmp0 = 5,
+                rTmp1 = 6,
+                jsonStrId = jsonId,
+                parseStrId = parseId,
+                onError = lblRet,
+            ),
+        )
         asm.jmpFalse(4, lblRet)
 
         // ctx.setTextCaption(p.caption || "")
@@ -614,9 +630,13 @@ internal object Wave5Stage1Rewriter {
         asm.ret(0)
 
         asm.bind(lblOrig)
+        for (r in 0..2) {
+            asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, r)
+        }
         val prefixLen = asm.pc
         asm.emitRaw(origCode)
 
+        val allHandlers = HbcRelocator.remapExceptionHandlers(doc, orig, delta = prefixLen) + extraHandlers
         return HbcRelocator.relocateSmallFunction(
             doc = doc,
             orig = orig,
@@ -624,7 +644,7 @@ internal object Wave5Stage1Rewriter {
             newFrameSize = newFrameSize,
             newHighestReadCacheIndex = maxOf(orig.highestReadCacheIndex, asm.highestReadCacheIndex),
             siteLabel = "${mutation.label}:handler",
-            exceptionHandlerDelta = prefixLen,
+            explicitExceptionHandlers = allHandlers,
         )
     }
 
@@ -1473,46 +1493,30 @@ internal object Wave5Stage1Rewriter {
         val s2 = maxExisting + 3
         val s3 = maxExisting + 4
         val sDelay = maxExisting + 5
-        val newFrameSize = maxOf(orig.frameSize, sDelay + 1 + CALL2_OUTGOING_SLOTS)
+        val outgoingSlots = maxOf(CALL3_OUTGOING_SLOTS, HbcOpcodes.maxFixedCallOutgoingSlots(origCode))
+        val newFrameSize = maxOf(orig.frameSize, sDelay + 1 + outgoingSlots)
         require(newFrameSize <= MAX_SMALL_FRAME_SIZE) {
             "Expanded frameSize=$newFrameSize for fn#${orig.index} exceeds SmallFuncHeader limit ($MAX_SMALL_FRAME_SIZE)."
         }
 
         val placeholderJmp = byteArrayOf(OP_JMP_LONG, 0, 0, 0, 0)
-        // Insert bottom-to-top so earlier offsets remain valid while composing PC maps.
-        val ins3 = HbcRelocator.insertAndAdjustJumpsWithMap(
+        val multi = HbcRelocator.insertMultipleAndAdjustJumps(
             origCode = origCode,
-            insertOff = restoreDelayInsertPc,
-            insertedBlock = placeholderJmp,
-            label = "${mutation.label}:flashRestoreDelay",
-        )
-        val ins2 = HbcRelocator.insertAndAdjustJumpsWithMap(
-            origCode = ins3.code,
-            insertOff = ins3.origToNewPc.getValue(captureDelayInsertPc),
-            insertedBlock = placeholderJmp,
-            label = "${mutation.label}:flashCaptureDelay",
-        )
-        val ins1 = HbcRelocator.insertAndAdjustJumpsWithMap(
-            origCode = ins2.code,
-            insertOff = ins2.origToNewPc.getValue(ins3.origToNewPc.getValue(flashOnInsertPc)),
-            insertedBlock = placeholderJmp,
+            insertions = listOf(
+                InsertionSite(flashOnInsertPc, placeholderJmp),
+                InsertionSite(captureDelayInsertPc, placeholderJmp),
+                InsertionSite(restoreDelayInsertPc, placeholderJmp),
+            ),
             label = "${mutation.label}:flashOn",
         )
 
-        val composedMap = HashMap<Int, Int>(origCode.size)
-        for ((k, v3) in ins3.origToNewPc) {
-            val v2 = ins2.origToNewPc[v3] ?: continue
-            val v1 = ins1.origToNewPc[v2] ?: continue
-            composedMap[k] = v1
-        }
-
-        val newBody = ins1.code
-        val jmp1Pc = ins1.insertedAtPc
-        val resume1Pc = composedMap.getValue(flashOnInsertPc)
-        val jmp2Pc = ins1.origToNewPc.getValue(ins2.insertedAtPc)
-        val resume2Pc = composedMap.getValue(captureDelayInsertPc)
-        val jmp3Pc = ins1.origToNewPc.getValue(ins2.origToNewPc.getValue(ins3.insertedAtPc))
-        val resume3Pc = composedMap.getValue(restoreDelayInsertPc)
+        val newBody = multi.code
+        val jmp1Pc = multi.insertedAtPc.getValue(flashOnInsertPc)
+        val resume1Pc = multi.origToNewPc.getValue(flashOnInsertPc)
+        val jmp2Pc = multi.insertedAtPc.getValue(captureDelayInsertPc)
+        val resume2Pc = multi.origToNewPc.getValue(captureDelayInsertPc)
+        val jmp3Pc = multi.insertedAtPc.getValue(restoreDelayInsertPc)
+        val resume3Pc = multi.origToNewPc.getValue(restoreDelayInsertPc)
 
         val baseCache = maxOf(orig.highestReadCacheIndex, HbcDecoder.maxUsedReadCacheIndex(newBody)) + 1
         val asm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = newBody.size + 420)
@@ -1630,7 +1634,8 @@ internal object Wave5Stage1Rewriter {
             newFrameSize = newFrameSize,
             newHighestReadCacheIndex = maxOf(orig.highestReadCacheIndex, asm.highestReadCacheIndex),
             siteLabel = "${mutation.label}:flashOn",
-            exceptionHandlerMap = composedMap,
+            exceptionHandlerMap = multi.origToNewPc,
+            exceptionHandlerEndMap = multi.origEndToNewPc,
         )
     }
 
@@ -1869,7 +1874,8 @@ internal object Wave5Stage1Rewriter {
         require(count == 4)
         val maxExisting = maxReferencedReg(origCode, orig.frameSize)
         val base = maxExisting + 1
-        val newFrameSize = maxOf(orig.frameSize, base + count + callSlots)
+        val effectiveCallSlots = maxOf(callSlots, HbcOpcodes.maxFixedCallOutgoingSlots(origCode))
+        val newFrameSize = maxOf(orig.frameSize, base + count + effectiveCallSlots)
         require(newFrameSize <= MAX_SMALL_FRAME_SIZE) {
             "Expanded frameSize=$newFrameSize for fn#${orig.index} exceeds SmallFuncHeader limit ($MAX_SMALL_FRAME_SIZE)."
         }
@@ -2099,17 +2105,11 @@ internal object Wave5Stage1Rewriter {
         return -1
     }
 
-    private fun readStoreEnvSlot(code: ByteArray, pos: Int): Int = when (code[pos]) {
-        OP_STORE_TO_ENVIRONMENT -> code[pos + 2].toInt() and 0xff
-        OP_STORE_TO_ENVIRONMENT_L -> HbcOpcodes.readU16Le(code, pos + 2)
-        else -> -1
-    }
+    private fun readStoreEnvSlot(code: ByteArray, pos: Int): Int =
+        HbcDecoder.decodeStoreEnv(code, pos)?.slot ?: -1
 
-    private fun readStoreEnvValueReg(code: ByteArray, pos: Int): Int = when (code[pos]) {
-        OP_STORE_TO_ENVIRONMENT -> code[pos + 3].toInt() and 0xff
-        OP_STORE_TO_ENVIRONMENT_L -> code[pos + 4].toInt() and 0xff
-        else -> -1
-    }
+    private fun readStoreEnvValueReg(code: ByteArray, pos: Int): Int =
+        HbcDecoder.decodeStoreEnv(code, pos)?.valReg ?: -1
 
     private fun readLoadConstStringId(code: ByteArray, pos: Int): Int? = when (code[pos]) {
         OP_LOAD_CONST_STRING -> HbcOpcodes.readU16Le(code, pos + 2)

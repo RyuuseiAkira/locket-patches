@@ -12,6 +12,8 @@ import app.morphe.patcher.patch.patch
 import app.morphe.patches.all.misc.fix.spoofsignature.spoofSignaturePatch
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
+import com.android.tools.smali.dexlib2.iface.instruction.FiveRegisterInstruction
+import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 import com.android.tools.smali.dexlib2.iface.reference.StringReference
@@ -72,7 +74,6 @@ val friendNotificationMutePatch = patch(
 
         queueBundleMutations(
             "Per-friend notification mute",
-            HermesMutation.CommandChannel,
             HermesMutation.FriendDirectorySync,
         )
 
@@ -125,22 +126,41 @@ val friendNotificationMutePatch = patch(
                         str == "High Priority" || str == "high-priority"
                     }
             }
-            highPriorityHelper?.instructions?.firstNotNullOfOrNull { insn ->
-                if (insn.opcode == Opcode.INVOKE_VIRTUAL) {
-                    val ref = (insn as? ReferenceInstruction)?.reference as? MethodReference
-                    if (ref != null &&
-                        ref.definingClass == notifReturnType &&
-                        ref.parameterTypes.isEmpty() &&
-                        ref.returnType == STRING_TYPE
-                    ) {
-                        ref
-                    } else {
-                        null
-                    }
+            val helperInsns = highPriorityHelper?.instructions.orEmpty()
+            val notifStringCalls = helperInsns.withIndex().mapNotNull { (idx, insn) ->
+                if (insn.opcode != Opcode.INVOKE_VIRTUAL) return@mapNotNull null
+                val ref = (insn as? ReferenceInstruction)?.reference as? MethodReference ?: return@mapNotNull null
+                if (ref.definingClass == notifReturnType &&
+                    ref.parameterTypes.isEmpty() &&
+                    ref.returnType == STRING_TYPE &&
+                    ref.name != "toString"
+                ) {
+                    idx to ref
                 } else {
                     null
                 }
             }
+            // Prefer the getter whose result feeds `setContentTitle(CharSequence)` if unobfuscated,
+            // otherwise require a unique non-toString ()String getter or fall back cleanly.
+            val titleViaBuilder = notifStringCalls.firstOrNull { (idx, _) ->
+                val moveReg = (helperInsns.getOrNull(idx + 1) as? OneRegisterInstruction)
+                    ?.takeIf { helperInsns[idx + 1].opcode == Opcode.MOVE_RESULT_OBJECT }
+                    ?.registerA ?: return@firstOrNull false
+                val scanEnd = (idx + 12).coerceAtMost(helperInsns.size - 1)
+                (idx + 2..scanEnd).any { j ->
+                    val call = helperInsns[j]
+                    val callRef = (call as? ReferenceInstruction)?.reference as? MethodReference
+                    callRef != null &&
+                        callRef.name == "setContentTitle" &&
+                        call is FiveRegisterInstruction &&
+                        call.registerCount >= 2 &&
+                        call.registerD == moveReg
+                }
+            }?.second
+            val distinctRefs = notifStringCalls.map { it.second }.distinctBy { it.name }
+            titleViaBuilder
+                ?: distinctRefs.singleOrNull()
+                ?: distinctRefs.firstOrNull()
         } else {
             null
         }

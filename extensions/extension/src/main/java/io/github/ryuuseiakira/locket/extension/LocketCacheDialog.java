@@ -88,8 +88,13 @@ final class LocketCacheDialog extends Dialog {
         if (hostActivity == null || hostActivity.isFinishing() || hostActivity.isDestroyed()) {
             return;
         }
-        super.show();
-        LocketLifecycle.registerDialog(this);
+        try {
+            super.show();
+            LocketLifecycle.registerDialog(this);
+        } catch (RuntimeException t) {
+            LocketLifecycle.unregisterDialog(this);
+            LocketPatchesLogger.warn("Dialog", "LocketCacheDialog show failed: " + t.getClass().getSimpleName());
+        }
     }
 
     @Override

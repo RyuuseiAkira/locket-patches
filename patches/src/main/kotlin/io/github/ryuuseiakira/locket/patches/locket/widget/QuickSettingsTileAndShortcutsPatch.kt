@@ -20,9 +20,12 @@ import io.github.ryuuseiakira.locket.patches.shared.markFeatureAppliedInMainAppl
 
 /**
  * Attachment: `AndroidManifest.xml` (`<service>` entry for `LocketQuickSnapTileService` using
- * `@drawable/ic_locket_logomark`) + dynamic `ShortcutManager` registration inside extension init.
+ * `@drawable/ic_locket_logomark`), `MainActivity.onNewIntent(Intent)` (wired in base dependency
+ * `locketSettingsMenuPatch` -> `LocketShortcutsManager.handleLaunchIntent`), and dynamic
+ * `ShortcutManager` registration inside extension init.
  * Mechanism: Adds a non-root Quick Settings "Locket Snap" tile in Android's status shade and 4
- * launcher app-icon long-press shortcuts (Quick Camera, History, Chat, Akira Patches Settings).
+ * launcher app-icon long-press shortcuts (Quick Camera, History, Chat, Akira Patches Settings)
+ * supporting both cold-start and warm-start delivery.
  * Constraint: Live toggleable in Akira Patches Settings.
  */
 @Suppress("unused")

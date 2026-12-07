@@ -11,12 +11,17 @@ import android.content.Context;
 import android.content.Intent;
 import android.graphics.Typeface;
 import android.net.Uri;
+import android.os.Handler;
+import android.os.Looper;
 import android.widget.Toast;
 
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.lang.ref.WeakReference;
 import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * Replaces Locket's bundled UI text fonts with a user-selected Android system font family while
@@ -34,6 +39,12 @@ public final class LocketFonts {
 
     private static volatile Typeface cachedCustomBaseTypeface;
     private static volatile long cachedCustomFileMtime = -1L;
+    private static volatile Handler cachedMainHandler;
+    private static final ExecutorService IO_EXECUTOR = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "LocketFontsIO");
+        t.setDaemon(true);
+        return t;
+    });
 
     private static final String[] PROTECTED_ICON_TOKENS = {
             "ionicons",
@@ -135,26 +146,62 @@ public final class LocketFonts {
                 "application/x-font-otf",
                 "application/octet-stream"
         });
+        final WeakReference<Activity> hostRef = new WeakReference<>(host);
+        final Context appCtx = host.getApplicationContext() != null ? host.getApplicationContext() : host;
         LocketResultActivity.launch(host, intent, new LocketResultActivity.Callback() {
             @Override
             public void onResult(int resultCode, Intent data) {
                 if (resultCode != Activity.RESULT_OK || data == null || data.getData() == null) {
                     return;
                 }
-                boolean ok = importFontUri(host, data.getData());
-                if (ok) {
-                    LocketPatchesSettings.setEnabled(host, LocketPatchFeature.CUSTOM_FONT, true);
-                    LocketPatchesSettings.setOptionString(host, LocketPatchOption.CUSTOM_FONT_FAMILY, FAMILY_CUSTOM_FILE);
-                    LocketPatchesSettings.markPendingRestart();
-                    Toast.makeText(host, "Custom font imported (restart Locket to apply)", Toast.LENGTH_SHORT).show();
-                    if (onImported != null) {
-                        onImported.run();
+                final Uri selectedUri = data.getData();
+                IO_EXECUTOR.execute(() -> {
+                    final boolean ok = importFontUri(appCtx, selectedUri);
+                    if (ok) {
+                        LocketPatchesSettings.setEnabled(appCtx, LocketPatchFeature.CUSTOM_FONT, true);
+                        LocketPatchesSettings.setOptionString(appCtx, LocketPatchOption.CUSTOM_FONT_FAMILY, FAMILY_CUSTOM_FILE);
+                        LocketPatchesSettings.markPendingRestart();
                     }
-                } else {
-                    Toast.makeText(host, "Invalid font file (select a valid .ttf or .otf)", Toast.LENGTH_SHORT).show();
-                }
+                    Runnable uiUpdate = () -> {
+                        Activity live = hostRef.get();
+                        if (live == null || live.isFinishing() || live.isDestroyed()) {
+                            return;
+                        }
+                        if (ok) {
+                            Toast.makeText(live, "Custom font imported (restart Locket to apply)", Toast.LENGTH_SHORT).show();
+                            if (onImported != null) {
+                                onImported.run();
+                            }
+                        } else {
+                            Toast.makeText(live, "Invalid font file (select a valid .ttf or .otf)", Toast.LENGTH_SHORT).show();
+                        }
+                    };
+                    Handler main = resolveMainHandler();
+                    if (main != null) {
+                        main.post(uiUpdate);
+                    } else {
+                        uiUpdate.run();
+                    }
+                });
             }
         });
+    }
+
+    private static Handler resolveMainHandler() {
+        Handler cached = cachedMainHandler;
+        if (cached != null) {
+            return cached;
+        }
+        try {
+            Looper main = Looper.getMainLooper();
+            if (main != null) {
+                Handler h = new Handler(main);
+                cachedMainHandler = h;
+                return h;
+            }
+        } catch (RuntimeException ignored) {
+        }
+        return null;
     }
 
     static boolean importFontUri(Context context, Uri uri) {

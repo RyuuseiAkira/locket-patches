@@ -142,6 +142,7 @@ internal object Wave6HermesRewriter {
             maxLocalRegs = maxLocalRegs,
             count = 3,
             excluded = setOf(rDst),
+            frameSize = orig.frameSize,
         )
         val (s0, s1, s2) = scratch
 
@@ -151,7 +152,7 @@ internal object Wave6HermesRewriter {
             insertOff = afterLessPc,
             insertedBlock = jumpStub,
             label = "${mutation.label}:Home",
-            redirectTargetsAtInsertOff = false,
+            redirectTargetsAtInsertOff = true,
         )
         val body = insertion.code
         val stubOff = insertion.insertedAtPc
@@ -284,18 +285,20 @@ internal object Wave6HermesRewriter {
                     musicInfoId -> activeComponent = 1
                     nowPlayingBtnId -> activeComponent = 2
                 }
-            } else if (op == OP_STORE_TO_ENVIRONMENT || op == OP_STORE_TO_ENVIRONMENT_L) {
-                val isLong = op == OP_STORE_TO_ENVIRONMENT_L
-                val slot = if (isLong) HbcOpcodes.readU16Le(wpCode, pos + 2) else (wpCode[pos + 2].toInt() and 0xff)
-                val valReg = wpCode[pos + (if (isLong) 4 else 3)].toInt() and 0xff
-                if (valReg == setMusicReg && setMusicEnvSlot < 0) {
-                    setMusicEnvSlot = slot
-                } else if (valReg == providerReg && providerEnvSlot < 0) {
-                    providerEnvSlot = slot
-                } else if (valReg == setSheetOpenReg && setSheetOpenEnvSlot < 0) {
-                    setSheetOpenEnvSlot = slot
-                } else if (valReg in regClosureFn && fetchClosureEnvSlot < 0) {
-                    fetchClosureEnvSlot = slot
+            } else {
+                val st = HbcDecoder.decodeStoreEnv(wpCode, pos, wpCode.size)
+                if (st != null) {
+                    val slot = st.slot
+                    val valReg = st.valReg
+                    if (valReg == setMusicReg && setMusicEnvSlot < 0) {
+                        setMusicEnvSlot = slot
+                    } else if (valReg == providerReg && providerEnvSlot < 0) {
+                        providerEnvSlot = slot
+                    } else if (valReg == setSheetOpenReg && setSheetOpenEnvSlot < 0) {
+                        setSheetOpenEnvSlot = slot
+                    } else if (valReg in regClosureFn && fetchClosureEnvSlot < 0) {
+                        fetchClosureEnvSlot = slot
+                    }
                 }
             }
 
@@ -569,7 +572,7 @@ internal object Wave6HermesRewriter {
             if (g != null && g.stringId == hostnameId && hostnameReg < 0) {
                 hostnameReg = g.dstReg
             }
-            if (hostnameReg >= 0 && insertPc < 0 && HbcDecoder.matchLoadConstString(origCode, pos, spotifyComId) >= 0) {
+            if (hostnameReg >= 0 && insertPc < 0 && HbcDecoder.matchLoadConstString(origCode, pos, spotifyComId) != null) {
                 insertPc = pos
                 break
             }
@@ -687,16 +690,12 @@ internal object Wave6HermesRewriter {
         var pos = 0
         while (pos < origCode.size) {
             val step = HbcOpcodes.stepInstruction(origCode, pos, origCode.size)
-            val op = origCode[pos]
-            if (op == OP_STORE_TO_ENVIRONMENT || op == OP_STORE_TO_ENVIRONMENT_L) {
-                val isLong = op == OP_STORE_TO_ENVIRONMENT_L
-                val slot = if (isLong) HbcOpcodes.readU16Le(origCode, pos + 2) else (origCode[pos + 2].toInt() and 0xff)
-                if (slot == 0) {
-                    storePc = pos
-                    envReg = origCode[pos + 1].toInt() and 0xff
-                    mmddReg = origCode[pos + (if (isLong) 4 else 3)].toInt() and 0xff
-                    break
-                }
+            val st = HbcDecoder.decodeStoreEnv(origCode, pos, origCode.size)
+            if (st != null && st.slot == 0) {
+                storePc = pos
+                envReg = st.envReg
+                mmddReg = st.valReg
+                break
             }
             pos += step
         }
@@ -713,6 +712,7 @@ internal object Wave6HermesRewriter {
             maxLocalRegs = maxLocalRegs,
             count = 3,
             excluded = setOf(envReg, mmddReg),
+            frameSize = orig.frameSize,
         )
         val (s0, s1, s2) = scratch
 

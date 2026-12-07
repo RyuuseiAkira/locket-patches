@@ -173,10 +173,22 @@ public final class LocketGridDrawable extends Drawable {
     private final Paint timerTextShadowPaint;
     private final Path clipPath = new Path();
     private final RectF scratchRectF = new RectF();
-    private final float density;
+    private volatile float density;
     private final WeakReference<Context> hostContextRef;
     private final WeakReference<View> hostViewRef;
     private volatile int pressedButton = BTN_NONE;
+
+    private float resolveLiveDensity(View host) {
+        View target = host != null ? host : (hostViewRef != null ? hostViewRef.get() : null);
+        if (target != null && target.getResources() != null) {
+            float live = target.getResources().getDisplayMetrics().density;
+            if (live > 0f) {
+                this.density = live;
+                return live;
+            }
+        }
+        return this.density;
+    }
 
     private static final class Attachment {
         final LocketGridDrawable drawable;
@@ -291,6 +303,7 @@ public final class LocketGridDrawable extends Drawable {
             final LocketGridDrawable drawable = new LocketGridDrawable(density, previewView.getContext(), previewView);
             drawable.setBounds(0, 0, previewView.getWidth(), previewView.getHeight());
             View.OnLayoutChangeListener listener = (v, l, t, r, b, ol, ot, or_, ob) -> {
+                drawable.resolveLiveDensity(v);
                 drawable.setBounds(0, 0, Math.max(0, r - l), Math.max(0, b - t));
                 drawable.invalidateSelf();
             };
@@ -387,6 +400,7 @@ public final class LocketGridDrawable extends Drawable {
                         || !LocketPatchesSettings.isViewfinderIconsVisible()) {
                     cancelTracking();
                 }
+                d.resolveLiveDensity(v);
                 d.setBounds(0, 0, v.getWidth(), v.getHeight());
                 d.invalidateSelf();
                 v.invalidate();
@@ -823,8 +837,9 @@ public final class LocketGridDrawable extends Drawable {
                     if (v == null || att == null || !isViewLive(v)) {
                         continue;
                     }
+                    float liveDensity = att.drawable.resolveLiveDensity(v);
                     if (!drawerExpanded) {
-                        float[] anchor = computeDrawerAnchorRect(v.getWidth(), v.getHeight(), att.drawable.density);
+                        float[] anchor = computeDrawerAnchorRect(v.getWidth(), v.getHeight(), liveDensity);
                         if (isPointOnUnobstructedRect(v, att.drawable, anchor, BTN_HIT_HALF_DP, rawX, rawY)) {
                             hitView = v;
                             hitDrawable = att.drawable;
@@ -833,7 +848,7 @@ public final class LocketGridDrawable extends Drawable {
                         }
                     } else {
                         float[] capsule = computeDrawerCapsuleRect(
-                                v.getWidth(), v.getHeight(), att.drawable.density, visibleIcons.length, 1f);
+                                v.getWidth(), v.getHeight(), liveDensity, visibleIcons.length, 1f);
                         if (isPointInsideUnobstructedCapsule(v, att.drawable, capsule, rawX, rawY)) {
                             hitView = v;
                             hitDrawable = att.drawable;
@@ -1609,6 +1624,7 @@ public final class LocketGridDrawable extends Drawable {
     @Override
     public void draw(Canvas canvas) {
         View host = hostViewRef != null ? hostViewRef.get() : null;
+        resolveLiveDensity(host);
         if (LocketPatchesSettings.isPaused() || captureStage == STAGE_MEDIA_SELECTED) {
             return;
         }
@@ -2164,8 +2180,7 @@ public final class LocketGridDrawable extends Drawable {
         canvas.drawText(label, cx, baseline, btnTextPaint);
 
         if (remainingMs > 0L && remainingMs < 280L) {
-            invalidateSelf();
-            View host = hostViewRef.get();
+            View host = hostViewRef != null ? hostViewRef.get() : null;
             if (host != null && host.isAttachedToWindow()) {
                 host.postOnAnimation(() -> {
                     invalidateSelf();

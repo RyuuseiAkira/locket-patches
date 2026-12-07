@@ -54,7 +54,7 @@ internal object SimpleMutationsRewriter {
                 val rObj = code[pos + 2]
                 val next = pos + getLen
                 val strMatch = HbcDecoder.matchLoadConstString(code, next, keyId)
-                if (strMatch <= 0) {
+                if (strMatch == null) {
                     pos += insLen
                     continue
                 }
@@ -338,7 +338,7 @@ internal object SimpleMutationsRewriter {
                 val rFn = code[pos + 1]
                 val strPos = pos + getLenA
                 val strLen = HbcDecoder.matchLoadConstString(code, strPos, fromId)
-                if (strLen > 0) {
+                if (strLen != null) {
                     val rArg = code[strPos + 1]
                     val callPos = strPos + strLen
                     if (rArg != rFn &&
@@ -359,7 +359,7 @@ internal object SimpleMutationsRewriter {
 
             // Pattern B: LoadConstString*(from) -> GetById*(callee) -> Call2
             val strLenB = HbcDecoder.matchLoadConstString(code, pos, fromId)
-            if (strLenB > 0) {
+            if (strLenB != null) {
                 val rArg = code[pos + 1]
                 val getPos = pos + strLenB
                 val getLenB = HbcDecoder.matchGetById(code, getPos, calleeId)

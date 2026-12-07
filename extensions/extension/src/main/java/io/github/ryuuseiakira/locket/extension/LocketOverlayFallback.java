@@ -24,6 +24,7 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -31,6 +32,7 @@ import java.util.Set;
 import java.util.TimeZone;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.RejectedExecutionHandler;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
@@ -64,31 +66,85 @@ public final class LocketOverlayFallback {
     private static final int MAX_LOCATION_CACHE = 256;
     private static final long NOMINATIM_MIN_INTERVAL_MS = 1_100L;
 
-    private static final ThreadPoolExecutor EXECUTOR = createBoundedExecutor();
+    private static final ThreadPoolExecutor EXECUTOR = createBoundedExecutor("LocketOverlayFallback", 2, 4, 32);
+    private static final ThreadPoolExecutor SEARCH_EXECUTOR = createBoundedExecutor("LocketOverlaySearch", 1, 2, 16);
     private static final AtomicInteger latestSearchSeq = new AtomicInteger(0);
     private static final Object NOMINATIM_LOCK = new Object();
     private static long lastNominatimCallMonoMs;
 
     private static final ConcurrentHashMap<String, CachedWeather> WEATHER_CACHE = new ConcurrentHashMap<>();
     private static final Set<String> IN_FLIGHT_WEATHER = ConcurrentHashMap.newKeySet();
-    private static final ConcurrentHashMap<String, PlaceRecord> PLACE_CACHE = new ConcurrentHashMap<>();
+    private static final Object PLACE_CACHE_LOCK = new Object();
+    private static final LinkedHashMap<String, PlaceRecord> PLACE_CACHE =
+            new LinkedHashMap<String, PlaceRecord>(64, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<String, PlaceRecord> eldest) {
+                    return size() > MAX_LOCATION_CACHE;
+                }
+            };
 
-    private static ThreadPoolExecutor createBoundedExecutor() {
+    private static final class CancellableTask implements Runnable {
+        private final Runnable body;
+        private final Runnable onDropped;
+
+        CancellableTask(Runnable body, Runnable onDropped) {
+            this.body = body;
+            this.onDropped = onDropped;
+        }
+
+        @Override
+        public void run() {
+            body.run();
+        }
+
+        void drop() {
+            if (onDropped != null) {
+                try {
+                    onDropped.run();
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+    }
+
+    private static ThreadPoolExecutor createBoundedExecutor(
+            final String threadName,
+            int corePoolSize,
+            int maxPoolSize,
+            int queueCapacity
+    ) {
+        RejectedExecutionHandler dropOldestCleanly = new RejectedExecutionHandler() {
+            @Override
+            public void rejectedExecution(Runnable r, ThreadPoolExecutor executor) {
+                if (!executor.isShutdown()) {
+                    Runnable dropped = executor.getQueue().poll();
+                    if (dropped instanceof CancellableTask) {
+                        ((CancellableTask) dropped).drop();
+                    }
+                    if (executor.getQueue().offer(r)) {
+                        return;
+                    }
+                }
+                if (r instanceof CancellableTask) {
+                    ((CancellableTask) r).drop();
+                }
+            }
+        };
         ThreadPoolExecutor pool = new ThreadPoolExecutor(
-                2,
-                4,
+                corePoolSize,
+                maxPoolSize,
                 30L,
                 TimeUnit.SECONDS,
-                new LinkedBlockingQueue<>(32),
+                new LinkedBlockingQueue<>(queueCapacity),
                 new ThreadFactory() {
                     @Override
                     public Thread newThread(Runnable r) {
-                        Thread t = new Thread(r, "LocketOverlayFallback");
+                        Thread t = new Thread(r, threadName);
                         t.setDaemon(true);
                         return t;
                     }
                 },
-                new ThreadPoolExecutor.DiscardOldestPolicy()
+                dropOldestCleanly
         );
         pool.allowCoreThreadTimeOut(true);
         return pool;
@@ -96,7 +152,6 @@ public final class LocketOverlayFallback {
 
     // Cached React Native bridge reflection handles.
     private static volatile boolean reflectionReady;
-    private static volatile boolean reflectionFailed;
     private static Method mToHashMap;
     private static Method mCreateMap;
     private static Method mCreateArray;
@@ -112,7 +167,6 @@ public final class LocketOverlayFallback {
     private static Method mReject;
 
     // Cached expo.modules.location.records.ReverseGeocodeResponse setter handles.
-    private static volatile boolean reverseGeocodeReflectionFailed;
     private static volatile Method mRgSetName;
     private static volatile Method mRgSetCity;
     private static volatile Method mRgSetDistrict;
@@ -272,7 +326,10 @@ public final class LocketOverlayFallback {
             }
             final String existingProvider = asString(payload.get("provider"));
             final String source = asString(payload.get("source"));
-            EXECUTOR.execute(() -> handleMusicRequest(existingProvider, source, promiseObj));
+            EXECUTOR.execute(new CancellableTask(
+                    () -> handleMusicRequest(existingProvider, source, promiseObj),
+                    () -> rejectPromise(promiseObj, "CANCELLED", "Music request dropped due to queue pressure")
+            ));
             return true;
         }
         if (paused) {
@@ -297,7 +354,10 @@ public final class LocketOverlayFallback {
             }
             final double effLat = lat != null ? lat.doubleValue() : 0.0d;
             final double effLon = lon != null ? lon.doubleValue() : 0.0d;
-            EXECUTOR.execute(() -> handleWeatherRequest(effLat, effLon, promiseObj));
+            EXECUTOR.execute(new CancellableTask(
+                    () -> handleWeatherRequest(effLat, effLon, promiseObj),
+                    () -> rejectPromise(promiseObj, "CANCELLED", "Weather request dropped due to queue pressure")
+            ));
             return true;
         }
         if ("search_locations".equals(requestType)) {
@@ -312,7 +372,10 @@ public final class LocketOverlayFallback {
             final Double lon = extractNestedDouble(payload, "user_location", "longitude");
             final String language = asString(payload.get("language"));
             final int seq = latestSearchSeq.incrementAndGet();
-            EXECUTOR.execute(() -> handleSearchLocations(query.trim(), lat, lon, language, seq, promiseObj));
+            SEARCH_EXECUTOR.execute(new CancellableTask(
+                    () -> handleSearchLocations(query.trim(), lat, lon, language, seq, promiseObj),
+                    () -> rejectPromise(promiseObj, "CANCELLED", "Superseded location search")
+            ));
             return true;
         }
         if ("location_by_id".equals(requestType)) {
@@ -323,7 +386,10 @@ public final class LocketOverlayFallback {
             if (id == null || id.isEmpty()) {
                 return false;
             }
-            EXECUTOR.execute(() -> handleLocationById(id, promiseObj));
+            SEARCH_EXECUTOR.execute(new CancellableTask(
+                    () -> handleLocationById(id, promiseObj),
+                    () -> rejectPromise(promiseObj, "CANCELLED", "Location lookup dropped due to queue pressure")
+            ));
             return true;
         }
         return false;
@@ -380,9 +446,6 @@ public final class LocketOverlayFallback {
             Class<?> cls = responseObj.getClass();
             Method setName = mRgSetName;
             if (setName == null || setName.getDeclaringClass() != cls) {
-                if (reverseGeocodeReflectionFailed && mRgSetName == null) {
-                    return false;
-                }
                 setName = cls.getMethod("setName", String.class);
                 mRgSetCity = cls.getMethod("setCity", String.class);
                 mRgSetDistrict = cls.getMethod("setDistrict", String.class);
@@ -420,7 +483,6 @@ public final class LocketOverlayFallback {
             LocketPatchesLogger.debug("OverlayFallback", "Spoofed reverseGeocode (len=" + cleanName.length() + ")");
             return true;
         } catch (Throwable t) {
-            reverseGeocodeReflectionFailed = true;
             LocketPatchesLogger.debug("OverlayFallback", "ReverseGeocode spoof skipped: " + t.getMessage());
             return false;
         }
@@ -479,13 +541,16 @@ public final class LocketOverlayFallback {
                 LocketLiveMusicReader.showPermissionOrChoiceSheet(
                         act,
                         () -> rejectPromise(promiseObj, "STOCK_PICKER", "User chose stock music provider"),
-                        () -> EXECUTOR.execute(() -> {
-                            try {
-                                resolveCustomSpoofedTrack(promiseObj);
-                            } catch (Throwable ex) {
-                                settleMusicNoChange(promiseObj, isRefresh);
-                            }
-                        }),
+                        () -> EXECUTOR.execute(new CancellableTask(
+                                () -> {
+                                    try {
+                                        resolveCustomSpoofedTrack(promiseObj);
+                                    } catch (Throwable ex) {
+                                        settleMusicNoChange(promiseObj, isRefresh);
+                                    }
+                                },
+                                () -> settleMusicNoChange(promiseObj, isRefresh)
+                        )),
                         () -> settleMusicNoChange(promiseObj, isRefresh)
                 );
                 return;
@@ -580,18 +645,21 @@ public final class LocketOverlayFallback {
                     // Instant stale-while-revalidate (<1 ms) with per-key in-flight deduplication.
                     snapshot = cached.snapshot;
                     if (IN_FLIGHT_WEATHER.add(cacheKey)) {
-                        EXECUTOR.execute(() -> {
-                            try {
-                                WeatherSnapshot fresh = fetchWeatherWithFailover(lat, lon);
-                                if (fresh != null) {
-                                    long ts = System.currentTimeMillis();
-                                    evictWeatherCacheIfNeeded(ts);
-                                    WEATHER_CACHE.put(cacheKey, new CachedWeather(fresh, ts));
-                                }
-                            } finally {
-                                IN_FLIGHT_WEATHER.remove(cacheKey);
-                            }
-                        });
+                        EXECUTOR.execute(new CancellableTask(
+                                () -> {
+                                    try {
+                                        WeatherSnapshot fresh = fetchWeatherWithFailover(lat, lon);
+                                        if (fresh != null) {
+                                            long ts = System.currentTimeMillis();
+                                            evictWeatherCacheIfNeeded(ts);
+                                            WEATHER_CACHE.put(cacheKey, new CachedWeather(fresh, ts));
+                                        }
+                                    } finally {
+                                        IN_FLIGHT_WEATHER.remove(cacheKey);
+                                    }
+                                },
+                                () -> IN_FLIGHT_WEATHER.remove(cacheKey)
+                        ));
                     }
                 } else {
                     snapshot = fetchWeatherWithFailover(lat, lon);
@@ -921,6 +989,10 @@ public final class LocketOverlayFallback {
                 );
                 places.add(custom);
             }
+            if (seq != latestSearchSeq.get()) {
+                rejectPromise(promiseObj, "CANCELLED", "Superseded location search");
+                return;
+            }
             Double searchLat = spoofingLocation ? null : lat;
             Double searchLon = spoofingLocation ? null : lon;
             List<PlaceRecord> realPlaces = trySearchPhoton(query, searchLat, searchLon);
@@ -930,11 +1002,10 @@ public final class LocketOverlayFallback {
             if (realPlaces != null) {
                 places.addAll(realPlaces);
             }
-            if (PLACE_CACHE.size() > MAX_LOCATION_CACHE) {
-                PLACE_CACHE.clear();
-            }
-            for (PlaceRecord place : places) {
-                PLACE_CACHE.put(place.id, place);
+            synchronized (PLACE_CACHE_LOCK) {
+                for (PlaceRecord place : places) {
+                    PLACE_CACHE.put(place.id, place);
+                }
             }
             Object rnResponse = buildLocationsSearchResponse(places);
             mResolve.invoke(promiseObj, rnResponse);
@@ -948,7 +1019,10 @@ public final class LocketOverlayFallback {
 
     private static void handleLocationById(String id, Object promiseObj) {
         try {
-            PlaceRecord place = PLACE_CACHE.get(id);
+            PlaceRecord place;
+            synchronized (PLACE_CACHE_LOCK) {
+                place = PLACE_CACHE.get(id);
+            }
             if (place == null) {
                 place = parseFallbackPlaceId(id);
             }
@@ -1447,15 +1521,9 @@ public final class LocketOverlayFallback {
         if (reflectionReady) {
             return true;
         }
-        if (reflectionFailed) {
-            return false;
-        }
         synchronized (LocketOverlayFallback.class) {
             if (reflectionReady) {
                 return true;
-            }
-            if (reflectionFailed) {
-                return false;
             }
             try {
                 Class<?> cArguments = Class.forName("com.facebook.react.bridge.Arguments");
@@ -1481,7 +1549,6 @@ public final class LocketOverlayFallback {
                 reflectionReady = true;
                 return true;
             } catch (Throwable t) {
-                reflectionFailed = true;
                 LocketPatchesLogger.warn("OverlayFallback", "RN bridge reflection init failed: " + t.getMessage());
                 return false;
             }

@@ -48,14 +48,6 @@ internal object CommunityEnhancementsRewriter {
     private const val OP_NOT: Byte = 0x0b
     private const val OP_LESS_EQ: Byte = 0x13
 
-    internal val DELETED_BADGE_CANDIDATES = listOf(
-        "bow-tie",
-        "boombox",
-        "cutlery",
-        "wpforms",
-        "user-md",
-    )
-
     private data class DecodedInsn(val pc: Int, val len: Int)
 
     /**
@@ -133,7 +125,7 @@ internal object CommunityEnhancementsRewriter {
         val skippedWrites = (prefixWrites.keys + setOf(0, 1, 2)) - setOf(envReg, jsonReg)
         val undefinedRegsToInit = ArrayList<Int>()
         for (r in skippedWrites) {
-            if (HbcDecoder.canReadBeforeWrite(origCode, listOf(parseStartOffset), r)) {
+            if (HbcDecoder.canReadBeforeWrite(origCode, listOf(parseStartOffset), r, orig.frameSize)) {
                 val writes = prefixWrites[r]
                 val exclusivelyUndefined = !writes.isNullOrEmpty() && writes.all { it == OP_LOAD_CONST_UNDEFINED }
                 require(exclusivelyUndefined) {
@@ -460,7 +452,7 @@ internal object CommunityEnhancementsRewriter {
         var matchLen = 0
         for (insn in insns) {
             val matchedLen = HbcDecoder.matchLoadConstString(origCode, insn.pc, balancedId)
-            if (matchedLen > 0) {
+            if (matchedLen != null) {
                 require(matchPc < 0) {
                     "Ambiguous 'balanced' LoadConstString site in usePhotoOutput fn#${orig.index}."
                 }
@@ -832,7 +824,7 @@ internal object CommunityEnhancementsRewriter {
 
         asm.bind(lblNotSelfDeleted)
         // Lazily hydrate globalThis["deletedMomentUids"] into r4 (r0=globalThis, r1=constants, r3=uid preserved).
-        emitHydrateDeletedMomentUidsMap(
+        val jsonParseHandler = emitHydrateDeletedMomentUidsMap(
             asm = asm,
             stringIds = stringIds,
             rConst = 1,
@@ -900,6 +892,7 @@ internal object CommunityEnhancementsRewriter {
         val prefixLen = asm.pc
         asm.emitRaw(origCode)
 
+        val explicitHandlers = HbcRelocator.remapExceptionHandlers(doc, orig, delta = prefixLen) + jsonParseHandler
         return HbcRelocator.relocateSmallFunction(
             doc = doc,
             orig = orig,
@@ -907,7 +900,7 @@ internal object CommunityEnhancementsRewriter {
             newFrameSize = newFrameSize,
             newHighestReadCacheIndex = maxOf(orig.highestReadCacheIndex, asm.highestReadCacheIndex),
             siteLabel = "${mutation.label}:fn#${orig.index}",
-            exceptionHandlerDelta = prefixLen,
+            explicitExceptionHandlers = explicitHandlers,
         )
     }
 
@@ -1178,7 +1171,7 @@ internal object CommunityEnhancementsRewriter {
         // 3. Persistent path: globalThis["deletedMomentUids"][moment.canonical_uid] (lazily hydrated from native store).
         asm.getProp(s3, momentReg, s2, canonicalUidId)
         asm.jmpFalse(s3, lblNoBadge)
-        emitHydrateDeletedMomentUidsMap(
+        val badgeJsonParseHandler = emitHydrateDeletedMomentUidsMap(
             asm = asm,
             stringIds = stringIds,
             rConst = s1,
@@ -1262,6 +1255,13 @@ internal object CommunityEnhancementsRewriter {
         val finalCode = asm.finish()
         HbcOpcodes.writeU32Le(finalCode, stubOff + 1, (trampPc - stubOff).toLong() and 0xffffffffL)
 
+        val explicitHandlers = HbcRelocator.remapExceptionHandlers(
+            doc = doc,
+            orig = orig,
+            origToNewPc = inserted.origToNewPc,
+            origEndToNewPc = inserted.origEndToNewPc,
+        ) + badgeJsonParseHandler
+
         return HbcRelocator.relocateSmallFunction(
             doc = doc,
             orig = orig,
@@ -1269,7 +1269,7 @@ internal object CommunityEnhancementsRewriter {
             newFrameSize = orig.frameSize, // MUST stay 59 because HistoryCell contains CallBuiltin/stack-top Call!
             newHighestReadCacheIndex = maxOf(orig.highestReadCacheIndex, asm.highestReadCacheIndex),
             siteLabel = "${mutation.label}:HistoryCellBadge",
-            exceptionHandlerMap = inserted.origToNewPc,
+            explicitExceptionHandlers = explicitHandlers,
         )
     }
 
@@ -1289,7 +1289,7 @@ internal object CommunityEnhancementsRewriter {
         rTmp2: Int,
         uidsDataKeyId: Int,
         labelPrefix: String,
-    ) {
+    ): Triple<Int, Int, Int> {
         val deletedMomentUidsId = stringIds.getValue("deletedMomentUids")
         val jsonId = stringIds.getValue("JSON")
         val parseId = stringIds.getValue("parse")
@@ -1316,11 +1316,15 @@ internal object CommunityEnhancementsRewriter {
             asm.getProp(rTmp2, rTmp1, rMapDst, lengthId)
             asm.jmpFalse(rTmp2, lblInitEmpty)
         }
-        asm.getProp(rTmp2, rGlobal, rMapDst, jsonId)
-        asm.jmpFalse(rTmp2, lblInitEmpty)
-        asm.getProp(rMapDst, rTmp2, rTmp0, parseId)
-        asm.jmpFalse(rMapDst, lblInitEmpty)
-        asm.call2(rMapDst, rMapDst, rTmp2, rTmp1)
+        val parseHandler = asm.emitSafeJsonParse(
+            rDst = rMapDst,
+            rInput = rTmp1,
+            rTmp0 = rTmp2,
+            rTmp1 = rTmp0,
+            jsonStrId = jsonId,
+            parseStrId = parseId,
+            onError = lblInitEmpty,
+        )
         asm.jmpTrue(rMapDst, lblStoreMap)
 
         asm.bind(lblInitEmpty)
@@ -1331,6 +1335,7 @@ internal object CommunityEnhancementsRewriter {
         asm.putByVal(rGlobal, rTmp0, rMapDst)
 
         asm.bind(lblHaveMap)
+        return parseHandler
     }
 
     /**
@@ -1368,7 +1373,7 @@ internal object CommunityEnhancementsRewriter {
         var startDatePc = -1
         var pos = 0
         while (pos < origCode.size) {
-            if (firstLocalPc < 0 && HbcDecoder.matchLoadConstString(origCode, pos, localId) > 0) {
+            if (firstLocalPc < 0 && HbcDecoder.matchLoadConstString(origCode, pos, localId) != null) {
                 firstLocalPc = pos
             }
             val g = HbcDecoder.decodeGetById(origCode, pos, origCode.size)

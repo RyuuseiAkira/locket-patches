@@ -33,6 +33,8 @@ public final class LocketBackupManager {
     public static final String DEFAULT_FILENAME = "locket-patches-backup.json";
     public static final int MAX_BACKUP_BYTES = 2 * 1024 * 1024;
     private static final int MAX_SPOOF_LOCATION_LEN = 120;
+    private static final int MAX_SPOOF_MUSIC_TEXT_LEN = 120;
+    private static final int MAX_SPOOF_MUSIC_URL_LEN = 512;
     private static final String KEY_MIC_PROMPTED = "lp_mic_prompted";
 
     private LocketBackupManager() {
@@ -47,6 +49,9 @@ public final class LocketBackupManager {
         public final String customCaptionsSpec;
         public final String spoofLocationName;
         public final String spoofLocationSubtitle;
+        public final String spoofMusicTitle;
+        public final String spoofMusicArtist;
+        public final String spoofMusicArtUrl;
         public final Boolean viewfinderIconsVisible;
         public final Integer lastCustomTimerSec;
         public final Map<LocketPatchFeature, Boolean> features;
@@ -146,6 +151,52 @@ public final class LocketBackupManager {
                 boolean hasVipFriends,
                 String vipUidsJson
         ) {
+            this(
+                    schemaVersion,
+                    bundleVersion,
+                    paused,
+                    logMode,
+                    customCaptionsSpec,
+                    spoofLocationName,
+                    spoofLocationSubtitle,
+                    null,
+                    null,
+                    null,
+                    viewfinderIconsVisible,
+                    lastCustomTimerSec,
+                    features,
+                    options,
+                    rcOverrides,
+                    hasRcOverrides,
+                    unsentVaultJson,
+                    friendMutesJson,
+                    hasVipFriends,
+                    vipUidsJson
+            );
+        }
+
+        ImportPlan(
+                int schemaVersion,
+                String bundleVersion,
+                Boolean paused,
+                String logMode,
+                String customCaptionsSpec,
+                String spoofLocationName,
+                String spoofLocationSubtitle,
+                String spoofMusicTitle,
+                String spoofMusicArtist,
+                String spoofMusicArtUrl,
+                Boolean viewfinderIconsVisible,
+                Integer lastCustomTimerSec,
+                Map<LocketPatchFeature, Boolean> features,
+                Map<LocketPatchOption, Object> options,
+                Map<String, String> rcOverrides,
+                boolean hasRcOverrides,
+                String unsentVaultJson,
+                String friendMutesJson,
+                boolean hasVipFriends,
+                String vipUidsJson
+        ) {
             this.schemaVersion = schemaVersion;
             this.bundleVersion = bundleVersion;
             this.paused = paused;
@@ -153,6 +204,9 @@ public final class LocketBackupManager {
             this.customCaptionsSpec = customCaptionsSpec;
             this.spoofLocationName = spoofLocationName;
             this.spoofLocationSubtitle = spoofLocationSubtitle;
+            this.spoofMusicTitle = spoofMusicTitle;
+            this.spoofMusicArtist = spoofMusicArtist;
+            this.spoofMusicArtUrl = spoofMusicArtUrl;
             this.viewfinderIconsVisible = viewfinderIconsVisible;
             this.lastCustomTimerSec = lastCustomTimerSec;
             this.features = features;
@@ -242,6 +296,15 @@ public final class LocketBackupManager {
         String spoofLocSubtitle = (prefs != null && prefs.contains(LocketOverlaySpooferDialog.PREF_SPOOF_LOC_SUBTITLE))
                 ? prefs.getString(LocketOverlaySpooferDialog.PREF_SPOOF_LOC_SUBTITLE, "")
                 : "";
+        String spoofMusicTitle = (prefs != null && prefs.contains(LocketMusicSpooferDialog.PREF_MUSIC_TITLE))
+                ? prefs.getString(LocketMusicSpooferDialog.PREF_MUSIC_TITLE, "")
+                : "";
+        String spoofMusicArtist = (prefs != null && prefs.contains(LocketMusicSpooferDialog.PREF_MUSIC_ARTIST))
+                ? prefs.getString(LocketMusicSpooferDialog.PREF_MUSIC_ARTIST, "")
+                : "";
+        String spoofMusicArtUrl = (prefs != null && prefs.contains(LocketMusicSpooferDialog.PREF_MUSIC_ART_URL))
+                ? prefs.getString(LocketMusicSpooferDialog.PREF_MUSIC_ART_URL, "")
+                : "";
 
         Map<String, String> rcOverrides = LocketRemoteConfigStore.exportOverridesMap();
         String vaultJson = includeUnsentVault ? LocketUnsentStore.exportRawVaultJson() : null;
@@ -258,6 +321,9 @@ public final class LocketBackupManager {
                 LocketPatchesSettings.getCustomCaptionsSpec(),
                 spoofLocName,
                 spoofLocSubtitle,
+                spoofMusicTitle,
+                spoofMusicArtist,
+                spoofMusicArtUrl,
                 LocketPatchesSettings.isViewfinderIconsVisible(),
                 LocketPatchesSettings.getLastCustomTimerSec(),
                 features,
@@ -352,6 +418,49 @@ public final class LocketBackupManager {
             String friendMutesJson,
             String vipUidsJson
     ) {
+        return buildBackupJson(
+                bundleVersion,
+                exportedAtIso,
+                paused,
+                logMode,
+                customCaptionsSpec,
+                spoofLocationName,
+                spoofLocationSubtitle,
+                null,
+                null,
+                null,
+                viewfinderIconsVisible,
+                lastCustomTimerSec,
+                features,
+                options,
+                rcOverrides,
+                unsentVaultJson,
+                friendMutesJson,
+                vipUidsJson
+        );
+    }
+
+    /** Full deterministic JSON v1 serializer including custom captions, spoofer places, music track, and VIP friends. */
+    public static String buildBackupJson(
+            String bundleVersion,
+            String exportedAtIso,
+            boolean paused,
+            String logMode,
+            String customCaptionsSpec,
+            String spoofLocationName,
+            String spoofLocationSubtitle,
+            String spoofMusicTitle,
+            String spoofMusicArtist,
+            String spoofMusicArtUrl,
+            boolean viewfinderIconsVisible,
+            int lastCustomTimerSec,
+            Map<LocketPatchFeature, Boolean> features,
+            Map<LocketPatchOption, Object> options,
+            Map<String, String> rcOverrides,
+            String unsentVaultJson,
+            String friendMutesJson,
+            String vipUidsJson
+    ) {
         try {
             JSONObject root = new JSONObject();
             root.put("schemaVersion", SCHEMA_VERSION);
@@ -369,6 +478,15 @@ public final class LocketBackupManager {
             }
             if (spoofLocationSubtitle != null) {
                 prefsObj.put("spoofLocationSubtitle", spoofLocationSubtitle.trim());
+            }
+            if (spoofMusicTitle != null) {
+                prefsObj.put("spoofMusicTitle", clampLength(spoofMusicTitle.trim(), MAX_SPOOF_MUSIC_TEXT_LEN));
+            }
+            if (spoofMusicArtist != null) {
+                prefsObj.put("spoofMusicArtist", clampLength(spoofMusicArtist.trim(), MAX_SPOOF_MUSIC_TEXT_LEN));
+            }
+            if (spoofMusicArtUrl != null) {
+                prefsObj.put("spoofMusicArtUrl", clampLength(spoofMusicArtUrl.trim(), MAX_SPOOF_MUSIC_URL_LEN));
             }
             prefsObj.put("viewfinderIconsVisible", viewfinderIconsVisible);
             if (lastCustomTimerSec > 0 && lastCustomTimerSec <= 60) {
@@ -558,6 +676,9 @@ public final class LocketBackupManager {
         String customCaptionsSpec = null;
         String spoofLocationName = null;
         String spoofLocationSubtitle = null;
+        String spoofMusicTitle = null;
+        String spoofMusicArtist = null;
+        String spoofMusicArtUrl = null;
         Boolean viewfinderIconsVisible = null;
         Integer lastCustomTimerSec = null;
         JSONObject prefsObj = root.optJSONObject("prefs");
@@ -577,6 +698,15 @@ public final class LocketBackupManager {
             }
             if (prefsObj.has("spoofLocationSubtitle") && prefsObj.opt("spoofLocationSubtitle") instanceof String) {
                 spoofLocationSubtitle = clampLength(optCleanString(prefsObj, "spoofLocationSubtitle"), MAX_SPOOF_LOCATION_LEN);
+            }
+            if (prefsObj.has("spoofMusicTitle") && prefsObj.opt("spoofMusicTitle") instanceof String) {
+                spoofMusicTitle = clampLength(optCleanString(prefsObj, "spoofMusicTitle"), MAX_SPOOF_MUSIC_TEXT_LEN);
+            }
+            if (prefsObj.has("spoofMusicArtist") && prefsObj.opt("spoofMusicArtist") instanceof String) {
+                spoofMusicArtist = clampLength(optCleanString(prefsObj, "spoofMusicArtist"), MAX_SPOOF_MUSIC_TEXT_LEN);
+            }
+            if (prefsObj.has("spoofMusicArtUrl") && prefsObj.opt("spoofMusicArtUrl") instanceof String) {
+                spoofMusicArtUrl = clampLength(optCleanString(prefsObj, "spoofMusicArtUrl"), MAX_SPOOF_MUSIC_URL_LEN);
             }
             if (prefsObj.has("viewfinderIconsVisible") && prefsObj.opt("viewfinderIconsVisible") instanceof Boolean) {
                 viewfinderIconsVisible = Boolean.valueOf(prefsObj.optBoolean("viewfinderIconsVisible"));
@@ -679,6 +809,9 @@ public final class LocketBackupManager {
                 || customCaptionsSpec != null
                 || spoofLocationName != null
                 || spoofLocationSubtitle != null
+                || spoofMusicTitle != null
+                || spoofMusicArtist != null
+                || spoofMusicArtUrl != null
                 || viewfinderIconsVisible != null
                 || lastCustomTimerSec != null;
 
@@ -696,6 +829,9 @@ public final class LocketBackupManager {
                 customCaptionsSpec,
                 spoofLocationName,
                 spoofLocationSubtitle,
+                spoofMusicTitle,
+                spoofMusicArtist,
+                spoofMusicArtUrl,
                 viewfinderIconsVisible,
                 lastCustomTimerSec,
                 features,
@@ -725,6 +861,15 @@ public final class LocketBackupManager {
                     : null;
             String preservedSpoofSub = prefs.contains(LocketOverlaySpooferDialog.PREF_SPOOF_LOC_SUBTITLE)
                     ? prefs.getString(LocketOverlaySpooferDialog.PREF_SPOOF_LOC_SUBTITLE, null)
+                    : null;
+            String preservedMusicTitle = prefs.contains(LocketMusicSpooferDialog.PREF_MUSIC_TITLE)
+                    ? prefs.getString(LocketMusicSpooferDialog.PREF_MUSIC_TITLE, null)
+                    : null;
+            String preservedMusicArtist = prefs.contains(LocketMusicSpooferDialog.PREF_MUSIC_ARTIST)
+                    ? prefs.getString(LocketMusicSpooferDialog.PREF_MUSIC_ARTIST, null)
+                    : null;
+            String preservedMusicArtUrl = prefs.contains(LocketMusicSpooferDialog.PREF_MUSIC_ART_URL)
+                    ? prefs.getString(LocketMusicSpooferDialog.PREF_MUSIC_ART_URL, null)
                     : null;
             boolean preservedMicPrompted = prefs.getBoolean(KEY_MIC_PROMPTED, false);
 
@@ -764,6 +909,28 @@ public final class LocketBackupManager {
             if (effectiveSpoofSub != null
                     && (!effectiveSpoofSub.isEmpty() || (effectiveSpoofName != null && !effectiveSpoofName.isEmpty()))) {
                 editor.putString(LocketOverlaySpooferDialog.PREF_SPOOF_LOC_SUBTITLE, effectiveSpoofSub);
+            }
+
+            String effectiveMusicTitle = clampLength(
+                    plan.spoofMusicTitle != null ? plan.spoofMusicTitle : preservedMusicTitle,
+                    MAX_SPOOF_MUSIC_TEXT_LEN
+            );
+            if (effectiveMusicTitle != null && !effectiveMusicTitle.isEmpty()) {
+                editor.putString(LocketMusicSpooferDialog.PREF_MUSIC_TITLE, effectiveMusicTitle);
+            }
+            String effectiveMusicArtist = clampLength(
+                    plan.spoofMusicArtist != null ? plan.spoofMusicArtist : preservedMusicArtist,
+                    MAX_SPOOF_MUSIC_TEXT_LEN
+            );
+            if (effectiveMusicArtist != null && !effectiveMusicArtist.isEmpty()) {
+                editor.putString(LocketMusicSpooferDialog.PREF_MUSIC_ARTIST, effectiveMusicArtist);
+            }
+            String effectiveMusicArtUrl = clampLength(
+                    plan.spoofMusicArtUrl != null ? plan.spoofMusicArtUrl : preservedMusicArtUrl,
+                    MAX_SPOOF_MUSIC_URL_LEN
+            );
+            if (effectiveMusicArtUrl != null && !effectiveMusicArtUrl.isEmpty()) {
+                editor.putString(LocketMusicSpooferDialog.PREF_MUSIC_ART_URL, effectiveMusicArtUrl);
             }
 
             if (plan.viewfinderIconsVisible != null) {
@@ -821,20 +988,7 @@ public final class LocketBackupManager {
         // 6. Refresh all live subsystems; mark pending restart for JS-side options.
         Context appCtx = context.getApplicationContext() != null ? context.getApplicationContext() : context;
         LocketPatchesLogger.applyMode(LocketPatchesSettings.getLogMode());
-        LocketGridDrawable.refreshAll();
-        LocketCameraProController.applyCurrentEv();
-        LocketOverlayFallback.clearWeatherCache();
-        LocketBridgeDispatcher.cancelTimerCountdown();
-        LocketBridgeDispatcher.clearFrontBrightnessBoost();
-        LocketLifecycle.refreshWindowFlags();
-        LocketBackdropTheme.refreshMountedViews();
-        LocketWidgetController.rescheduleNow(appCtx);
-        LocketCleanWidget.requestWidgetRefresh(appCtx);
-        LocketBridgeDispatcher.pushTimerConfigFromSettings();
-        LocketAppLock.onSettingsChanged();
-        LocketScreenFlash.restoreImmediate();
-        LocketPatchesSettings.pushAllLiveConfigFlags();
-        LocketBulkSaveManager.maybeAutoSyncForVip();
+        LocketPatchesSettings.syncAllLiveSubsystems(appCtx);
         LocketPatchesSettings.markPendingRestart();
         LocketPatchesLogger.info("Backup", "Restored backup (" + plan.summaryLine() + ")");
     }

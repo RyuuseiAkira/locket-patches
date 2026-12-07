@@ -123,24 +123,25 @@ public final class LocketCleanWidget {
             return source;
         }
         Context ctx = primedContext != null ? primedContext : LocketPatchesSettings.getAppContext();
-        if (ctx != null) {
-            LocketPatchesSettings.init(ctx);
+        if (ctx == null) {
+            return source;
         }
+        LocketPatchesSettings.init(ctx);
         if (!isPrivacyBlurActive()) {
             return source;
         }
-        if (ctx != null) {
-            try {
-                Resources res = ctx.getResources();
-                String pkg = ctx.getPackageName();
-                if (res != null && pkg != null) {
-                    ResolvedWidgetIds ids = ensureResolvedIds(res, pkg);
-                    if (ids.photoImageViewId != 0 && viewId != ids.photoImageViewId) {
-                        return source;
-                    }
-                }
-            } catch (Throwable ignored) {
+        try {
+            Resources res = ctx.getResources();
+            String pkg = ctx.getPackageName();
+            if (res == null || pkg == null) {
+                return source;
             }
+            ResolvedWidgetIds ids = ensureResolvedIds(res, pkg);
+            if (ids.photoImageViewId == 0 || viewId != ids.photoImageViewId) {
+                return source;
+            }
+        } catch (Throwable ignored) {
+            return source;
         }
         int strength = LocketPatchesSettings.getOptionInt(LocketPatchOption.WIDGET_BLUR_STRENGTH);
         try {
@@ -285,33 +286,50 @@ public final class LocketCleanWidget {
             return source;
         }
 
-        int[] pixels = new int[workW * workH];
-        int[] scratch = new int[workW * workH];
-        mutable.getPixels(pixels, 0, workW, 0, 0, workW, workH);
-        boxBlurPass(pixels, scratch, workW, workH, radius);
-        boxBlurPass(pixels, scratch, workW, workH, radius);
-        mutable.setPixels(pixels, 0, workW, 0, 0, workW, workH);
+        Bitmap out = null;
+        boolean returnedOut = false;
+        try {
+            int[] pixels = new int[workW * workH];
+            int[] scratch = new int[workW * workH];
+            mutable.getPixels(pixels, 0, workW, 0, 0, workW, workH);
+            boxBlurPass(pixels, scratch, workW, workH, radius);
+            boxBlurPass(pixels, scratch, workW, workH, radius);
+            mutable.setPixels(pixels, 0, workW, 0, 0, workW, workH);
 
-        int outMaxDim = Math.min(360, Math.max(srcW, srcH));
-        float outScale = Math.min(1.0f, (float) outMaxDim / (float) Math.max(srcW, srcH));
-        int outW = Math.max(workW, Math.round(srcW * outScale));
-        int outH = Math.max(workH, Math.round(srcH * outScale));
-        Bitmap out = Bitmap.createScaledBitmap(mutable, outW, outH, true);
-        if (out != mutable) {
-            mutable.recycle();
-        }
-        if (!out.isMutable()) {
-            Bitmap copy = out.copy(Bitmap.Config.ARGB_8888, true);
-            out.recycle();
-            if (copy == null) {
-                return source;
+            int outMaxDim = Math.min(360, Math.max(srcW, srcH));
+            float outScale = Math.min(1.0f, (float) outMaxDim / (float) Math.max(srcW, srcH));
+            int outW = Math.max(workW, Math.round(srcW * outScale));
+            int outH = Math.max(workH, Math.round(srcH * outScale));
+            out = Bitmap.createScaledBitmap(mutable, outW, outH, true);
+            if (out != mutable) {
+                mutable.recycle();
+                mutable = null;
             }
-            out = copy;
+            if (!out.isMutable()) {
+                Bitmap copy = out.copy(Bitmap.Config.ARGB_8888, true);
+                if (out != source) {
+                    out.recycle();
+                }
+                if (copy == null) {
+                    out = null;
+                    return source;
+                }
+                out = copy;
+                mutable = null;
+            }
+            Canvas canvas = new Canvas(out);
+            int scrimAlpha = 48 + Math.round((clamped / 100.0f) * 64.0f);
+            canvas.drawColor((scrimAlpha << 24) | 0x00101014);
+            returnedOut = true;
+            return out;
+        } finally {
+            if (mutable != null && mutable != out && mutable != source && !mutable.isRecycled()) {
+                mutable.recycle();
+            }
+            if (!returnedOut && out != null && out != source && !out.isRecycled()) {
+                out.recycle();
+            }
         }
-        Canvas canvas = new Canvas(out);
-        int scrimAlpha = 48 + Math.round((clamped / 100.0f) * 64.0f);
-        canvas.drawColor((scrimAlpha << 24) | 0x00101014);
-        return out;
     }
 
     private static void boxBlurPass(int[] src, int[] tmp, int w, int h, int radius) {

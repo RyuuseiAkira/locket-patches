@@ -300,6 +300,7 @@ internal class HbcDocument private constructor(
         newInfoOffset: Int = orig.infoOffset,
         newEnvSize: Int = orig.envSize,
         newParamCount: Int = orig.paramCount,
+        newFlags: Int = orig.flags,
     ) {
         require(newHighestReadCacheIndex in 0..0xff) {
             "Relocated fn#$funcIdx newHighestReadCacheIndex ($newHighestReadCacheIndex) out of 8-bit range [0, 255]."
@@ -317,7 +318,7 @@ internal class HbcDocument private constructor(
         val w3 = (newEnvSize and 0xff) or
             ((newHighestReadCacheIndex and 0xff) shl 8) or
             ((orig.highestWriteCacheIndex and 0xff) shl 16) or
-            ((orig.flags and 0xff) shl 24)
+            ((newFlags and 0xff) shl 24)
         HbcOpcodes.writeU32Le(base, hOff + 0, w0.toLong() and 0xffffffffL)
         HbcOpcodes.writeU32Le(base, hOff + 4, w1.toLong() and 0xffffffffL)
         HbcOpcodes.writeU32Le(base, hOff + 8, w2.toLong() and 0xffffffffL)
@@ -503,7 +504,11 @@ internal class HbcDocument private constructor(
             val nameId = if (!overflowed) {
                 ((w1 ushr 15) and 0x1ffffL).toInt()
             } else {
-                val lo = (((w2 and 0xffffL) shl 16) or (w0 and 0xffffL)).toInt()
+                val largeOffsetLong = (((w2 and 0xffffL) shl 16) or (w0 and 0xffffL))
+                require(largeOffsetLong + LARGE_FUNC_HEADER_SIZE <= origContentEnd) {
+                    "LargeFuncHeader #$index out of bounds at offset $largeOffsetLong."
+                }
+                val lo = largeOffsetLong.toInt()
                 HbcOpcodes.readU32Le(base, lo + 12).toInt()
             }
             if (nameId !in wantedNameIds) continue
@@ -539,7 +544,7 @@ internal class HbcDocument private constructor(
             "Cannot write non-Latin-1 string '$targetValue' into 8-bit HBC string storage."
         }
         val targetBytes = ByteArray(targetValue.length) { targetValue[it].code.toByte() }
-        val candidateSpans = HashMap<String, StringStorageSpan>(candidates.size * 2)
+        val candidateSpans = HashMap<String, MutableList<StringStorageSpan>>(candidates.size * 2)
 
         for (index in 0 until stringCount) {
             val entry = HbcOpcodes.readI32Le(base, smallStrOff + index * 4)
@@ -563,11 +568,9 @@ internal class HbcDocument private constructor(
             if (requireIdentifier && !isIdentifier(index)) continue
 
             for (candName in candidates) {
-                if (candName !in candidateSpans &&
-                    candName.length == len &&
-                    matchesCodeUnits(absOff, false, candName)
-                ) {
-                    candidateSpans[candName] = StringStorageSpan(index, false, off, len)
+                if (candName.length == len && matchesCodeUnits(absOff, false, candName)) {
+                    candidateSpans.getOrPut(candName) { ArrayList(2) }
+                        .add(StringStorageSpan(index, false, off, len))
                 }
             }
         }
@@ -609,19 +612,21 @@ internal class HbcDocument private constructor(
         }
 
         for (candName in candidates) {
-            val span = candidateSpans[candName] ?: continue
-            if (requireIdentifier && !isIdentifier(span.index)) continue
-            if (!isExclusiveSpan(span)) continue
+            val spans = candidateSpans[candName] ?: continue
+            for (span in spans) {
+                if (requireIdentifier && !isIdentifier(span.index)) continue
+                if (!isExclusiveSpan(span)) continue
 
-            val identIdx = identifierIndexFor(span.index)
-            val absOff = strStorageOff + span.byteOffset
-            System.arraycopy(targetBytes, 0, base, absOff, targetBytes.size)
-            if (identIdx != null && identIdx < identifierCount) {
-                val newHash = hermesIdentifierHash(targetValue)
-                HbcOpcodes.writeU32Le(base, identifierOff + identIdx * 4, newHash.toLong() and 0xffffffffL)
+                val identIdx = identifierIndexFor(span.index)
+                val absOff = strStorageOff + span.byteOffset
+                System.arraycopy(targetBytes, 0, base, absOff, targetBytes.size)
+                if (identIdx != null && identIdx < identifierCount) {
+                    val newHash = hermesIdentifierHash(targetValue)
+                    HbcOpcodes.writeU32Le(base, identifierOff + identIdx * 4, newHash.toLong() and 0xffffffffL)
+                }
+                repurposedStringIds.add(span.index)
+                return
             }
-            repurposedStringIds.add(span.index)
-            return
         }
 
         throw IllegalArgumentException(

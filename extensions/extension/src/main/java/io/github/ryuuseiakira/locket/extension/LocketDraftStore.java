@@ -47,6 +47,7 @@ public final class LocketDraftStore {
 
     private static final String DIR_NAME = "locket_patches_drafts";
     private static final String INDEX_FILE_NAME = "drafts.json";
+    private static final long MAX_INDEX_FILE_BYTES = 4L * 1024L * 1024L;
     private static final int MAX_CAPTION_LENGTH = 5000;
     private static final int COPY_BUFFER_SIZE = 16384;
 
@@ -862,11 +863,21 @@ public final class LocketDraftStore {
     }
 
     private static String readFileUtf8(File file) {
+        if (file == null || file.length() > MAX_INDEX_FILE_BYTES) {
+            logWarn("drafts.json exceeded 4 MiB safety cap");
+            return null;
+        }
         try (FileInputStream fis = new FileInputStream(file);
              ByteArrayOutputStream baos = new ByteArrayOutputStream()) {
             byte[] buf = new byte[4096];
+            int total = 0;
             int n;
             while ((n = fis.read(buf)) >= 0) {
+                total += n;
+                if (total > MAX_INDEX_FILE_BYTES) {
+                    logWarn("drafts.json stream exceeded 4 MiB safety cap");
+                    return null;
+                }
                 baos.write(buf, 0, n);
             }
             return new String(baos.toByteArray(), StandardCharsets.UTF_8);

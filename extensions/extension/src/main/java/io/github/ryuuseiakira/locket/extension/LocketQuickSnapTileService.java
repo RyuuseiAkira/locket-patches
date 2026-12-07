@@ -23,11 +23,13 @@ public final class LocketQuickSnapTileService extends TileService {
     @Override
     public void onStartListening() {
         super.onStartListening();
+        LocketPatchesSettings.init(this);
         Tile tile = getQsTile();
         if (tile == null) {
             return;
         }
-        boolean active = LocketPatchesSettings.isApplied(LocketPatchFeature.QUICK_TILE_SHORTCUTS)
+        boolean active = !LocketPatchesSettings.isPaused()
+                && LocketPatchesSettings.isApplied(LocketPatchFeature.QUICK_TILE_SHORTCUTS)
                 && LocketPatchesSettings.isActive(LocketPatchFeature.QUICK_TILE_SHORTCUTS);
         tile.setLabel("Locket Snap");
         tile.setState(active ? Tile.STATE_ACTIVE : Tile.STATE_INACTIVE);
@@ -38,6 +40,18 @@ public final class LocketQuickSnapTileService extends TileService {
     @SuppressWarnings("deprecation")
     public void onClick() {
         super.onClick();
+        LocketPatchesSettings.init(this);
+        boolean active = !LocketPatchesSettings.isPaused()
+                && LocketPatchesSettings.isApplied(LocketPatchFeature.QUICK_TILE_SHORTCUTS)
+                && LocketPatchesSettings.isActive(LocketPatchFeature.QUICK_TILE_SHORTCUTS);
+        if (!active) {
+            Tile tile = getQsTile();
+            if (tile != null) {
+                tile.setState(Tile.STATE_INACTIVE);
+                tile.updateTile();
+            }
+            return;
+        }
         Intent launch = LocketShortcutsManager.buildShortcutIntent(this, LocketShortcutsManager.TARGET_CAMERA);
         if (launch == null) {
             return;

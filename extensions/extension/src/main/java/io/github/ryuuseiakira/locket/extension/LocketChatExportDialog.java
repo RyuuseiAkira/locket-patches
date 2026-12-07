@@ -132,8 +132,13 @@ public final class LocketChatExportDialog extends Dialog {
         if (hostActivity == null || hostActivity.isFinishing() || hostActivity.isDestroyed()) {
             return;
         }
-        super.show();
-        LocketLifecycle.registerDialog(this);
+        try {
+            super.show();
+            LocketLifecycle.registerDialog(this);
+        } catch (RuntimeException t) {
+            LocketLifecycle.unregisterDialog(this);
+            LocketPatchesLogger.warn("Dialog", "LocketChatExportDialog show failed: " + t.getClass().getSimpleName());
+        }
     }
 
     @Override
@@ -823,59 +828,69 @@ public final class LocketChatExportDialog extends Dialog {
         create.setType(isJson ? "application/json" : "text/plain");
         create.putExtra(Intent.EXTRA_TITLE, "locket-chat-export." + (isJson ? "json" : "txt"));
 
-        LocketResultActivity.launch(launchHost, create, (resultCode, data) -> {
-            if (resultCode != Activity.RESULT_OK || data == null || data.getData() == null) {
-                return;
-            }
-            final Uri targetUri = data.getData();
-            runOnUiSafe(() -> {
-                exporting = true;
-                refreshActionButtonsUi();
-            });
-            IO_EXECUTOR.execute(() -> {
-                try {
-                    File staged = LocketChatExporter.exportThreadsToFile(appContext, chosen, fmt);
-                    try (FileInputStream fis = new FileInputStream(staged);
-                         OutputStream os = openOutputStreamCompat(targetUri)) {
-                        if (os == null) {
-                            throw new IOException("Could not open destination document");
-                        }
-                        byte[] buf = new byte[8192];
-                        int n;
-                        while ((n = fis.read(buf)) >= 0) {
-                            os.write(buf, 0, n);
-                        }
-                        os.flush();
-                    }
+        exporting = true;
+        refreshActionButtonsUi();
+        try {
+            LocketResultActivity.launch(launchHost, create, (resultCode, data) -> {
+                if (resultCode != Activity.RESULT_OK || data == null || data.getData() == null) {
                     mainHandler.post(() -> {
                         exporting = false;
-                        if (isOriginalHostAlive()) {
+                        if (isOriginalHostAlive() && isShowing()) {
                             refreshActionButtonsUi();
                         }
-                        Activity liveHost = resolveLiveHostActivity();
-                        Toast.makeText(
-                                liveHost != null ? liveHost : appContext,
-                                "Saved chat export file",
-                                Toast.LENGTH_SHORT
-                        ).show();
                     });
-                } catch (IOException | RuntimeException ex) {
-                    LocketPatchesLogger.warn("ChatExport", "SAF chat export failed: " + ex.getMessage());
-                    mainHandler.post(() -> {
-                        exporting = false;
-                        if (isOriginalHostAlive()) {
-                            refreshActionButtonsUi();
-                        }
-                        Activity liveHost = resolveLiveHostActivity();
-                        Toast.makeText(
-                                liveHost != null ? liveHost : appContext,
-                                "Save failed: " + ex.getMessage(),
-                                Toast.LENGTH_SHORT
-                        ).show();
-                    });
+                    return;
                 }
+                final Uri targetUri = data.getData();
+                IO_EXECUTOR.execute(() -> {
+                    try {
+                        File staged = LocketChatExporter.exportThreadsToFile(appContext, chosen, fmt);
+                        try (FileInputStream fis = new FileInputStream(staged);
+                             OutputStream os = openOutputStreamCompat(targetUri)) {
+                            if (os == null) {
+                                throw new IOException("Could not open destination document");
+                            }
+                            byte[] buf = new byte[8192];
+                            int n;
+                            while ((n = fis.read(buf)) >= 0) {
+                                os.write(buf, 0, n);
+                            }
+                            os.flush();
+                        }
+                        mainHandler.post(() -> {
+                            exporting = false;
+                            if (isOriginalHostAlive() && isShowing()) {
+                                refreshActionButtonsUi();
+                            }
+                            Activity liveHost = resolveLiveHostActivity();
+                            Toast.makeText(
+                                    liveHost != null ? liveHost : appContext,
+                                    "Saved chat export file",
+                                    Toast.LENGTH_SHORT
+                            ).show();
+                        });
+                    } catch (IOException | RuntimeException ex) {
+                        LocketPatchesLogger.warn("ChatExport", "SAF chat export failed: " + ex.getMessage());
+                        mainHandler.post(() -> {
+                            exporting = false;
+                            if (isOriginalHostAlive() && isShowing()) {
+                                refreshActionButtonsUi();
+                            }
+                            Activity liveHost = resolveLiveHostActivity();
+                            Toast.makeText(
+                                    liveHost != null ? liveHost : appContext,
+                                    "Save failed: " + ex.getMessage(),
+                                    Toast.LENGTH_SHORT
+                            ).show();
+                        });
+                    }
+                });
             });
-        });
+        } catch (RuntimeException ex) {
+            exporting = false;
+            refreshActionButtonsUi();
+            LocketPatchesLogger.warn("ChatExport", "Failed to launch SAF create document: " + ex.getMessage());
+        }
     }
 
     private OutputStream openOutputStreamCompat(Uri uri) throws IOException {
@@ -902,7 +917,7 @@ public final class LocketChatExportDialog extends Dialog {
             return;
         }
         hostActivity.runOnUiThread(() -> {
-            if (isOriginalHostAlive()) {
+            if (isOriginalHostAlive() && isShowing()) {
                 action.run();
             }
         });

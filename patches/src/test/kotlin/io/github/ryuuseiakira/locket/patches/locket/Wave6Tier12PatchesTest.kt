@@ -3,11 +3,11 @@
 
 package io.github.ryuuseiakira.locket.patches.locket
 
-import io.github.ryuuseiakira.locket.patches.locket.camera.alwaysShowZoomButtonPatch
 import io.github.ryuuseiakira.locket.patches.locket.camera.cameraExposureAndFocusPatch
 import io.github.ryuuseiakira.locket.patches.locket.camera.musicCaptionSpooferPatch
 import io.github.ryuuseiakira.locket.patches.locket.camera.pollStreakZodiacCaptionsPatch
 import io.github.ryuuseiakira.locket.patches.locket.camera.videoSpeedAndMutePatch
+import io.github.ryuuseiakira.locket.patches.locket.camera.zoomTapStopsPatch
 import io.github.ryuuseiakira.locket.patches.locket.history.historySpeedBoostPatch
 import io.github.ryuuseiakira.locket.patches.locket.misc.showEmailLoginPatch
 import io.github.ryuuseiakira.locket.patches.locket.privacy.privacyExifScrubberPatch
@@ -21,6 +21,7 @@ import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcRelocator
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcValidator
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HermesMutation
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HermesPatcher
+import io.github.ryuuseiakira.locket.patches.shared.HbcTestFixtures
 import io.github.ryuuseiakira.locket.patches.shared.HbcTestFixtures.assertValidSha1Footer
 import java.io.File
 import kotlin.test.Test
@@ -38,8 +39,9 @@ class Wave6Tier12PatchesTest {
         assertEquals(Constants.CATEGORY_WIDGETS_SYSTEM, showEmailLoginPatch.category)
         assertTrue(showEmailLoginPatch.default)
 
-        assertEquals(Constants.CATEGORY_CAMERA_MEDIA, alwaysShowZoomButtonPatch.category)
-        assertTrue(alwaysShowZoomButtonPatch.default)
+        assertEquals(Constants.CATEGORY_CAMERA_MEDIA, zoomTapStopsPatch.category)
+        assertTrue(zoomTapStopsPatch.default)
+        assertEquals(true, zoomTapStopsPatch.options["alwaysShowZoomButton"]?.default)
 
         assertEquals(Constants.CATEGORY_FEED_PRIVACY, privacyExifScrubberPatch.category)
         assertTrue(privacyExifScrubberPatch.default)
@@ -79,8 +81,7 @@ class Wave6Tier12PatchesTest {
 
     @Test
     fun `Wave 6 Hermes mutations validate cleanly on real Locket bundle and coexist with Home mutations`() {
-        val bundlePath = System.getenv("LOCKET_BUNDLE_PATH")?.let(::File)?.takeIf(File::isFile) ?: return
-        val rawBundle = bundlePath.readBytes()
+        val rawBundle = HbcTestFixtures.requireRealBundle()
 
         val wave6Mutations = listOf(
             HermesMutation.ShowEmailLogin(),

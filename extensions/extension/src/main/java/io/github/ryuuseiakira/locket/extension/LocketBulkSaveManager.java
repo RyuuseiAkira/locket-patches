@@ -154,6 +154,12 @@ public final class LocketBulkSaveManager {
     private static final Object INDEX_LOCK = new Object();
     private static final Object LEDGER_LOCK = new Object();
     private static final Object JOB_LOCK = new Object();
+    private static volatile Handler cachedMainHandler;
+    private static final ExecutorService SINGLE_SAVE_EXECUTOR = Executors.newFixedThreadPool(2, r -> {
+        Thread t = new Thread(r, "LocketSingleSave");
+        t.setDaemon(true);
+        return t;
+    });
 
     // Index state
     private static final Map<String, MomentItem> STAGING_MOMENTS = new LinkedHashMap<>();
@@ -1125,14 +1131,16 @@ public final class LocketBulkSaveManager {
             return false;
         }
         boolean committed = false;
-        try (OutputStream out = resolver.openOutputStream(itemUri)) {
-            if (out == null) {
-                return false;
+        try {
+            try (OutputStream out = resolver.openOutputStream(itemUri)) {
+                if (out == null) {
+                    return false;
+                }
+                if (!copyStreamBounded(in, out, respectBatchCancel)) {
+                    return false;
+                }
+                out.flush();
             }
-            if (!copyStreamBounded(in, out, respectBatchCancel)) {
-                return false;
-            }
-            out.flush();
             ContentValues finalizeValues = new ContentValues();
             finalizeValues.put(MEDIASTORE_COL_IS_PENDING, Integer.valueOf(0));
             finalizeValues.put(MEDIASTORE_COL_DATE_TAKEN, Long.valueOf(timestampMs));
@@ -1248,12 +1256,16 @@ public final class LocketBulkSaveManager {
             }
         }
         String safeSubDir = (subDir == null || subDir.trim().isEmpty()) ? DCIM_SUBFOLDER : subDir.trim();
+        String safeFileName = fileName.trim();
+        if (!isSafePathSegment(safeSubDir) || !isSafePathSegment(safeFileName)) {
+            throw new IOException("Invalid gallery path segment");
+        }
         File rootDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES);
         File targetDir = new File(rootDir, safeSubDir);
         if (!targetDir.exists() && !targetDir.mkdirs() && !targetDir.isDirectory()) {
             throw new IOException("Could not create gallery directory");
         }
-        File finalFile = resolveUniqueLegacyFile(targetDir, fileName.trim());
+        File finalFile = resolveUniqueLegacyFile(targetDir, safeFileName);
         File partFile = new File(targetDir, finalFile.getName() + ".part");
         boolean committed = false;
         try {
@@ -1285,6 +1297,15 @@ public final class LocketBulkSaveManager {
                 partFile.delete();
             }
         }
+    }
+
+    private static boolean isSafePathSegment(String segment) {
+        return segment != null
+                && !segment.isEmpty()
+                && !segment.contains("/")
+                && !segment.contains("\\")
+                && !segment.contains("..")
+                && !segment.equals(".");
     }
 
     private static File resolveUniqueLegacyFile(File dir, String desiredName) {
@@ -1622,10 +1643,16 @@ public final class LocketBulkSaveManager {
     }
 
     private static Handler resolveMainHandler() {
+        Handler cached = cachedMainHandler;
+        if (cached != null) {
+            return cached;
+        }
         try {
             Looper main = Looper.getMainLooper();
             if (main != null) {
-                return new Handler(main);
+                Handler h = new Handler(main);
+                cachedMainHandler = h;
+                return h;
             }
         } catch (RuntimeException ignored) {
             // Pure JVM unit test environment without Android Looper.
@@ -1740,7 +1767,16 @@ public final class LocketBulkSaveManager {
             return;
         }
         final Context appCtx = context.getApplicationContext() != null ? context.getApplicationContext() : context;
-        Thread worker = new Thread(new Runnable() {
+        if (Build.VERSION.SDK_INT < 29
+                && appCtx.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                        != PackageManager.PERMISSION_GRANTED) {
+            LocketPatchesLogger.warn("BulkSave", "Single moment save blocked: WRITE_EXTERNAL_STORAGE not granted on API " + Build.VERSION.SDK_INT);
+            if (callback != null) {
+                postToMainOrRun(() -> callback.onDone(false));
+            }
+            return;
+        }
+        SINGLE_SAVE_EXECUTOR.execute(new Runnable() {
             @Override
             public void run() {
                 boolean ok = false;
@@ -1757,9 +1793,7 @@ public final class LocketBulkSaveManager {
                     postToMainOrRun(() -> callback.onDone(saved));
                 }
             }
-        }, "LocketSingleSave");
-        worker.setDaemon(true);
-        worker.start();
+        });
     }
 
     static String normalizeForOfflineSearch(String raw) {

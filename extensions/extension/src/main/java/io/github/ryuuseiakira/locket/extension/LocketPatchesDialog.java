@@ -163,8 +163,13 @@ final class LocketPatchesDialog extends Dialog {
         if (hostActivity == null || hostActivity.isFinishing() || hostActivity.isDestroyed()) {
             return;
         }
-        super.show();
-        LocketLifecycle.registerDialog(this);
+        try {
+            super.show();
+            LocketLifecycle.registerDialog(this);
+        } catch (RuntimeException t) {
+            LocketLifecycle.unregisterDialog(this);
+            LocketPatchesLogger.warn("Dialog", "LocketPatchesDialog show failed: " + t.getClass().getSimpleName());
+        }
     }
 
     @Override
@@ -228,6 +233,13 @@ final class LocketPatchesDialog extends Dialog {
             if (rcExplorerSubtitle != null) {
                 rcExplorerSubtitle.setText(buildRcExplorerSubtitle());
             }
+            if (musicSpooferSubtitle != null) {
+                musicSpooferSubtitle.setText(buildMusicSpooferSubtitle());
+            }
+            syncFeatureOptionsUi(LocketPatchFeature.MUSIC_CAPTION_SPOOFER);
+            if (customFontImportSubtitle != null) {
+                customFontImportSubtitle.setText(buildCustomFontImportSubtitle());
+            }
             if (viewfinderIconsOptionGroup != null) {
                 syncViewfinderIconTogglesUi();
             }
@@ -285,6 +297,8 @@ final class LocketPatchesDialog extends Dialog {
         vipAutoSaveSubtitle = null;
         spooferStudioSubtitle = null;
         customCaptionsSubtitle = null;
+        musicSpooferSubtitle = null;
+        customFontImportSubtitle = null;
         exportLogSubtitle = null;
         exportLogRow = null;
         clearLogsSubtitle = null;
@@ -854,6 +868,7 @@ final class LocketPatchesDialog extends Dialog {
                                     || currentFeature == LocketPatchFeature.BULK_SAVE_MOMENTS
                                     || currentFeature == LocketPatchFeature.CHAT_EXPORT
                                     || currentFeature == LocketPatchFeature.WEATHER_LOCATION_SPOOFER
+                                    || currentFeature == LocketPatchFeature.MUSIC_CAPTION_SPOOFER
                                     || currentFeature == LocketPatchFeature.UNLOCK_OVERLAYS
                                     || currentFeature == LocketPatchFeature.ANTI_UNSEND
                                     || currentFeature == LocketPatchFeature.REMOTE_CONFIG_EXPLORER
@@ -861,6 +876,10 @@ final class LocketPatchesDialog extends Dialog {
                                 if (currentFeature == LocketPatchFeature.WEATHER_LOCATION_SPOOFER
                                         && spooferStudioSubtitle != null) {
                                     spooferStudioSubtitle.setText(buildSpooferStudioSubtitle());
+                                }
+                                if (currentFeature == LocketPatchFeature.MUSIC_CAPTION_SPOOFER
+                                        && musicSpooferSubtitle != null) {
+                                    musicSpooferSubtitle.setText(buildMusicSpooferSubtitle());
                                 }
                                 refreshConditionalActionRows();
                             }
@@ -967,6 +986,10 @@ final class LocketPatchesDialog extends Dialog {
                                         LocketPatchesSettings.setOptionBoolean(hostActivity, option, checked);
                                         if (liveOverlayOption) {
                                             LocketCaptionPresets.pushLiveOverlayItemsToJs();
+                                        }
+                                        if (option == LocketPatchOption.MUSIC_AUTO_SYNC_LIVE
+                                                && musicSpooferSubtitle != null) {
+                                            musicSpooferSubtitle.setText(buildMusicSpooferSubtitle());
                                         }
                                         createdGroup.refreshSummary(LocketPatchesSettings.formatFeatureOptionsSummary(currentFeature));
                                     },
@@ -1165,9 +1188,15 @@ final class LocketPatchesDialog extends Dialog {
                         hostActivity,
                         "Reset to defaults",
                         () -> {
-                            LocketPatchesSettings.resetToDefaults(hostActivity);
+                            Activity active = LocketPatchesEntry.getCurrentActivity();
+                            Activity target = (active != null && !active.isFinishing() && !active.isDestroyed())
+                                    ? active
+                                    : hostActivity;
+                            LocketPatchesSettings.resetToDefaults(target != null ? target : getContext());
                             dismiss();
-                            LocketPatchesEntry.show(hostActivity);
+                            if (target != null && !target.isFinishing() && !target.isDestroyed()) {
+                                LocketPatchesEntry.show(target);
+                            }
                         }
                 )
         );
@@ -2219,6 +2248,7 @@ final class LocketPatchesDialog extends Dialog {
             hostActivity.startActivity(launch);
         }
         hostActivity.finishAffinity();
+        LocketPatchesSettings.flushPendingWritesSync();
         Process.killProcess(Process.myPid());
     }
 

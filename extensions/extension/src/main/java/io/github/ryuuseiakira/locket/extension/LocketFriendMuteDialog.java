@@ -98,8 +98,13 @@ public final class LocketFriendMuteDialog extends Dialog {
         if (hostActivity == null || hostActivity.isFinishing() || hostActivity.isDestroyed()) {
             return;
         }
-        super.show();
-        LocketLifecycle.registerDialog(this);
+        try {
+            super.show();
+            LocketLifecycle.registerDialog(this);
+        } catch (RuntimeException t) {
+            LocketLifecycle.unregisterDialog(this);
+            LocketPatchesLogger.warn("Dialog", "LocketFriendMuteDialog show failed: " + t.getClass().getSimpleName());
+        }
     }
 
     @Override
@@ -634,8 +639,13 @@ public final class LocketFriendMuteDialog extends Dialog {
                 if (hostActivity == null || hostActivity.isFinishing() || hostActivity.isDestroyed()) {
                     return;
                 }
-                super.show();
-                LocketLifecycle.registerDialog(this);
+                try {
+                    super.show();
+                    LocketLifecycle.registerDialog(this);
+                } catch (RuntimeException t) {
+                    LocketLifecycle.unregisterDialog(this);
+                    LocketPatchesLogger.warn("Dialog", "LocketFriendMuteDialog add-friend modal show failed: " + t.getClass().getSimpleName());
+                }
             }
 
             @Override

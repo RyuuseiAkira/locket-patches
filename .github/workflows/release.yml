@@ -3,6 +3,13 @@ name: Release
 on:
   workflow_dispatch:
   push:
+    branches:
+      - main
+      - dev
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   release:
@@ -33,7 +40,7 @@ jobs:
           cache: 'npm'
 
       - name: Install dependencies
-        run: npm install
+        run: npm ci
 
       # Pre-warm Gradle plugins from GitHub Packages with retry so transient registry
       # 5xx/429 blips do not fail semantic-release's unretried verifyConditions check.
@@ -70,5 +77,6 @@ jobs:
       - name: Verify project compiles
         if: steps.release.outputs.new_release_published != 'true'
         env:
+          GITHUB_ACTOR: ${{ github.actor }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: ./gradlew :patches:buildAndroid clean --no-daemon

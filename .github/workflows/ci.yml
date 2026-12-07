@@ -56,4 +56,4 @@ jobs:
         env:
           GITHUB_ACTOR: ${{ github.actor }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: ./gradlew :patches:test :patches:checkAndroidApi :extensions:extension:assembleRelease --no-daemon
+        run: ./gradlew :patches:test :patches:checkAndroidApi :extensions:extension:lintRelease :extensions:extension:assembleRelease --no-daemon

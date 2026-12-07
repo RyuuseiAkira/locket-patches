@@ -103,8 +103,13 @@ public final class LocketBulkSaveDialog extends Dialog {
         if (hostActivity == null || hostActivity.isFinishing() || hostActivity.isDestroyed()) {
             return;
         }
-        super.show();
-        LocketLifecycle.registerDialog(this);
+        try {
+            super.show();
+            LocketLifecycle.registerDialog(this);
+        } catch (RuntimeException t) {
+            LocketLifecycle.unregisterDialog(this);
+            LocketPatchesLogger.warn("Dialog", "LocketBulkSaveDialog show failed: " + t.getClass().getSimpleName());
+        }
     }
 
     @Override
@@ -292,9 +297,9 @@ public final class LocketBulkSaveDialog extends Dialog {
     @Override
     protected void onStart() {
         super.onStart();
-        LocketSheetComponents.applyEdgeToEdgeDialogWindow(getWindow());
+        LocketSheetComponents.applyEdgeToEdgeDialogWindow(getWindow(), true);
         LocketSheetComponents.applyBottomSheetWindowInsets(
-                backdropView, sheetContainer, theme.dp(32), 0);
+                backdropView, sheetContainer, theme.dp(32), 0, true);
         if (sheetContainer != null) {
             sheetContainer.setTranslationY(theme.dp(48));
             sheetContainer.setAlpha(0f);
@@ -1087,7 +1092,7 @@ public final class LocketBulkSaveDialog extends Dialog {
             return;
         }
         hostActivity.runOnUiThread(() -> {
-            if (!hostActivity.isFinishing() && !hostActivity.isDestroyed()) {
+            if (!hostActivity.isFinishing() && !hostActivity.isDestroyed() && isShowing()) {
                 action.run();
             }
         });

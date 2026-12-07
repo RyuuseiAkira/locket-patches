@@ -959,7 +959,7 @@ internal object CoverScreenRewriter {
             if (cl != null && exportGetterFn == null && i + 2 < pcs.size) {
                 val put = HbcDecoder.decodePutNewOwnById(code, pcs[i + 1])
                 val strMatch = HbcDecoder.matchLoadConstString(code, pcs[i + 2], homeId)
-                if (put != null && put.stringId == getId && put.valReg == cl.dstReg && strMatch > 0) {
+                if (put != null && put.stringId == getId && put.valReg == cl.dstReg && strMatch != null) {
                     exportGetterFn = doc.readFunctionMeta(cl.funcIdx)
                 }
             }
@@ -1810,7 +1810,7 @@ internal object CoverScreenRewriter {
             val put = HbcDecoder.decodePutNewOwnById(code, pcs[i + 1]) ?: continue
             if (put.stringId == getId &&
                 put.valReg == cl.dstReg &&
-                HbcDecoder.matchLoadConstString(code, pcs[i + 2], exportId) > 0
+                HbcDecoder.matchLoadConstString(code, pcs[i + 2], exportId) != null
             ) {
                 require(getterFn == null) { "Multiple '$exportName' getters in fn#${modFn.index}." }
                 getterFn = doc.readFunctionMeta(cl.funcIdx)
@@ -2045,9 +2045,11 @@ internal object CoverScreenRewriter {
         asm.mov(styleReg, s3)
 
         // pillReg = jsx(rn.View, { style: { transform: [{ scale: 0.86 }] }, pointerEvents: 'box-none', children: pillReg })
-        asm.loadFromEnv(s0, modEnvReg, jsxModSlot)
+        // Re-materialize env[0] and undefined locally instead of assuming modEnvReg/undefReg stay live at compactInsertPc.
+        asm.getEnvironment(s5, 0)
+        asm.loadFromEnv(s0, s5, jsxModSlot)
         asm.getProp(s1, s0, s2, jsxId)
-        asm.loadFromEnv(s0, modEnvReg, rnModSlot)
+        asm.loadFromEnv(s0, s5, rnModSlot)
         asm.getProp(s2, s0, s3, viewId)
 
         asm.newObject(s3)
@@ -2063,7 +2065,8 @@ internal object CoverScreenRewriter {
         asm.loadConstString(s4, boxNoneId)
         asm.putNewOwnById(s6, s4, pointerEventsId)
         asm.putNewOwnById(s6, pillReg, childrenId)
-        asm.call3(pillReg, s1, undefReg, s2, s6)
+        asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, s4)
+        asm.call3(pillReg, s1, s4, s2, s6)
 
         asm.bind(lblCompactResume)
         run {
@@ -2429,7 +2432,7 @@ internal object CoverScreenRewriter {
             if (cl != null && exportGetterFn == null && i + 2 < pcs.size) {
                 val put = HbcDecoder.decodePutNewOwnById(modCode, pcs[i + 1])
                 val strMatch = HbcDecoder.matchLoadConstString(modCode, pcs[i + 2], exportId)
-                if (put != null && put.stringId == getId && put.valReg == cl.dstReg && strMatch > 0) {
+                if (put != null && put.stringId == getId && put.valReg == cl.dstReg && strMatch != null) {
                     exportGetterFn = doc.readFunctionMeta(cl.funcIdx)
                 }
             }
@@ -2691,147 +2694,11 @@ internal object CoverScreenRewriter {
         return retPc to retReg
     }
 
-    private data class InsertionSite(
-        val origPc: Int,
-        val block: ByteArray,
-        val redirectTargetsAtInsertOff: Boolean = false,
-    )
-
-    private class MultiInsertionOutcome(
-        val code: ByteArray,
-        val insertedAtPc: Map<Int, Int>,
-        val origToNewPc: Map<Int, Int>,
-    )
-
     private fun insertMultipleAndAdjustJumps(
         origCode: ByteArray,
         insertions: List<InsertionSite>,
         label: String,
-    ): MultiInsertionOutcome {
-        val sorted = insertions.sortedBy { it.origPc }
-        for (i in 1 until sorted.size) {
-            require(sorted[i].origPc > sorted[i - 1].origPc) {
-                "Duplicate insertion PC +${sorted[i].origPc} in $label."
-            }
-        }
-        val siteByPc = sorted.associateBy { it.origPc }
-
-        data class Insn(val origPc: Int, val raw: ByteArray, val jump: JumpMatch?)
-
-        val insns = ArrayList<Insn>()
-        var pos = 0
-        while (pos < origCode.size) {
-            val opId = origCode[pos].toInt() and 0xff
-            require(opId != (HbcOpcodes.OP_SWITCH_IMM.toInt() and 0xff)) {
-                "Refusing to relocate function $label containing SwitchImm (0x85) at +$pos."
-            }
-            val len = HbcOpcodes.stepInstruction(origCode, pos, origCode.size)
-            val jmp = HbcDecoder.decodeJump(origCode, pos, origCode.size)
-            insns.add(Insn(pos, origCode.copyOfRange(pos, pos + len), jmp))
-            pos += len
-        }
-
-        val widened = BooleanArray(insns.size)
-        val newOffsets = IntArray(insns.size)
-        val insertedAtPc = HashMap<Int, Int>(sorted.size)
-
-        fun recomputeOffsets(): Map<Int, Int> {
-            val origToNew = HashMap<Int, Int>(insns.size + 1)
-            insertedAtPc.clear()
-            var cursor = 0
-            var nextInsIdx = 0
-            for (i in insns.indices) {
-                val ins = insns[i]
-                while (nextInsIdx < sorted.size && sorted[nextInsIdx].origPc <= ins.origPc) {
-                    val site = sorted[nextInsIdx++]
-                    require(site.origPc == ins.origPc) {
-                        "Insertion PC +${site.origPc} is not on an instruction boundary in $label."
-                    }
-                    insertedAtPc[site.origPc] = cursor
-                    cursor += site.block.size
-                }
-                newOffsets[i] = cursor
-                origToNew[ins.origPc] = cursor
-                cursor += ins.raw.size + if (widened[i]) 3 else 0
-            }
-            while (nextInsIdx < sorted.size) {
-                val site = sorted[nextInsIdx++]
-                require(site.origPc == origCode.size) {
-                    "Insertion PC +${site.origPc} exceeds code size ${origCode.size} in $label."
-                }
-                insertedAtPc[site.origPc] = cursor
-                cursor += site.block.size
-            }
-            origToNew[origCode.size] = cursor
-            return origToNew
-        }
-
-        fun resolvedJumpTarget(origToNew: Map<Int, Int>, targetRelPc: Int): Int {
-            val site = siteByPc[targetRelPc]
-            if (site != null && site.redirectTargetsAtInsertOff) {
-                return insertedAtPc.getValue(targetRelPc)
-            }
-            return origToNew[targetRelPc]
-                ?: throw IllegalArgumentException("Unaligned jump target +$targetRelPc in $label.")
-        }
-
-        var origToNew = recomputeOffsets()
-        var changed = true
-        var guard = 0
-        while (changed) {
-            require(++guard <= insns.size + 4) { "Jump widening failed to converge in $label." }
-            changed = false
-            for (i in insns.indices) {
-                val jmp = insns[i].jump ?: continue
-                if (jmp.isLong || widened[i]) continue
-                val newTgt = resolvedJumpTarget(origToNew, jmp.targetRelPc)
-                val newRel = newTgt - newOffsets[i]
-                if (newRel !in Byte.MIN_VALUE..Byte.MAX_VALUE) {
-                    widened[i] = true
-                    changed = true
-                }
-            }
-            if (changed) origToNew = recomputeOffsets()
-        }
-
-        val totalExtra = sorted.sumOf { it.block.size }
-        val out = ByteArrayList(origCode.size + totalExtra + 32)
-        var nextInsIdx = 0
-        for (i in insns.indices) {
-            val ins = insns[i]
-            while (nextInsIdx < sorted.size && sorted[nextInsIdx].origPc == ins.origPc) {
-                out.addBytes(sorted[nextInsIdx++].block)
-            }
-            val jmp = ins.jump
-            if (jmp == null) {
-                out.addBytes(ins.raw)
-            } else {
-                val newTgt = resolvedJumpTarget(origToNew, jmp.targetRelPc)
-                val newRel = newTgt - newOffsets[i]
-                if (jmp.isLong) {
-                    out.addByte(ins.raw[0])
-                    out.addI32Le(newRel)
-                    if (ins.raw.size > 5) out.addBytes(ins.raw, 5, ins.raw.size - 5)
-                } else if (widened[i]) {
-                    out.addByte(HbcOpcodes.widenJumpOpcode(ins.raw[0]))
-                    out.addI32Le(newRel)
-                    if (ins.raw.size > 2) out.addBytes(ins.raw, 2, ins.raw.size - 2)
-                } else {
-                    out.addByte(ins.raw[0])
-                    out.addByte(newRel)
-                    if (ins.raw.size > 2) out.addBytes(ins.raw, 2, ins.raw.size - 2)
-                }
-            }
-        }
-        while (nextInsIdx < sorted.size) {
-            out.addBytes(sorted[nextInsIdx++].block)
-        }
-        return MultiInsertionOutcome(
-            code = out.toByteArray(),
-            insertedAtPc = HashMap(insertedAtPc),
-            origToNewPc = origToNew,
-        )
-    }
+    ): MultiInsertionOutcome = HbcRelocator.insertMultipleAndAdjustJumps(origCode, insertions, label)
 
     private fun maxReferencedReg(origCode: ByteArray, frameSize: Int): Int {
         var maxReg = -1
@@ -2855,25 +2722,8 @@ internal object CoverScreenRewriter {
         return list.toIntArray()
     }
 
-    private data class StoreEnvMatch(val envReg: Int, val slot: Int, val valReg: Int)
-
-    private fun decodeStoreEnv(code: ByteArray, pos: Int): StoreEnvMatch? = when (code[pos]) {
-        OP_STORE_TO_ENVIRONMENT -> if (pos + 4 <= code.size) {
-            StoreEnvMatch(
-                envReg = code[pos + 1].toInt() and 0xff,
-                slot = code[pos + 2].toInt() and 0xff,
-                valReg = code[pos + 3].toInt() and 0xff,
-            )
-        } else null
-        OP_STORE_TO_ENVIRONMENT_L -> if (pos + 5 <= code.size) {
-            StoreEnvMatch(
-                envReg = code[pos + 1].toInt() and 0xff,
-                slot = HbcOpcodes.readU16Le(code, pos + 2),
-                valReg = code[pos + 4].toInt() and 0xff,
-            )
-        } else null
-        else -> null
-    }
+    private fun decodeStoreEnv(code: ByteArray, pos: Int): StoreEnvMatch? =
+        HbcDecoder.decodeStoreEnv(code, pos, code.size)
 
     private fun collectClosures(code: ByteArray, generatorsOnly: Boolean?): List<Int> {
         val out = ArrayList<Int>()

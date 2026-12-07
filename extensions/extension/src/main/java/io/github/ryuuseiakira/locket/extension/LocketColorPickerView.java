@@ -353,10 +353,27 @@ final class LocketColorPickerView extends LinearLayout {
                 int dstart,
                 int dend
         ) {
+            boolean destAlreadyHasHash = false;
+            if (dest != null) {
+                for (int i = 0; i < dstart; i++) {
+                    if (dest.charAt(i) == '#') {
+                        destAlreadyHasHash = true;
+                        break;
+                    }
+                }
+                if (!destAlreadyHasHash) {
+                    for (int i = dend; i < dest.length(); i++) {
+                        if (dest.charAt(i) == '#') {
+                            destAlreadyHasHash = true;
+                            break;
+                        }
+                    }
+                }
+            }
             StringBuilder out = new StringBuilder(end - start);
             for (int i = start; i < end; i++) {
                 char c = source.charAt(i);
-                if (c == '#' && dstart == 0 && out.length() == 0) {
+                if (c == '#' && dstart == 0 && !destAlreadyHasHash && out.length() == 0) {
                     out.append('#');
                 } else if ((c >= '0' && c <= '9')
                         || (c >= 'A' && c <= 'F')

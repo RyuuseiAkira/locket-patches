@@ -11,6 +11,7 @@ import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcValidator
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HermesMutation
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HermesPatcher
 import java.io.File
+import org.junit.jupiter.api.Assumptions
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -27,7 +28,7 @@ class CopyTextPatchTest {
     @Test
     fun `CopyText rewrites all 4 sites safely and commutes in FWD and REV orders alongside caption mutations`() {
         val bundles = discoverLocalBundles()
-        if (bundles.isEmpty()) return
+        Assumptions.assumeTrue(bundles.isNotEmpty(), "No local Locket HBC bundles found; skipping real-bundle test.")
 
         val copyMutation = HermesMutation.CopyText()
         val expectedSuffixes = setOf(

@@ -44,6 +44,7 @@ public final class LocketUnsentStore {
     static final int MAX_PER_CONVERSATION = 60;
     static final int MAX_TOTAL_ENTRIES = 500;
     static final long DEFAULT_ROLLING_WINDOW_MS = 7L * 24L * 3_600_000L;
+    private static final long MAX_STORE_FILE_BYTES = 8L * 1024L * 1024L;
     private static final String FILE_NAME = "locket_patches_unsent_dm.json";
     private static final String BADGE_PREFIX = "[unsent] ";
 
@@ -300,17 +301,24 @@ public final class LocketUnsentStore {
     }
 
     public static void clearAll() {
+        final File file;
+        final long gen;
         synchronized (LOCK) {
+            gen = PERSIST_GEN.incrementAndGet();
             CONVERSATIONS.clear();
             loaded = true;
-            File file = storeFile();
-            if (file != null) {
-                File tmp = new File(file.getParentFile(), FILE_NAME + ".tmp");
-                if (tmp.exists() && !tmp.delete()) {
-                    LocketPatchesLogger.warn("AntiUnsend", "Failed to delete temp vault file");
-                }
-                if (file.exists() && !file.delete()) {
-                    LocketPatchesLogger.warn("AntiUnsend", "Failed to delete vault file");
+            file = storeFile();
+        }
+        if (file != null) {
+            synchronized (IO_LOCK) {
+                if (gen == PERSIST_GEN.get()) {
+                    File tmp = new File(file.getParentFile(), FILE_NAME + ".tmp");
+                    if (tmp.exists() && !tmp.delete()) {
+                        LocketPatchesLogger.warn("AntiUnsend", "Failed to delete temp vault file");
+                    }
+                    if (file.exists() && !file.delete()) {
+                        LocketPatchesLogger.warn("AntiUnsend", "Failed to delete vault file");
+                    }
                 }
             }
         }
@@ -756,11 +764,21 @@ public final class LocketUnsentStore {
     }
 
     private static String readFileUtf8(File file) {
+        if (file == null || file.length() > MAX_STORE_FILE_BYTES) {
+            LocketPatchesLogger.warn("AntiUnsend", "Vault file exceeded 8 MiB safety cap");
+            return null;
+        }
         try (FileInputStream fis = new FileInputStream(file);
              ByteArrayOutputStream baos = new ByteArrayOutputStream()) {
             byte[] buf = new byte[4096];
+            int total = 0;
             int n;
             while ((n = fis.read(buf)) >= 0) {
+                total += n;
+                if (total > MAX_STORE_FILE_BYTES) {
+                    LocketPatchesLogger.warn("AntiUnsend", "Vault file stream exceeded 8 MiB safety cap");
+                    return null;
+                }
                 baos.write(buf, 0, n);
             }
             return new String(baos.toByteArray(), StandardCharsets.UTF_8);

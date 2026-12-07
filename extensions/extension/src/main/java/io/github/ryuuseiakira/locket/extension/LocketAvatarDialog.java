@@ -10,6 +10,7 @@ import android.content.ClipboardManager;
 import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Context;
+import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
@@ -25,6 +26,7 @@ import android.provider.MediaStore;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
 import android.view.Window;
 import android.view.WindowManager;
@@ -64,10 +66,12 @@ public final class LocketAvatarDialog extends Dialog {
     private volatile boolean cancelled;
     private Bitmap loadedBitmap;
 
+    private FrameLayout previewBox;
     private ImageView previewImage;
     private ProgressBar loadingSpinner;
     private TextView metaLabel;
     private TextView saveButton;
+    private int lastConfiguredScreenWidth = -1;
 
     public static void showForUrl(Activity activity, String rawUrl) {
         if (activity == null || activity.isFinishing() || activity.isDestroyed()) {
@@ -119,8 +123,21 @@ public final class LocketAvatarDialog extends Dialog {
         setCancelable(true);
         setCanceledOnTouchOutside(true);
         setContentView(buildContent());
-        configureWindow();
         startFetch();
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        configureWindow();
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) {
+            configureWindow();
+        }
     }
 
     @Override
@@ -170,19 +187,49 @@ public final class LocketAvatarDialog extends Dialog {
         if (window == null) {
             return;
         }
+        android.util.DisplayMetrics dm = hostActivity != null
+                ? hostActivity.getResources().getDisplayMetrics()
+                : getContext().getResources().getDisplayMetrics();
+        int screenWidth = dm.widthPixels;
+        if (screenWidth <= 0 || screenWidth == lastConfiguredScreenWidth) {
+            return;
+        }
+        lastConfiguredScreenWidth = screenWidth;
+        float density = dm.density > 0f ? dm.density : 1f;
+        int marginPx = Math.round(36f * density);
+        int maxWidthPx = Math.round(380f * density);
+        int targetWidth = Math.max(Math.round(200f * density), Math.min(screenWidth - marginPx, maxWidthPx));
         window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         WindowManager.LayoutParams params = window.getAttributes();
-        int screenWidth = getContext().getResources().getDisplayMetrics().widthPixels;
-        params.width = Math.min(screenWidth - theme.dp(36), theme.dp(380));
+        params.width = targetWidth;
         params.height = WindowManager.LayoutParams.WRAP_CONTENT;
         params.gravity = Gravity.CENTER;
         params.dimAmount = 0.72f;
         window.setAttributes(params);
         window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+        if (previewBox != null) {
+            int maxPreview = Math.min(
+                    Math.round(268f * density),
+                    Math.max(Math.round(140f * density), targetWidth - Math.round(36f * density))
+            );
+            ViewGroup.LayoutParams pLp = previewBox.getLayoutParams();
+            if (pLp != null && (pLp.width != maxPreview || pLp.height != maxPreview)) {
+                pLp.width = maxPreview;
+                pLp.height = maxPreview;
+                previewBox.setLayoutParams(pLp);
+            }
+        }
     }
 
     private View buildContent() {
-        LinearLayout card = new LinearLayout(getContext());
+        LinearLayout card = new LinearLayout(getContext()) {
+            @Override
+            protected void onConfigurationChanged(Configuration newConfig) {
+                super.onConfigurationChanged(newConfig);
+                lastConfiguredScreenWidth = -1;
+                configureWindow();
+            }
+        };
         card.setOrientation(LinearLayout.VERTICAL);
         card.setGravity(Gravity.CENTER_HORIZONTAL);
         card.setPadding(theme.dp(18), theme.dp(18), theme.dp(18), theme.dp(18));
@@ -210,6 +257,7 @@ public final class LocketAvatarDialog extends Dialog {
 
         int previewSize = theme.dp(268);
         FrameLayout previewBox = new FrameLayout(getContext());
+        this.previewBox = previewBox;
         GradientDrawable boxBg = new GradientDrawable();
         boxBg.setColor(LocketTheme.COLOR_SUBCARD_BG);
         final int cornerRadius = theme.dp(20);

@@ -73,14 +73,24 @@ public final class LocketLiveMusicReader {
     private static final int MAX_ITUNES_BODY_BYTES = 128 * 1024;
     private static final int MAX_ENRICH_CACHE = 64;
     private static final long PASSIVE_TRACK_TTL_MS = 20L * 60L * 1000L;
+    private static final long PAUSED_SESSION_TTL_MS = 5L * 60L * 1000L;
     private static final String DEFAULT_COVER_URL = "";
+    private static volatile Handler cachedMainHandler;
 
-    private static final String[] TRUSTED_CDN_SUFFIXES = {
-            ".mzstatic.com",
+    private static final String[] TRUSTED_CDN_EXACT_HOSTS = {
             "mzstatic.com",
+            "apple.com",
+            "scdn.co",
+            "i.scdn.co",
+            "googleusercontent.com",
+            "ytimg.com",
+            "sndcdn.com"
+    };
+
+    private static final String[] TRUSTED_CDN_SUBDOMAIN_SUFFIXES = {
+            ".mzstatic.com",
             ".apple.com",
             ".scdn.co",
-            "i.scdn.co",
             ".googleusercontent.com",
             ".ytimg.com",
             ".sndcdn.com"
@@ -195,26 +205,44 @@ public final class LocketLiveMusicReader {
                         intent.getStringExtra("track"),
                         intent.getStringExtra("title")
                 );
+                boolean hasPlayingExtra = intent.hasExtra("playing");
+                boolean playing = intent.getBooleanExtra("playing", true);
                 if (title.isEmpty()) {
+                    if (hasPlayingExtra && !playing) {
+                        synchronized (TRACK_LOCK) {
+                            RawSnapshot prev = lastBroadcastSnapshot;
+                            if (prev != null && prev.playing) {
+                                lastBroadcastSnapshot = new RawSnapshot(
+                                        prev.packageName,
+                                        prev.title,
+                                        prev.artist,
+                                        prev.artUri,
+                                        false,
+                                        System.currentTimeMillis()
+                                );
+                            }
+                        }
+                    }
                     return;
                 }
                 String artist = firstNonEmpty(
                         intent.getStringExtra("artist"),
                         intent.getStringExtra("albumArtist")
                 );
-                boolean playing = intent.getBooleanExtra("playing", true);
                 String action = intent.getAction() != null ? intent.getAction() : "";
                 String pkg = action.contains("spotify")
                         ? "com.spotify.music"
                         : (action.contains("apple") ? "com.apple.android.music" : "com.android.music");
-                lastBroadcastSnapshot = new RawSnapshot(
-                        pkg,
-                        title.trim(),
-                        artist.trim(),
-                        "",
-                        playing,
-                        System.currentTimeMillis()
-                );
+                synchronized (TRACK_LOCK) {
+                    lastBroadcastSnapshot = new RawSnapshot(
+                            pkg,
+                            title.trim(),
+                            artist.trim(),
+                            "",
+                            playing,
+                            System.currentTimeMillis()
+                    );
+                }
             }
         };
         try {
@@ -239,8 +267,15 @@ public final class LocketLiveMusicReader {
     /** Updates cached live session snapshot from {@link LocketMediaListenerService}. */
     static void updateFromControllers(List<MediaController> controllers) {
         RawSnapshot best = pickBestControllerSnapshot(controllers);
-        if (best != null) {
-            lastSessionSnapshot = best;
+        synchronized (TRACK_LOCK) {
+            if (best != null) {
+                lastSessionSnapshot = best;
+            } else if (lastSessionSnapshot != null && lastSessionSnapshot.playing) {
+                RawSnapshot prev = lastSessionSnapshot;
+                lastSessionSnapshot = new RawSnapshot(
+                        prev.packageName, prev.title, prev.artist, prev.artUri, false, System.currentTimeMillis()
+                );
+            }
         }
     }
 
@@ -361,13 +396,29 @@ public final class LocketLiveMusicReader {
             return false;
         }
         try {
-            String host = new URI(trimmed).getHost();
+            URI uri = new URI(trimmed);
+            if (!"https".equalsIgnoreCase(uri.getScheme())) {
+                return false;
+            }
+            if (uri.getUserInfo() != null) {
+                return false;
+            }
+            int port = uri.getPort();
+            if (port != -1 && port != 443) {
+                return false;
+            }
+            String host = uri.getHost();
             if (host == null || host.isEmpty()) {
                 return false;
             }
             String lower = host.toLowerCase(Locale.US);
-            for (String suffix : TRUSTED_CDN_SUFFIXES) {
-                if (lower.equals(suffix) || lower.endsWith(suffix)) {
+            for (String exact : TRUSTED_CDN_EXACT_HOSTS) {
+                if (lower.equals(exact)) {
+                    return true;
+                }
+            }
+            for (String suffix : TRUSTED_CDN_SUBDOMAIN_SUFFIXES) {
+                if (lower.endsWith(suffix)) {
                     return true;
                 }
             }
@@ -392,7 +443,14 @@ public final class LocketLiveMusicReader {
             }
             return;
         }
-        new Handler(Looper.getMainLooper()).post(new Runnable() {
+        Handler main = resolveMainHandler();
+        if (main == null) {
+            if (onCancel != null) {
+                onCancel.run();
+            }
+            return;
+        }
+        main.post(new Runnable() {
             @Override
             public void run() {
                 if (activity.isFinishing() || activity.isDestroyed()) {
@@ -418,16 +476,26 @@ public final class LocketLiveMusicReader {
     private static RawSnapshot resolveBestRawSnapshot(Context context) {
         List<MediaController> liveControllers = LocketMediaListenerService.queryActiveSessions(context);
         RawSnapshot best = pickBestControllerSnapshot(liveControllers);
+        boolean hasCustomFallback = LocketMusicSpooferDialog.hasCustomTrack();
         if (best != null) {
-            lastSessionSnapshot = best;
-            return best;
+            synchronized (TRACK_LOCK) {
+                lastSessionSnapshot = best;
+            }
+            if (best.playing || !hasCustomFallback) {
+                return best;
+            }
+            return null;
         }
         long now = System.currentTimeMillis();
-        RawSnapshot cached = lastSessionSnapshot;
+        RawSnapshot cached;
+        RawSnapshot bcast;
+        synchronized (TRACK_LOCK) {
+            cached = lastSessionSnapshot;
+            bcast = lastBroadcastSnapshot;
+        }
         if (cached != null && cached.playing && (now - cached.updatedAtMs) < PASSIVE_TRACK_TTL_MS) {
             return cached;
         }
-        RawSnapshot bcast = lastBroadcastSnapshot;
         if (bcast != null && bcast.playing && (now - bcast.updatedAtMs) < PASSIVE_TRACK_TTL_MS) {
             return bcast;
         }
@@ -440,6 +508,11 @@ public final class LocketLiveMusicReader {
         }
         RawSnapshot playingPick = null;
         RawSnapshot pausedPick = null;
+        long nowElapsed = 0L;
+        try {
+            nowElapsed = android.os.SystemClock.elapsedRealtime();
+        } catch (Throwable ignored) {
+        }
         for (MediaController controller : controllers) {
             if (controller == null) {
                 continue;
@@ -448,7 +521,8 @@ public final class LocketLiveMusicReader {
             if (LocketMediaListenerService.isPrivacyBlockedPackage(pkg)) {
                 continue;
             }
-            RawSnapshot snap = extractSnapshot(pkg, controller.getMetadata(), controller.getPlaybackState());
+            PlaybackState state = controller.getPlaybackState();
+            RawSnapshot snap = extractSnapshot(pkg, controller.getMetadata(), state);
             if (snap == null || snap.title.isEmpty()) {
                 continue;
             }
@@ -457,7 +531,16 @@ public final class LocketLiveMusicReader {
                     playingPick = snap;
                 }
             } else if (pausedPick == null) {
-                pausedPick = snap;
+                boolean recentPause = true;
+                if (state != null && nowElapsed > 0L) {
+                    long lastUpdate = state.getLastPositionUpdateTime();
+                    if (lastUpdate > 0L && (nowElapsed - lastUpdate) > PAUSED_SESSION_TTL_MS) {
+                        recentPause = false;
+                    }
+                }
+                if (recentPause) {
+                    pausedPick = snap;
+                }
             }
         }
         return playingPick != null ? playingPick : pausedPick;
@@ -568,6 +651,23 @@ public final class LocketLiveMusicReader {
         }
     }
 
+    private static Handler resolveMainHandler() {
+        Handler cached = cachedMainHandler;
+        if (cached != null) {
+            return cached;
+        }
+        try {
+            Looper main = Looper.getMainLooper();
+            if (main != null) {
+                Handler h = new Handler(main);
+                cachedMainHandler = h;
+                return h;
+            }
+        } catch (RuntimeException ignored) {
+        }
+        return null;
+    }
+
     private static String firstNonEmpty(String... values) {
         if (values == null) {
             return "";
@@ -615,17 +715,34 @@ public final class LocketLiveMusicReader {
                 settleCancel();
                 return;
             }
-            super.show();
-            LocketLifecycle.registerDialog(this);
+            try {
+                super.show();
+                LocketLifecycle.registerDialog(this);
+            } catch (RuntimeException t) {
+                LocketLifecycle.unregisterDialog(this);
+                clearActiveRef();
+                settleCancel();
+                LocketPatchesLogger.warn("LiveMusic", "ChoiceSheetDialog.show failed: " + t.getMessage());
+            }
         }
 
         @Override
         public void dismiss() {
             LocketLifecycle.unregisterDialog(this);
+            clearActiveRef();
             settleCancel();
-            try {
-                super.dismiss();
-            } catch (RuntimeException ignored) {
+            if (isShowing()) {
+                try {
+                    super.dismiss();
+                } catch (RuntimeException ignored) {
+                }
+            }
+        }
+
+        private void clearActiveRef() {
+            ChoiceSheetDialog cur = activeChoiceDialogRef != null ? activeChoiceDialogRef.get() : null;
+            if (cur == this) {
+                activeChoiceDialogRef = null;
             }
         }
 

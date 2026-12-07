@@ -23,6 +23,28 @@ internal class InsertionOutcome(
     val code: ByteArray,
     val insertedAtPc: Int,
     val origToNewPc: Map<Int, Int>,
+    val origEndToNewPc: Map<Int, Int> = origToNewPc,
+)
+
+/** Single mid-body insertion site for [HbcRelocator.insertMultipleAndAdjustJumps]. */
+internal data class InsertionSite(
+    val origPc: Int,
+    val block: ByteArray,
+    val redirectTargetsAtInsertOff: Boolean = false,
+)
+
+/**
+ * Result of inserting a prologue and/or multiple mid-body blocks via [HbcRelocator.insertMultipleAndAdjustJumps].
+ * - [insertedAtPc]: maps each site's `origPc` to the actual post-widening start PC of its inserted block.
+ * - [origToNewPc]: maps each original instruction PC (and `origCode.size`) to its moved PC AFTER any insertion at that PC.
+ * - [origEndToNewPc]: maps each original exclusive end PC to the PC BEFORE any insertion at that PC so preceding
+ *   exception handlers with `end == insertOff` do not swallow the newly inserted block.
+ */
+internal class MultiInsertionOutcome(
+    val code: ByteArray,
+    val insertedAtPc: Map<Int, Int>,
+    val origToNewPc: Map<Int, Int>,
+    val origEndToNewPc: Map<Int, Int>,
 )
 
 internal object HbcRelocator {
@@ -49,9 +71,44 @@ internal object HbcRelocator {
         label: String,
         redirectTargetsAtInsertOff: Boolean = false,
     ): InsertionOutcome {
-        require(insertOff in 0..origCode.size) {
-            "Insertion offset +$insertOff out of bounds [0, ${origCode.size}] in $label."
+        val multi = insertMultipleAndAdjustJumps(
+            origCode = origCode,
+            insertions = listOf(InsertionSite(insertOff, insertedBlock, redirectTargetsAtInsertOff)),
+            label = label,
+        )
+        return InsertionOutcome(
+            code = multi.code,
+            insertedAtPc = multi.insertedAtPc.getValue(insertOff),
+            origToNewPc = multi.origToNewPc,
+            origEndToNewPc = multi.origEndToNewPc,
+        )
+    }
+
+    /**
+     * Inserts an optional [prologue] (before PC `0`, never targeted by jumps) and any number of
+     * mid-body [insertions] inside [origCode] in a single unified jump-widening convergence pass.
+     * Returns unified `origToNewPc` / `origEndToNewPc` maps relative to [origCode] PCs.
+     */
+    fun insertMultipleAndAdjustJumps(
+        origCode: ByteArray,
+        insertions: List<InsertionSite>,
+        label: String,
+        prologue: ByteArray? = null,
+    ): MultiInsertionOutcome {
+        val sorted = insertions.sortedBy { it.origPc }
+        for (site in sorted) {
+            require(site.origPc in 0..origCode.size) {
+                "Insertion offset +${site.origPc} out of bounds [0, ${origCode.size}] in $label."
+            }
         }
+        for (i in 1 until sorted.size) {
+            require(sorted[i].origPc > sorted[i - 1].origPc) {
+                "Duplicate insertion PC +${sorted[i].origPc} in $label."
+            }
+        }
+        val siteByPc = sorted.associateBy { it.origPc }
+        val prologueSize = prologue?.size ?: 0
+
         data class Insn(val origPc: Int, val raw: ByteArray, val jump: JumpMatch?)
 
         val insns = ArrayList<Insn>()
@@ -69,40 +126,48 @@ internal object HbcRelocator {
 
         val widened = BooleanArray(insns.size)
         val newOffsets = IntArray(insns.size)
-        var actualInsertedAtPc = 0
+        val insertedAtPc = HashMap<Int, Int>(sorted.size)
+        var origEndToNew = HashMap<Int, Int>(insns.size + 1)
 
         fun recomputeOffsets(): Map<Int, Int> {
             val origToNew = HashMap<Int, Int>(insns.size + 1)
-            var cursor = 0
-            var inserted = false
+            val endMap = HashMap<Int, Int>(insns.size + 1)
+            insertedAtPc.clear()
+            var cursor = prologueSize
+            var nextInsIdx = 0
             for (i in insns.indices) {
                 val ins = insns[i]
-                if (!inserted && ins.origPc >= insertOff) {
-                    require(ins.origPc == insertOff) {
-                        "Insertion offset +$insertOff is not on an instruction boundary in $label (next instruction at +${ins.origPc})."
+                endMap[ins.origPc] = cursor
+                while (nextInsIdx < sorted.size && sorted[nextInsIdx].origPc <= ins.origPc) {
+                    val site = sorted[nextInsIdx++]
+                    require(site.origPc == ins.origPc) {
+                        "Insertion offset +${site.origPc} is not on an instruction boundary in $label (next instruction at +${ins.origPc})."
                     }
-                    actualInsertedAtPc = cursor
-                    cursor += insertedBlock.size
-                    inserted = true
+                    insertedAtPc[site.origPc] = cursor
+                    cursor += site.block.size
                 }
                 newOffsets[i] = cursor
                 origToNew[ins.origPc] = cursor
                 cursor += ins.raw.size + if (widened[i]) 3 else 0
             }
-            if (!inserted) {
-                require(insertOff == origCode.size) {
-                    "Insertion offset +$insertOff is not on an instruction boundary in $label (codeSize=${origCode.size})."
+            endMap[origCode.size] = cursor
+            while (nextInsIdx < sorted.size) {
+                val site = sorted[nextInsIdx++]
+                require(site.origPc == origCode.size) {
+                    "Insertion offset +${site.origPc} is not on an instruction boundary in $label (codeSize=${origCode.size})."
                 }
-                actualInsertedAtPc = cursor
-                cursor += insertedBlock.size
+                insertedAtPc[site.origPc] = cursor
+                cursor += site.block.size
             }
             origToNew[origCode.size] = cursor
+            origEndToNew = endMap
             return origToNew
         }
 
         fun resolvedJumpTarget(origToNew: Map<Int, Int>, targetRelPc: Int): Int {
-            if (redirectTargetsAtInsertOff && targetRelPc == insertOff) {
-                return actualInsertedAtPc
+            val site = siteByPc[targetRelPc]
+            if (site != null && site.redirectTargetsAtInsertOff) {
+                return insertedAtPc.getValue(targetRelPc)
             }
             return origToNew[targetRelPc]
                 ?: throw IllegalArgumentException("Unaligned jump target +$targetRelPc in $label.")
@@ -127,13 +192,16 @@ internal object HbcRelocator {
             if (changed) origToNew = recomputeOffsets()
         }
 
-        val out = ByteArrayList(origCode.size + insertedBlock.size + 32)
-        var inserted = false
+        val totalExtra = prologueSize + sorted.sumOf { it.block.size }
+        val out = ByteArrayList(origCode.size + totalExtra + 32)
+        if (prologue != null && prologue.isNotEmpty()) {
+            out.addBytes(prologue)
+        }
+        var nextInsIdx = 0
         for (i in insns.indices) {
             val ins = insns[i]
-            if (!inserted && ins.origPc >= insertOff) {
-                out.addBytes(insertedBlock)
-                inserted = true
+            while (nextInsIdx < sorted.size && sorted[nextInsIdx].origPc == ins.origPc) {
+                out.addBytes(sorted[nextInsIdx++].block)
             }
             val jmp = ins.jump
             if (jmp == null) {
@@ -160,13 +228,29 @@ internal object HbcRelocator {
                 }
             }
         }
-        if (!inserted) {
-            out.addBytes(insertedBlock)
+        while (nextInsIdx < sorted.size) {
+            out.addBytes(sorted[nextInsIdx++].block)
         }
-        return InsertionOutcome(
+        return MultiInsertionOutcome(
             code = out.toByteArray(),
-            insertedAtPc = actualInsertedAtPc,
+            insertedAtPc = HashMap(insertedAtPc),
             origToNewPc = origToNew,
+            origEndToNewPc = origEndToNew,
+        )
+    }
+
+    /** Remaps [orig]'s existing exception handlers through [origToNewPc] / [origEndToNewPc]. */
+    fun remapExceptionHandlers(
+        doc: HbcDocument,
+        orig: FunctionMeta,
+        origToNewPc: Map<Int, Int>? = null,
+        origEndToNewPc: Map<Int, Int>? = origToNewPc,
+        delta: Int = 0,
+    ): List<Triple<Int, Int, Int>> = readExceptionHandlers(doc, orig).map { (start, end, target) ->
+        Triple(
+            origToNewPc?.getValue(start) ?: (start + delta),
+            origEndToNewPc?.getValue(end) ?: origToNewPc?.getValue(end) ?: (end + delta),
+            origToNewPc?.getValue(target) ?: (target + delta),
         )
     }
 
@@ -209,6 +293,7 @@ internal object HbcRelocator {
         siteLabel: String,
         exceptionHandlerDelta: Int = 0,
         exceptionHandlerMap: Map<Int, Int>? = null,
+        exceptionHandlerEndMap: Map<Int, Int>? = null,
         explicitExceptionHandlers: List<Triple<Int, Int, Int>>? = null,
         newEnvSize: Int = orig.envSize,
         newParamCount: Int = orig.paramCount,
@@ -237,10 +322,11 @@ internal object HbcRelocator {
             "Relocated fn#${orig.index} code size (${newCode.size}) exceeds SmallFuncHeader max ($MAX_SMALL_BYTECODE_SIZE)."
         }
 
-        val hasExc = (orig.flags and FLAG_HAS_EXCEPTION_HANDLER) != 0
+        val hasOrigExc = (orig.flags and FLAG_HAS_EXCEPTION_HANDLER) != 0
+        val hasNewExc = explicitExceptionHandlers != null && explicitExceptionHandlers.isNotEmpty()
         var shiftedExcWords: IntArray? = null
         val shiftedExcTriples = ArrayList<Triple<Int, Int, Int>>()
-        if (hasExc) {
+        if (hasOrigExc || hasNewExc) {
             require((orig.flags and FLAG_HAS_DEBUG_INFO) == 0) {
                 "Relocated fn#${orig.index} cannot relocate exception handlers together with debug info."
             }
@@ -250,10 +336,11 @@ internal object HbcRelocator {
                 }
                 explicitExceptionHandlers
             } else {
+                val endMap = exceptionHandlerEndMap ?: exceptionHandlerMap
                 readExceptionHandlers(doc, orig).map { (start, end, target) ->
                     Triple(
                         exceptionHandlerMap?.getValue(start) ?: (start + exceptionHandlerDelta),
-                        exceptionHandlerMap?.getValue(end) ?: (end + exceptionHandlerDelta),
+                        endMap?.getValue(end) ?: (end + exceptionHandlerDelta),
                         exceptionHandlerMap?.getValue(target) ?: (target + exceptionHandlerDelta),
                     )
                 }
@@ -269,6 +356,7 @@ internal object HbcRelocator {
             }
             shiftedExcWords = words
         }
+        val newFlags = if (shiftedExcWords != null) (orig.flags or FLAG_HAS_EXCEPTION_HANDLER) else orig.flags
 
         HbcValidator.validateFunction(
             doc = doc,
@@ -304,6 +392,7 @@ internal object HbcRelocator {
             newInfoOffset = newInfoOff,
             newEnvSize = newEnvSize,
             newParamCount = newParamCount,
+            newFlags = newFlags,
         )
 
         val updatedMeta = doc.readFunctionMeta(orig.index)

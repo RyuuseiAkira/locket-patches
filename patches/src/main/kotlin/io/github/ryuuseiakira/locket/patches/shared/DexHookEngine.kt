@@ -16,13 +16,16 @@ import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod.Companion.toMutable
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
+import com.android.tools.smali.dexlib2.builder.Label
 import com.android.tools.smali.dexlib2.builder.MutableMethodImplementation
 import com.android.tools.smali.dexlib2.iface.Annotation
 import com.android.tools.smali.dexlib2.iface.instruction.FiveRegisterInstruction
+import com.android.tools.smali.dexlib2.iface.instruction.Instruction
 import com.android.tools.smali.dexlib2.iface.instruction.OffsetInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.RegisterRangeInstruction
+import com.android.tools.smali.dexlib2.iface.instruction.SwitchPayload
 import com.android.tools.smali.dexlib2.iface.instruction.ThreeRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.TwoRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
@@ -82,6 +85,8 @@ internal const val LOCKET_PERFORMANCE_BOOST_CLASS =
     "Lio/github/ryuuseiakira/locket/extension/LocketPerformanceBoost;"
 internal const val LOCKET_DRAFT_STORE_CLASS =
     "Lio/github/ryuuseiakira/locket/extension/LocketDraftStore;"
+internal const val LOCKET_SHORTCUTS_MANAGER_CLASS =
+    "Lio/github/ryuuseiakira/locket/extension/LocketShortcutsManager;"
 internal const val LOCKET_QUICK_SNAP_TILE_SERVICE_NAME =
     "io.github.ryuuseiakira.locket.extension.LocketQuickSnapTileService"
 internal const val LOCKET_WIDGET_BLUR_TILE_SERVICE_NAME =
@@ -371,10 +376,11 @@ internal fun MutableMethod.wideParameterRegisters(): Set<Int> {
 }
 
 /**
- * Wide-pair (`J`/`D`) and backward-branch-aware register liveness check: returns `true` if raw
+ * Wide-pair (`J`/`D`) and backward-edge-aware register liveness check: returns `true` if raw
  * Dalvik register [reg] (`0 until registerCount`) belongs to a wide parameter pair or may be read
- * at or after [startIndex] (scanning from `0` whenever any branch at or after [startIndex] jumps
- * backward before [startIndex]).
+ * at or after [startIndex] (scanning from `0` whenever any branch, `packed-switch`/`sparse-switch`
+ * target, or `try`/`catch` handler reachable from `[startIndex, end)` transfers control before
+ * [startIndex]).
  */
 internal fun MutableMethod.isRegisterReadFrom(startIndex: Int, reg: Int): Boolean {
     if (reg in wideParameterRegisters()) return true
@@ -383,17 +389,64 @@ internal fun MutableMethod.isRegisterReadFrom(startIndex: Int, reg: Int): Boolea
 
     val safeStart = startIndex.coerceAtLeast(0)
     val unitOffsets = IntArray(insns.size)
+    val unitToIndex = HashMap<Int, Int>(insns.size * 2)
     var unitPos = 0
     for (idx in insns.indices) {
         unitOffsets[idx] = unitPos
+        unitToIndex[unitPos] = idx
         unitPos += insns[idx].codeUnits
     }
     val startUnit = unitOffsets[safeStart]
-    val hasBackwardBranchBeforeStart = (safeStart until insns.size).any { idx ->
-        val offInsn = insns[idx] as? OffsetInstruction ?: return@any false
-        offInsn.codeOffset < 0 && (unitOffsets[idx] + offInsn.codeOffset) < startUnit
+
+    var hasBackwardEdgeBeforeStart = false
+    var hasBackwardEdgeToOrBeforeStart = false
+    for (idx in safeStart until insns.size) {
+        val insn = insns[idx]
+        val offInsn = insn as? OffsetInstruction ?: continue
+        val op = insn.opcode
+        if (op == Opcode.PACKED_SWITCH || op == Opcode.SPARSE_SWITCH) {
+            val payloadUnit = unitOffsets[idx] + offInsn.codeOffset
+            val payloadIdx = unitToIndex[payloadUnit]
+            val payload = if (payloadIdx != null) insns[payloadIdx] as? SwitchPayload else null
+            payload?.switchElements?.forEach { elem ->
+                val targetUnit = unitOffsets[idx] + elem.offset
+                if (targetUnit < startUnit) hasBackwardEdgeBeforeStart = true
+                if (targetUnit <= startUnit) hasBackwardEdgeToOrBeforeStart = true
+            }
+        } else if (offInsn.codeOffset < 0) {
+            val targetUnit = unitOffsets[idx] + offInsn.codeOffset
+            if (targetUnit < startUnit) hasBackwardEdgeBeforeStart = true
+            if (targetUnit <= startUnit) hasBackwardEdgeToOrBeforeStart = true
+        }
     }
-    val scanFrom = if (hasBackwardBranchBeforeStart) 0 else safeStart
+
+    val tryBlocks = implementation?.tryBlocks.orEmpty()
+    for (tryBlock in tryBlocks) {
+        val tryEndUnit = tryBlock.startCodeAddress + tryBlock.codeUnitCount
+        if (tryEndUnit > startUnit) {
+            for (handler in tryBlock.exceptionHandlers) {
+                if (handler.handlerCodeAddress < startUnit) hasBackwardEdgeBeforeStart = true
+                if (handler.handlerCodeAddress <= startUnit) hasBackwardEdgeToOrBeforeStart = true
+            }
+        }
+    }
+
+    // A local register that has never been written in `0 until safeStart` and cannot be reached
+    // via any backward branch/switch/catch-handler targeting `<= startUnit` is provably
+    // uninitialized (dead) at `safeStart` by Dalvik's definite-assignment rules.
+    if (!hasBackwardEdgeToOrBeforeStart && reg < localRegisterCount()) {
+        val writtenBeforeStart = (0 until safeStart).any { idx ->
+            val insn = insns[idx] as? OneRegisterInstruction ?: return@any false
+            val op = insn.opcode
+            (op.setsRegister() && insn.registerA == reg) ||
+                (op.setsWideRegister() && (insn.registerA == reg || insn.registerA + 1 == reg))
+        }
+        if (!writtenBeforeStart) {
+            return false
+        }
+    }
+
+    val scanFrom = if (hasBackwardEdgeBeforeStart) 0 else safeStart
 
     fun matchesSlot(baseReg: Int, wide: Boolean): Boolean =
         reg == baseReg || (wide && reg == baseReg + 1)
@@ -608,6 +661,9 @@ private fun escapeSmaliString(raw: String): String = buildString(raw.length + 8)
  * exclusively on the wrapper so `0`-local methods keep 100% live toggle & Master-Pause support.
  */
 internal fun MutableMethod.delegateOriginalBodyToSyntheticHelper(newLocalCount: Int): MutableMethod {
+    require(name != "<init>" && name != "<clinit>") {
+        "Cannot delegate constructor or static initializer $definingClass->$name to a synthetic helper."
+    }
     val origImpl = implementation
         ?: throw PatchException("Method $definingClass->$name has no implementation.")
     val hostClass = mutableClassDefBy(definingClass)
@@ -873,21 +929,11 @@ internal fun ensurePreviewGridDrawableHooked(managerClass: MutableClass) {
         ref != null && ref.definingClass == LOCKET_GRID_DRAWABLE_CLASS && ref.name == "attach"
     }
     if (!alreadyAttached) {
-        val returnIndices = createMethod.instructions.withIndex()
-            .filter { it.value.opcode == Opcode.RETURN_OBJECT }
-            .map { it.index }
-            .reversed()
-        if (returnIndices.isEmpty()) {
-            throw PatchException("Expected return-object in $PREVIEW_VIEW_MANAGER_CLASS->createViewInstance.")
-        }
-        for (retIdx in returnIndices) {
-            val reg = (createMethod.instructions[retIdx] as? OneRegisterInstruction)?.registerA
+        createMethod.hookBeforeAllReturns(Opcode.RETURN_OBJECT) { _, retInsn ->
+            val reg = (retInsn as? OneRegisterInstruction)?.registerA
                 ?: throw PatchException("Unable to inspect return register in createViewInstance.")
             val regName = createMethod.smaliRegisterName(reg)
-            createMethod.addInstructions(
-                retIdx,
-                "invoke-static/range {$regName .. $regName}, $LOCKET_GRID_DRAWABLE_CLASS->attach($androidViewType)V",
-            )
+            "invoke-static/range {$regName .. $regName}, $LOCKET_GRID_DRAWABLE_CLASS->attach($androidViewType)V"
         }
     }
 
@@ -1206,6 +1252,111 @@ internal fun MutableMethod.replaceAndShiftPreservingLabels(
     }
     replaceInstruction(index, trimmed)
     addInstructions(index + 1, displacedSmali)
+}
+
+/**
+ * Inserts one or more smali instructions (including internal or trailing labels) immediately BEFORE
+ * `instructions[index]` while migrating all pre-existing incoming `Label`s (branches, switch cases,
+ * try-block boundaries, and catch handlers) from `instructions[index]` onto the first inserted
+ * instruction. Any trailing label declared inside [smali] remains attached to the original
+ * instruction so internal skip-branches jump cleanly over the hook directly to the displaced op.
+ */
+internal fun MutableMethod.hookBeforeInstructionPreservingLabels(
+    index: Int,
+    smali: String,
+) {
+    val impl = implementation
+        ?: throw PatchException("Method $definingClass->$name has no implementation.")
+    val beforeSize = impl.instructions.size
+    if (index !in 0 until beforeSize) {
+        throw PatchException("Invalid hook index $index for $definingClass->$name (size=$beforeSize).")
+    }
+    val preExistingLabels = impl.instructions[index].location.labels.toList()
+    addInstructions(index, smali)
+    val insertedCount = impl.instructions.size - beforeSize
+    if (insertedCount <= 0 || preExistingLabels.isEmpty()) {
+        return
+    }
+    val newFirstLoc = impl.instructions[index].location
+    val shiftedOrigLoc = impl.instructions[index + insertedCount].location
+    val movedLabels = ArrayList<Label>(preExistingLabels.size)
+    val iter = shiftedOrigLoc.labels.iterator()
+    while (iter.hasNext()) {
+        val label = iter.next()
+        if (preExistingLabels.any { it === label }) {
+            iter.remove()
+            movedLabels.add(label)
+        }
+    }
+    for (label in movedLabels) {
+        newFirstLoc.labels.add(label)
+    }
+}
+
+/**
+ * Inserts the smali returned by [smaliProvider] before EVERY instruction matching [returnOpcode]
+ * in descending index order while preserving all incoming branch and try/catch labels via
+ * [hookBeforeInstructionPreservingLabels]. Returns the original matching indices (descending).
+ */
+internal fun MutableMethod.hookBeforeAllReturns(
+    returnOpcode: Opcode = Opcode.RETURN_VOID,
+    smaliProvider: (retIdx: Int, returnInsn: Instruction) -> String,
+): List<Int> {
+    val returnIndices = instructions.withIndex()
+        .filter { it.value.opcode == returnOpcode }
+        .map { it.index }
+        .sortedDescending()
+    if (returnIndices.isEmpty()) {
+        throw PatchException("Expected ${returnOpcode.name} in $definingClass->$name.")
+    }
+    for (retIdx in returnIndices) {
+        val retInsn = instructions[retIdx]
+        val smali = smaliProvider(retIdx, retInsn)
+        hookBeforeInstructionPreservingLabels(retIdx, smali)
+    }
+    return returnIndices
+}
+
+private val storagePutFileFingerprint = Fingerprint(
+    definingClass = "Lio/invertase/firebase/storage/ReactNativeFirebaseStorageModule;",
+    name = "putFile",
+    parameters = listOf(
+        "Ljava/lang/String;",
+        "Ljava/lang/String;",
+        "Ljava/lang/String;",
+        "Lcom/facebook/react/bridge/ReadableMap;",
+        "I",
+        "Lcom/facebook/react/bridge/Promise;",
+    ),
+    returnType = "V",
+    accessFlags = listOf(AccessFlags.PUBLIC),
+)
+
+/**
+ * Idempotently hooks `ReactNativeFirebaseStorageModule.putFile(...)` once with deterministic
+ * execution order:
+ * 1. `LocketAutoSaveSent.onPutFile(appName, storageUrl, localPath)` runs FIRST and synchronously
+ *    snapshots the user's original local upload file before dispatching gallery persistence.
+ * 2. `LocketExifScrubber.scrubBeforeUpload(localPath)` runs SECOND so in-place EXIF/GPS scrubbing
+ *    never races `AutoSaveSent`'s file read while keeping uploaded media stripped of metadata.
+ *
+ * Both extension entry points check `LocketPatchesSettings.isApplied(...) && isActive(...)` at
+ * runtime, so enabling either patch independently or both together is completely safe.
+ */
+internal fun ensureStoragePutFileHooked() {
+    val putFile = storagePutFileFingerprint.method
+    val hasAutoSave = putFile.containsCallToMethod(LOCKET_AUTO_SAVE_SENT_CLASS, "onPutFile")
+    val hasExifScrub = putFile.containsCallToMethod(LOCKET_EXIF_SCRUBBER_CLASS, "scrubBeforeUpload")
+    if (hasAutoSave && hasExifScrub) {
+        return
+    }
+    putFile.addInstructions(
+        0,
+        """
+            invoke-static/range {p1 .. p3}, $LOCKET_AUTO_SAVE_SENT_CLASS->onPutFile(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+            invoke-static/range {p3 .. p3}, $LOCKET_EXIF_SCRUBBER_CLASS->scrubBeforeUpload(Ljava/lang/String;)V
+        """.trimIndent(),
+    )
 }
 
 /**

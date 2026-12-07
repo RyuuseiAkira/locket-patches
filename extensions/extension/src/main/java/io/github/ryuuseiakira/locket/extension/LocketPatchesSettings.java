@@ -239,21 +239,46 @@ public final class LocketPatchesSettings {
 
     public static void setPaused(Context context, boolean paused) {
         setBooleanSync(context, KEY_PAUSED, paused);
-        LocketGridDrawable.refreshAll();
         if (paused) {
             LocketBridgeDispatcher.cancelTimerCountdown();
             LocketBridgeDispatcher.clearFrontBrightnessBoost();
             LocketScreenFlash.restoreImmediate();
         }
+        syncAllLiveSubsystems(context);
+    }
+
+    /**
+     * Synchronizes all live native and JS subsystems with the current settings state.
+     * Invoked on Master Pause changes, reset-to-defaults, and backup restore so camera optical
+     * controls, launcher shortcuts, and custom caption presets stay in sync.
+     */
+    public static void syncAllLiveSubsystems(Context ctx) {
+        Context effectiveCtx = ctx != null
+                ? (ctx.getApplicationContext() != null ? ctx.getApplicationContext() : ctx)
+                : appContext;
+        if (effectiveCtx != null && appContext == null) {
+            appContext = effectiveCtx;
+        }
+        boolean paused = isPaused();
+        LocketPatchesLogger.applyMode(getLogMode());
+        LocketGridDrawable.refreshAll();
         LocketCameraProController.applyCurrentEv();
+        LocketCameraProController.applyOpticalControls();
         LocketOverlayFallback.clearWeatherCache();
         LocketAppLock.onSettingsChanged();
         LocketLifecycle.refreshWindowFlags();
         LocketBackdropTheme.refreshMountedViews();
-        LocketWidgetController.rescheduleNow(appContext);
-        LocketCleanWidget.requestWidgetRefresh(appContext);
+        if (effectiveCtx != null) {
+            LocketWidgetController.rescheduleNow(effectiveCtx);
+            LocketCleanWidget.requestWidgetRefresh(effectiveCtx);
+            LocketShortcutsManager.syncShortcuts(effectiveCtx);
+            if (!paused && isEnabled(LocketPatchFeature.NOTIFICATION_PRIVACY_SHIELD)) {
+                LocketNotificationPrivacy.ensureScreenOffReceiverIfNeeded(effectiveCtx);
+            }
+        }
         LocketBridgeDispatcher.pushTimerConfigFromSettings();
         pushAllLiveConfigFlags();
+        LocketCaptionPresets.pushLiveOverlayItemsToJs();
         if (!paused && isVipAutoSaveActive()) {
             LocketBulkSaveManager.maybeAutoSyncForVip();
         }
@@ -362,11 +387,8 @@ public final class LocketPatchesSettings {
             SharedPreferences.Editor editor = clean.isEmpty()
                     ? prefs.edit().remove(KEY_CUSTOM_CAPTIONS_SPEC)
                     : prefs.edit().putString(KEY_CUSTOM_CAPTIONS_SPEC, clean);
-            if (editor.commit()) {
-                LocketPatchesLogger.info("Settings", "Saved custom captions spec (len=" + clean.length() + ")");
-            } else {
-                LocketPatchesLogger.warn("Settings", "Failed to persist custom captions spec (len=" + clean.length() + ")");
-            }
+            editor.apply();
+            LocketPatchesLogger.info("Settings", "Saved custom captions spec (len=" + clean.length() + ")");
         } else {
             LocketPatchesLogger.warn("Settings", "Skipped saving custom captions spec (prefs unavailable)");
         }
@@ -1115,6 +1137,28 @@ public final class LocketPatchesSettings {
                 }
                 return "Hide nav";
             }
+            case INCLUDE_POLL_CAPTION:
+                return getOptionBoolean(option) ? "Poll ON" : "Poll OFF";
+            case INCLUDE_STREAK_CAPTION:
+                return getOptionBoolean(option) ? "Streak ON" : "Streak OFF";
+            case INCLUDE_STAR_SIGN_CAPTION:
+                return getOptionBoolean(option) ? "Zodiac ON" : "Zodiac OFF";
+            case CAMERA_LOW_LIGHT_BOOST:
+                return getOptionBoolean(option) ? "Low-light ON" : "Low-light OFF";
+            case CAMERA_SMOOTH_AUTO_FOCUS:
+                return getOptionBoolean(option) ? "Smooth AF ON" : "Smooth AF OFF";
+            case CAMERA_DISTORTION_CORRECTION:
+                return getOptionBoolean(option) ? "Lens corr ON" : "Lens corr OFF";
+            case WIDGET_PRIVACY_BLUR:
+                return getOptionBoolean(option) ? "Blur ON" : "Blur OFF";
+            case MUSIC_AUTO_SYNC_LIVE:
+                return getOptionBoolean(option) ? "Live sync ON" : "Live sync OFF";
+            case VIDEO_MUTE_EXPORT:
+                return getOptionBoolean(option) ? "Mute export" : "Keep audio";
+            case EXIF_STRIP_CAMERA_MODEL:
+                return getOptionBoolean(option) ? "Strip model ON" : "GPS only";
+            case MIC_QUICK_TOGGLE:
+                return getOptionBoolean(option) ? "Mic btn ON" : "Mic btn OFF";
             default:
                 return stripDefaultAnnotations(formatOptionValue(option));
         }
@@ -1206,25 +1250,30 @@ public final class LocketPatchesSettings {
                 LocketPatchesLogger.warn("Settings", "Failed to persist reset to defaults");
             }
         }
-        LocketPatchesLogger.applyMode(getLogMode());
-        LocketGridDrawable.refreshAll();
-        LocketCameraProController.applyCurrentEv();
-        LocketOverlayFallback.clearWeatherCache();
         LocketBridgeDispatcher.cancelTimerCountdown();
         LocketBridgeDispatcher.clearFrontBrightnessBoost();
-        LocketBackdropTheme.refreshMountedViews();
-        LocketWidgetController.rescheduleNow(appContext);
-        LocketCleanWidget.requestWidgetRefresh(appContext);
-        LocketBridgeDispatcher.pushTimerConfigFromSettings();
-        LocketAppLock.onSettingsChanged();
-        LocketLifecycle.refreshWindowFlags();
         LocketScreenFlash.restoreImmediate();
-        pushAllLiveConfigFlags();
-        if (isVipAutoSaveActive()) {
-            LocketBulkSaveManager.maybeAutoSyncForVip();
-        }
+        syncAllLiveSubsystems(context);
         markPendingRestart();
         LocketPatchesLogger.info("Settings", "Reset all toggles to defaults");
+    }
+
+    /**
+     * Synchronously flushes any queued async {@link SharedPreferences.Editor#apply()} writes to
+     * disk before killing the process during an explicit app restart.
+     */
+    public static void flushPendingWritesSync() {
+        SharedPreferences prefs = preferences();
+        if (prefs == null) {
+            return;
+        }
+        try {
+            if (!prefs.edit().commit()) {
+                LocketPatchesLogger.warn("Settings", "flushPendingWritesSync commit returned false");
+            }
+        } catch (RuntimeException t) {
+            LocketPatchesLogger.warn("Settings", "flushPendingWritesSync failed: " + t.getClass().getSimpleName());
+        }
     }
 
     /** Package-private accessor used by {@link LocketBackupManager} for atomic backup restore. */

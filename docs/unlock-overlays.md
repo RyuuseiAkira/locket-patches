@@ -12,12 +12,14 @@
 
 | Option | Key | Default | Description |
 |---|---|---|---|
+| **Unlock Now Playing Music caption** | `unlockMusicCaption` | `true` | Brings back the iOS-gated Now Playing music caption card in the Android caption picker (independently toggleable in Settings under **Music caption**) |
+| **Keep holiday & seasonal captions year-round** | `keepHolidayCaptions` | `true` | Keeps holiday and dated Remote Config captions available year-round outside their seasonal date and daily hour windows (independently toggleable in Settings under **Keep holiday captions**) |
 | **Enable custom caption presets** | `customCaptionPresets` | `true` | Appends your custom 2-stop & 3-stop gradient caption cards (`⭐ Custom`) inside Locket's in-app caption picker alongside live Firebase overlays (manage cards live in **Tools → Custom caption presets**) |
 | **Custom gradient captions (optional)** | `customPresets` | `""` | Semicolon-separated custom cards using `emoji\|Text\|#fromHex\|#toHex[\|#midHex\|#textColorHex]` (4-field legacy specs remain 100% compatible; leave blank to configure live in-app) |
 
 ## Mechanism
 
-- **Music caption sending (`androidMusicCaptionSendEnabled`):** Guards the Remote Config helper to return `true` when `RNFBConfigModule["android_overlay_items_enabled"]` is active.
+- **Music caption sending (`androidMusicCaptionSendEnabled`):** Guards the Remote Config helper exclusively once under `RNFBConfigModule["android_music_caption_send_enabled"]` (controlled independently by the **Music caption** switch in Settings — never double-wrapped under `android_overlay_items_enabled`).
 - **Overlay allowlist & schedule bypass (`isItemEnabled` inside `useOverlays`):** Prepends a cached config check:
   - For `item.source === "local"` overlays (Music, Weather, Location, Review, Time, Standard), delegates directly to `supportedLocalTypes.has(item.caption.type)` so every client-supported local overlay renders without Remote Config gating.
   - For remote decorative/seasonal overlays (Party Time, Good morning, Goodnight, OOTD, Miss you, etc.), returns `true` unconditionally, bypassing `startDate`/`endDate` and `dailyStartHour`/`dailyEndHour` time windows 24/7.

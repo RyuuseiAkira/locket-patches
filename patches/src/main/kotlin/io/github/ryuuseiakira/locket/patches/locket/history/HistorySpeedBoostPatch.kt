@@ -14,7 +14,6 @@ import app.morphe.patcher.patch.intOption
 import app.morphe.patcher.patch.patch
 import app.morphe.patches.all.misc.fix.spoofsignature.spoofSignaturePatch
 import com.android.tools.smali.dexlib2.Opcode
-import com.android.tools.smali.dexlib2.iface.instruction.NarrowLiteralInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.WideLiteralInstruction
 import io.github.ryuuseiakira.locket.patches.locket.settings.locketSettingsMenuPatch
@@ -27,6 +26,7 @@ import io.github.ryuuseiakira.locket.patches.shared.applyPatchDefaultInMainAppli
 import io.github.ryuuseiakira.locket.patches.shared.containsCallToMethod
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HermesMutation
+import io.github.ryuuseiakira.locket.patches.shared.hookBeforeAllReturns
 import io.github.ryuuseiakira.locket.patches.shared.localRegisterCount
 import io.github.ryuuseiakira.locket.patches.shared.markFeatureAppliedInMainApplication
 import io.github.ryuuseiakira.locket.patches.shared.queueBundleMutations
@@ -100,25 +100,15 @@ val historySpeedBoostPatch = patch(
         val resolvedMonths = (journalCachedMonths ?: 36).coerceIn(12, 60)
         applyPatchDefaultInMainApplication(PatchOptionId.JOURNAL_CACHED_MONTHS, resolvedMonths.toString())
 
-        // 1. Hook okhttp3.Dispatcher.<init>()V before return-void to raise maxRequestsPerHost.
+        // 1. Hook okhttp3.Dispatcher.<init>()V before every return-void (preserving labels) to raise maxRequestsPerHost.
         val dispatcherInit = okHttpDispatcherInitFingerprint.method
         if (!dispatcherInit.containsCallToMethod(LOCKET_PERFORMANCE_BOOST_CLASS, "configureOkHttpDispatcher")) {
-            val retIndices = dispatcherInit.instructions.withIndex()
-                .filter { it.value.opcode == Opcode.RETURN_VOID }
-                .map { it.index }
-                .sortedDescending()
-            if (retIndices.isEmpty()) {
-                throw PatchException("Expected return-void in Lokhttp3/Dispatcher;.<init>()V.")
-            }
-            for (retIdx in retIndices) {
-                dispatcherInit.addInstructions(
-                    retIdx,
-                    "invoke-static/range {p0 .. p0}, $LOCKET_PERFORMANCE_BOOST_CLASS->configureOkHttpDispatcher(Ljava/lang/Object;)V",
-                )
+            dispatcherInit.hookBeforeAllReturns(Opcode.RETURN_VOID) { _, _ ->
+                "invoke-static/range {p0 .. p0}, $LOCKET_PERFORMANCE_BOOST_CLASS->configureOkHttpDispatcher(Ljava/lang/Object;)V"
             }
         }
 
-        // 2. Dynamically hook Glide InternalCacheDiskCacheFactory.<init>(Context) 250 MiB constant (262144000L).
+        // 2. Dynamically hook Glide InternalCacheDiskCacheFactory.<init>(Context) 250 MiB wide long constant (262144000L).
         val glideInit = glideDiskCacheFactoryInitFingerprint.method
         if (!glideInit.containsCallToMethod(LOCKET_PERFORMANCE_BOOST_CLASS, "resolveGlideDiskCacheBytes")) {
             val insns = glideInit.instructions
@@ -126,12 +116,11 @@ val historySpeedBoostPatch = patch(
             var sizeReg = -1
             for (i in insns.indices) {
                 val insn = insns[i]
-                val lit: Long? = when (insn) {
-                    is WideLiteralInstruction -> insn.wideLiteral
-                    is NarrowLiteralInstruction -> insn.narrowLiteral.toLong()
-                    else -> null
-                }
-                if (lit == 262_144_000L && insn is OneRegisterInstruction) {
+                if (insn is WideLiteralInstruction &&
+                    insn.opcode.setsWideRegister() &&
+                    insn.wideLiteral == 262_144_000L &&
+                    insn is OneRegisterInstruction
+                ) {
                     sizeConstIdx = i
                     sizeReg = insn.registerA
                     break

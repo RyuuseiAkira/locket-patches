@@ -4,7 +4,6 @@
 package io.github.ryuuseiakira.locket.patches.locket.misc
 
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
-import app.morphe.patcher.extensions.InstructionExtensions.instructions
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.mutableClassDefBy
 import app.morphe.patcher.patch.patch
@@ -19,6 +18,8 @@ import io.github.ryuuseiakira.locket.patches.shared.LOCKET_REMOTE_CONFIG_STORE_C
 import io.github.ryuuseiakira.locket.patches.shared.PatchFeatureId
 import io.github.ryuuseiakira.locket.patches.shared.containsCallToMethod
 import io.github.ryuuseiakira.locket.patches.shared.findRNFBGetAllValuesForAppMethod
+import io.github.ryuuseiakira.locket.patches.shared.hookBeforeAllReturns
+import io.github.ryuuseiakira.locket.patches.shared.hookBeforeInstructionPreservingLabels
 import io.github.ryuuseiakira.locket.patches.shared.hookRNFBGetAllValuesForRemoteConfigOverrides
 import io.github.ryuuseiakira.locket.patches.shared.indexAfterSettingsInitOrSuper
 import io.github.ryuuseiakira.locket.patches.shared.localRegisterCount
@@ -74,11 +75,18 @@ val remoteConfigExplorerPatch = patch(
             "Could not locate RemoteConfigValue -> Bundle converter on $universalModuleType.",
         )
         val rcValueClass = mutableClassDefBy(rcValueType)
-        val getSourceName = rcValueClass.methods.firstOrNull { method ->
-            method.returnType == "I" && method.parameterTypes.isEmpty()
-        }?.name ?: throw PatchException(
-            "Could not resolve getSource()I method on $rcValueType.",
-        )
+        val getSourceCandidates = rcValueClass.methods.filter { method ->
+            !AccessFlags.STATIC.isSet(method.accessFlags) &&
+                method.returnType == "I" &&
+                method.parameterTypes.isEmpty() &&
+                method.name != "hashCode"
+        }
+        if (getSourceCandidates.size != 1) {
+            throw PatchException(
+                "Expected 1 non-static ()I getSource method on $rcValueType, found ${getSourceCandidates.size} (${getSourceCandidates.map { it.name }}).",
+            )
+        }
+        val getSourceName = getSourceCandidates.single().name
 
         // 4. Register fingerprinted method names in MainApplication.onCreate (uses 1 local register `v0`).
         val onCreate = mainApplicationOnCreateFingerprint.method
@@ -100,7 +108,7 @@ val remoteConfigExplorerPatch = patch(
             !targetValuesMethod.containsCallToMethod(LOCKET_REMOTE_CONFIG_STORE_CLASS, "captureInstance")
         ) {
             val rcRegName = targetValuesMethod.smaliRegisterName(captureInstRawReg)
-            targetValuesMethod.addInstructions(
+            targetValuesMethod.hookBeforeInstructionPreservingLabels(
                 captureInstIndex,
                 "invoke-static/range {$rcRegName .. $rcRegName}, $LOCKET_REMOTE_CONFIG_STORE_CLASS->captureInstance(Ljava/lang/Object;)V",
             )
@@ -124,17 +132,11 @@ val remoteConfigExplorerPatch = patch(
             if (getInstanceMethod.containsCallToMethod(LOCKET_REMOTE_CONFIG_STORE_CLASS, "captureInstance")) {
                 continue
             }
-            val returnIndices = getInstanceMethod.instructions.withIndex()
-                .filter { it.value.opcode == Opcode.RETURN_OBJECT }
-                .map { it.index }
-                .reversed()
-            for (retIdx in returnIndices) {
-                val reg = (getInstanceMethod.instructions[retIdx] as? OneRegisterInstruction)?.registerA ?: continue
+            getInstanceMethod.hookBeforeAllReturns(Opcode.RETURN_OBJECT) { _, retInsn ->
+                val reg = (retInsn as? OneRegisterInstruction)?.registerA
+                    ?: throw PatchException("Unable to inspect return register in $rcClassType->${getInstanceMethod.name}.")
                 val regName = getInstanceMethod.smaliRegisterName(reg)
-                getInstanceMethod.addInstructions(
-                    retIdx,
-                    "invoke-static/range {$regName .. $regName}, $LOCKET_REMOTE_CONFIG_STORE_CLASS->captureInstance(Ljava/lang/Object;)V",
-                )
+                "invoke-static/range {$regName .. $regName}, $LOCKET_REMOTE_CONFIG_STORE_CLASS->captureInstance(Ljava/lang/Object;)V"
             }
         }
 

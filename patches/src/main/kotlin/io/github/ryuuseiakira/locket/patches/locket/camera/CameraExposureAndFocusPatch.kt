@@ -31,6 +31,7 @@ import io.github.ryuuseiakira.locket.patches.shared.applyPatchDefaultInMainAppli
 import io.github.ryuuseiakira.locket.patches.shared.ensureMainActivityTouchHooked
 import io.github.ryuuseiakira.locket.patches.shared.ensurePreviewGridDrawableHooked
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HermesMutation
+import io.github.ryuuseiakira.locket.patches.shared.hookBeforeAllReturns
 import io.github.ryuuseiakira.locket.patches.shared.markFeatureAppliedInMainApplication
 import io.github.ryuuseiakira.locket.patches.shared.queueBundleMutations
 
@@ -150,18 +151,8 @@ val cameraExposureAndFocusPatch = patch(
         } ?: ctors.firstOrNull()
             ?: throw PatchException("Could not locate <init> on $controllerClassType.")
 
-        val ctorReturnIndices = ctor.instructions.withIndex()
-            .filter { it.value.opcode == Opcode.RETURN_VOID }
-            .map { it.index }
-            .sortedDescending()
-        if (ctorReturnIndices.isEmpty()) {
-            throw PatchException("Expected return-void in $controllerClassType.<init>.")
-        }
-        for (retIdx in ctorReturnIndices) {
-            ctor.addInstructions(
-                retIdx,
-                "invoke-static/range {p0 .. p0}, $LOCKET_CAMERA_PRO_CONTROLLER_CLASS->onControllerCreated(Ljava/lang/Object;)V",
-            )
+        ctor.hookBeforeAllReturns(Opcode.RETURN_VOID) { _, _ ->
+            "invoke-static/range {p0 .. p0}, $LOCKET_CAMERA_PRO_CONTROLLER_CLASS->onControllerCreated(Ljava/lang/Object;)V"
         }
 
         val focusMethod = controllerClass.methods.firstOrNull { m ->

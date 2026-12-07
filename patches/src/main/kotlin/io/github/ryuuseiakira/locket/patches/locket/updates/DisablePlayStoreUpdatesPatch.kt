@@ -54,6 +54,7 @@ val disablePlayStoreUpdatesPatch = patch(
     var originalVersionCode = 0
 
     execute {
+        originalVersionCode = 0
         markFeatureAppliedInMainApplication(PatchFeatureId.DISABLE_PLAY_STORE_UPDATES)
 
         resourceXml("AndroidManifest.xml").use { manifest ->
@@ -66,7 +67,9 @@ val disablePlayStoreUpdatesPatch = patch(
     }
 
     finalize {
-        if (originalVersionCode <= 0) {
+        val capturedVersionCode = originalVersionCode
+        originalVersionCode = 0
+        if (capturedVersionCode <= 0) {
             throw PatchException("Original android:versionCode was not captured.")
         }
 
@@ -83,7 +86,7 @@ val disablePlayStoreUpdatesPatch = patch(
             name = "originalVersionCode",
             parameters = emptyList(),
             returnType = "I",
-        ).method.returnEarly(originalVersionCode)
+        ).method.returnEarly(capturedVersionCode)
 
         // 3. Redirect all in-app PackageInfo.versionCode & getLongVersionCode() reads (excluding spoof class).
         val spoofPrefix = LOCKET_VERSION_SPOOF_CLASS.removeSuffix(";")

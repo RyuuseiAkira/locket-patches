@@ -1042,20 +1042,14 @@ object HermesPatcher {
         val out = ArrayList<TaggedMutation>(entries.size)
         for (entry in entries) {
             val m = entry.mutation
-            val isSingleton = m is HermesMutation.CommandChannel ||
-                m is HermesMutation.AppChatLock ||
-                m is HermesMutation.FriendDirectorySync ||
-                m is HermesMutation.BulkSaveMoments ||
-                m is HermesMutation.ChatExport ||
-                m is HermesMutation.ViewfinderDrawerStageSync ||
-                m is HermesMutation.ShowUsernamesInFriendLists ||
-                m is HermesMutation.FullResAvatarSave ||
-                m is HermesMutation.ReturnTrueFromAsyncCaptureOverrides ||
-                m is HermesMutation.CapCameraPhotoResolution ||
-                m is HermesMutation.FasterPhotoFallback ||
-                m is HermesMutation.GhostReactWithoutViewing ||
-                m is HermesMutation.InjectCaptionsPickerShortcuts ||
-                m is HermesMutation.LiveReloadCaptionOverlays
+            val isSingleton = m !is HermesMutation.RemoteConfigReturnConst &&
+                m !is HermesMutation.FunctionEarlyReturn &&
+                m !is HermesMutation.GeneratorEarlyReturn &&
+                m !is HermesMutation.ReplaceCallStringConst &&
+                m !is HermesMutation.ForceEntryJumpTrue &&
+                m !is HermesMutation.GuardWithRNFBConfig &&
+                m !is HermesMutation.GuardIntWithRNFBConfig &&
+                m !is HermesMutation.GuardDoubleWithRNFBConfig
             if (isSingleton) {
                 val prev = seenSingletons.putIfAbsent(m::class, entry)
                 if (prev != null) {
@@ -1151,6 +1145,7 @@ object HermesPatcher {
                 }
                 is HermesMutation.UnlockAllCaptionOverlays -> {
                     add("isItemEnabled"); add("parseAndroidOverlayItemsEnabled"); add("dailyStartHour")
+                    add("startDate"); add("endDate")
                     add("source"); add("local"); add("caption"); add("type"); add("has")
                     add("__turboModuleProxy"); add("nativeModuleProxy"); add("RNFBConfigModule")
                     add("getConstants"); add(m.configKey)
@@ -1262,7 +1257,7 @@ object HermesPatcher {
                     add("Invalid JSON in quick_reaction_params"); add("String"); add("fromCodePoint")
                     add("concat"); add("suggestions_enabled"); add("default_reactions")
                     add("default_bonus_count"); add("frequency_weight"); add("time_weight")
-                    add("split"); add("|"); add(m.emojisValueKey); add(m.suggestionsValueKey)
+                    add("string"); add("split"); add("|"); add(m.emojisValueKey); add(m.suggestionsValueKey)
                     add("__turboModuleProxy"); add("nativeModuleProxy"); add("RNFBConfigModule")
                     add("getConstants"); add(m.configKey)
                 }

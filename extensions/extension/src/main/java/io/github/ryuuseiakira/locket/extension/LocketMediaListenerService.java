@@ -65,11 +65,13 @@ public final class LocketMediaListenerService extends NotificationListenerServic
     };
 
     private static volatile boolean serviceConnected;
+    private static final long FALLBACK_REFRESH_MIN_INTERVAL_MS = 2_000L;
 
     private final List<MediaController> trackedControllers = new ArrayList<>();
     private final List<MediaController.Callback> trackedCallbacks = new ArrayList<>();
     private MediaSessionManager sessionManager;
-    private MediaSessionManager.OnActiveSessionsChangedListener sessionsListener;
+    private volatile MediaSessionManager.OnActiveSessionsChangedListener sessionsListener;
+    private long lastFallbackRefreshMs;
 
     /** Returns {@code true} when Android Notification Access is granted for this service. */
     public static boolean isPermissionGranted(Context context) {
@@ -157,6 +159,9 @@ public final class LocketMediaListenerService extends NotificationListenerServic
         if (sbn == null || LocketPatchesSettings.isPaused()) {
             return;
         }
+        if (sessionsListener != null) {
+            return;
+        }
         String pkg = sbn.getPackageName();
         if (pkg == null || isPrivacyBlockedPackage(pkg)) {
             return;
@@ -164,7 +169,11 @@ public final class LocketMediaListenerService extends NotificationListenerServic
         if (LocketPatchesSettings.isApplied(LocketPatchFeature.MUSIC_CAPTION_SPOOFER)
                 && LocketPatchesSettings.isActive(LocketPatchFeature.MUSIC_CAPTION_SPOOFER)
                 && LocketPatchesSettings.getOptionBoolean(LocketPatchOption.MUSIC_AUTO_SYNC_LIVE)) {
-            refreshTrackedSessions();
+            long now = android.os.SystemClock.uptimeMillis();
+            if (now - lastFallbackRefreshMs >= FALLBACK_REFRESH_MIN_INTERVAL_MS) {
+                lastFallbackRefreshMs = now;
+                refreshTrackedSessions();
+            }
         }
     }
 

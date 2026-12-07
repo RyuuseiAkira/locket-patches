@@ -16,6 +16,7 @@ import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcValidator
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HermesMutation
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HermesPatcher
 import java.io.File
+import org.junit.jupiter.api.Assumptions
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -84,7 +85,7 @@ class CoverScreenLayoutPatchTest {
     @Test
     fun `CoverScreenLayout applies across real bundles with Home untouched and commutes in FWD and REV orders`() {
         val bundles = discoverLocalBundles()
-        if (bundles.isEmpty()) return
+        Assumptions.assumeTrue(bundles.isNotEmpty(), "No local Locket HBC bundles found; skipping real-bundle test.")
 
         val coverMutation = HermesMutation.CoverScreenLayout(
             configKey = "screenLayout",

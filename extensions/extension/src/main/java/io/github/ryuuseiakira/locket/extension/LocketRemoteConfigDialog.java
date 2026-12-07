@@ -16,6 +16,7 @@ import android.text.TextUtils;
 import android.text.TextWatcher;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
@@ -59,6 +60,8 @@ final class LocketRemoteConfigDialog extends Dialog {
 
     private View backdropView;
     private View sheetContainer;
+    private float dragStartRawY;
+    private boolean isDraggingSheet;
     private LinearLayout listCard;
     private LinearLayout chipsRow;
     private TextView countSummary;
@@ -84,8 +87,13 @@ final class LocketRemoteConfigDialog extends Dialog {
         if (hostActivity == null || hostActivity.isFinishing() || hostActivity.isDestroyed()) {
             return;
         }
-        super.show();
-        LocketLifecycle.registerDialog(this);
+        try {
+            super.show();
+            LocketLifecycle.registerDialog(this);
+        } catch (RuntimeException t) {
+            LocketLifecycle.unregisterDialog(this);
+            LocketPatchesLogger.warn("Dialog", "LocketRemoteConfigDialog show failed: " + t.getClass().getSimpleName());
+        }
     }
 
     @Override
@@ -134,8 +142,12 @@ final class LocketRemoteConfigDialog extends Dialog {
         sheet.setLayoutParams(sheetLp);
         this.sheetContainer = sheet;
 
-        sheet.addView(ui.buildGrabber());
-        sheet.addView(buildHeader());
+        LinearLayout dragHandle = new LinearLayout(hostActivity);
+        dragHandle.setOrientation(LinearLayout.VERTICAL);
+        dragHandle.addView(ui.buildGrabber());
+        dragHandle.addView(buildHeader());
+        attachSwipeToDismiss(dragHandle);
+        sheet.addView(dragHandle);
         sheet.addView(buildSearchAndFilters());
 
         ScrollView scroll = new ScrollView(hostActivity);
@@ -465,8 +477,13 @@ final class LocketRemoteConfigDialog extends Dialog {
                 if (hostActivity == null || hostActivity.isFinishing() || hostActivity.isDestroyed()) {
                     return;
                 }
-                super.show();
-                LocketLifecycle.registerDialog(this);
+                try {
+                    super.show();
+                    LocketLifecycle.registerDialog(this);
+                } catch (RuntimeException t) {
+                    LocketLifecycle.unregisterDialog(this);
+                    LocketPatchesLogger.warn("Dialog", "LocketRemoteConfigDialog editor modal show failed: " + t.getClass().getSimpleName());
+                }
             }
 
             @Override
@@ -614,6 +631,46 @@ final class LocketRemoteConfigDialog extends Dialog {
         lp.leftMargin = theme.dp(8);
         btn.setLayoutParams(lp);
         return btn;
+    }
+
+    private void attachSwipeToDismiss(View handle) {
+        final int dismissThreshold = theme.dp(96);
+        handle.setOnTouchListener((v, event) -> {
+            if (sheetContainer == null) {
+                return false;
+            }
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    dragStartRawY = event.getRawY();
+                    isDraggingSheet = true;
+                    return true;
+                case MotionEvent.ACTION_MOVE:
+                    if (!isDraggingSheet) {
+                        return false;
+                    }
+                    float dy = Math.max(0f, event.getRawY() - dragStartRawY);
+                    sheetContainer.setTranslationY(dy);
+                    return true;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    if (!isDraggingSheet) {
+                        return false;
+                    }
+                    isDraggingSheet = false;
+                    if (sheetContainer.getTranslationY() >= dismissThreshold) {
+                        dismiss();
+                    } else {
+                        sheetContainer.animate()
+                                .translationY(0f)
+                                .setDuration(160L)
+                                .setInterpolator(new DecelerateInterpolator())
+                                .start();
+                    }
+                    return true;
+                default:
+                    return false;
+            }
+        });
     }
 
     private void copyToClipboard(String label, String text) {

@@ -11,8 +11,10 @@ import app.morphe.patcher.extensions.InstructionExtensions.replaceInstruction
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.mutableClassDefBy
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
+import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod.Companion.toMutable
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
+import com.android.tools.smali.dexlib2.builder.MutableMethodImplementation
 import com.android.tools.smali.dexlib2.iface.instruction.FiveRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
@@ -21,6 +23,8 @@ import com.android.tools.smali.dexlib2.iface.reference.FieldReference
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 import com.android.tools.smali.dexlib2.iface.reference.StringReference
 import com.android.tools.smali.dexlib2.iface.reference.TypeReference
+import com.android.tools.smali.dexlib2.immutable.ImmutableMethod
+import com.android.tools.smali.dexlib2.immutable.ImmutableMethodParameter
 
 private const val VIDEO_TRANSFORMER_CLASS = "Lcom/locket/Locket/VideoTransformer;"
 private const val STRING_TYPE = "Ljava/lang/String;"
@@ -227,7 +231,7 @@ internal fun installVideoSpeedAndMuteHooks() {
     ).sortedByDescending { it.first }
 
     for ((idx, smali) in hooks) {
-        editedCtor.addInstructions(idx, smali)
+        editedCtor.hookBeforeInstructionPreservingLabels(idx, smali)
     }
 }
 
@@ -284,7 +288,7 @@ private fun hookCropVideoNoCropLayout(cropMethod: MutableMethod) {
 
     val layoutName = cropMethod.smaliRegisterName(layoutRawReg)
     if (!mustPreserveLayoutReg) {
-        cropMethod.addInstructions(
+        cropMethod.hookBeforeInstructionPreservingLabels(
             presIdx,
             """
                 invoke-static {$layoutName}, $LOCKET_VIDEO_HELPER_CLASS->resolveVideoLayout(I)I
@@ -299,7 +303,7 @@ private fun hookCropVideoNoCropLayout(cropMethod: MutableMethod) {
             presIdx,
             "invoke-static {$wName, $hName, $deadName}, ${presMethodRef.definingClass}->${presMethodRef.name}(III)${presMethodRef.returnType}",
         )
-        cropMethod.addInstructions(
+        cropMethod.hookBeforeInstructionPreservingLabels(
             presIdx,
             """
                 invoke-static {$layoutName}, $LOCKET_VIDEO_HELPER_CLASS->resolveVideoLayout(I)I
@@ -371,21 +375,14 @@ private fun hookVideoTransformerCropVideo(cropMethod: MutableMethod) {
     val promiseName = cropMethod.smaliRegisterName(promiseRawReg)
     val scratchName = cropMethod.smaliRegisterName(scratchRawReg)
 
-    // 1. Insert ThreadLocal cleanup before every original `return-void` (descending index order).
-    val returnIndices = insns.withIndex()
-        .filter { it.value.opcode == Opcode.RETURN_VOID }
-        .map { it.index }
-        .sortedDescending()
-    for (retIdx in returnIndices) {
-        cropMethod.addInstructions(
-            retIdx,
-            "invoke-static {}, $LOCKET_VIDEO_HELPER_CLASS->clearTargetVideoBitrate()V",
-        )
+    // 1. Insert ThreadLocal cleanup before every original `return-void` (preserving incoming labels).
+    val returnIndices = cropMethod.hookBeforeAllReturns(Opcode.RETURN_VOID) { _, _ ->
+        "invoke-static {}, $LOCKET_VIDEO_HELPER_CLASS->clearTargetVideoBitrate()V"
     }
 
     // 2. Insert passthrough / adaptive-bitrate & resolution staging right after the two DOUBLE_TO_INT ops.
-    val adjustedInsertIndex = insertIndex + returnIndices.count { it <= insertIndex }
-    cropMethod.addInstructions(
+    val adjustedInsertIndex = insertIndex + returnIndices.count { it < insertIndex }
+    cropMethod.hookBeforeInstructionPreservingLabels(
         adjustedInsertIndex,
         """
             invoke-static {$uriName, $outFileName, $wName, $hName, $promiseName}, $LOCKET_VIDEO_HELPER_CLASS->tryPassthroughOrPrepareTranscode($STRING_TYPE$FILE_TYPE${"II"}$OBJECT_TYPE)Z
@@ -580,40 +577,130 @@ private fun hookMedia3DefaultEncoderFactory() {
         )
     }
     val defCtor = defCtorCandidates.single()
-    if (defCtor.containsCallTo(LOCKET_VIDEO_HELPER_CLASS)) {
+    val helperName = "lp\$applyBitrateOverride"
+    if (defCtor.containsCallToMethod(defClassType, helperName) || defCtor.containsCallTo(LOCKET_VIDEO_HELPER_CLASS)) {
         return
     }
 
-    val locals = defCtor.localRegisterCount()
-    val totalRegs = defCtor.implementation?.registerCount ?: 0
-    if (locals < 1 || totalRegs < 3 || totalRegs > 16) {
-        throw PatchException(
-            "$defClassType.<init>(Builder) has unsupported register layout (locals=$locals, totalRegs=$totalRegs).",
-        )
+    // Synthesize a private static helper on DefaultEncoderFactory that preserves all existing
+    // VideoEncoderSettings fields (`bitrateMode`, `profile`, `level`, `iFrameIntervalSeconds`) via
+    // `buildUpon()` or `builderCopyCtor`, keeping `iput-object` on the final field inside `<init>`
+    // with only a verified-dead local register and NEVER overwriting `p1` (Builder object).
+    val buildUponMethod = vesClass.virtualMethods.singleOrNull { method ->
+        !AccessFlags.STATIC.isSet(method.accessFlags) &&
+            method.parameterTypes.isEmpty() &&
+            method.returnType == vesBuilderType
+    }
+    if (buildUponMethod == null && AccessFlags.PRIVATE.isSet(builderCopyCtor.accessFlags)) {
+        builderCopyCtor.accessFlags =
+            (builderCopyCtor.accessFlags and AccessFlags.PRIVATE.value.inv()) or AccessFlags.PUBLIC.value
+    }
+    val hasDefaultBuilderCtor = vesBuilderClass.methods.any { method ->
+        method.name == "<init>" &&
+            method.parameterTypes.isEmpty() &&
+            !AccessFlags.PRIVATE.isSet(method.accessFlags)
     }
 
-    val returnIdx = defCtor.instructions.indexOfLast { it.opcode == Opcode.RETURN_VOID }
-    if (returnIdx < 0) {
-        throw PatchException("Expected return-void in $defClassType.<init>(Builder).")
+    val cloneExistingSmali = if (buildUponMethod != null) {
+        """
+            invoke-virtual {p0}, $vesClassType->${buildUponMethod.name}()$vesBuilderType
+            move-result-object v1
+        """.trimIndent()
+    } else {
+        """
+            new-instance v1, $vesBuilderType
+            invoke-direct {v1, p0}, $vesBuilderType-><init>($vesClassType)V
+        """.trimIndent()
     }
-
-    // Right before `return-void`, both `v0` (local) and `p1` (Builder param, never read after return)
-    // are dead and <= 15; `p0` is `this` whose `final` VideoEncoderSettings field may be assigned in `<init>`.
-    defCtor.addInstructions(
-        returnIdx,
+    val helperBodySmali = if (hasDefaultBuilderCtor) {
         """
             invoke-static {}, $LOCKET_VIDEO_HELPER_CLASS->consumeTargetVideoBitrateBps()I
-            move-result p1
-            if-lez p1, :cond_keep_stock_bitrate
-            new-instance v0, $vesBuilderType
-            invoke-direct {v0}, $vesBuilderType-><init>()V
-            invoke-virtual {v0, p1}, $vesBuilderType->$setBitrateName(I)$vesBuilderType
-            invoke-virtual {v0}, $vesBuilderType->$buildMethodName()$vesClassType
-            move-result-object v0
-            iput-object v0, p0, $defClassType->$settingsFieldName:$vesClassType
+            move-result v0
+            if-lez v0, :cond_keep_stock_bitrate
+            if-eqz p0, :cond_default_builder
+            $cloneExistingSmali
+            goto :cond_apply_bitrate
+            :cond_default_builder
+            new-instance v1, $vesBuilderType
+            invoke-direct {v1}, $vesBuilderType-><init>()V
+            :cond_apply_bitrate
+            invoke-virtual {v1, v0}, $vesBuilderType->$setBitrateName(I)$vesBuilderType
+            invoke-virtual {v1}, $vesBuilderType->$buildMethodName()$vesClassType
+            move-result-object v1
+            return-object v1
             :cond_keep_stock_bitrate
-        """.trimIndent(),
-    )
+            return-object p0
+        """.trimIndent()
+    } else {
+        """
+            invoke-static {}, $LOCKET_VIDEO_HELPER_CLASS->consumeTargetVideoBitrateBps()I
+            move-result v0
+            if-lez v0, :cond_keep_stock_bitrate
+            if-eqz p0, :cond_keep_stock_bitrate
+            $cloneExistingSmali
+            invoke-virtual {v1, v0}, $vesBuilderType->$setBitrateName(I)$vesBuilderType
+            invoke-virtual {v1}, $vesBuilderType->$buildMethodName()$vesClassType
+            move-result-object v1
+            return-object v1
+            :cond_keep_stock_bitrate
+            return-object p0
+        """.trimIndent()
+    }
+
+    if (defClass.methods.none { it.name == helperName }) {
+        val bitrateHelper = ImmutableMethod(
+            defClassType,
+            helperName,
+            listOf(ImmutableMethodParameter(vesClassType, null, null)),
+            vesClassType,
+            AccessFlags.PRIVATE.value or AccessFlags.STATIC.value or AccessFlags.SYNTHETIC.value,
+            null,
+            null,
+            MutableMethodImplementation(3), // v0 (int bps), v1 (Builder/Settings), p0 (existingSettings)
+        ).toMutable()
+        bitrateHelper.addInstructions(0, helperBodySmali)
+        defClass.methods.add(bitrateHelper)
+    }
+
+    val locals = defCtor.localRegisterCount()
+    if (locals < 1) {
+        throw PatchException(
+            "$defClassType.<init>(Builder) needs >= 1 local register for bitrate override hook.",
+        )
+    }
+    defCtor.hookBeforeAllReturns(Opcode.RETURN_VOID) { retIdx, _ ->
+        val scratchReg = defCtor.findDeadLocalRegister(
+            startIndex = retIdx,
+            maxRegisterExclusive = 16,
+        ) ?: throw PatchException(
+            "$defClassType.<init>(Builder) has no verified-dead local register < 16 before return-void at $retIdx.",
+        )
+        val scratchName = defCtor.smaliRegisterName(scratchReg)
+        if (locals <= 15) {
+            """
+                iget-object $scratchName, p0, $defClassType->$settingsFieldName:$vesClassType
+                invoke-static {$scratchName}, $defClassType->$helperName($vesClassType)$vesClassType
+                move-result-object $scratchName
+                iput-object $scratchName, p0, $defClassType->$settingsFieldName:$vesClassType
+            """.trimIndent()
+        } else {
+            val thisScratchReg = defCtor.findDeadLocalRegister(
+                startIndex = retIdx,
+                excludedRegs = setOf(scratchReg),
+                maxRegisterExclusive = 16,
+            ) ?: throw PatchException(
+                "$defClassType.<init>(Builder) needs 2 verified-dead local registers < 16 when p0 > 15.",
+            )
+            val thisScratchName = defCtor.smaliRegisterName(thisScratchReg)
+            """
+                move-object/from16 $thisScratchName, p0
+                iget-object $scratchName, $thisScratchName, $defClassType->$settingsFieldName:$vesClassType
+                invoke-static {$scratchName}, $defClassType->$helperName($vesClassType)$vesClassType
+                move-result-object $scratchName
+                iput-object $scratchName, $thisScratchName, $defClassType->$settingsFieldName:$vesClassType
+            """.trimIndent()
+        }
+    }
 }
 
 private fun findBitrateFieldFromToString(toStringMethod: MutableMethod, vesClassType: String): String {

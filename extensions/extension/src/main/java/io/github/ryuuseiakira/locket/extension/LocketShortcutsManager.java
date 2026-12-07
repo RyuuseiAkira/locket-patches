@@ -12,6 +12,7 @@ import android.content.Intent;
 import android.content.pm.ShortcutInfo;
 import android.content.pm.ShortcutManager;
 import android.graphics.drawable.Icon;
+import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 
@@ -36,12 +37,16 @@ public final class LocketShortcutsManager {
     private static final String SHORTCUT_CAMERA = "lp_sc_camera";
     private static final String SHORTCUT_HISTORY = "lp_sc_history";
     private static final String SHORTCUT_CHAT = "lp_sc_chat";
-    private static final String SHORTCUT_SETTINGS = "lp_sc_settings";
+    private static final String SHORTCUT_SETTINGS = "locket_patches_settings";
+    private static final String LEGACY_SHORTCUT_SETTINGS = "lp_sc_settings";
+    private static final String EXTRAS_URI = "com.locket.locket://x/extras";
+
+    private static volatile Handler cachedMainHandler;
 
     private LocketShortcutsManager() {
     }
 
-    /** Registers or clears dynamic launcher shortcuts based on current Settings state. */
+    /** Registers or updates dynamic launcher shortcuts based on current Settings state. */
     public static void syncShortcuts(Context context) {
         if (context == null) {
             return;
@@ -51,21 +56,25 @@ public final class LocketShortcutsManager {
             if (sm == null) {
                 return;
             }
+            Icon icon = resolveShortcutIcon(context);
+            ShortcutInfo settingsShortcut = buildSettingsBackupShortcut(context, icon, 3);
             boolean enabled = !LocketPatchesSettings.isPaused()
                     && LocketPatchesSettings.isApplied(LocketPatchFeature.QUICK_TILE_SHORTCUTS)
                     && LocketPatchesSettings.isActive(LocketPatchFeature.QUICK_TILE_SHORTCUTS);
             if (!enabled) {
                 sm.removeDynamicShortcuts(Arrays.asList(
-                        SHORTCUT_CAMERA, SHORTCUT_HISTORY, SHORTCUT_CHAT, SHORTCUT_SETTINGS
+                        SHORTCUT_CAMERA, SHORTCUT_HISTORY, SHORTCUT_CHAT, LEGACY_SHORTCUT_SETTINGS
                 ));
+                if (settingsShortcut != null) {
+                    sm.addDynamicShortcuts(Collections.singletonList(settingsShortcut));
+                }
                 return;
             }
-            Icon icon = resolveShortcutIcon(context);
             List<ShortcutInfo> shortcuts = Arrays.asList(
                     buildInfo(context, SHORTCUT_CAMERA, "Quick Camera", "Open Locket Camera", TARGET_CAMERA, icon, 0),
                     buildInfo(context, SHORTCUT_HISTORY, "History", "Open Moments History", TARGET_HISTORY, icon, 1),
                     buildInfo(context, SHORTCUT_CHAT, "Chat", "Open Locket Chat", TARGET_CHAT, icon, 2),
-                    buildInfo(context, SHORTCUT_SETTINGS, "Akira Patches", "Open Patch Settings", TARGET_SETTINGS, icon, 3)
+                    buildInfo(context, SHORTCUT_SETTINGS, "Akira Patches", "Akira Patches settings", TARGET_SETTINGS, icon, 3)
             );
             sm.setDynamicShortcuts(shortcuts);
         } catch (Throwable t) {
@@ -90,7 +99,7 @@ public final class LocketShortcutsManager {
         return intent;
     }
 
-    /** Routes any shortcut extra present on {@code MainActivity}'s launch intent. */
+    /** Routes any shortcut extra present on {@code MainActivity}'s launch or warm {@code onNewIntent}. */
     public static void handleLaunchIntent(final Activity activity, Intent intent) {
         if (activity == null || intent == null) {
             return;
@@ -100,11 +109,19 @@ public final class LocketShortcutsManager {
             return;
         }
         intent.removeExtra(EXTRA_SHORTCUT_TARGET);
+        if (LocketAppLock.isLocked()) {
+            LocketPatchesLogger.debug("Shortcuts", "Blocked shortcut target '" + target + "' while App Lock is active");
+            return;
+        }
+        Handler main = resolveMainHandler();
+        if (main == null) {
+            return;
+        }
         if (TARGET_SETTINGS.equals(target)) {
-            new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
+            main.postDelayed(new Runnable() {
                 @Override
                 public void run() {
-                    if (!activity.isFinishing() && !activity.isDestroyed()) {
+                    if (!activity.isFinishing() && !activity.isDestroyed() && !LocketAppLock.isLocked()) {
                         LocketPatchesEntry.show(activity);
                     }
                 }
@@ -112,13 +129,46 @@ public final class LocketShortcutsManager {
             return;
         }
         if (TARGET_CAMERA.equals(target) || TARGET_HISTORY.equals(target) || TARGET_CHAT.equals(target)) {
-            new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
+            main.postDelayed(new Runnable() {
                 @Override
                 public void run() {
-                    LocketJsChannel.emit("navigate", target, 1.0d);
+                    if (!activity.isFinishing() && !activity.isDestroyed() && !LocketAppLock.isLocked()) {
+                        LocketJsChannel.emit("navigate", target, 1.0d);
+                    }
                 }
             }, 450L);
         }
+    }
+
+    private static ShortcutInfo buildSettingsBackupShortcut(Context context, Icon icon, int rank) {
+        Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(EXTRAS_URI));
+        intent.setPackage(context.getPackageName());
+        ShortcutInfo.Builder b = new ShortcutInfo.Builder(context, SHORTCUT_SETTINGS)
+                .setShortLabel("Akira Patches")
+                .setLongLabel("Akira Patches settings")
+                .setIntent(intent)
+                .setRank(rank);
+        if (icon != null) {
+            b.setIcon(icon);
+        }
+        return b.build();
+    }
+
+    private static Handler resolveMainHandler() {
+        Handler cached = cachedMainHandler;
+        if (cached != null) {
+            return cached;
+        }
+        try {
+            Looper main = Looper.getMainLooper();
+            if (main != null) {
+                Handler h = new Handler(main);
+                cachedMainHandler = h;
+                return h;
+            }
+        } catch (RuntimeException ignored) {
+        }
+        return null;
     }
 
     private static ShortcutInfo buildInfo(

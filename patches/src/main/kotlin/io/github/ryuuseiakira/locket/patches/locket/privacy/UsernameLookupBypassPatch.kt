@@ -25,7 +25,7 @@ import io.github.ryuuseiakira.locket.patches.shared.Constants.CATEGORY_FEED_PRIV
 import io.github.ryuuseiakira.locket.patches.shared.Constants.COMPATIBILITY_LOCKET
 import io.github.ryuuseiakira.locket.patches.shared.LOCKET_USERNAME_LOOKUP_CLASS
 import io.github.ryuuseiakira.locket.patches.shared.PatchFeatureId
-import io.github.ryuuseiakira.locket.patches.shared.indexAfterSuperCall
+import io.github.ryuuseiakira.locket.patches.shared.indexAfterSettingsInitOrSuper
 import io.github.ryuuseiakira.locket.patches.shared.localRegisterCount
 import io.github.ryuuseiakira.locket.patches.shared.mainApplicationOnCreateFingerprint
 import io.github.ryuuseiakira.locket.patches.shared.markFeatureAppliedInMainApplication
@@ -81,6 +81,11 @@ val usernameLookupBypassPatch = patch(
             ?: throw PatchException("Could not locate App Check token getter on $contextClassType.")
         val authGetter = findContextTokenGetterNear(insns, contextClassType, "Authorization")
             ?: throw PatchException("Could not locate Auth token getter on $contextClassType.")
+        if (appCheckGetter == authGetter) {
+            throw PatchException(
+                "Ambiguous FirebaseFunctions context token getters on $contextClassType: both App Check and Auth resolved to '$appCheckGetter'.",
+            )
+        }
 
         // Dynamically discover FirebaseFunctions' HttpsCallableResult wrapper class (`<init>(Object)V`).
         val candidateResultTypes = LinkedHashSet<String>()
@@ -116,8 +121,11 @@ val usernameLookupBypassPatch = patch(
 
         val resultJavaClass = resultWrapperType.substring(1, resultWrapperType.length - 1).replace('/', '.')
         val appOnCreate = mainApplicationOnCreateFingerprint.method
+        if (appOnCreate.localRegisterCount() < 1) {
+            throw PatchException("MainApplication.onCreate has no spare local register for configureResultClass.")
+        }
         appOnCreate.addInstructions(
-            appOnCreate.indexAfterSuperCall("onCreate"),
+            appOnCreate.indexAfterSettingsInitOrSuper(),
             """
                 const-string v0, "$resultJavaClass"
                 invoke-static {v0}, $LOCKET_USERNAME_LOOKUP_CLASS->configureResultClass(Ljava/lang/String;)V

@@ -69,9 +69,6 @@ public final class LocketPerformanceBoost {
                     if (cur == 5) {
                         f.setInt(dispatcher, BOOST_MAX_REQUESTS_PER_HOST);
                         applied = true;
-                    } else if (cur == 64 && BOOST_MAX_REQUESTS > 64) {
-                        f.setInt(dispatcher, BOOST_MAX_REQUESTS);
-                        applied = true;
                     }
                 }
             }

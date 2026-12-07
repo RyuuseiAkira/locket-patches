@@ -53,10 +53,12 @@ class Tier3PatchesTest {
         assertEquals(true, noCropGalleryFitPatch.options["videoNoCropFit"]?.default)
         assertEquals(3, noCropGalleryFitPatch.options.size)
 
-        // 2. Unlock all caption overlays (2 options: customCaptionPresets, customPresets)
+        // 2. Unlock all caption overlays (4 options: unlockMusicCaption, keepHolidayCaptions, customCaptionPresets, customPresets)
+        assertEquals(true, unlockOverlaysPatch.options["unlockMusicCaption"]?.default)
+        assertEquals(true, unlockOverlaysPatch.options["keepHolidayCaptions"]?.default)
         assertEquals(true, unlockOverlaysPatch.options["customCaptionPresets"]?.default)
         assertEquals("", unlockOverlaysPatch.options["customPresets"]?.default)
-        assertEquals(2, unlockOverlaysPatch.options.size)
+        assertEquals(4, unlockOverlaysPatch.options.size)
     }
 
     @Test

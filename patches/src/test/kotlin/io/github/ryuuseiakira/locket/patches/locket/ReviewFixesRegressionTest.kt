@@ -6,6 +6,7 @@ package io.github.ryuuseiakira.locket.patches.locket
 import app.morphe.patcher.patch.Option
 import io.github.ryuuseiakira.locket.patches.locket.camera.highQualityMediaPatch
 import io.github.ryuuseiakira.locket.patches.shared.ExtensionSyncTest
+import io.github.ryuuseiakira.locket.patches.shared.HbcTestFixtures
 import io.github.ryuuseiakira.locket.patches.shared.HbcTestFixtures.assertValidSha1Footer
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcDocument
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcRelocator
@@ -24,7 +25,7 @@ class ReviewFixesRegressionTest {
     @Test
     fun `optional patch options accept null reset without failing validation`() {
         val allPatches = ExtensionSyncTest.ALL_PATCHES
-        assertEquals(87, allPatches.size, "Expected all 87 Locket patches for runtime null-option validation.")
+        assertEquals(79, allPatches.size, "Expected all 79 Locket patches for runtime null-option validation.")
 
         var validatedOptionalOptions = 0
         for (patch in allPatches) {
@@ -43,7 +44,7 @@ class ReviewFixesRegressionTest {
                 }
             }
         }
-        assertTrue(validatedOptionalOptions >= 55, "Expected at least 55 optional patch-time options validated across all 87 patches, got $validatedOptionalOptions.")
+        assertTrue(validatedOptionalOptions >= 55, "Expected at least 55 optional patch-time options validated across all 79 patches, got $validatedOptionalOptions.")
 
         val repoRoot = checkNotNull(locateRepoRoot()) {
             "Could not locate repository root from user.dir=${System.getProperty("user.dir")}"
@@ -114,8 +115,7 @@ class ReviewFixesRegressionTest {
             )
         }
 
-        val bundlePath = System.getenv("LOCKET_BUNDLE_PATH")?.let(::File)?.takeIf(File::isFile) ?: return
-        val rawBundle = bundlePath.readBytes()
+        val rawBundle = HbcTestFixtures.requireRealBundle()
 
         val duplicatedBatch = listOf(
             TaggedMutation("CmdA", HermesMutation.CommandChannel),
@@ -246,19 +246,45 @@ class ReviewFixesRegressionTest {
             "LocketPatchesLogger must scrub Bearer / JWT / JSON auth token secrets from log dumps.",
         )
 
-        // Real-device polish (54922456 + hardening): ReverseGeocodeResponse live pill hook & DP focus reticle.
+        // Real-device polish (54922456 + hardening): ReverseGeocodeResponse live pill hook (merged into FixWeatherLocationOverlaysPatch) & DP focus reticle.
         val spooferPatch = File(
             repoRoot,
-            "patches/src/main/kotlin/io/github/ryuuseiakira/locket/patches/locket/camera/WeatherLocationSpooferPatch.kt",
+            "patches/src/main/kotlin/io/github/ryuuseiakira/locket/patches/locket/camera/FixWeatherLocationOverlaysPatch.kt",
         ).readText()
         assertTrue(
             spooferPatch.contains("Lexpo/modules/location/records/ReverseGeocodeResponse;") &&
                 spooferPatch.contains("onReverseGeocodeResponseCreated"),
-            "WeatherLocationSpooferPatch must hook ReverseGeocodeResponse.<init>(Address) into onReverseGeocodeResponseCreated.",
+            "FixWeatherLocationOverlaysPatch must hook ReverseGeocodeResponse.<init>(Address) into onReverseGeocodeResponseCreated.",
         )
         assertTrue(
             proController.contains("getRelativeX") && proController.contains("extractFocusCoordinates"),
             "LocketCameraProController must extract VisionCamera DP coordinates via getRelativeX/getRelativeY.",
+        )
+
+        // C9: LocketLiveMusicReader.isTrustedHttpsUrl must separate exact apex hosts from dot-prefixed subdomain suffixes
+        // and reject userInfo / non-443 ports so evil-mzstatic.com or i.scdn.co@evil.com cannot bypass the allowlist.
+        val liveMusicReader = File(extRoot, "LocketLiveMusicReader.java").readText()
+        assertTrue(
+            liveMusicReader.contains("TRUSTED_CDN_EXACT_HOSTS") &&
+                liveMusicReader.contains("TRUSTED_CDN_SUBDOMAIN_SUFFIXES") &&
+                liveMusicReader.contains("lower.equals(exact)"),
+            "LocketLiveMusicReader must separate exact apex hosts from subdomain suffixes (C9).",
+        )
+        val suffixBlock = liveMusicReader
+            .substringAfter("TRUSTED_CDN_SUBDOMAIN_SUFFIXES")
+            .substringAfter("{")
+            .substringBefore("}")
+        val suffixStrings = Regex(""""([^"]+)"""").findAll(suffixBlock).map { it.groupValues[1] }.toList()
+        assertTrue(suffixStrings.isNotEmpty(), "TRUSTED_CDN_SUBDOMAIN_SUFFIXES must not be empty.")
+        for (suffix in suffixStrings) {
+            assertTrue(
+                suffix.startsWith("."),
+                "TRUSTED_CDN_SUBDOMAIN_SUFFIXES entry '$suffix' must start with '.' to prevent suffix-spoofing (C9).",
+            )
+        }
+        assertTrue(
+            liveMusicReader.contains("getUserInfo()") && liveMusicReader.contains("443"),
+            "LocketLiveMusicReader.isTrustedHttpsUrl must reject userInfo and non-443 ports (C9).",
         )
     }
 

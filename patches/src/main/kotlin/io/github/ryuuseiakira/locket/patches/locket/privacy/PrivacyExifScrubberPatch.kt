@@ -3,44 +3,26 @@
 
 package io.github.ryuuseiakira.locket.patches.locket.privacy
 
-import app.morphe.patcher.Fingerprint
-import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.patch.booleanOption
 import app.morphe.patcher.patch.patch
 import app.morphe.patches.all.misc.fix.spoofsignature.spoofSignaturePatch
-import com.android.tools.smali.dexlib2.AccessFlags
 import io.github.ryuuseiakira.locket.patches.locket.settings.locketSettingsMenuPatch
 import io.github.ryuuseiakira.locket.patches.shared.Constants.CATEGORY_FEED_PRIVACY
 import io.github.ryuuseiakira.locket.patches.shared.Constants.COMPATIBILITY_LOCKET
-import io.github.ryuuseiakira.locket.patches.shared.LOCKET_EXIF_SCRUBBER_CLASS
 import io.github.ryuuseiakira.locket.patches.shared.PatchFeatureId
 import io.github.ryuuseiakira.locket.patches.shared.PatchOptionId
 import io.github.ryuuseiakira.locket.patches.shared.applyPatchDefaultInMainApplication
-import io.github.ryuuseiakira.locket.patches.shared.containsCallToMethod
-import io.github.ryuuseiakira.locket.patches.shared.localRegisterCount
+import io.github.ryuuseiakira.locket.patches.shared.ensureStoragePutFileHooked
 import io.github.ryuuseiakira.locket.patches.shared.markFeatureAppliedInMainApplication
 
-private val storagePutFileForExifScrubFingerprint = Fingerprint(
-    definingClass = "Lio/invertase/firebase/storage/ReactNativeFirebaseStorageModule;",
-    name = "putFile",
-    parameters = listOf(
-        "Ljava/lang/String;",
-        "Ljava/lang/String;",
-        "Ljava/lang/String;",
-        "Lcom/facebook/react/bridge/ReadableMap;",
-        "I",
-        "Lcom/facebook/react/bridge/Promise;",
-    ),
-    returnType = "V",
-    accessFlags = listOf(AccessFlags.PUBLIC),
-)
-
 /**
- * Attachment: `ReactNativeFirebaseStorageModule.putFile(appName, path, localFilePath, ...)`.
- * Mechanism: Invokes `LocketExifScrubber.scrubBeforeUpload(p3)` right before Firebase Storage reads
- * a local JPEG file, stripping GPS coordinates, device serials, and EXIF comments losslessly while
- * keeping EXIF orientation intact.
- * Constraint: Live toggleable in Akira Patches Settings; non-JPEG uploads pass through untouched.
+ * Attachment: `ReactNativeFirebaseStorageModule.putFile(appName, path, localFilePath, ...)`
+ * (via shared idempotent `ensureStoragePutFileHooked()` in `DexHookEngine.kt`).
+ * Mechanism: Invokes `LocketExifScrubber.scrubBeforeUpload(p3)` deterministically AFTER
+ * `LocketAutoSaveSent.onPutFile(p1, p2, p3)` and right before Firebase Storage reads the local
+ * upload file, stripping GPS coordinates, device serials, XMP/IPTC/COM segments, and video GPS
+ * location atoms while keeping orientation intact and avoiding any file race with Auto-save.
+ * Constraint: Live toggleable in Akira Patches Settings; non-supported formats pass through untouched.
  */
 @Suppress("unused")
 val privacyExifScrubberPatch = patch(
@@ -68,14 +50,6 @@ val privacyExifScrubberPatch = patch(
             (stripCameraModel ?: false).toString(),
         )
 
-        val putFile = storagePutFileForExifScrubFingerprint.method
-        if (!putFile.containsCallToMethod(LOCKET_EXIF_SCRUBBER_CLASS, "scrubBeforeUpload")) {
-            val invokeOp = if (putFile.localRegisterCount() + 3 <= 15) {
-                "invoke-static {p3}, $LOCKET_EXIF_SCRUBBER_CLASS->scrubBeforeUpload(Ljava/lang/String;)V"
-            } else {
-                "invoke-static/range {p3 .. p3}, $LOCKET_EXIF_SCRUBBER_CLASS->scrubBeforeUpload(Ljava/lang/String;)V"
-            }
-            putFile.addInstructions(0, invokeOp)
-        }
+        ensureStoragePutFileHooked()
     }
 }
