@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-07T14:45:40",
-  "description": "## [1.6.0-dev.3](https://github.com/RyuuseiAkira/locket-patches/compare/v1.6.0-dev.2...v1.6.0-dev.3) (2026-12-07)\n\n### ✨ New Features\n\n* **locket:** add Cover screen & Z Flip layout patch ([#87](https://github.com/RyuuseiAkira/locket-patches/issues/87)) ([4576358](https://github.com/RyuuseiAkira/locket-patches/commit/4576358b130b44bb5e3008657c0c3957fbcf56e6))\n\n### 🐛 Bug Fixes\n\n* **locket:** harden CoverScreenRewriter and address code review findings ([ca15745](https://github.com/RyuuseiAkira/locket-patches/commit/ca15745c2b228525adc494cb1676d2b368130664))\n* **locket:** remove unreleased LiveReloadCaptionOverlays references from HbcMutations ([abdfbd7](https://github.com/RyuuseiAkira/locket-patches/commit/abdfbd775c123c59fdafba42dec071223f3c99a5))",
-  "download_url": "https://github.com/RyuuseiAkira/locket-patches/releases/download/v1.6.0-dev.3/patches-1.6.0-dev.3.mpp",
+  "created_at": "2026-12-07T14:53:56",
+  "description": "## [1.6.0-dev.4](https://github.com/RyuuseiAkira/locket-patches/compare/v1.6.0-dev.3...v1.6.0-dev.4) (2026-12-07)\n\n### ✨ New Features\n\n* **locket:** upgrade Custom Caption Studio with HSV color picker and live overlay hot-reload ([9180a96](https://github.com/RyuuseiAkira/locket-patches/commit/9180a964a4af6b5edc9210c24bdf0aa42ae27c9d))",
+  "download_url": "https://github.com/RyuuseiAkira/locket-patches/releases/download/v1.6.0-dev.4/patches-1.6.0-dev.4.mpp",
   "signature_download_url": "",
-  "version": "1.6.0-dev.3"
+  "version": "1.6.0-dev.4"
 }
