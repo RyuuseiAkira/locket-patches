@@ -20,11 +20,11 @@ Provide an unmodified APK / APKM (such as `com.locket.Locket` `1.247.3`).
 ## 🩹 Patches
 
 <!-- PATCHES_START EXPANDED -->
-> **[v1.6.0-dev.2](https://github.com/RyuuseiAkira/locket-patches/releases/tag/v1.6.0-dev.2)**&nbsp;&nbsp;&middot;&nbsp;&nbsp;`dev`&nbsp;&nbsp;&middot;&nbsp;&nbsp;**86 patches** across **1 app**&nbsp;&nbsp;&middot;&nbsp;&nbsp;[Full details](PATCHES.md)
+> **[v1.6.0-dev.2](https://github.com/RyuuseiAkira/locket-patches/releases/tag/v1.6.0-dev.2)**&nbsp;&nbsp;&middot;&nbsp;&nbsp;`dev`&nbsp;&nbsp;&middot;&nbsp;&nbsp;**87 patches** across **1 app**&nbsp;&nbsp;&middot;&nbsp;&nbsp;[Full details](PATCHES.md)
 
 | # | App | Patches | Version | Package |
 |---|---|---|---|---|
-| 1 | [**Locket Widget**](PATCHES.md#locket-widget-comlocketlocket) | 86 | `1.247.3`, `1.247.2`, `1.247.1` | [`com.locket.Locket`](https://play.google.com/store/apps/details?id=com.locket.Locket) |
+| 1 | [**Locket Widget**](PATCHES.md#locket-widget-comlocketlocket) | 87 | `1.247.3`, `1.247.2`, `1.247.1` | [`com.locket.Locket`](https://play.google.com/store/apps/details?id=com.locket.Locket) |
 <!-- PATCHES_END -->
 
 ## ⚙️ In-App Settings Toggles
@@ -43,6 +43,7 @@ Open **Locket → Profile / Settings → Akira Patches** (Support section) — o
 | **Default start tab** | ON | **Toggleable (`Restart`)** | Choose whether a plain launcher cold start opens Camera, History, or Chat without affecting widget taps or notifications |
 | **High refresh rate & fast gallery** | ON | **Toggleable (`Live` / `Restart` for FlashList)** | Locks Locket's display window to your screen's highest refresh rate (`Max available`, `120 Hz`, `90 Hz`, or `System default`) to prevent OEM 60Hz throttling, and enables Locket's FlashList gallery grid recycler for smoother History scrolling |
 | **AMOLED black & custom backdrop theme** | ON | **Toggleable (`Live`)** | Overrides Locket's dynamic feed & History backdrop colors live to Pure AMOLED Black (`#000000`) or 6 curated dark palettes with zero restart (**default OFF in Settings**) |
+| **Cover screen & Z Flip layout** | ON | **Toggleable (`Restart`)** | Adapts Home camera, Post-Capture, and History for Samsung Galaxy Z Flip / Motorola Razr cover screens with Split Studio & Compact Vertical layouts, configurable navigation bar (`Auto-hide` / `Compact pill` / `Stock`), and live fold/unfold transitions |
 | **High-quality media** | ON | **Toggleable (`Restart`)** | Configurable photo size (`1440 px` default, up to `2160 px`), quality (`92%` default), 1080p extended camera video with adaptive Media3 bitrate (`> 15 s`), lossless snapshot intermediate, and full-res History |
 | **Unlock all caption overlays** | ON | **Toggleable (`Restart`)** | Unlocks Music, Weather, Location, Review, Streak & all time-locked overlays 24/7, appends your custom gradient caption presets (`⭐ Custom`, managed in **Tools → Custom caption presets**), and adds an **Akira Patches** `✨ Custom Captions` shortcut directly inside Locket's Captions picker |
 | **Keep holiday captions** | ON | **Toggleable (`Restart`)** | Keeps seasonal & dated Remote Config caption overlays available year-round outside their date and daily hour windows |
@@ -124,6 +125,7 @@ Technical notes, Hermes HBC v96 / DEX patching layout, defaults, and client/serv
 - [Default start tab](docs/default-start-tab.md) — choose Camera, History, or Chat on a plain launcher cold start (`default: true`)
 - [High refresh rate & fast gallery](docs/high-refresh-rate.md) — locks Locket's display window to your screen's highest supported refresh rate (`max`, `120`, `90`, or `system`) and enables FlashList gallery scrolling (`default: true`, Live / Restart for FlashList)
 - [AMOLED black & custom backdrop theme](docs/amoled-backdrop-theme.md) — live Pure AMOLED Black (`#000000`) & 6 curated dark backdrop palettes (`default: true`, toggle OFF by default in Settings, Live)
+- [Cover screen & Z Flip layout](docs/cover-screen-mode.md) — adapts Home camera, Post-Capture, and History for Galaxy Z Flip / Motorola Razr cover screens with Split Studio & Compact Vertical layouts, nav bar modes, and live fold/unfold reactivity (`default: true`, Restart)
 - [High-quality media](docs/high-quality-media.md) — configurable upload resolution & quality, 1080p extended camera video with adaptive Media3 bitrate, and full-res History (`default: true`)
 - [Unlock all caption overlays](docs/unlock-overlays.md) — Music, Weather, Location, Review, Streak & 24/7 decorative overlays plus custom gradient caption presets (`⭐ Custom`) and in-app Captions picker shortcut (`default: true`, Restart)
 - [Keep holiday captions](docs/keep-holiday-captions.md) — keeps seasonal/dated Remote Config captions available year-round (`default: true`, Restart)

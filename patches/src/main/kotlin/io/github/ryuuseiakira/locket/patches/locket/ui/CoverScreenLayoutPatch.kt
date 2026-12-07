@@ -1,0 +1,143 @@
+// patches/src/main/kotlin/io/github/ryuuseiakira/locket/patches/locket/ui/CoverScreenLayoutPatch.kt
+// Kotlin / Morphe Patcher (JVM 11, Android API 26) / Reactive cover screen & Galaxy Z Flip Flex Window layout redesign
+
+package io.github.ryuuseiakira.locket.patches.locket.ui
+
+import app.morphe.patcher.patch.PatchException
+import app.morphe.patcher.patch.patch
+import app.morphe.patcher.patch.resourceXml
+import app.morphe.patcher.patch.stringOption
+import app.morphe.patches.all.misc.fix.spoofsignature.spoofSignaturePatch
+import io.github.ryuuseiakira.locket.patches.locket.settings.locketSettingsMenuPatch
+import io.github.ryuuseiakira.locket.patches.shared.Constants.CATEGORY_APPEARANCE
+import io.github.ryuuseiakira.locket.patches.shared.Constants.COMPATIBILITY_LOCKET
+import io.github.ryuuseiakira.locket.patches.shared.PatchFeatureId
+import io.github.ryuuseiakira.locket.patches.shared.PatchOptionId
+import io.github.ryuuseiakira.locket.patches.shared.applyPatchDefaultInMainApplication
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HermesMutation
+import io.github.ryuuseiakira.locket.patches.shared.markFeatureAppliedInMainApplication
+import io.github.ryuuseiakira.locket.patches.shared.queueBundleMutations
+
+internal val VALID_COVER_SCREEN_MODES = setOf("auto", "always", "off")
+internal val VALID_COVER_SCREEN_LAYOUTS = setOf("split", "vertical")
+internal val VALID_COVER_SCREEN_NAV_BARS = setOf("hidden", "compact", "stock")
+
+/**
+ * Attachment:
+ * - Hermes HBC v96 (`useDimensions` module init & hook, `Home` module init `styles` & export getter,
+ *   `Home`'s 5 compact style `useMemo` closures, `CAPTURE_BUTTON_WIDTH_RATIO` getter,
+ *   `NAV_BAR_RESERVED_HEIGHT` getter, and `FloatingNavBar`).
+ * Mechanism:
+ * 1. Upgrades `useDimensions()` to subscribe live to React Native's `useWindowDimensions()` so fold
+ *    and unfold transitions update all layout consumers instantaneously without restarting Locket.
+ * 2. On square / compact cover screens (`aspectRatio < 1.35 || appHeight < 560` in Auto mode),
+ *    applies either Split Studio (left 1:1 viewfinder + right vertical thumb rail clear of the Z
+ *    Flip bottom-right camera cutout) or Compact Vertical, scales the shutter target to `54–64 dp`,
+ *    and optionally auto-hides or compacts `FloatingNavBar`.
+ * 3. On tall unfolded screens (`!isCover`), returns 100% stock Locket metrics and styles.
+ * Constraint: Leaves `Home` (`fn#52236`) bytecode untouched (`0` bytes modified) so `frameSize <= 127`
+ * stays safe alongside all other camera/UI mutations; never short-circuits before React hooks.
+ */
+@Suppress("unused")
+val coverScreenLayoutPatch = patch(
+    name = "Cover screen & Z Flip layout",
+    description = "Fixes clipped camera controls on Galaxy Z Flip Flex Window, Motorola Razr, and compact square cover screens with live fold/unfold reactivity, Split Studio & Compact Vertical presets, and FloatingNavBar auto-hide/compact modes. [Toggle in Settings: Restart]",
+    default = true,
+) {
+    compatibleWith(COMPATIBILITY_LOCKET)
+    category(CATEGORY_APPEARANCE)
+
+    dependsOn(spoofSignaturePatch, locketSettingsMenuPatch)
+
+    val coverScreenMode by stringOption(
+        key = "coverScreenMode",
+        default = "auto",
+        values = mapOf(
+            "Auto (Cover / compact screens)" to "auto",
+            "Always on" to "always",
+            "Off (Stock)" to "off",
+        ),
+        title = "Cover screen detection mode",
+        description = "Controls when the cover screen layout activates (Auto triggers on square or short windows; unfold snaps back to stock live).",
+        required = false,
+    ) { value -> value == null || value in VALID_COVER_SCREEN_MODES }
+
+    val coverScreenLayout by stringOption(
+        key = "coverScreenLayout",
+        default = "split",
+        values = mapOf(
+            "Split Studio (Left viewfinder + right rail)" to "split",
+            "Compact Vertical (Centered stack)" to "vertical",
+        ),
+        title = "Cover screen layout preset",
+        description = "Split Studio places the 1:1 viewfinder on the left and a vertical thumb rail on the right; Compact Vertical keeps a centered stacked layout.",
+        required = false,
+    ) { value -> value == null || value in VALID_COVER_SCREEN_LAYOUTS }
+
+    val coverScreenNavBar by stringOption(
+        key = "coverScreenNavBar",
+        default = "hidden",
+        values = mapOf(
+            "Auto-hide (Swipe to navigate)" to "hidden",
+            "Compact pill" to "compact",
+            "Stock pill" to "stock",
+        ),
+        title = "Cover screen navigation bar",
+        description = "Hides or shrinks the floating bottom navigation pill on cover screens to reclaim vertical viewfinder space.",
+        required = false,
+    ) { value -> value == null || value in VALID_COVER_SCREEN_NAV_BARS }
+
+    execute {
+        val resolvedMode = coverScreenMode ?: "auto"
+        if (resolvedMode !in VALID_COVER_SCREEN_MODES) {
+            throw PatchException("coverScreenMode must be one of $VALID_COVER_SCREEN_MODES (got '$resolvedMode').")
+        }
+        val resolvedLayout = coverScreenLayout ?: "split"
+        if (resolvedLayout !in VALID_COVER_SCREEN_LAYOUTS) {
+            throw PatchException("coverScreenLayout must be one of $VALID_COVER_SCREEN_LAYOUTS (got '$resolvedLayout').")
+        }
+        val resolvedNavBar = coverScreenNavBar ?: "hidden"
+        if (resolvedNavBar !in VALID_COVER_SCREEN_NAV_BARS) {
+            throw PatchException("coverScreenNavBar must be one of $VALID_COVER_SCREEN_NAV_BARS (got '$resolvedNavBar').")
+        }
+
+        markFeatureAppliedInMainApplication(PatchFeatureId.COVER_SCREEN_LAYOUT)
+        applyPatchDefaultInMainApplication(PatchOptionId.COVER_SCREEN_MODE, resolvedMode)
+        applyPatchDefaultInMainApplication(PatchOptionId.COVER_SCREEN_LAYOUT, resolvedLayout)
+        applyPatchDefaultInMainApplication(PatchOptionId.COVER_SCREEN_NAV_BAR, resolvedNavBar)
+
+        // Prevent MainActivity destruction/recreation on Z Flip fold/unfold DPI & fontScale changes so
+        // CameraX preview surfaces and RN useWindowDimensions() remain seamlessly synchronized live.
+        resourceXml("AndroidManifest.xml").use { manifest ->
+            val application = manifest.elements("application").firstOrNull()
+                ?: throw PatchException("AndroidManifest.xml does not contain an <application> element.")
+            val mainActivity = application.children("activity").firstOrNull { activity ->
+                val name = activity.attribute("android:name")
+                name == "com.locket.Locket.MainActivity" || name == ".MainActivity"
+            } ?: throw PatchException("AndroidManifest.xml does not contain com.locket.Locket.MainActivity.")
+
+            val existing = mainActivity.attribute("android:configChanges")?.trim().orEmpty()
+            val updated = if (existing.startsWith("0x", ignoreCase = true)) {
+                val bits = existing.substring(2).toLongOrNull(16) ?: 0x0fb0L
+                // CONFIG_DENSITY (0x1000) | CONFIG_FONT_SCALE (0x40000000)
+                "0x" + (bits or 0x1000L or 0x40000000L).toString(16)
+            } else {
+                val tokens = existing.split('|').map(String::trim).filter(String::isNotEmpty).toMutableList()
+                if ("density" !in tokens) tokens.add("density")
+                if ("fontScale" !in tokens) tokens.add("fontScale")
+                tokens.joinToString("|")
+            }
+            mainActivity.setAttribute("android:configChanges", updated)
+        }
+
+        queueBundleMutations(
+            "Cover screen & Z Flip layout",
+            HermesMutation.CoverScreenLayout(
+                configKey = "screenLayout",
+                modeValueKey = "displayMode",
+                layoutValueKey = "containerLayout",
+                navBarValueKey = "barStyle",
+            ),
+        )
+    }
+}

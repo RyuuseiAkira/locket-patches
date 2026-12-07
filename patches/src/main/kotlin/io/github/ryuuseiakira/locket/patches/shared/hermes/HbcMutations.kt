@@ -449,6 +449,11 @@ sealed interface HermesMutation {
             get() = "InjectCaptionsPickerShortcuts"
     }
 
+    data object LiveReloadCaptionOverlays : HermesMutation {
+        override val label: String
+            get() = "LiveReloadCaptionOverlays"
+    }
+
     data class KeepHolidayCaptions(
         val configKey: String = "isItemEnabled",
     ) : HermesMutation {
@@ -499,6 +504,16 @@ sealed interface HermesMutation {
     ) : HermesMutation {
         override val label: String
             get() = "MomentDrafts($configKey,$returnToCameraValueKey)"
+    }
+
+    data class CoverScreenLayout(
+        val configKey: String = "screenLayout",
+        val modeValueKey: String = "displayMode",
+        val layoutValueKey: String = "containerLayout",
+        val navBarValueKey: String = "barStyle",
+    ) : HermesMutation {
+        override val label: String
+            get() = "CoverScreenLayout($configKey,$modeValueKey,$layoutValueKey,$navBarValueKey)"
     }
 
     companion object {
@@ -608,7 +623,12 @@ object HermesPatcher {
         val requiredStrings = requiredByEntry.flatMapTo(LinkedHashSet()) { it }
         val stringIds = doc.resolveStringIds(requiredStrings)
         for ((i, entry) in dedupEntries.withIndex()) {
-            val missing = requiredByEntry[i].filter { it !in stringIds && it !in OPTIONAL_STRINGS }
+            val optionalForEntry = if (entry.mutation is HermesMutation.CommandChannel) {
+                OPTIONAL_STRINGS + OPTIONAL_COMMAND_CHANNEL_STRINGS
+            } else {
+                OPTIONAL_STRINGS
+            }
+            val missing = requiredByEntry[i].filter { it !in stringIds && it !in optionalForEntry }
             if (missing.isNotEmpty()) {
                 failures.add(
                     MutationFailure(
@@ -794,6 +814,8 @@ object HermesPatcher {
                     }
                     is HermesMutation.InjectCaptionsPickerShortcuts ->
                         add(stringIds.getValue(""))
+                    is HermesMutation.LiveReloadCaptionOverlays ->
+                        add(stringIds.getValue("useOverlays"))
                     is HermesMutation.KeepHolidayCaptions ->
                         add(stringIds.getValue("isItemEnabled"))
                     is HermesMutation.ReplaceGoldAccentColor -> Unit
@@ -809,6 +831,17 @@ object HermesPatcher {
                         add(stringIds.getValue("Home"))
                         add(stringIds.getValue("HomeHeader"))
                         add(stringIds.getValue(""))
+                    }
+                    is HermesMutation.CoverScreenLayout -> {
+                        add(stringIds.getValue(""))
+                        add(stringIds.getValue("Home"))
+                        add(stringIds.getValue("FloatingNavBar"))
+                        add(stringIds.getValue("FloatingNavBarAccessories"))
+                        add(stringIds.getValue("HomeBottomSection"))
+                        add(stringIds.getValue("QrCodeDiscoveryTooltip"))
+                        add(stringIds.getValue("FloatingHeader"))
+                        add(stringIds.getValue("HomeTabHeader"))
+                        add(stringIds.getValue("FriendsSheetButton"))
                     }
                 }
             }
@@ -938,6 +971,10 @@ object HermesPatcher {
                         appliedSites.addAll(
                             OverlaysRewriter.applyInjectCaptionsPickerShortcuts(doc, stringIds, m.label).sites,
                         )
+                    is HermesMutation.LiveReloadCaptionOverlays ->
+                        appliedSites.addAll(
+                            OverlaysRewriter.applyLiveReloadCaptionOverlays(doc, stringIds, m.label).sites,
+                        )
                     is HermesMutation.KeepHolidayCaptions ->
                         appliedSites.addAll(
                             CommunityEnhancementsRewriter.applyKeepHolidayCaptions(doc, stringIds, m).sites,
@@ -965,6 +1002,10 @@ object HermesPatcher {
                         appliedSites.addAll(
                             MomentDraftsRewriter.applyMomentDrafts(doc, stringIds, m, m.label).sites,
                         )
+                    is HermesMutation.CoverScreenLayout ->
+                        appliedSites.addAll(
+                            CoverScreenRewriter.applyCoverScreenLayout(doc, stringIds, m, m.label).sites,
+                        )
                 }
             } catch (ex: RuntimeException) {
                 // Keep going so one patch run reports every incompatible patch at once; the partially
@@ -991,6 +1032,9 @@ object HermesPatcher {
     /** Strings resolved opportunistically by the RNFBConfigModule guard (absent on some RN architectures). */
     private val OPTIONAL_STRINGS = setOf("__turboModuleProxy", "nativeModuleProxy", "getConstants")
 
+    /** Native strings used by CommandChannel's optional live-overlay hot-reload branch. */
+    private val OPTIONAL_COMMAND_CHANNEL_STRINGS = setOf("overlays", "overlay_items", "overlayItems")
+
     private fun deduplicateSingletonEntries(entries: List<TaggedMutation>): List<TaggedMutation> {
         val seenSingletons = HashMap<KClass<out HermesMutation>, TaggedMutation>()
         val out = ArrayList<TaggedMutation>(entries.size)
@@ -1008,7 +1052,8 @@ object HermesPatcher {
                 m is HermesMutation.CapCameraPhotoResolution ||
                 m is HermesMutation.FasterPhotoFallback ||
                 m is HermesMutation.GhostReactWithoutViewing ||
-                m is HermesMutation.InjectCaptionsPickerShortcuts
+                m is HermesMutation.InjectCaptionsPickerShortcuts ||
+                m is HermesMutation.LiveReloadCaptionOverlays
             if (isSingleton) {
                 val prev = seenSingletons.putIfAbsent(m::class, entry)
                 if (prev != null) {
@@ -1396,6 +1441,7 @@ object HermesPatcher {
                     add("draft"); add("drafts"); add("POSTCAPTURE"); add("caption")
                     add("draftId"); add("id"); add("setTextCaption"); add("setMediaToUpload")
                     add("goToCaptureStage"); add("reset")
+                    add("overlays"); add("overlay_items"); add("overlayItems")
                 }
                 is HermesMutation.AppChatLock -> {
                     add("HomeTabs"); add("HomeTabsProvider"); add("ConversationStack")
@@ -1584,6 +1630,11 @@ object HermesPatcher {
                     add("paddingHorizontal"); add("paddingVertical")
                     add("color"); add("#FFFFFF"); add("fontSize"); add("fontWeight"); add("700")
                 }
+                is HermesMutation.LiveReloadCaptionOverlays -> {
+                    add("useOverlays"); add("parseOverlayItemsConfig")
+                    add("overlay_items"); add("overlayItems"); add("overlayItemsConfig")
+                    add("overlays"); add("setInterval"); add("clearInterval")
+                }
                 is HermesMutation.KeepHolidayCaptions -> {
                     add("isItemEnabled"); add("startDate"); add("endDate"); add("local"); add("source")
                     add(m.configKey)
@@ -1647,6 +1698,50 @@ object HermesPatcher {
                     add("color"); add("fontSize"); add("fontWeight"); add("bold")
                     add("enableDownload"); add("DownloadButton"); add("friendSelectionTitle")
                     add("collapsable"); add("ref")
+                }
+                is HermesMutation.CoverScreenLayout -> {
+                    add(""); add(":"); add("Home"); add("FloatingNavBar")
+                    add(m.configKey); add(m.modeValueKey); add(m.layoutValueKey); add(m.navBarValueKey)
+                    add("auto"); add("always"); add("off")
+                    add("split"); add("vertical")
+                    add("hidden"); add("compact"); add("stock")
+                    add("layoutState")
+                    add("active"); add("cameraWidth"); add("width"); add("headerHeight"); add("height")
+                    add("borderRadius"); add("borderWidth"); add("scale"); add("size"); add("appWidth"); add("appHeight")
+                    add("aspectRatio"); add("isVerticallyShort"); add("insets")
+                    add("top"); add("bottom"); add("left"); add("right")
+                    add("HEADER_HEIGHT"); add("IMAGE_BORDER_RADIUS_DIVISOR")
+                    add("useDimensions"); add("Dimensions"); add("useWindowDimensions"); add("useSafeAreaInsets")
+                    add("c"); add("Math"); add("round"); add("floor")
+                    add("Object"); add("defineProperty"); add("get"); add("enumerable"); add("configurable"); add("bind")
+                    add("StyleSheet"); add("create")
+                    add("HomeCaptureStage"); add("mediaToUpload"); add("setMediaToUpload"); add("goToCaptureStage")
+                    add("container"); add("header"); add("image"); add("dotsContainer")
+                    add("mainButtons"); add("mainButton"); add("cameraOverlay")
+                    add("flexDirection"); add("row"); add("column")
+                    add("flexWrap"); add("wrap"); add("alignContent"); add("flex-start")
+                    add("alignItems"); add("alignSelf"); add("stretch"); add("justifyContent"); add("center"); add("space-between")
+                    add("position"); add("absolute"); add("flex"); add("100%")
+                    add("marginTop"); add("marginBottom"); add("marginLeft")
+                    add("paddingHorizontal"); add("paddingVertical"); add("paddingBottom")
+                    add("CAPTURE_BUTTON_WIDTH_RATIO"); add("CAPTURE_BUTTON_BORDER_RATIO"); add("CAPTURE_BUTTON_SHOULD_RESET")
+                    add("NAV_BAR_RESERVED_HEIGHT"); add("NAV_BAR_HEIGHT"); add("NAV_BAR_VERTICAL_MARGIN")
+                    add("useNavBarOpacity"); add("pill")
+                    add("FloatingNavBarAccessories"); add("SideButton"); add("HistoryOverflowMenu")
+                    add("HomeBottomSection"); add("HistoryButton"); add("historyButtonWrapper")
+                    add("QrCodeDiscoveryTooltip"); add("qr_code_discovery_tooltip_home"); add("ic_qr_code")
+                    add("FloatingHeader"); add("avatarLayer"); add("tabHeaderLayer"); add("innerCircleExactSize")
+                    add("HomeTabHeader"); add("headerRow"); add("HeaderCenterButton"); add("RollcallEntrypoint"); add("CenterScaleWrapper")
+                    add("FriendsSheetButton"); add("friendSheetButtonContainer"); add("friendSheetButtonText")
+                    add("peopleIconContainer"); add("LocketTextWithEllipsis")
+                    add("headerCenterButton"); add("maxWidth"); add("fontSize"); add("letterSpacing")
+                    add("ACTIVITY_PILL_MIN_HEIGHT"); add("sendMessageText")
+                    add("History"); add("reactionBarInner"); add("reactionBarWrapper")
+                    add("HistoryCellBottomData"); add("historyCell"); add("ZoomRotateSnapView"); add("bottomReserve")
+                    add("imageContainer"); add("metadataContainer"); add("paddingTop")
+                    add("View"); add("jsx"); add("jsxs"); add("style"); add("pointerEvents"); add("box-none"); add("children")
+                    add("transform")
+                    add("__turboModuleProxy"); add("nativeModuleProxy"); add("RNFBConfigModule"); add("getConstants")
                 }
             }
         }

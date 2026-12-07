@@ -1085,6 +1085,30 @@ public final class LocketPatchesSettings {
                 return getOptionBoolean(option) ? "Auto-delete on send" : "Keep after send";
             case DRAFTS_QUICK_TOGGLE:
                 return getOptionBoolean(option) ? "Drafts btn ON" : "Drafts btn OFF";
+            case COVER_SCREEN_MODE: {
+                String mode = getOptionString(option);
+                if ("always".equals(mode)) {
+                    return "Always on";
+                }
+                if ("off".equals(mode)) {
+                    return "Off";
+                }
+                return "Auto";
+            }
+            case COVER_SCREEN_LAYOUT: {
+                String layout = getOptionString(option);
+                return "vertical".equals(layout) ? "Compact Vertical" : "Split Studio";
+            }
+            case COVER_SCREEN_NAV_BAR: {
+                String nav = getOptionString(option);
+                if ("compact".equals(nav)) {
+                    return "Compact nav";
+                }
+                if ("stock".equals(nav)) {
+                    return "Stock nav";
+                }
+                return "Hide nav";
+            }
             default:
                 return stripDefaultAnnotations(formatOptionValue(option));
         }

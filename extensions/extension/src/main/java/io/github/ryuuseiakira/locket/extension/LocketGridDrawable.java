@@ -87,8 +87,17 @@ public final class LocketGridDrawable extends Drawable {
     static final float BTN_BOTTOM_DP = 17f;
     static final float DRAWER_RIGHT_DP = 24f;
     static final float DRAWER_BOTTOM_DP = 17f;
+    static final float COMPACT_VIEWFINDER_MAX_DP = 260f;
+    static final float COMPACT_DRAWER_RIGHT_DP = 14f;
+    static final float COMPACT_DRAWER_BOTTOM_DP = 12f;
+    static final float TIGHT_VIEWFINDER_MAX_DP = 225f;
+    static final float TIGHT_DRAWER_RIGHT_DP = 8f;
+    static final float TIGHT_BTN_SIZE_DP = 28f;
+    static final float DRAWER_EDGE_MIN_MARGIN_DP = 6f;
     static final float DRAWER_TOP_CLEARANCE_DP = 68f; // 24dp top + 34dp Zoom pill + 10dp gap
     static final float DRAWER_CAPSULE_W_DP = 40f;
+    static final float DRAWER_COMPACT_MIN_W_DP = 28f;
+    static final float DRAWER_COMPACT_MIN_SCALE = 0.40f;
     static final float DRAWER_ICON_SIZE_DP = 32f;
     static final float DRAWER_ICON_GAP_DP = 6f;
     static final float DRAWER_PAD_V_DP = 4f;
@@ -1258,27 +1267,60 @@ public final class LocketGridDrawable extends Drawable {
     // Pure layout & cycling math helpers (deterministic unit tests)
     // =========================================================================
 
+    private static boolean isCompactViewfinder(float height, float density) {
+        float d = density > 0f ? density : 1f;
+        return height > 0f && (height / d) <= COMPACT_VIEWFINDER_MAX_DP;
+    }
+
+    private static boolean isTightViewfinder(float height, float density) {
+        float d = density > 0f ? density : 1f;
+        return height > 0f && (height / d) <= TIGHT_VIEWFINDER_MAX_DP;
+    }
+
+    static float resolveDrawerRightDp(float height, float density) {
+        if (isTightViewfinder(height, density)) {
+            return TIGHT_DRAWER_RIGHT_DP;
+        }
+        return isCompactViewfinder(height, density) ? COMPACT_DRAWER_RIGHT_DP : DRAWER_RIGHT_DP;
+    }
+
+    static float resolveDrawerBottomDp(float height, float density) {
+        return isCompactViewfinder(height, density) ? COMPACT_DRAWER_BOTTOM_DP : DRAWER_BOTTOM_DP;
+    }
+
+    static float resolveDrawerCollapsedSizeDp(float height, float density) {
+        return isTightViewfinder(height, density) ? TIGHT_BTN_SIZE_DP : BTN_SIZE_DP;
+    }
+
     /**
      * Computes the collapsed {@code ^} drawer anchor bounds {@code [left, top, right, bottom]}
-     * in the bottom-right corner ({@code right: 24dp, bottom: 17dp}).
+     * in the bottom-right corner ({@code right: 24dp, bottom: 17dp, size: 34dp} on normal
+     * viewfinders; {@code right: 14dp, bottom: 12dp, size: 34dp} on {@code 226..260dp} cover
+     * viewfinders; and {@code right: 8dp, bottom: 12dp, size: 28dp} on {@code <= 225dp} tight
+     * cover viewfinders so the collapsed pill stays clear of the centered Photo/Video toggle while
+     * preserving the full {@code 48dp x 48dp} touch hit target).
      */
     public static float[] computeDrawerAnchorRect(float width, float height, float density) {
         float d = density > 0f ? density : 1f;
-        float size = BTN_SIZE_DP * d;
-        float minH = (DRAWER_BOTTOM_DP + BTN_SIZE_DP + DRAWER_TOP_CLEARANCE_DP) * d;
+        float sizeDp = resolveDrawerCollapsedSizeDp(height, d);
+        float size = sizeDp * d;
+        float rightDp = resolveDrawerRightDp(height, d);
+        float bottomDp = resolveDrawerBottomDp(height, d);
+        float minH = (bottomDp + sizeDp + DRAWER_TOP_CLEARANCE_DP) * d;
         if (width < size * 2f || height < minH) {
             return new float[0];
         }
-        float right = width - DRAWER_RIGHT_DP * d;
-        float bottom = height - DRAWER_BOTTOM_DP * d;
+        float right = width - rightDp * d;
+        float bottom = height - bottomDp * d;
         return new float[]{right - size, bottom - size, right, bottom};
     }
 
     /**
-     * Computes the uniform vertical layout scale factor {@code s} ({@code 0.55f .. 1.0f}) applied
-     * to drawer padding, icon slots, gaps, divider, and expanded handle slot so a multi-icon drawer
-     * fits cleanly on compact ({@code < 356dp}) viewfinders without overlapping
-     * {@link #BTN_DRAWER}, while keeping {@code >= 356dp} geometry 100% unchanged.
+     * Computes the uniform vertical layout scale factor {@code s} ({@code 0.40f..1.0f} on compact
+     * {@code <= 260dp} cover-screen viewfinders, {@code 0.55f..1.0f} above) applied to drawer
+     * padding, icon slots, gaps, divider, and expanded handle slot so a multi-icon drawer fits
+     * cleanly below Locket's top-right Zoom pill without clipping, while keeping {@code >= 356dp}
+     * geometry 100% unchanged.
      */
     public static float computeDrawerLayoutScale(float height, float density, int iconCount) {
         if (iconCount <= 0) {
@@ -1290,11 +1332,13 @@ public final class LocketGridDrawable extends Drawable {
                 + Math.max(0, iconCount - 1) * DRAWER_ICON_GAP_DP
                 + DRAWER_DIVIDER_H_DP
                 + DRAWER_ICON_SIZE_DP) * d;
-        float maxH = height - (DRAWER_BOTTOM_DP + DRAWER_TOP_CLEARANCE_DP) * d;
+        float bottomDp = resolveDrawerBottomDp(height, d);
+        float maxH = height - (bottomDp + DRAWER_TOP_CLEARANCE_DP) * d;
         if (unscaledFullH <= 0f || unscaledFullH <= maxH) {
             return 1f;
         }
-        return Math.max(0.55f, maxH / unscaledFullH);
+        float minScale = isCompactViewfinder(height, d) ? DRAWER_COMPACT_MIN_SCALE : 0.55f;
+        return Math.max(minScale, maxH / unscaledFullH);
     }
 
     /**
@@ -1318,9 +1362,11 @@ public final class LocketGridDrawable extends Drawable {
         float d = density > 0f ? density : 1f;
         float p = Math.max(0f, Math.min(1f, progress));
         float s = computeDrawerLayoutScale(height, d, iconCount);
-        float collapsedW = BTN_SIZE_DP * d;
-        float collapsedH = BTN_SIZE_DP * d;
-        float fullW = DRAWER_CAPSULE_W_DP * d;
+        float collapsedW = resolveDrawerCollapsedSizeDp(height, d) * d;
+        float collapsedH = collapsedW;
+        float fullW = s < 0.999f
+                ? Math.max(DRAWER_COMPACT_MIN_W_DP * d, DRAWER_CAPSULE_W_DP * d * s)
+                : DRAWER_CAPSULE_W_DP * d;
         float padV = DRAWER_PAD_V_DP * d * s;
         float iconSize = DRAWER_ICON_SIZE_DP * d * s;
         float iconGap = DRAWER_ICON_GAP_DP * d * s;
@@ -1337,6 +1383,10 @@ public final class LocketGridDrawable extends Drawable {
         float curW = collapsedW + (fullW - collapsedW) * p;
         float curH = collapsedH + (fullH - collapsedH) * p;
         float cx = (anchor[0] + anchor[2]) * 0.5f;
+        float maxRight = width - DRAWER_EDGE_MIN_MARGIN_DP * d;
+        if (cx + curW * 0.5f > maxRight) {
+            cx = maxRight - curW * 0.5f;
+        }
         float bottom = anchor[3];
         return new float[]{cx - curW * 0.5f, bottom - curH, cx + curW * 0.5f, bottom};
     }
@@ -1387,7 +1437,7 @@ public final class LocketGridDrawable extends Drawable {
         float d = density > 0f ? density : 1f;
         float p = Math.max(0f, Math.min(1f, progress));
         float s = computeDrawerLayoutScale(height, d, iconCount);
-        float collapsedSize = BTN_SIZE_DP * d;
+        float collapsedSize = resolveDrawerCollapsedSizeDp(height, d) * d;
         float expandedSize = DRAWER_ICON_SIZE_DP * d * s;
         float size = collapsedSize + (expandedSize - collapsedSize) * p;
         float padB = DRAWER_PAD_V_DP * d * s * p;
@@ -1715,7 +1765,9 @@ public final class LocketGridDrawable extends Drawable {
 
         // Morphing '^' -> 'v' chevron handle (rotates 180 deg smoothly with progress)
         canvas.save();
-        float chevLayoutScale = 1f - (1f - computeDrawerLayoutScale(height, density, visibleIcons.length)) * progress;
+        float collapsedScale = resolveDrawerCollapsedSizeDp(height, density) / BTN_SIZE_DP;
+        float expandedScale = computeDrawerLayoutScale(height, density, visibleIcons.length);
+        float chevLayoutScale = collapsedScale + (expandedScale - collapsedScale) * progress;
         if (pressedButton == BTN_DRAWER && progress >= 0.05f) {
             canvas.scale(0.86f * chevLayoutScale, 0.86f * chevLayoutScale, handleCx, handleCy);
         } else if (chevLayoutScale < 0.999f) {
@@ -1734,9 +1786,10 @@ public final class LocketGridDrawable extends Drawable {
         // Active gold dot indicator on collapsed '<' rim so active Grid / Timer stays visible at a glance
         if (anyActive && progress < 0.35f) {
             float dotAlpha = 1f - (progress / 0.35f);
-            float dotR = 3.0f * density;
-            float dotCx = capsule[0] + 5.5f * density;
-            float dotCy = capsule[1] + 5.5f * density;
+            float dotR = 3.0f * density * collapsedScale;
+            float dotOffset = 5.5f * density * collapsedScale;
+            float dotCx = capsule[0] + dotOffset;
+            float dotCy = capsule[1] + dotOffset;
             dotRingPaint.setStrokeWidth(1.4f * density);
             dotRingPaint.setAlpha(Math.round(0xD9 * dotAlpha));
             dotFillPaint.setAlpha(Math.round(0xFF * dotAlpha));

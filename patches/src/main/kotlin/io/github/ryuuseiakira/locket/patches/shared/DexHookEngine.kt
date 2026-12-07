@@ -185,6 +185,7 @@ internal object PatchFeatureId {
     const val VIDEO_SPEED_AND_MUTE = "video_speed_and_mute"
     const val QUICK_TILE_SHORTCUTS = "quick_tile_shortcuts"
     const val MOMENT_DRAFTS = "moment_drafts"
+    const val COVER_SCREEN_LAYOUT = "cover_screen_layout"
 }
 
 /** Option IDs matching `LocketPatchOption.id` in the Java extension (verified 1:1 by `ExtensionSyncTest`). */
@@ -281,6 +282,9 @@ internal object PatchOptionId {
     const val DRAFTS_RETURN_TO_CAMERA = "drafts_return_to_camera"
     const val DRAFTS_AUTO_DELETE_ON_SEND = "drafts_auto_delete_on_send"
     const val DRAFTS_QUICK_TOGGLE = "drafts_quick_toggle"
+    const val COVER_SCREEN_MODE = "cover_screen_mode"
+    const val COVER_SCREEN_LAYOUT = "cover_screen_layout"
+    const val COVER_SCREEN_NAV_BAR = "cover_screen_nav_bar"
 }
 
 internal val mainApplicationOnCreateFingerprint = Fingerprint(

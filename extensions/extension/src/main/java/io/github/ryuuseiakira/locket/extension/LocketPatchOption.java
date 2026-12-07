@@ -1617,6 +1617,62 @@ public enum LocketPatchOption {
             "Displays a quick Saved drafts button with count badge inside the camera viewfinder drawer",
             new Preset[0],
             true
+    ),
+    COVER_SCREEN_MODE(
+            "cover_screen_mode",
+            LocketPatchFeature.COVER_SCREEN_LAYOUT,
+            "lp_opt_cover_screen_mode",
+            "displayMode",
+            Type.PRESET_CHOICE,
+            0,
+            0,
+            "auto",
+            "",
+            "Cover screen activation",
+            "Controls when compact cover-screen layout activates (Auto adapts live on fold/unfold)",
+            new Preset[]{
+                    new Preset("Auto-detect cover screen (Default)", "auto"),
+                    new Preset("Always on (Compact mode)", "always"),
+                    new Preset("Off", "off"),
+            },
+            false
+    ),
+    COVER_SCREEN_LAYOUT(
+            "cover_screen_layout",
+            LocketPatchFeature.COVER_SCREEN_LAYOUT,
+            "lp_opt_cover_screen_layout",
+            "containerLayout",
+            Type.PRESET_CHOICE,
+            0,
+            0,
+            "split",
+            "",
+            "Cover screen layout style",
+            "Split Studio places controls beside the viewfinder (clear of Z Flip camera notch); Compact Vertical stacks below",
+            new Preset[]{
+                    new Preset("Split Studio (Default)", "split"),
+                    new Preset("Compact Vertical", "vertical"),
+            },
+            false
+    ),
+    COVER_SCREEN_NAV_BAR(
+            "cover_screen_nav_bar",
+            LocketPatchFeature.COVER_SCREEN_LAYOUT,
+            "lp_opt_cover_screen_nav_bar",
+            "barStyle",
+            Type.PRESET_CHOICE,
+            0,
+            0,
+            "hidden",
+            "",
+            "Cover screen navigation bar",
+            "FloatingNavBar style on cover screens (Auto-hide reclaims maximum viewfinder height; swipe still switches tabs)",
+            new Preset[]{
+                    new Preset("Auto-hide on cover screen (Default)", "hidden"),
+                    new Preset("Compact pill (38dp)", "compact"),
+                    new Preset("Stock nav bar", "stock"),
+            },
+            false
     );
 
     public enum Type {

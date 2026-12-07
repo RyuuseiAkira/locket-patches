@@ -1144,6 +1144,19 @@ public enum LocketPatchFeature {
             true,
             "Moment drafts",
             "Save captured photos & videos as local drafts with a post-capture DRAFT button, preview badge, and viewfinder launcher"
+    ),
+    COVER_SCREEN_LAYOUT(
+            "cover_screen_layout",
+            "cover_screen_layout",
+            "lp_cover_screen_layout",
+            "screenLayout",
+            true,
+            Section.APPEARANCE,
+            ToggleMode.RESTART,
+            "ic_expand_content",
+            true,
+            "Cover screen & Z Flip layout",
+            "Adapts Home camera, Post-Capture, and History for Z Flip / Razr cover screens with Split Studio & Compact Vertical layouts and live fold/unfold"
     );
 
     public enum Section {
