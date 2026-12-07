@@ -1,3 +1,9 @@
+## [1.6.0-dev.2](https://github.com/RyuuseiAkira/locket-patches/compare/v1.6.0-dev.1...v1.6.0-dev.2) (2026-12-07)
+
+### 🐛 Bug Fixes
+
+* **locket:** fix HistorySpeedBoost 0-local hook, Muted Friends clipped toggles & add 1.247.2 minSdk=27 ([1ef0e37](https://github.com/RyuuseiAkira/locket-patches/commit/1ef0e3709d23c435f325ef41302e4e22392ccfb3))
+
 ## [1.6.0-dev.1](https://github.com/RyuuseiAkira/locket-patches/compare/v1.5.0...v1.6.0-dev.1) (2026-12-07)
 
 ### ✨ New Features
