@@ -40,12 +40,17 @@ import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_STORE_T
  * 4. **`Home`'s 5 compact style `useMemo` closures (`container`, `header`, `image`, `mainButtons`,
  *    `mainButton`)**: dynamically apply Split Studio / Compact Vertical overrides when
  *    `globalThis.layoutState.active` is truthy and pass through 100% stock arrays when unfolded.
- * 5. **`CAPTURE_BUTTON_WIDTH_RATIO` getter (`fn#53569`)**: returns `layoutState.scale` (`shutterPx
- *    / usableH`) on cover screens so the shutter meets Android's touch-target ergonomics (`54–64 dp`).
- * 6. **`NAV_BAR_RESERVED_HEIGHT` getter (`fn#50075`) & `FloatingNavBar` (`fn#50085`)**: returns
- *    `layoutState.height` (`6` / `46` / `78`), hides `FloatingNavBar` AFTER all React hooks run
- *    (at the final `Ret`, preserving hook order across live fold/unfold), and compacts/scales the
- *    pill in `compact` mode without overriding Reanimated's animated opacity/transform style.
+ * 5. **`CAPTURE_BUTTON_WIDTH_RATIO` & `CAPTURE_BUTTON_BORDER_RATIO` getters**: return
+ *    `layoutState.scale` (`shutterPx / usableH`) and `layoutState.borderWidth` (`max(0.0055, 3.6 / usableH)`)
+ *    on cover screens for `52–62 dp` touch targets with a crisp `~3.6 dp` gold ring.
+ * 6. **`NAV_BAR_RESERVED_HEIGHT` getter & `FloatingNavBar`**: returns `layoutState.height`
+ *    (`6` / `50` / `78`), hides `FloatingNavBar` AFTER all React hooks run (at the final `Ret`,
+ *    preserving hook order across live fold/unfold), and scales the `compact` pill to `0.86x`
+ *    without overriding Reanimated's animated opacity/transform style.
+ * 7. **Cover polish sites**: `HistoryCell`'s 3 style `useMemo` closures, `FloatingNavBarAccessories`,
+ *    `HomeBottomSection`, `QrCodeDiscoveryTooltip`, `FloatingHeader`, `HomeTabHeader`,
+ *    `FriendsSheetButton`, and live module-init style getters for `HeaderCenterButton`,
+ *    `SendReaction`, and `HistoryScreen` (`28` relocated sites total, `0` new HBC strings).
  */
 internal object CoverScreenRewriter {
 
@@ -152,10 +157,26 @@ internal object CoverScreenRewriter {
         sites.addAll(patchFloatingNavBarAccessories(doc, stringIds, label).sites)
 
         // Site 9: HomeBottomSection (post-hook active -> null to remove 'History v' pill on cover screens; swipe stays native)
-        sites.addAll(patchHomeBottomSection(doc, stringIds, label).sites)
+        sites.addAll(
+            patchPostHookNullWhenCoverActive(
+                doc = doc,
+                stringIds = stringIds,
+                functionName = "HomeBottomSection",
+                requiredStrings = listOf("HistoryButton", "historyButtonWrapper"),
+                siteLabel = "$label:HomeBottomSection",
+            ).sites,
+        )
 
         // Site 10: QrCodeDiscoveryTooltip (post-hook active -> null to prevent QR tooltip clipping off cover screen)
-        sites.addAll(patchQrCodeDiscoveryTooltip(doc, stringIds, label).sites)
+        sites.addAll(
+            patchPostHookNullWhenCoverActive(
+                doc = doc,
+                stringIds = stringIds,
+                functionName = "QrCodeDiscoveryTooltip",
+                requiredStrings = listOf("qr_code_discovery_tooltip_home", "ic_qr_code"),
+                siteLabel = "$label:QrCodeDiscoveryTooltip",
+            ).sites,
+        )
 
         // Site 11 & 12 & 13 & 14: Header proportions (0.85x avatarLayer, 36dp HomeTabHeader + 14dp padding, untruncated Friends pill)
         sites.addAll(patchFloatingHeader(doc, stringIds, label).sites)
@@ -643,11 +664,19 @@ internal object CoverScreenRewriter {
         asm.loadConstInt(rT1, 12)
         asm.sub(rT0, rT0, rT1)
 
-        // navOff (rT3) = (navMode === 'hidden') ? 4 : (navReserved + 4)
+        // navOff (rT3) = (navMode === 'hidden') ? 4 : (navMode === 'compact' ? navReserved + 4 : navReserved + 12)
+        // Extra +8dp in 'stock' mode clears the unscaled 78dp FloatingNavBar top edge beneath the 0.72x HomeFriendsList.
+        val lblSplitNavStock = asm.createLabel("dimSplitNavStock")
         asm.loadConstInt(rT3, 4)
         asm.loadConstString(rT1, hiddenId)
         asm.jStrictEqual(rNavMode, rT1, lblSplitNavDone)
+        asm.loadConstString(rT1, compactId)
+        asm.jStrictNotEqual(rNavMode, rT1, lblSplitNavStock)
         asm.loadConstInt(rT1, 4)
+        asm.add(rT3, rNavRes, rT1)
+        asm.jmp(lblSplitNavDone)
+        asm.bind(lblSplitNavStock)
+        asm.loadConstInt(rT1, 12)
         asm.add(rT3, rNavRes, rT1)
         asm.bind(lblSplitNavDone)
 
@@ -856,7 +885,7 @@ internal object CoverScreenRewriter {
         val moduleInitFn: FunctionMeta,
         val exportGetterFn: FunctionMeta,
         val envReg: Int,
-        val stylesReg: Int,
+        val stylesEnvSlot: Int,
         val retPc: Int,
         val retReg: Int,
         val dotsSentinelSlot: Int,
@@ -898,7 +927,7 @@ internal object CoverScreenRewriter {
         var envReg = -1
         var exportGetterFn: FunctionMeta? = null
         var sawDotsPut = false
-        var stylesReg = -1
+        var stylesEnvSlot = -1
         var retPc = -1
         var retReg = -1
 
@@ -922,10 +951,10 @@ internal object CoverScreenRewriter {
             if (put != null && put.stringId == dotsId) {
                 sawDotsPut = true
             }
-            if (sawDotsPut) {
+            if (sawDotsPut && stylesEnvSlot < 0) {
                 val st = decodeStoreEnv(code, pc)
                 if (st != null && st.envReg == envReg) {
-                    stylesReg = st.valReg
+                    stylesEnvSlot = st.slot
                 }
             }
             if (code[pc] == OP_RET) {
@@ -934,9 +963,9 @@ internal object CoverScreenRewriter {
             }
         }
 
-        require(envReg >= 0 && stylesReg >= 0 && retPc > 0 && retReg >= 0) {
+        require(envReg >= 0 && stylesEnvSlot >= 0 && retPc > 0 && retReg >= 0) {
             "Could not resolve Home module init registers in fn#${modFn.index} " +
-                "(env=$envReg, styles=$stylesReg, retPc=$retPc, retReg=$retReg)."
+                "(env=$envReg, stylesSlot=$stylesEnvSlot, retPc=$retPc, retReg=$retReg)."
         }
         require(exportGetterFn != null) {
             "Could not resolve Home export getter closure in fn#${modFn.index}."
@@ -952,7 +981,7 @@ internal object CoverScreenRewriter {
             moduleInitFn = modFn,
             exportGetterFn = exportGetterFn,
             envReg = envReg,
-            stylesReg = stylesReg,
+            stylesEnvSlot = stylesEnvSlot,
             retPc = retPc,
             retReg = retReg,
             dotsSentinelSlot = modFn.envSize,
@@ -979,11 +1008,13 @@ internal object CoverScreenRewriter {
         val getId = stringIds.getValue("get")
         val bindId = stringIds.getValue("bind")
 
-        // Pick 8 dead scratch registers disjoint from {envReg, stylesReg, retReg} (inserted right before Ret).
-        val reserved = setOf(ctx.envReg, ctx.stylesReg, ctx.retReg)
-        val scratch = (0..31).filter { it !in reserved }.take(8)
+        // Pick 9 dead scratch registers disjoint from {envReg, retReg} and reload styles from env[stylesEnvSlot]
+        // right before Ret so later module-init writes cannot clobber the styles register.
+        val reserved = setOf(ctx.envReg, ctx.retReg)
+        val scratch = (0..31).filter { it !in reserved }.take(9)
         val (s0, s1, s2, s3) = scratch.subList(0, 4)
         val (s4, s5, s6, s7) = scratch.subList(4, 8)
+        val sStyles = scratch[8]
         val maxUsed = maxOf(reserved.max(), scratch.max())
         val newFrameSize = maxOf(orig.frameSize, maxUsed + 1 + CALL4_OUTGOING_SLOTS)
         require(newFrameSize <= MAX_SMALL_FRAME_SIZE) {
@@ -991,9 +1022,10 @@ internal object CoverScreenRewriter {
         }
 
         val baseCache = maxOf(orig.highestReadCacheIndex, HbcDecoder.maxUsedReadCacheIndex(origCode)) + 1
-        val insAsm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = 220)
+        val insAsm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = 228)
 
-        // s0 = Object, s1 = Object.defineProperty, s2 = exportGetter closure, s3 = exportGetter.bind
+        // sStyles = env[stylesEnvSlot], s0 = Object, s1 = Object.defineProperty, s2 = exportGetter, s3 = exportGetter.bind
+        insAsm.loadFromEnv(sStyles, ctx.envReg, ctx.stylesEnvSlot)
         insAsm.getGlobalObject(s4)
         insAsm.getProp(s0, s4, s5, objectId)
         insAsm.getProp(s1, s0, s5, definePropertyId)
@@ -1001,7 +1033,7 @@ internal object CoverScreenRewriter {
         insAsm.getProp(s3, s2, s5, bindId)
 
         // 1. dotsContainer sentinel & getter
-        insAsm.getProp(s4, ctx.stylesReg, s5, dotsId)
+        insAsm.getProp(s4, sStyles, s5, dotsId)
         insAsm.newObject(s5)
         insAsm.putNewOwnById(s5, s4, styleId)
         insAsm.storeToEnv(ctx.envReg, ctx.dotsSentinelSlot, s5)
@@ -1012,10 +1044,10 @@ internal object CoverScreenRewriter {
         insAsm.putNewOwnById(s7, s4, configurableId)
         insAsm.putNewOwnById(s7, s6, getId)
         insAsm.loadConstString(s5, dotsId)
-        insAsm.call4(s4, s1, s0, ctx.stylesReg, s5, s7)
+        insAsm.call4(s4, s1, s0, sStyles, s5, s7)
 
         // 2. bottom sentinel & getter
-        insAsm.getProp(s4, ctx.stylesReg, s5, bottomId)
+        insAsm.getProp(s4, sStyles, s5, bottomId)
         insAsm.newObject(s5)
         insAsm.putNewOwnById(s5, s4, styleId)
         insAsm.storeToEnv(ctx.envReg, ctx.bottomSentinelSlot, s5)
@@ -1026,7 +1058,7 @@ internal object CoverScreenRewriter {
         insAsm.putNewOwnById(s7, s4, configurableId)
         insAsm.putNewOwnById(s7, s6, getId)
         insAsm.loadConstString(s5, bottomId)
-        insAsm.call4(s4, s1, s0, ctx.stylesReg, s5, s7)
+        insAsm.call4(s4, s1, s0, sStyles, s5, s7)
 
         val insertedBlock = insAsm.finish()
         val outcome = HbcRelocator.insertAndAdjustJumpsWithMap(
@@ -1107,11 +1139,7 @@ internal object CoverScreenRewriter {
         asm.jStrictNotEqual(0, 2, lblCheckBottom)
 
         // r3 = globalThis.layoutState
-        asm.getGlobalObject(4)
-        asm.getProp(3, 4, 5, layoutStateId)
-        asm.jmpFalse(3, lblReturnSavedStyle)
-        asm.getProp(4, 3, 5, activeId)
-        asm.jmpFalse(4, lblReturnSavedStyle)
+        emitGuardLayoutStateActive(asm, layoutStateId, activeId, rState = 3, rTmp1 = 4, rTmp2 = 5, lblSkip = lblReturnSavedStyle)
 
         asm.getProp(4, 3, 5, splitId)
         asm.jmpFalse(4, lblDotsVertical)
@@ -1157,11 +1185,7 @@ internal object CoverScreenRewriter {
         asm.loadFromEnv(2, 1, ctx.bottomSentinelSlot)
         asm.jStrictNotEqual(0, 2, lblOrig)
 
-        asm.getGlobalObject(4)
-        asm.getProp(3, 4, 5, layoutStateId)
-        asm.jmpFalse(3, lblReturnSavedStyle)
-        asm.getProp(4, 3, 5, activeId)
-        asm.jmpFalse(4, lblReturnSavedStyle)
+        emitGuardLayoutStateActive(asm, layoutStateId, activeId, rState = 3, rTmp1 = 4, rTmp2 = 5, lblSkip = lblReturnSavedStyle)
 
         // Cover bottom:
         // Home appends { paddingBottom: NAV_BAR_RESERVED_HEIGHT } (= s.height) AFTER styles.bottom, so
@@ -1309,18 +1333,8 @@ internal object CoverScreenRewriter {
         val aspectRatioId = stringIds.getValue("aspectRatio")
         val paddingVerticalId = stringIds.getValue("paddingVertical")
 
-        fun hasModuleEnvRead(fn: FunctionMeta): Boolean {
-            val code = doc.copySlice(fn.codeOffset, fn.codeSize)
-            var pos = 0
-            while (pos < code.size) {
-                if (code[pos] == OP_GET_ENVIRONMENT && (code[pos + 2].toInt() and 0xff) == 1) return true
-                pos += HbcOpcodes.stepInstruction(code, pos, code.size)
-            }
-            return false
-        }
-
         fun findUniqueMemo(name: String, predicate: (FunctionMeta) -> Boolean): FunctionMeta {
-            val hits = closures.filter { hasModuleEnvRead(it) && predicate(it) }
+            val hits = closures.filter { hasModuleEnvRead(doc, it) && predicate(it) }
             require(hits.size == 1) {
                 "Expected 1 Home '$name' style useMemo closure, found ${hits.size}."
             }
@@ -1380,11 +1394,7 @@ internal object CoverScreenRewriter {
         val lblDone = insAsm.createLabel("memoDone")
 
         // s0 = globalThis.layoutState; if (!s0 || !s0.active) goto lblDone
-        insAsm.getGlobalObject(s1)
-        insAsm.getProp(s0, s1, s2, layoutStateId)
-        insAsm.jmpFalse(s0, lblDone)
-        insAsm.getProp(s1, s0, s2, activeId)
-        insAsm.jmpFalse(s1, lblDone)
+        emitGuardLayoutStateActive(insAsm, layoutStateId, activeId, rState = s0, rTmp1 = s1, rTmp2 = s2, lblSkip = lblDone)
 
         emitCoverOverride(insAsm, retReg, s0, s1, s2, s3, lblDone)
         insAsm.bind(lblDone)
@@ -1432,9 +1442,9 @@ internal object CoverScreenRewriter {
 
             // Reclaim excessive Android 15 bottom gesture inset on cover screens (both Split & Vertical).
             asm.newObject(s1)
-            asm.getProp(s2, rState, s3, flexId) // usableH = appHeight - top - min(bottom, 6)
+            asm.getProp(s2, rState, s3, flexId) // usableH = appHeight - top - min(bottom, 14)
             asm.putNewOwnById(s1, s2, heightId)
-            asm.getProp(s2, rState, s3, marginBottomId) // effBottom = min(bottom, 6)
+            asm.getProp(s2, rState, s3, marginBottomId) // effBottom = min(bottom, 14)
             asm.putNewOwnById(s1, s2, marginBottomId)
 
             asm.getProp(s2, rState, s3, splitId)
@@ -1674,11 +1684,7 @@ internal object CoverScreenRewriter {
         val asm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = origCode.size + 64)
         val lblOrig = asm.createLabel("getterOrig")
 
-        asm.getGlobalObject(1)
-        asm.getProp(0, 1, 2, layoutStateId)
-        asm.jmpFalse(0, lblOrig)
-        asm.getProp(1, 0, 2, activeId)
-        asm.jmpFalse(1, lblOrig)
+        emitGuardLayoutStateActive(asm, layoutStateId, activeId, rState = 0, rTmp1 = 1, rTmp2 = 2, lblSkip = lblOrig)
         asm.getProp(0, 0, 2, propId)
         asm.ret(0)
 
@@ -1856,16 +1862,12 @@ internal object CoverScreenRewriter {
 
         // Trampoline A: if (layoutState?.active && layoutState.barStyle === 'compact') {
         //   styleReg = [styleReg, { bottom: 6 }];
-        //   pillReg = jsx(rn.View, { style: { transform: [{ scale: 0.78 }] }, pointerEvents: 'box-none', children: pillReg });
+        //   pillReg = jsx(rn.View, { style: { transform: [{ scale: 0.86 }] }, pointerEvents: 'box-none', children: pillReg });
         // }
         val trampCompactPc = asm.pc
         val lblCompactResume = asm.createLabel("navCompactResume")
 
-        asm.getGlobalObject(s0)
-        asm.getProp(s1, s0, s2, layoutStateId)
-        asm.jmpFalse(s1, lblCompactResume)
-        asm.getProp(s2, s1, s3, activeId)
-        asm.jmpFalse(s2, lblCompactResume)
+        emitGuardLayoutStateActive(asm, layoutStateId, activeId, rState = s1, rTmp1 = s0, rTmp2 = s2, lblSkip = lblCompactResume)
         asm.getProp(s2, s1, s3, barStyleId)
         asm.loadConstString(s3, compactId)
         asm.jStrictNotEqual(s2, s3, lblCompactResume)
@@ -1912,11 +1914,7 @@ internal object CoverScreenRewriter {
         val trampRetPc = asm.pc
         val lblRetStock = asm.createLabel("navRetStock")
 
-        asm.getGlobalObject(s0)
-        asm.getProp(s1, s0, s2, layoutStateId)
-        asm.jmpFalse(s1, lblRetStock)
-        asm.getProp(s2, s1, s3, activeId)
-        asm.jmpFalse(s2, lblRetStock)
+        emitGuardLayoutStateActive(asm, layoutStateId, activeId, rState = s1, rTmp1 = s0, rTmp2 = s2, lblSkip = lblRetStock)
         asm.getProp(s2, s1, s3, barStyleId)
         asm.loadConstString(s3, hiddenId)
         asm.jStrictNotEqual(s2, s3, lblRetStock)
@@ -1985,18 +1983,8 @@ internal object CoverScreenRewriter {
         val widthId = stringIds.getValue("width")
         val borderRadiusId = stringIds.getValue("borderRadius")
 
-        fun hasModuleEnvRead(fn: FunctionMeta): Boolean {
-            val code = doc.copySlice(fn.codeOffset, fn.codeSize)
-            var pos = 0
-            while (pos < code.size) {
-                if (code[pos] == OP_GET_ENVIRONMENT && (code[pos + 2].toInt() and 0xff) == 1) return true
-                pos += HbcOpcodes.stepInstruction(code, pos, code.size)
-            }
-            return false
-        }
-
         fun findUniqueMemo(name: String, predicate: (FunctionMeta) -> Boolean): FunctionMeta {
-            val hits = closures.filter { hasModuleEnvRead(it) && predicate(it) }
+            val hits = closures.filter { hasModuleEnvRead(doc, it) && predicate(it) }
             require(hits.size == 1) {
                 "Expected 1 HistoryCell '$name' style useMemo closure, found ${hits.size}."
             }
@@ -2130,11 +2118,7 @@ internal object CoverScreenRewriter {
         val insAsm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = 96)
         val lblKeep = insAsm.createLabel("navAccKeep")
 
-        insAsm.getGlobalObject(s0)
-        insAsm.getProp(s1, s0, s2, layoutStateId)
-        insAsm.jmpFalse(s1, lblKeep)
-        insAsm.getProp(s2, s1, s3, activeId)
-        insAsm.jmpFalse(s2, lblKeep)
+        emitGuardLayoutStateActive(insAsm, layoutStateId, activeId, rState = s1, rTmp1 = s0, rTmp2 = s2, lblSkip = lblKeep)
         insAsm.getProp(s2, s1, s3, barStyleId)
         insAsm.loadConstString(s3, hiddenId)
         insAsm.jStrictNotEqual(s2, s3, lblKeep)
@@ -2161,48 +2145,46 @@ internal object CoverScreenRewriter {
     }
 
     // =========================================================================
-    // SITE 9: HomeBottomSection (POST-HOOK active -> null; hides 'History v' pill on cover)
+    // SITES 9 & 10: POST-HOOK active -> null (HomeBottomSection & QrCodeDiscoveryTooltip)
     // =========================================================================
 
-    private fun patchHomeBottomSection(
+    private fun patchPostHookNullWhenCoverActive(
         doc: HbcDocument,
         stringIds: Map<String, Int>,
-        label: String,
+        functionName: String,
+        requiredStrings: List<String>,
+        siteLabel: String,
     ): RelocationResult {
-        val bottomFn = RNFBConfigGuardRewriter.findUniqueTarget(
+        val targetFn = RNFBConfigGuardRewriter.findUniqueTarget(
             doc = doc,
             stringIds = stringIds,
-            functionName = "HomeBottomSection",
-            requiredStrings = listOf("HistoryButton", "historyButtonWrapper"),
+            functionName = functionName,
+            requiredStrings = requiredStrings,
         )
-        require(!bottomFn.overflowed && (bottomFn.flags and FLAG_HAS_DEBUG_INFO) == 0) {
-            "HomeBottomSection fn#${bottomFn.index} uses unsupported header/debug flags."
+        require(!targetFn.overflowed && (targetFn.flags and FLAG_HAS_DEBUG_INFO) == 0) {
+            "$functionName fn#${targetFn.index} uses unsupported header/debug flags."
         }
-        val origCode = doc.copySlice(bottomFn.codeOffset, bottomFn.codeSize)
+        val origCode = doc.copySlice(targetFn.codeOffset, targetFn.codeSize)
         require(!HbcDecoder.containsStackTopCallOp(origCode)) {
-            "HomeBottomSection fn#${bottomFn.index} unexpectedly contains stack-top call opcode."
+            "$functionName fn#${targetFn.index} unexpectedly contains stack-top call opcode."
         }
-        val (retPc, retReg) = findUniqueRet(origCode, "$label:HomeBottomSection")
+        val (retPc, retReg) = findUniqueRet(origCode, siteLabel)
 
         val layoutStateId = stringIds.getValue("layoutState")
         val activeId = stringIds.getValue("active")
 
-        val baseReg = maxReferencedReg(origCode, bottomFn.frameSize) + 1
+        val baseReg = maxReferencedReg(origCode, targetFn.frameSize) + 1
         val (s0, s1, s2) = listOf(baseReg, baseReg + 1, baseReg + 2)
-        val newFrameSize = maxOf(bottomFn.frameSize, baseReg + 3)
+        val newFrameSize = maxOf(targetFn.frameSize, baseReg + 3)
         require(newFrameSize <= MAX_SMALL_FRAME_SIZE) {
-            "HomeBottomSection fn#${bottomFn.index} frameSize=$newFrameSize exceeds small header."
+            "$functionName fn#${targetFn.index} frameSize=$newFrameSize exceeds small header."
         }
 
-        val baseCache = maxOf(bottomFn.highestReadCacheIndex, HbcDecoder.maxUsedReadCacheIndex(origCode)) + 1
+        val baseCache = maxOf(targetFn.highestReadCacheIndex, HbcDecoder.maxUsedReadCacheIndex(origCode)) + 1
         val insAsm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = 64)
-        val lblKeep = insAsm.createLabel("homeBotKeep")
+        val lblKeep = insAsm.createLabel("coverNullKeep")
 
-        insAsm.getGlobalObject(s0)
-        insAsm.getProp(s1, s0, s2, layoutStateId)
-        insAsm.jmpFalse(s1, lblKeep)
-        insAsm.getProp(s2, s1, s0, activeId)
-        insAsm.jmpFalse(s2, lblKeep)
+        emitGuardLayoutStateActive(insAsm, layoutStateId, activeId, rState = s1, rTmp1 = s0, rTmp2 = s2, lblSkip = lblKeep)
         insAsm.loadConstOp(OP_LOAD_CONST_NULL, retReg)
         insAsm.bind(lblKeep)
 
@@ -2210,82 +2192,17 @@ internal object CoverScreenRewriter {
             origCode = origCode,
             insertOff = retPc,
             insertedBlock = insAsm.finish(),
-            label = "$label:HomeBottomSection",
+            label = siteLabel,
             redirectTargetsAtInsertOff = true,
         )
 
         return HbcRelocator.relocateSmallFunction(
             doc = doc,
-            orig = bottomFn,
+            orig = targetFn,
             newCode = outcome.code,
             newFrameSize = newFrameSize,
-            newHighestReadCacheIndex = maxOf(bottomFn.highestReadCacheIndex, insAsm.highestReadCacheIndex),
-            siteLabel = "$label:HomeBottomSection",
-            exceptionHandlerMap = outcome.origToNewPc,
-        )
-    }
-
-    // =========================================================================
-    // SITE 10: QrCodeDiscoveryTooltip (POST-HOOK active -> null; prevents clipped QR tooltip)
-    // =========================================================================
-
-    private fun patchQrCodeDiscoveryTooltip(
-        doc: HbcDocument,
-        stringIds: Map<String, Int>,
-        label: String,
-    ): RelocationResult {
-        val tooltipFn = RNFBConfigGuardRewriter.findUniqueTarget(
-            doc = doc,
-            stringIds = stringIds,
-            functionName = "QrCodeDiscoveryTooltip",
-            requiredStrings = listOf("qr_code_discovery_tooltip_home", "ic_qr_code"),
-        )
-        require(!tooltipFn.overflowed && (tooltipFn.flags and FLAG_HAS_DEBUG_INFO) == 0) {
-            "QrCodeDiscoveryTooltip fn#${tooltipFn.index} uses unsupported header/debug flags."
-        }
-        val origCode = doc.copySlice(tooltipFn.codeOffset, tooltipFn.codeSize)
-        require(!HbcDecoder.containsStackTopCallOp(origCode)) {
-            "QrCodeDiscoveryTooltip fn#${tooltipFn.index} unexpectedly contains stack-top call opcode."
-        }
-        val (retPc, retReg) = findUniqueRet(origCode, "$label:QrCodeDiscoveryTooltip")
-
-        val layoutStateId = stringIds.getValue("layoutState")
-        val activeId = stringIds.getValue("active")
-
-        val baseReg = maxReferencedReg(origCode, tooltipFn.frameSize) + 1
-        val (s0, s1, s2) = listOf(baseReg, baseReg + 1, baseReg + 2)
-        val newFrameSize = maxOf(tooltipFn.frameSize, baseReg + 3)
-        require(newFrameSize <= MAX_SMALL_FRAME_SIZE) {
-            "QrCodeDiscoveryTooltip fn#${tooltipFn.index} frameSize=$newFrameSize exceeds small header."
-        }
-
-        val baseCache = maxOf(tooltipFn.highestReadCacheIndex, HbcDecoder.maxUsedReadCacheIndex(origCode)) + 1
-        val insAsm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = 64)
-        val lblKeep = insAsm.createLabel("qrTooltipKeep")
-
-        insAsm.getGlobalObject(s0)
-        insAsm.getProp(s1, s0, s2, layoutStateId)
-        insAsm.jmpFalse(s1, lblKeep)
-        insAsm.getProp(s2, s1, s0, activeId)
-        insAsm.jmpFalse(s2, lblKeep)
-        insAsm.loadConstOp(OP_LOAD_CONST_NULL, retReg)
-        insAsm.bind(lblKeep)
-
-        val outcome = HbcRelocator.insertAndAdjustJumpsWithMap(
-            origCode = origCode,
-            insertOff = retPc,
-            insertedBlock = insAsm.finish(),
-            label = "$label:QrCodeDiscoveryTooltip",
-            redirectTargetsAtInsertOff = true,
-        )
-
-        return HbcRelocator.relocateSmallFunction(
-            doc = doc,
-            orig = tooltipFn,
-            newCode = outcome.code,
-            newFrameSize = newFrameSize,
-            newHighestReadCacheIndex = maxOf(tooltipFn.highestReadCacheIndex, insAsm.highestReadCacheIndex),
-            siteLabel = "$label:QrCodeDiscoveryTooltip",
+            newHighestReadCacheIndex = maxOf(targetFn.highestReadCacheIndex, insAsm.highestReadCacheIndex),
+            siteLabel = siteLabel,
             exceptionHandlerMap = outcome.origToNewPc,
         )
     }
@@ -2339,11 +2256,7 @@ internal object CoverScreenRewriter {
         val insAsm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = 128)
         val lblDone = insAsm.createLabel("fhAvatarDone")
 
-        insAsm.getGlobalObject(s0)
-        insAsm.getProp(s1, s0, s2, layoutStateId)
-        insAsm.jmpFalse(s1, lblDone)
-        insAsm.getProp(s2, s1, s3, activeId)
-        insAsm.jmpFalse(s2, lblDone)
+        emitGuardLayoutStateActive(insAsm, layoutStateId, activeId, rState = s1, rTmp1 = s0, rTmp2 = s2, lblSkip = lblDone)
 
         // avatarStyleReg = [avatarStyleReg, { right: 14, transform: [{ scale: 0.85 }] }]
         insAsm.newObject(s0)
@@ -2446,22 +2359,14 @@ internal object CoverScreenRewriter {
         // Block A: if (globalThis.layoutState?.active) sizeReg = 36
         val asmA = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = 64)
         val lblSizeKeep = asmA.createLabel("hthSizeKeep")
-        asmA.getGlobalObject(s0)
-        asmA.getProp(s1, s0, s2, layoutStateId)
-        asmA.jmpFalse(s1, lblSizeKeep)
-        asmA.getProp(s2, s1, s3, activeId)
-        asmA.jmpFalse(s2, lblSizeKeep)
+        emitGuardLayoutStateActive(asmA, layoutStateId, activeId, rState = s1, rTmp1 = s0, rTmp2 = s2, lblSkip = lblSizeKeep)
         asmA.loadConstInt(sizeReg, 36)
         asmA.bind(lblSizeKeep)
 
         // Block B: if (globalThis.layoutState?.active) headerRowStyleReg = [headerRowStyleReg, { paddingHorizontal: 14 }]
         val asmB = HbcAssembler(doc, initialReadCacheIndex = asmA.highestReadCacheIndex + 1, initialCapacity = 96)
         val lblRowKeep = asmB.createLabel("hthRowKeep")
-        asmB.getGlobalObject(s0)
-        asmB.getProp(s1, s0, s2, layoutStateId)
-        asmB.jmpFalse(s1, lblRowKeep)
-        asmB.getProp(s2, s1, s3, activeId)
-        asmB.jmpFalse(s2, lblRowKeep)
+        emitGuardLayoutStateActive(asmB, layoutStateId, activeId, rState = s1, rTmp1 = s0, rTmp2 = s2, lblSkip = lblRowKeep)
         asmB.newObject(s0)
         asmB.loadConstInt(s1, 14)
         asmB.putNewOwnById(s0, s1, paddingHorizontalId)
@@ -2551,9 +2456,10 @@ internal object CoverScreenRewriter {
             "Could not locate cache-hit Jmp before rebuild block in FriendsSheetButton fn#${btnFn.index}."
         }
         val cacheHitJmpPc = pcs[cacheHitJmpIdx]
-        val cacheHitJmpLen = HbcOpcodes.stepInstruction(origCode, cacheHitJmpPc, origCode.size)
-        // Skip the cache-hit Jmp so the 2-node View/Text element always rebuilds live on fold/unfold.
-        val skipCacheBlock = byteArrayOf(OP_JMP, (2 + cacheHitJmpLen).toByte())
+        val rebuildOrigPc = pcs[cacheHitJmpIdx + 1]
+        // Emit a 5-byte JmpLong stub and patch its relative displacement AFTER jump widening so it
+        // always lands on the exact start of rebuildOrigPc even if cacheHitJmp widens from 2B to 5B.
+        val skipCacheStub = byteArrayOf(OP_JMP_LONG, 0, 0, 0, 0)
 
         // 2. Locate GetById 'friendSheetButtonText' -> textStyleReg and insert cover override right after it.
         var textStyleReg = -1
@@ -2581,11 +2487,7 @@ internal object CoverScreenRewriter {
         val styleAsm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = 112)
         val lblKeep = styleAsm.createLabel("fsbTextKeep")
 
-        styleAsm.getGlobalObject(s0)
-        styleAsm.getProp(s1, s0, s2, layoutStateId)
-        styleAsm.jmpFalse(s1, lblKeep)
-        styleAsm.getProp(s2, s1, s3, activeId)
-        styleAsm.jmpFalse(s2, lblKeep)
+        emitGuardLayoutStateActive(styleAsm, layoutStateId, activeId, rState = s1, rTmp1 = s0, rTmp2 = s2, lblSkip = lblKeep)
         styleAsm.newObject(s0)
         styleAsm.loadConstInt(s1, 14)
         styleAsm.putNewOwnById(s0, s1, fontSizeId)
@@ -2600,16 +2502,20 @@ internal object CoverScreenRewriter {
         val outcome = insertMultipleAndAdjustJumps(
             origCode = origCode,
             insertions = listOf(
-                InsertionSite(cacheHitJmpPc, skipCacheBlock, redirectTargetsAtInsertOff = false),
+                InsertionSite(cacheHitJmpPc, skipCacheStub, redirectTargetsAtInsertOff = false),
                 InsertionSite(textStyleInsertPc, styleAsm.finish(), redirectTargetsAtInsertOff = false),
             ),
             label = "$label:FriendsSheetButton",
         )
+        val finalCode = outcome.code
+        val skipStubPc = outcome.insertedAtPc.getValue(cacheHitJmpPc)
+        val rebuildNewPc = outcome.origToNewPc.getValue(rebuildOrigPc)
+        writeI32Le(finalCode, skipStubPc + 1, rebuildNewPc - skipStubPc)
 
         return HbcRelocator.relocateSmallFunction(
             doc = doc,
             orig = btnFn,
-            newCode = outcome.code,
+            newCode = finalCode,
             newFrameSize = newFrameSize,
             newHighestReadCacheIndex = maxOf(btnFn.highestReadCacheIndex, styleAsm.highestReadCacheIndex),
             siteLabel = "$label:FriendsSheetButton",
@@ -2778,11 +2684,7 @@ internal object CoverScreenRewriter {
         gAsm.loadFromEnv(2, 1, sentinelSlot)
         gAsm.jStrictNotEqual(0, 2, lblOrig)
 
-        gAsm.getGlobalObject(4)
-        gAsm.getProp(3, 4, 5, layoutStateId)
-        gAsm.jmpFalse(3, lblRetStock)
-        gAsm.getProp(4, 3, 5, activeId)
-        gAsm.jmpFalse(4, lblRetStock)
+        emitGuardLayoutStateActive(gAsm, layoutStateId, activeId, rState = 3, rTmp1 = 4, rTmp2 = 5, lblSkip = lblRetStock)
 
         gAsm.getProp(3, 0, 5, styleId) // this.style
         gAsm.newObject(4)
@@ -2863,6 +2765,36 @@ internal object CoverScreenRewriter {
     // =========================================================================
     // SMALL BYTECODE & ARITHMETIC HELPERS
     // =========================================================================
+
+    /**
+     * Emits `rState = globalThis.layoutState; if (!rState || !rState.active) goto lblSkip`.
+     * Leaves `rState` holding `globalThis.layoutState` on fallthrough; clobbers `rTmp1` and `rTmp2`.
+     */
+    private fun emitGuardLayoutStateActive(
+        asm: HbcAssembler,
+        layoutStateId: Int,
+        activeId: Int,
+        rState: Int,
+        rTmp1: Int,
+        rTmp2: Int,
+        lblSkip: HbcAssembler.Label,
+    ) {
+        asm.getGlobalObject(rTmp1)
+        asm.getProp(rState, rTmp1, rTmp2, layoutStateId)
+        asm.jmpFalse(rState, lblSkip)
+        asm.getProp(rTmp1, rState, rTmp2, activeId)
+        asm.jmpFalse(rTmp1, lblSkip)
+    }
+
+    private fun hasModuleEnvRead(doc: HbcDocument, fn: FunctionMeta): Boolean {
+        val code = doc.copySlice(fn.codeOffset, fn.codeSize)
+        var pos = 0
+        while (pos < code.size) {
+            if (code[pos] == OP_GET_ENVIRONMENT && (code[pos + 2].toInt() and 0xff) == 1) return true
+            pos += HbcOpcodes.stepInstruction(code, pos, code.size)
+        }
+        return false
+    }
 
     private fun HbcAssembler.div(dst: Int, lhs: Int, rhs: Int) {
         emitByte(OP_DIV)

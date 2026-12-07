@@ -1669,7 +1669,7 @@ public enum LocketPatchOption {
             "FloatingNavBar style on cover screens (Auto-hide reclaims maximum viewfinder height; swipe still switches tabs)",
             new Preset[]{
                     new Preset("Auto-hide on cover screen (Default)", "hidden"),
-                    new Preset("Compact pill (38dp)", "compact"),
+                    new Preset("Compact pill (50dp)", "compact"),
                     new Preset("Stock nav bar", "stock"),
             },
             false

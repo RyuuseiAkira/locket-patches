@@ -24,19 +24,27 @@ internal val VALID_COVER_SCREEN_NAV_BARS = setOf("hidden", "compact", "stock")
 
 /**
  * Attachment:
- * - Hermes HBC v96 (`useDimensions` module init & hook, `Home` module init `styles` & export getter,
- *   `Home`'s 5 compact style `useMemo` closures, `CAPTURE_BUTTON_WIDTH_RATIO` getter,
- *   `NAV_BAR_RESERVED_HEIGHT` getter, and `FloatingNavBar`).
+ * - Hermes HBC v96 (`28` dynamically discovered sites across `useDimensions` module init & hook,
+ *   `Home` module init `styles` & export getter, `Home`'s 5 style `useMemo` closures,
+ *   `CAPTURE_BUTTON_WIDTH_RATIO` & `CAPTURE_BUTTON_BORDER_RATIO` getters, `NAV_BAR_RESERVED_HEIGHT`
+ *   getter, `FloatingNavBar`, `FloatingNavBarAccessories`, `HomeBottomSection`, `QrCodeDiscoveryTooltip`,
+ *   `HistoryCell`'s 3 style `useMemo` closures, `FloatingHeader`, `HomeTabHeader`, `FriendsSheetButton`,
+ *   and live module-init style getters for `HeaderCenterButton`, `SendReaction`, and `HistoryScreen`).
+ * - `AndroidManifest.xml`: appends `density|fontScale` to `MainActivity`'s `android:configChanges` so
+ *   live Z Flip fold/unfold DPI and font-scale transitions never destroy/recreate the Activity.
  * Mechanism:
  * 1. Upgrades `useDimensions()` to subscribe live to React Native's `useWindowDimensions()` so fold
  *    and unfold transitions update all layout consumers instantaneously without restarting Locket.
  * 2. On square / compact cover screens (`aspectRatio < 1.35 || appHeight < 560` in Auto mode),
- *    applies either Split Studio (left 1:1 viewfinder + right vertical thumb rail clear of the Z
- *    Flip bottom-right camera cutout) or Compact Vertical, scales the shutter target to `54–64 dp`,
- *    and optionally auto-hides or compacts `FloatingNavBar`.
+ *    applies either Split Studio (left 1:1 viewfinder + flexible right vertical thumb rail clear of
+ *    the Z Flip bottom-right camera cutout) or Compact Vertical, scales the shutter target (`52–62 dp`)
+ *    with a crisp `~3.6 dp` gold ring, scales header chrome (`0.85x` inside `38 dp`) without truncating
+ *    `"N Friends"` or History `"Send message..."`, suppresses clipped cover overlays (`QrCodeDiscoveryTooltip`,
+ *    `HomeBottomSection`), and hides or compacts (`0.86x`, `50 dp` reserved) `FloatingNavBar`.
  * 3. On tall unfolded screens (`!isCover`), returns 100% stock Locket metrics and styles.
- * Constraint: Leaves `Home` (`fn#52236`) bytecode untouched (`0` bytes modified) so `frameSize <= 127`
- * stays safe alongside all other camera/UI mutations; never short-circuits before React hooks.
+ * Constraint: Leaves `Home` (`fn#52236`/`52238`/`52240`) bytecode untouched (`0` bytes modified,
+ * `frameSize == 125 <= 127`) so it composes cleanly alongside all other camera/UI mutations; never
+ * short-circuits before React hooks and introduces zero new HBC strings.
  */
 @Suppress("unused")
 val coverScreenLayoutPatch = patch(

@@ -247,7 +247,6 @@ class CoverScreenLayoutPatchTest {
                 candidates.add(File(root, rel))
             }
         }
-        candidates.add(File("""D:\project\Locket\sandbox\tmp\bundle_12472.hbc"""))
 
         val seen = LinkedHashSet<String>()
         return candidates.filter { file ->
