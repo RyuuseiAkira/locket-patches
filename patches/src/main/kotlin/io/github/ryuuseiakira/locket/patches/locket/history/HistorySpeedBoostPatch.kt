@@ -174,19 +174,16 @@ val historySpeedBoostPatch = patch(
         }
 
         val setAutoRefresh = appCheckSetAutoRefreshFingerprint.method
-        if (!setAutoRefresh.containsCallToMethod(LOCKET_PERFORMANCE_BOOST_CLASS, "shouldSuppressAppCheckRefresh")) {
-            if (setAutoRefresh.localRegisterCount() < 1) {
-                throw PatchException("setTokenAutoRefreshEnabled requires >= 1 local register.")
-            }
+        if (!setAutoRefresh.containsCallToMethod(LOCKET_PERFORMANCE_BOOST_CLASS, "resolveAppCheckAutoRefreshEnabled")) {
+            // `setTokenAutoRefreshEnabled(String, boolean)` has 0 local registers in R8 builds
+            // (`regs=3, ins=3, locals=0`: p0=this, p1=appName, p2=isTokenAutoRefreshEnabled).
+            // Rewriting `p2` in place requires zero locals and actively passes `false` through
+            // to `FirebaseAppCheck.setTokenAutoRefreshEnabled(false)` when boost is active.
             setAutoRefresh.addInstructions(
                 0,
                 """
-                    invoke-static {}, $LOCKET_PERFORMANCE_BOOST_CLASS->shouldSuppressAppCheckRefresh()Z
-                    move-result v0
-                    if-eqz v0, :lp_appcheck_set_stock
-                    return-void
-                    :lp_appcheck_set_stock
-                    nop
+                    invoke-static/range {p2 .. p2}, $LOCKET_PERFORMANCE_BOOST_CLASS->resolveAppCheckAutoRefreshEnabled(Z)Z
+                    move-result p2
                 """.trimIndent(),
             )
         }

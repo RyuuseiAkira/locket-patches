@@ -52,6 +52,8 @@ final class LocketToggleView extends View {
         this.padPx = compact ? dp(2) + 0.5f : dp(3);
         this.checked = initialChecked;
         this.progress = initialChecked ? 1f : 0f;
+        setMinimumWidth(this.widthPx);
+        setMinimumHeight(this.heightPx);
         thumbPaint.setColor(THUMB_COLOR);
         setClickable(true);
         setFocusable(true);

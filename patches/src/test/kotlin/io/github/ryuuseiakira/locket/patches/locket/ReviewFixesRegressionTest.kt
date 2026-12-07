@@ -366,6 +366,37 @@ class ReviewFixesRegressionTest {
         } finally {
             maxRecOption.value = previous
         }
+
+        // HistorySpeedBoostPatch: setTokenAutoRefreshEnabled has 0 locals in R8 builds (must rewrite p2 in place).
+        val perfBoost = File(
+            repoRoot,
+            "extensions/extension/src/main/java/io/github/ryuuseiakira/locket/extension/LocketPerformanceBoost.java",
+        ).readText()
+        assertTrue(
+            perfBoost.contains("resolveAppCheckAutoRefreshEnabled(boolean"),
+            "LocketPerformanceBoost must expose resolveAppCheckAutoRefreshEnabled(boolean).",
+        )
+        val historySpeedPatchSrc = File(
+            repoRoot,
+            "patches/src/main/kotlin/io/github/ryuuseiakira/locket/patches/locket/history/HistorySpeedBoostPatch.kt",
+        ).readText()
+        assertTrue(
+            historySpeedPatchSrc.contains("->resolveAppCheckAutoRefreshEnabled(Z)Z") &&
+                !historySpeedPatchSrc.contains("setTokenAutoRefreshEnabled requires >= 1 local register"),
+            "HistorySpeedBoostPatch must rewrite p2 via resolveAppCheckAutoRefreshEnabled(Z)Z with zero local registers.",
+        )
+
+        // LocketFriendMuteDialog: vertical toggle columns must set WRAP_CONTENT LayoutParams on LocketToggleView
+        // so LinearLayout.generateDefaultLayoutParams() (MATCH_PARENT width) never clips the FEED/NOTIFS pills.
+        val friendMuteDialog = File(
+            repoRoot,
+            "extensions/extension/src/main/java/io/github/ryuuseiakira/locket/extension/LocketFriendMuteDialog.java",
+        ).readText()
+        val wrapColBody = friendMuteDialog.substringAfter("wrapToggleColumn(").substringBefore("private static String formatSecondaryMeta")
+        assertTrue(
+            wrapColBody.contains("toggle.setLayoutParams(") && wrapColBody.contains("WRAP_CONTENT"),
+            "LocketFriendMuteDialog.wrapToggleColumn must assign WRAP_CONTENT LayoutParams to LocketToggleView.",
+        )
     }
 
     private fun locateRepoRoot(): File? {

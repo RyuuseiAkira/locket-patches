@@ -95,4 +95,13 @@ public final class LocketPerformanceBoost {
     public static boolean shouldSuppressAppCheckRefresh() {
         return isBoostActive();
     }
+
+    /**
+     * Hooked into {@code ReactNativeFirebaseAppCheckModule.setTokenAutoRefreshEnabled(String, boolean)}
+     * (which carries 0 local registers in release R8 builds). Forces {@code false} when active and
+     * passes through {@code requestedEnabled} unchanged when paused or disabled.
+     */
+    public static boolean resolveAppCheckAutoRefreshEnabled(boolean requestedEnabled) {
+        return shouldSuppressAppCheckRefresh() ? false : requestedEnabled;
+    }
 }
