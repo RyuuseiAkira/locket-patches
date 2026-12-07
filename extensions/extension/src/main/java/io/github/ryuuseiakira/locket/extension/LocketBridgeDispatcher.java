@@ -279,12 +279,20 @@ public final class LocketBridgeDispatcher {
                         if (act != null) {
                             final Activity targetAct = act;
                             LocketCustomCaptionsDialog.show(targetAct, () -> {
-                                LocketPatchesSettings.markPendingRestart();
-                                Toast.makeText(
-                                        targetAct,
-                                        "Saved \u2014 restart Locket to see new custom captions",
-                                        Toast.LENGTH_SHORT
-                                ).show();
+                                if (LocketCaptionPresets.wasLastPushLive()) {
+                                    Toast.makeText(
+                                            targetAct,
+                                            "Applied live",
+                                            Toast.LENGTH_SHORT
+                                    ).show();
+                                } else {
+                                    LocketPatchesSettings.markPendingRestart();
+                                    Toast.makeText(
+                                            targetAct,
+                                            "Saved \u2014 restart Locket to see new custom captions",
+                                            Toast.LENGTH_SHORT
+                                    ).show();
+                                }
                             });
                         }
                     });

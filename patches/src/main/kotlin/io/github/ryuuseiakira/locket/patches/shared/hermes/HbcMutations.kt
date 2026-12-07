@@ -449,6 +449,11 @@ sealed interface HermesMutation {
             get() = "InjectCaptionsPickerShortcuts"
     }
 
+    data object LiveReloadCaptionOverlays : HermesMutation {
+        override val label: String
+            get() = "LiveReloadCaptionOverlays"
+    }
+
     data class KeepHolidayCaptions(
         val configKey: String = "isItemEnabled",
     ) : HermesMutation {
@@ -618,7 +623,12 @@ object HermesPatcher {
         val requiredStrings = requiredByEntry.flatMapTo(LinkedHashSet()) { it }
         val stringIds = doc.resolveStringIds(requiredStrings)
         for ((i, entry) in dedupEntries.withIndex()) {
-            val missing = requiredByEntry[i].filter { it !in stringIds && it !in OPTIONAL_STRINGS }
+            val optionalForEntry = if (entry.mutation is HermesMutation.CommandChannel) {
+                OPTIONAL_STRINGS + OPTIONAL_COMMAND_CHANNEL_STRINGS
+            } else {
+                OPTIONAL_STRINGS
+            }
+            val missing = requiredByEntry[i].filter { it !in stringIds && it !in optionalForEntry }
             if (missing.isNotEmpty()) {
                 failures.add(
                     MutationFailure(
@@ -804,6 +814,8 @@ object HermesPatcher {
                     }
                     is HermesMutation.InjectCaptionsPickerShortcuts ->
                         add(stringIds.getValue(""))
+                    is HermesMutation.LiveReloadCaptionOverlays ->
+                        add(stringIds.getValue("useOverlays"))
                     is HermesMutation.KeepHolidayCaptions ->
                         add(stringIds.getValue("isItemEnabled"))
                     is HermesMutation.ReplaceGoldAccentColor -> Unit
@@ -959,6 +971,10 @@ object HermesPatcher {
                         appliedSites.addAll(
                             OverlaysRewriter.applyInjectCaptionsPickerShortcuts(doc, stringIds, m.label).sites,
                         )
+                    is HermesMutation.LiveReloadCaptionOverlays ->
+                        appliedSites.addAll(
+                            OverlaysRewriter.applyLiveReloadCaptionOverlays(doc, stringIds, m.label).sites,
+                        )
                     is HermesMutation.KeepHolidayCaptions ->
                         appliedSites.addAll(
                             CommunityEnhancementsRewriter.applyKeepHolidayCaptions(doc, stringIds, m).sites,
@@ -1016,6 +1032,9 @@ object HermesPatcher {
     /** Strings resolved opportunistically by the RNFBConfigModule guard (absent on some RN architectures). */
     private val OPTIONAL_STRINGS = setOf("__turboModuleProxy", "nativeModuleProxy", "getConstants")
 
+    /** Native strings used by CommandChannel's optional live-overlay hot-reload branch. */
+    private val OPTIONAL_COMMAND_CHANNEL_STRINGS = setOf("overlays", "overlay_items", "overlayItems")
+
     private fun deduplicateSingletonEntries(entries: List<TaggedMutation>): List<TaggedMutation> {
         val seenSingletons = HashMap<KClass<out HermesMutation>, TaggedMutation>()
         val out = ArrayList<TaggedMutation>(entries.size)
@@ -1033,7 +1052,8 @@ object HermesPatcher {
                 m is HermesMutation.CapCameraPhotoResolution ||
                 m is HermesMutation.FasterPhotoFallback ||
                 m is HermesMutation.GhostReactWithoutViewing ||
-                m is HermesMutation.InjectCaptionsPickerShortcuts
+                m is HermesMutation.InjectCaptionsPickerShortcuts ||
+                m is HermesMutation.LiveReloadCaptionOverlays
             if (isSingleton) {
                 val prev = seenSingletons.putIfAbsent(m::class, entry)
                 if (prev != null) {
@@ -1421,6 +1441,7 @@ object HermesPatcher {
                     add("draft"); add("drafts"); add("POSTCAPTURE"); add("caption")
                     add("draftId"); add("id"); add("setTextCaption"); add("setMediaToUpload")
                     add("goToCaptureStage"); add("reset")
+                    add("overlays"); add("overlay_items"); add("overlayItems")
                 }
                 is HermesMutation.AppChatLock -> {
                     add("HomeTabs"); add("HomeTabsProvider"); add("ConversationStack")
@@ -1608,6 +1629,11 @@ object HermesPatcher {
                     add("borderWidth"); add("borderColor"); add("#FFB800")
                     add("paddingHorizontal"); add("paddingVertical")
                     add("color"); add("#FFFFFF"); add("fontSize"); add("fontWeight"); add("700")
+                }
+                is HermesMutation.LiveReloadCaptionOverlays -> {
+                    add("useOverlays"); add("parseOverlayItemsConfig")
+                    add("overlay_items"); add("overlayItems"); add("overlayItemsConfig")
+                    add("overlays"); add("setInterval"); add("clearInterval")
                 }
                 is HermesMutation.KeepHolidayCaptions -> {
                     add("isItemEnabled"); add("startDate"); add("endDate"); add("local"); add("source")

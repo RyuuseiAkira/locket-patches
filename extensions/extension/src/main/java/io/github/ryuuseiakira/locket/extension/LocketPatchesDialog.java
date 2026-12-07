@@ -221,6 +221,7 @@ final class LocketPatchesDialog extends Dialog {
             if (customCaptionsSubtitle != null) {
                 customCaptionsSubtitle.setText(buildCustomCaptionsSubtitle());
             }
+            syncFeatureOptionsUi(LocketPatchFeature.UNLOCK_OVERLAYS);
             if (clearUnsentSubtitle != null) {
                 clearUnsentSubtitle.setText(buildClearUnsentSubtitle());
             }
@@ -354,7 +355,12 @@ final class LocketPatchesDialog extends Dialog {
                             if (customCaptionsSubtitle != null) {
                                 customCaptionsSubtitle.setText(buildCustomCaptionsSubtitle());
                             }
-                            showRestartBanner();
+                            syncFeatureOptionsUi(LocketPatchFeature.UNLOCK_OVERLAYS);
+                            if (LocketCaptionPresets.wasLastPushLive()) {
+                                Toast.makeText(hostActivity, "Applied live", Toast.LENGTH_SHORT).show();
+                            } else {
+                                showRestartBanner();
+                            }
                         })
                 );
                 View customCapRow = (View) customCaptionsSubtitle.getParent().getParent();
@@ -840,6 +846,10 @@ final class LocketPatchesDialog extends Dialog {
                             if (currentFeature == LocketPatchFeature.MICROPHONE_AUDIO && checked) {
                                 LocketMicrophone.requestIfNeeded(hostActivity);
                             }
+                            if (currentFeature == LocketPatchFeature.UNLOCK_OVERLAYS
+                                    || currentFeature == LocketPatchFeature.POLL_STREAK_ZODIAC_CAPTIONS) {
+                                LocketCaptionPresets.pushLiveOverlayItemsToJs();
+                            }
                             if (currentFeature == LocketPatchFeature.LOCAL_FRIEND_MUTE
                                     || currentFeature == LocketPatchFeature.FRIEND_NOTIF_MUTE
                                     || currentFeature == LocketPatchFeature.BULK_SAVE_MOMENTS
@@ -915,7 +925,19 @@ final class LocketPatchesDialog extends Dialog {
                         for (LocketPatchOption.Preset p : option.presets) {
                             optionKeywords.append(' ').append(p.label).append(' ').append(p.value);
                         }
-                        Runnable restartHook = option.isLive() ? null : this::showRestartBanner;
+                        final boolean liveOverlayOption = option == LocketPatchOption.CUSTOM_CAPTION_PRESETS
+                                || option == LocketPatchOption.INCLUDE_POLL_CAPTION
+                                || option == LocketPatchOption.INCLUDE_STREAK_CAPTION
+                                || option == LocketPatchOption.INCLUDE_STAR_SIGN_CAPTION;
+                        Runnable restartHook = option.isLive()
+                                ? null
+                                : (liveOverlayOption
+                                        ? () -> {
+                                            if (!LocketCaptionPresets.wasLastPushLive()) {
+                                                showRestartBanner();
+                                            }
+                                        }
+                                        : this::showRestartBanner);
                         if (option.type == LocketPatchOption.Type.BOOL) {
                             final View[] optRowRef = new View[1];
                             View optRow = ui.addOptionToggleRow(
@@ -944,6 +966,9 @@ final class LocketPatchesDialog extends Dialog {
                                             return;
                                         }
                                         LocketPatchesSettings.setOptionBoolean(hostActivity, option, checked);
+                                        if (liveOverlayOption) {
+                                            LocketCaptionPresets.pushLiveOverlayItemsToJs();
+                                        }
                                         createdGroup.refreshSummary(LocketPatchesSettings.formatFeatureOptionsSummary(currentFeature));
                                     },
                                     restartHook
@@ -1894,16 +1919,18 @@ final class LocketPatchesDialog extends Dialog {
         int patchCount = LocketCaptionPresets.parseCustomCards(
                 LocketCaptionPresets.getPatchCustomPresets()).size();
         if (userCount <= 0 && patchCount <= 0) {
-            return "Create or edit your own emoji & gradient caption cards (up to 16)";
+            return "Design 2/3-stop gradient caption cards (up to 16) \u00B7 applies live";
         }
         if (patchCount <= 0) {
-            return userCount + (userCount == 1 ? " custom card saved — tap to edit" : " custom cards saved — tap to edit");
+            return userCount + (userCount == 1 ? " custom card" : " custom cards")
+                    + " \u00B7 applies live";
         }
         if (userCount <= 0) {
-            return patchCount + (patchCount == 1 ? " patch-time card active — tap to add yours" : " patch-time cards active — tap to add yours");
+            return patchCount + (patchCount == 1 ? " patch-time card" : " patch-time cards")
+                    + " \u00B7 applies live";
         }
         return userCount + (userCount == 1 ? " custom card" : " custom cards")
-                + " + " + patchCount + " patch-time — tap to edit";
+                + " + " + patchCount + " patch-time \u00B7 applies live";
     }
 
     private String buildSpooferStudioSubtitle() {
