@@ -84,6 +84,10 @@ internal const val LOCKET_DRAFT_STORE_CLASS =
     "Lio/github/ryuuseiakira/locket/extension/LocketDraftStore;"
 internal const val LOCKET_QUICK_SNAP_TILE_SERVICE_NAME =
     "io.github.ryuuseiakira.locket.extension.LocketQuickSnapTileService"
+internal const val LOCKET_WIDGET_BLUR_TILE_SERVICE_NAME =
+    "io.github.ryuuseiakira.locket.extension.LocketWidgetBlurTileService"
+internal const val LOCKET_MEDIA_LISTENER_SERVICE_NAME =
+    "io.github.ryuuseiakira.locket.extension.LocketMediaListenerService"
 internal const val LOCKET_RESULT_ACTIVITY_NAME =
     "io.github.ryuuseiakira.locket.extension.LocketResultActivity"
 internal const val VOLUME_BUTTON_MODULE_CLASS =
@@ -285,6 +289,9 @@ internal object PatchOptionId {
     const val COVER_SCREEN_MODE = "cover_screen_mode"
     const val COVER_SCREEN_LAYOUT = "cover_screen_layout"
     const val COVER_SCREEN_NAV_BAR = "cover_screen_nav_bar"
+    const val MUSIC_AUTO_SYNC_LIVE = "music_auto_sync_live"
+    const val WIDGET_PRIVACY_BLUR = "widget_privacy_blur"
+    const val WIDGET_BLUR_STRENGTH = "widget_blur_strength"
 }
 
 internal val mainApplicationOnCreateFingerprint = Fingerprint(
@@ -1277,5 +1284,64 @@ internal fun hookRNFBGetAllValuesForCustomCaptions(
             "invoke-static/range {$regName .. $regName}, $LOCKET_CAPTION_PRESETS_CLASS->applyCustomCaptionsToRNFBValuesMap($MAP_TYPE)V",
             "return-object $regName",
         )
+    }
+}
+
+private const val RNFB_FUNCTIONS_MODULE_CLASS =
+    "Lio/invertase/firebase/functions/ReactNativeFirebaseFunctionsModule;"
+
+private val RNFB_FUNCTIONS_CALLABLE_PARAMS = listOf(
+    "Ljava/lang/String;",
+    "Ljava/lang/String;",
+    "Ljava/lang/String;",
+    "Ljava/lang/Integer;",
+    "Ljava/lang/String;",
+    "Lcom/facebook/react/bridge/ReadableMap;",
+    "Lcom/facebook/react/bridge/ReadableMap;",
+    "Lcom/facebook/react/bridge/Promise;",
+)
+
+private val rnfbHttpsCallableFingerprint = Fingerprint(
+    definingClass = RNFB_FUNCTIONS_MODULE_CLASS,
+    name = "httpsCallable",
+    parameters = RNFB_FUNCTIONS_CALLABLE_PARAMS,
+    returnType = "V",
+)
+
+private val rnfbHttpsCallableFromUrlFingerprint = Fingerprint(
+    definingClass = RNFB_FUNCTIONS_MODULE_CLASS,
+    name = "httpsCallableFromUrl",
+    parameters = RNFB_FUNCTIONS_CALLABLE_PARAMS,
+    returnType = "V",
+)
+
+/**
+ * Idempotently hooks `ReactNativeFirebaseFunctionsModule.httpsCallable` and `httpsCallableFromUrl`
+ * into `LocketOverlayFallback.tryHandleCallable(String, Object, Object)Z` so Weather, Location,
+ * and live Now-Playing Music requests work independently whether either or both patches are enabled.
+ */
+internal fun installOverlayFallbackCallableHook() {
+    val interceptSmali = """
+        move-object/from16 v0, p5
+        move-object/from16 v1, p6
+        move-object/from16 v2, p8
+        invoke-static {v0, v1, v2}, $LOCKET_OVERLAY_FALLBACK_CLASS->tryHandleCallable(Ljava/lang/String;Ljava/lang/Object;Ljava/lang/Object;)Z
+        move-result v0
+        if-eqz v0, :cond_overlay_stock_callable
+        return-void
+        :cond_overlay_stock_callable
+    """.trimIndent()
+
+    for (fp in listOf(rnfbHttpsCallableFingerprint, rnfbHttpsCallableFromUrlFingerprint)) {
+        val method = fp.method
+        if (method.containsCallToMethod(LOCKET_OVERLAY_FALLBACK_CLASS, "tryHandleCallable")) {
+            continue
+        }
+        if (method.localRegisterCount() < 3) {
+            throw PatchException(
+                "${method.definingClass}->${method.name} needs >= 3 local registers for LocketOverlayFallback.",
+            )
+        }
+        method.addInstructions(0, interceptSmali)
     }
 }

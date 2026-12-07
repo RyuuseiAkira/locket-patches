@@ -483,11 +483,10 @@ sealed interface HermesMutation {
     }
 
     data class SpoofMusicCaption(
-        val configKey: String = "musicCaptionData",
-        val payloadValueKey: String = "musicCaptionOverlayProps",
+        val labelSuffix: String = "live",
     ) : HermesMutation {
         override val label: String
-            get() = "SpoofMusicCaption($configKey)"
+            get() = "SpoofMusicCaption($labelSuffix)"
     }
 
     data class SpoofZodiacSeason(
@@ -825,8 +824,10 @@ object HermesPatcher {
                         add(stringIds.getValue("androidAuthConfig"))
                     is HermesMutation.AlwaysShowZoomButton ->
                         add(stringIds.getValue("Home"))
-                    is HermesMutation.SpoofMusicCaption ->
+                    is HermesMutation.SpoofMusicCaption -> {
                         add(stringIds.getValue("MusicCaptionOverlayWritePath"))
+                        add(stringIds.getValue("isValidMusicUrl"))
+                    }
                     is HermesMutation.SpoofZodiacSeason ->
                         add(stringIds.getValue("getStarSignSeason"))
                     is HermesMutation.MomentDrafts -> {
@@ -1662,12 +1663,17 @@ object HermesPatcher {
                     add("getConstants")
                 }
                 is HermesMutation.SpoofMusicCaption -> {
-                    add("MusicCaptionOverlayWritePath"); add("NowPlayingButton")
-                    add("setMusicCaptionData"); add("musicCaptionData"); add("onPress")
-                    add("JSON"); add("parse")
-                    add(m.configKey); add(m.payloadValueKey)
-                    add("__turboModuleProxy"); add("nativeModuleProxy"); add("RNFBConfigModule")
-                    add("getConstants")
+                    add("MusicCaptionOverlayWritePath"); add("NowPlayingButton"); add("MusicInfo")
+                    add("setMusicCaptionData"); add("currentMusicProvider")
+                    add("setIsChooseMusicProviderSheetOpen"); add("musicCaptionData"); add("onPress")
+                    add("RNFBFunctionsModule"); add("httpsCallable"); add("apply")
+                    add("DEFAULT"); add("us-central1"); add("getMomentOverlayData")
+                    add("data"); add("request_type"); add("music"); add("provider")
+                    add("source"); add("tap"); add("refresh"); add("then"); add("Object")
+                    add("__turboModuleProxy"); add("nativeModuleProxy")
+                    add("isValidMusicUrl"); add("https:"); add("hostname")
+                    add("spotify.com"); add("slice"); add("youtube"); add("soundcloud")
+                    add("."); add("endsWith")
                 }
                 is HermesMutation.SpoofZodiacSeason -> {
                     add("getStarSignSeason"); add("getMonth"); add("getDate")

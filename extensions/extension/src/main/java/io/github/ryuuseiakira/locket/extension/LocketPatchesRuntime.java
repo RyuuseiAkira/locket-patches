@@ -163,19 +163,6 @@ public final class LocketPatchesRuntime {
                     detailBuf.append("RewindScheduleJsonCodec=<len=").append(rewindScheduleJson.length()).append('>');
                 }
             }
-            if (feature == LocketPatchFeature.MUSIC_CAPTION_SPOOFER) {
-                String musicJson = LocketMusicSpooferDialog.buildSpoofedMusicCaptionJson();
-                if (!musicJson.isEmpty()) {
-                    values.put("musicCaptionOverlayProps", musicJson);
-                    injectedKeys++;
-                    if (detailBuf != null) {
-                        if (detailBuf.length() > 0) {
-                            detailBuf.append(", ");
-                        }
-                        detailBuf.append("musicCaptionOverlayProps=<len=").append(musicJson.length()).append('>');
-                    }
-                }
-            }
             List<LocketPatchOption> options = LocketPatchOption.forFeature(feature);
             for (LocketPatchOption option : options) {
                 if (option.valueKey == null) {

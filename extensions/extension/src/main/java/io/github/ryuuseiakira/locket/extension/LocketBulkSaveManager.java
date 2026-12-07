@@ -34,6 +34,7 @@ import java.net.HttpURLConnection;
 import java.net.InetAddress;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.text.Normalizer;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -85,12 +86,25 @@ public final class LocketBulkSaveManager {
     private static final DateTimeFormatter FILE_TS_FMT =
             DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss", Locale.US)
                     .withZone(ZoneId.systemDefault());
+    private static final DateTimeFormatter SEARCH_DATE_FMT =
+            DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm", Locale.US)
+                    .withZone(ZoneId.systemDefault());
 
     public enum Scope {
         ALL,
         MINE_ONLY,
         FRIENDS_ONLY,
         SPECIFIC_FRIEND
+    }
+
+    public enum MediaFilter {
+        ALL,
+        PHOTO_ONLY,
+        VIDEO_ONLY
+    }
+
+    public interface SingleSaveCallback {
+        void onDone(boolean saved);
     }
 
     public interface IndexListener {
@@ -842,7 +856,7 @@ public final class LocketBulkSaveManager {
                         emitProgress(p, total, downloaded.get(), s, failed.get());
                         return null;
                     }
-                    boolean ok = downloadSingleMoment(appCtx, item);
+                    boolean ok = downloadSingleMoment(appCtx, item, true);
                     if (jobCancelled) {
                         return null;
                     }
@@ -914,15 +928,15 @@ public final class LocketBulkSaveManager {
         }
     }
 
-    private static boolean downloadSingleMoment(Context appCtx, MomentItem item) {
+    private static boolean downloadSingleMoment(Context appCtx, MomentItem item, boolean respectBatchCancel) {
         String targetUrl = item.downloadUrl();
         if (targetUrl.isEmpty()) {
             return false;
         }
         HttpURLConnection conn = null;
         try {
-            conn = openValidatedMediaConnection(targetUrl, CONNECT_TIMEOUT_MS, READ_TIMEOUT_MS, true);
-            if (conn == null || jobCancelled) {
+            conn = openValidatedMediaConnection(targetUrl, CONNECT_TIMEOUT_MS, READ_TIMEOUT_MS, respectBatchCancel);
+            if (conn == null || (respectBatchCancel && jobCancelled)) {
                 return false;
             }
             int status = conn.getResponseCode();
@@ -938,18 +952,28 @@ public final class LocketBulkSaveManager {
 
             try (InputStream in = conn.getInputStream()) {
                 if (Build.VERSION.SDK_INT >= 29) {
-                    return saveViaMediaStoreApi29(appCtx, in, fileName, extAndMime[1], item.isVideo(), tsMs);
+                    return saveViaMediaStoreApi29(
+                            appCtx, in, fileName, extAndMime[1], item.isVideo(), tsMs, respectBatchCancel);
                 } else {
-                    return saveViaLegacyDcimDir(appCtx, in, fileName, extAndMime[1], tsMs);
+                    return saveViaLegacyDcimDir(
+                            appCtx, in, fileName, extAndMime[1], tsMs, respectBatchCancel);
                 }
             }
         } catch (IOException | RuntimeException ex) {
-            if (!jobCancelled) {
+            if (!(respectBatchCancel && jobCancelled)) {
                 LocketPatchesLogger.warn("BulkSave", "Download failed for " + item.uid + ": " + ex.getMessage());
             }
             return false;
         } finally {
-            unregisterAndDisconnect(conn);
+            if (respectBatchCancel) {
+                unregisterAndDisconnect(conn);
+            } else if (conn != null) {
+                try {
+                    conn.disconnect();
+                } catch (RuntimeException ignored) {
+                    // Ignore disconnect errors.
+                }
+            }
         }
     }
 
@@ -993,6 +1017,9 @@ public final class LocketBulkSaveManager {
             }
             boolean keepOpen = false;
             try {
+                if (trackForBulkJob && jobCancelled) {
+                    return null;
+                }
                 int code = conn.getResponseCode();
                 if (code == HttpURLConnection.HTTP_MOVED_PERM
                         || code == HttpURLConnection.HTTP_MOVED_TEMP
@@ -1075,7 +1102,8 @@ public final class LocketBulkSaveManager {
             String fileName,
             String mimeType,
             boolean isVideo,
-            long timestampMs
+            long timestampMs,
+            boolean respectBatchCancel
     ) throws IOException {
         ContentResolver resolver = context.getContentResolver();
         Uri collection = isVideo
@@ -1101,7 +1129,7 @@ public final class LocketBulkSaveManager {
             if (out == null) {
                 return false;
             }
-            if (!copyStreamBounded(in, out)) {
+            if (!copyStreamBounded(in, out, respectBatchCancel)) {
                 return false;
             }
             out.flush();
@@ -1129,7 +1157,8 @@ public final class LocketBulkSaveManager {
             InputStream in,
             String fileName,
             String mimeType,
-            long timestampMs
+            long timestampMs,
+            boolean respectBatchCancel
     ) throws IOException {
         File dcimRoot = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM);
         File targetDir = new File(dcimRoot, DCIM_SUBFOLDER);
@@ -1139,19 +1168,25 @@ public final class LocketBulkSaveManager {
         File finalFile = resolveUniqueLegacyFile(targetDir, fileName);
         File partFile = new File(targetDir, finalFile.getName() + ".part");
         boolean committed = false;
+        boolean copied = false;
         try (FileOutputStream fos = new FileOutputStream(partFile, false)) {
-            if (!copyStreamBounded(in, fos)) {
+            if (!copyStreamBounded(in, fos, respectBatchCancel)) {
                 return false;
             }
             fos.flush();
             fos.getFD().sync();
+            copied = true;
         } finally {
-            if (jobCancelled && partFile.exists()) {
+            if ((!copied || (respectBatchCancel && jobCancelled)) && partFile.exists()) {
                 //noinspection ResultOfMethodCallIgnored
                 partFile.delete();
             }
         }
-        if (jobCancelled) {
+        if (respectBatchCancel && jobCancelled) {
+            if (partFile.exists()) {
+                //noinspection ResultOfMethodCallIgnored
+                partFile.delete();
+            }
             return false;
         }
         try {
@@ -1269,12 +1304,16 @@ public final class LocketBulkSaveManager {
         return candidate;
     }
 
-    private static boolean copyStreamBounded(InputStream in, OutputStream out) throws IOException {
+    private static boolean copyStreamBounded(
+            InputStream in,
+            OutputStream out,
+            boolean respectBatchCancel
+    ) throws IOException {
         byte[] buf = new byte[IO_BUFFER_BYTES];
         long total = 0L;
         int n;
         while ((n = in.read(buf)) >= 0) {
-            if (jobCancelled || Thread.currentThread().isInterrupted()) {
+            if ((respectBatchCancel && jobCancelled) || Thread.currentThread().isInterrupted()) {
                 return false;
             }
             total += n;
@@ -1283,7 +1322,7 @@ public final class LocketBulkSaveManager {
             }
             out.write(buf, 0, n);
         }
-        return total > 0L && !jobCancelled;
+        return total > 0L && !(respectBatchCancel && jobCancelled);
     }
 
     static String[] resolveExtensionAndMime(boolean isVideo, String url, String contentType) {
@@ -1601,5 +1640,152 @@ public final class LocketBulkSaveManager {
         } else {
             action.run();
         }
+    }
+
+    /**
+     * Searches the currently loaded History {@link #SNAPSHOT_MOMENTS} offline by diacritic-folded
+     * caption text, friend display name, author UID, or {@code yyyy-MM-dd} date, filtered by
+     * {@link MediaFilter} and sorted newest-first up to {@code maxResults}.
+     */
+    public static List<MomentItem> searchMoments(
+            Context context,
+            String query,
+            MediaFilter mediaFilter,
+            int maxResults
+    ) {
+        List<MomentItem> snapshot;
+        synchronized (INDEX_LOCK) {
+            snapshot = new ArrayList<>(SNAPSHOT_MOMENTS.values());
+        }
+        return filterMomentsForSearch(context, snapshot, query, mediaFilter, maxResults);
+    }
+
+    /** Pure testable offline search helper over an arbitrary list of {@link MomentItem}s. */
+    static List<MomentItem> filterMomentsForSearch(
+            Context context,
+            List<MomentItem> source,
+            String query,
+            MediaFilter mediaFilter,
+            int maxResults
+    ) {
+        if (source == null || source.isEmpty() || maxResults <= 0) {
+            return Collections.emptyList();
+        }
+        MediaFilter filter = mediaFilter != null ? mediaFilter : MediaFilter.ALL;
+        String needle = normalizeForOfflineSearch(query);
+        List<MomentItem> matches = new ArrayList<>();
+        for (MomentItem item : source) {
+            if (item == null) {
+                continue;
+            }
+            if (filter == MediaFilter.PHOTO_ONLY && item.isVideo()) {
+                continue;
+            }
+            if (filter == MediaFilter.VIDEO_ONLY && !item.isVideo()) {
+                continue;
+            }
+            if (!needle.isEmpty()) {
+                String captionNorm = normalizeForOfflineSearch(item.caption);
+                String friendName = context != null && !item.authorUid.isEmpty()
+                        ? LocketFriendMuteStore.resolveDisplayName(context, item.authorUid)
+                        : "";
+                String friendNorm = normalizeForOfflineSearch(friendName);
+                String uidNorm = item.authorUid.toLowerCase(Locale.US);
+                String dateNorm = item.timestampMs > 0L
+                        ? formatMomentDate(item.timestampMs).toLowerCase(Locale.US)
+                        : "";
+                if (!captionNorm.contains(needle)
+                        && !friendNorm.contains(needle)
+                        && !uidNorm.contains(needle)
+                        && !dateNorm.contains(needle)) {
+                    continue;
+                }
+            }
+            matches.add(item);
+        }
+        Collections.sort(matches, new Comparator<MomentItem>() {
+            @Override
+            public int compare(MomentItem a, MomentItem b) {
+                return Long.compare(b.timestampMs, a.timestampMs);
+            }
+        });
+        if (matches.size() > maxResults) {
+            return new ArrayList<>(matches.subList(0, maxResults));
+        }
+        return matches;
+    }
+
+    /** Formats a moment epoch timestamp in local {@code yyyy-MM-dd HH:mm} form. */
+    public static String formatMomentDate(long timestampMs) {
+        if (timestampMs <= 0L) {
+            return "";
+        }
+        try {
+            return SEARCH_DATE_FMT.format(Instant.ofEpochMilli(timestampMs));
+        } catch (Throwable ignored) {
+            return "";
+        }
+    }
+
+    /** Downloads a single searched moment to {@code DCIM/Locket} asynchronously and records it in the ledger. */
+    public static void saveSingleMomentAsync(
+            final Context context,
+            final MomentItem item,
+            final SingleSaveCallback callback
+    ) {
+        if (context == null || item == null || item.downloadUrl().isEmpty()) {
+            if (callback != null) {
+                postToMainOrRun(() -> callback.onDone(false));
+            }
+            return;
+        }
+        final Context appCtx = context.getApplicationContext() != null ? context.getApplicationContext() : context;
+        Thread worker = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                boolean ok = false;
+                try {
+                    ok = downloadSingleMoment(appCtx, item, false);
+                    if (ok && !item.uid.isEmpty()) {
+                        recordSavedMoment(appCtx.getFilesDir(), item.uid);
+                    }
+                } catch (Throwable t) {
+                    LocketPatchesLogger.warn("BulkSave", "Single moment save failed: " + t.getMessage());
+                }
+                final boolean saved = ok;
+                if (callback != null) {
+                    postToMainOrRun(() -> callback.onDone(saved));
+                }
+            }
+        }, "LocketSingleSave");
+        worker.setDaemon(true);
+        worker.start();
+    }
+
+    static String normalizeForOfflineSearch(String raw) {
+        if (raw == null) {
+            return "";
+        }
+        String trimmed = raw.trim();
+        if (trimmed.isEmpty()) {
+            return "";
+        }
+        String decomposed = Normalizer.normalize(trimmed, Normalizer.Form.NFD);
+        StringBuilder sb = new StringBuilder(decomposed.length());
+        for (int i = 0; i < decomposed.length(); i++) {
+            char c = decomposed.charAt(i);
+            int type = Character.getType(c);
+            if (type == Character.NON_SPACING_MARK
+                    || type == Character.COMBINING_SPACING_MARK
+                    || type == Character.ENCLOSING_MARK) {
+                continue;
+            }
+            if (c == '\u0111' || c == '\u0110') {
+                sb.append('d');
+            } else {
+                sb.append(Character.toLowerCase(c));
+            }
+        }
+        return sb.toString();
     }
 }

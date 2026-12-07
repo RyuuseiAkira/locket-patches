@@ -1,14 +1,16 @@
 // extensions/extension/src/main/java/io/github/ryuuseiakira/locket/extension/LocketMusicSpooferDialog.java
-// Java / Android API 26+ / Interactive Now Playing Music Caption Spoofer studio bottom sheet
+// Java / Android API 26+ / Interactive Live Now Playing Auto-Sync & Custom Music Spoofer bottom sheet
 //
 // Upstream concept & attribution (GPL-3.0):
-// - k4z3x0r/kazexor-patches (Now Playing custom track spoofer studio UX concept)
+// - k4z3x0r/kazexor-patches (Now Playing live auto-sync + custom track spoofer studio UX concept)
 
 package io.github.ryuuseiakira.locket.extension;
 
 import android.app.Activity;
 import android.app.Dialog;
+import android.content.Intent;
 import android.graphics.drawable.GradientDrawable;
+import android.provider.Settings;
 import android.text.InputFilter;
 import android.text.InputType;
 import android.util.TypedValue;
@@ -31,10 +33,9 @@ import java.util.Locale;
 /**
  * Interactive configurator for {@link LocketPatchFeature#MUSIC_CAPTION_SPOOFER}.
  *
- * <p>Stores custom track title, artist, album art URL, and streaming platform badge
- * ({@code spotify}, {@code apple_music}, or {@code youtube_music}) in app-private
- * {@code SharedPreferences} and serializes Locket's exact {@code musicCaptionData} JSON payload
- * bridged into Hermes via {@link LocketPatchesRuntime}.
+ * <p>Controls live Now-Playing auto-detection ({@link LocketLiveMusicReader}) plus custom track
+ * title, artist, album art URL, and streaming platform badge ({@code spotify}, {@code apple_music},
+ * or {@code youtube_music}) applied live with zero restart via {@link LocketOverlayFallback}.
  */
 public final class LocketMusicSpooferDialog extends Dialog {
 
@@ -90,36 +91,52 @@ public final class LocketMusicSpooferDialog extends Dialog {
         dialog.show();
     }
 
+    public static boolean hasCustomTrack() {
+        return !getTitle().isEmpty();
+    }
+
+    public static String getTitle() {
+        return readPref(PREF_MUSIC_TITLE, "").trim();
+    }
+
+    public static String getArtist() {
+        String artist = readPref(PREF_MUSIC_ARTIST, "").trim();
+        return artist.isEmpty() ? "Now Playing" : artist;
+    }
+
+    public static String getArtUrl() {
+        String artUrl = readPref(PREF_MUSIC_ART_URL, "").trim();
+        return (artUrl.startsWith("https://") || artUrl.startsWith("http://")) ? artUrl : "";
+    }
+
+    public static String getProvider() {
+        return normalizeProvider(
+                LocketPatchesSettings.getOptionString(LocketPatchOption.MUSIC_SPOOF_PROVIDER)
+        );
+    }
+
     /**
-     * Builds the JSON payload expected by Locket's {@code setMusicCaptionData(data)} closure, or
-     * returns {@code ""} when no title is configured (allowing stock Now Playing fetch to run).
+     * Serializes the saved custom track using Locket's real {@code musicCaptionData} schema
+     * ({@code song_title}, {@code artist}, {@code icon_url}, {@code spotify_url},
+     * {@code apple_music_url}), or returns {@code ""} when no custom title is set.
      */
     public static String buildSpoofedMusicCaptionJson() {
-        String title = readPref(PREF_MUSIC_TITLE, "").trim();
+        String title = getTitle();
         if (title.isEmpty()) {
             return "";
         }
-        String artist = readPref(PREF_MUSIC_ARTIST, "").trim();
-        if (artist.isEmpty()) {
-            artist = "Now Playing";
-        }
-        String artUrl = readPref(PREF_MUSIC_ART_URL, "").trim();
-        String provider = normalizeProvider(
-                LocketPatchesSettings.getOptionString(LocketPatchOption.MUSIC_SPOOF_PROVIDER)
-        );
+        String artist = getArtist();
+        String artUrl = getArtUrl();
+        String provider = getProvider();
+        String openUrl = LocketLiveMusicReader.buildPlatformSearchUrl(provider, title, artist);
         try {
             JSONObject obj = new JSONObject();
-            obj.put("songTitle", title);
-            obj.put("title", title);
+            obj.put("song_title", title);
             obj.put("artist", artist);
-            obj.put("artistName", artist);
-            obj.put("provider", provider);
-            obj.put("platform", provider);
-            obj.put("source", provider);
-            if (!artUrl.isEmpty() && (artUrl.startsWith("https://") || artUrl.startsWith("http://"))) {
-                obj.put("albumArtUrl", artUrl);
-                obj.put("imageUrl", artUrl);
-                obj.put("artworkUrl", artUrl);
+            obj.put("icon_url", artUrl);
+            obj.put("spotify_url", openUrl);
+            if (LocketLiveMusicReader.PLATFORM_APPLE_MUSIC.equals(provider)) {
+                obj.put("apple_music_url", openUrl);
             }
             return obj.toString();
         } catch (Throwable ignored) {
@@ -148,7 +165,7 @@ public final class LocketMusicSpooferDialog extends Dialog {
     }
 
     private LocketMusicSpooferDialog(Activity activity, Runnable onChanged) {
-        super(activity, android.R.style.Theme_DeviceDefault_NoActionBar);
+        super(activity, android.R.style.Theme_Translucent_NoTitleBar);
         this.hostActivity = activity;
         this.theme = new LocketTheme(activity);
         this.onChanged = onChanged;
@@ -188,7 +205,7 @@ public final class LocketMusicSpooferDialog extends Dialog {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
         ));
-        root.setBackgroundColor(0x99000000);
+        root.setBackgroundColor(LocketTheme.COLOR_BACKDROP);
         root.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -215,7 +232,7 @@ public final class LocketMusicSpooferDialog extends Dialog {
         root.addView(sheet, lp);
 
         TextView header = new TextView(hostActivity);
-        header.setText("Now Playing Music Spoofer");
+        header.setText("Now Playing Music & Auto-Sync");
         header.setTextColor(LocketTheme.COLOR_WHITE);
         header.setTypeface(theme.fontBold);
         header.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f);
@@ -223,7 +240,7 @@ public final class LocketMusicSpooferDialog extends Dialog {
         sheet.addView(header);
 
         TextView sub = new TextView(hostActivity);
-        sub.setText("Tap Now Playing in the caption picker to stamp your custom track. Restart Locket after saving.");
+        sub.setText("Live zero-restart sync: auto-detects YouTube Music, ReVanced, Spotify & SoundCloud, or falls back to your custom song below.");
         sub.setTextColor(LocketTheme.COLOR_WHITE_60);
         sub.setTypeface(theme.fontMedium);
         sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
@@ -238,6 +255,82 @@ public final class LocketMusicSpooferDialog extends Dialog {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
         ));
+
+        // Live Auto-Sync status & toggle card
+        LinearLayout syncCard = new LinearLayout(hostActivity);
+        syncCard.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable cardBg = new GradientDrawable();
+        cardBg.setColor(LocketTheme.COLOR_CARD_BG);
+        cardBg.setCornerRadius(theme.dp(12));
+        syncCard.setBackground(cardBg);
+        syncCard.setPadding(theme.dp(12), theme.dp(10), theme.dp(12), theme.dp(10));
+        LinearLayout.LayoutParams scLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        scLp.bottomMargin = theme.dp(12);
+        syncCard.setLayoutParams(scLp);
+
+        LinearLayout toggleRow = new LinearLayout(hostActivity);
+        toggleRow.setOrientation(LinearLayout.HORIZONTAL);
+        toggleRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView toggleLabel = new TextView(hostActivity);
+        toggleLabel.setText("Auto-sync live playing music");
+        toggleLabel.setTextColor(LocketTheme.COLOR_WHITE);
+        toggleLabel.setTypeface(theme.fontSemibold);
+        toggleLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        toggleRow.addView(toggleLabel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        final LocketToggleView liveToggle = new LocketToggleView(
+                hostActivity,
+                LocketPatchesSettings.getOptionBoolean(LocketPatchOption.MUSIC_AUTO_SYNC_LIVE),
+                false
+        );
+        liveToggle.setOnToggleListener(checked -> {
+            LocketPatchesSettings.setOptionBoolean(hostActivity, LocketPatchOption.MUSIC_AUTO_SYNC_LIVE, checked);
+            if (onChanged != null) {
+                onChanged.run();
+            }
+        });
+        toggleRow.addView(liveToggle);
+        syncCard.addView(toggleRow);
+
+        boolean granted = LocketMediaListenerService.isPermissionGranted(hostActivity);
+        String nowPlaying = granted ? LocketLiveMusicReader.getCurrentLivePreviewLabel(hostActivity) : "";
+        TextView accessStatus = new TextView(hostActivity);
+        accessStatus.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        accessStatus.setTypeface(theme.fontMedium);
+        accessStatus.setPadding(0, theme.dp(6), 0, 0);
+        if (granted) {
+            accessStatus.setText(nowPlaying.isEmpty()
+                    ? "Notification Access granted — start a song and tap Now Playing"
+                    : "Detected now: " + nowPlaying);
+            accessStatus.setTextColor(LocketTheme.COLOR_LIVE_TEXT);
+        } else {
+            accessStatus.setText("Notification Access not granted — tap here to enable YT Music / Spotify auto-sync");
+            accessStatus.setTextColor(LocketTheme.COLOR_GOLD);
+            accessStatus.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    try {
+                        Intent intent = new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS);
+                        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        hostActivity.startActivity(intent);
+                    } catch (Throwable ignored) {
+                    }
+                }
+            });
+        }
+        syncCard.addView(accessStatus);
+        form.addView(syncCard);
+
+        TextView customHdr = new TextView(hostActivity);
+        customHdr.setText("Custom spoofed track (used when Auto-sync is OFF or no music is playing)");
+        customHdr.setTextColor(LocketTheme.COLOR_WHITE_60);
+        customHdr.setTypeface(theme.fontSemibold);
+        customHdr.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        customHdr.setPadding(0, 0, 0, theme.dp(6));
+        form.addView(customHdr);
 
         titleInput = createField("Song title", readPref(PREF_MUSIC_TITLE, ""), MAX_FIELD_LEN);
         artistInput = createField("Artist name", readPref(PREF_MUSIC_ARTIST, ""), MAX_FIELD_LEN);
@@ -292,8 +385,7 @@ public final class LocketMusicSpooferDialog extends Dialog {
                 savePref(PREF_MUSIC_TITLE, "");
                 savePref(PREF_MUSIC_ARTIST, "");
                 savePref(PREF_MUSIC_ART_URL, "");
-                LocketPatchesSettings.markPendingRestart();
-                Toast.makeText(hostActivity, "Spoofed track cleared (restart to apply)", Toast.LENGTH_SHORT).show();
+                Toast.makeText(hostActivity, "Spoofed track cleared (live)", Toast.LENGTH_SHORT).show();
                 if (onChanged != null) {
                     onChanged.run();
                 }
@@ -311,10 +403,9 @@ public final class LocketMusicSpooferDialog extends Dialog {
                 savePref(PREF_MUSIC_TITLE, title);
                 savePref(PREF_MUSIC_ARTIST, artist);
                 savePref(PREF_MUSIC_ART_URL, artUrl);
-                LocketPatchesSettings.markPendingRestart();
                 Toast.makeText(
                         hostActivity,
-                        title.isEmpty() ? "Cleared spoofed track" : "Saved spoofed track (restart to apply)",
+                        title.isEmpty() ? "Cleared spoofed track" : "Saved spoofed track (live)",
                         Toast.LENGTH_SHORT
                 ).show();
                 if (onChanged != null) {
@@ -362,6 +453,7 @@ public final class LocketMusicSpooferDialog extends Dialog {
         TextView btn = new TextView(hostActivity);
         btn.setText(label);
         btn.setTextColor(fgColor);
+        btn.setTypeface(theme.fontSemibold);
         btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
         btn.setGravity(Gravity.CENTER);
         btn.setPadding(theme.dp(12), theme.dp(11), theme.dp(12), theme.dp(11));

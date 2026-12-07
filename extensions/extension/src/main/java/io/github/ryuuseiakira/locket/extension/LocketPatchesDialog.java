@@ -405,7 +405,7 @@ final class LocketPatchesDialog extends Dialog {
                         "ic_music_note",
                         LocketTheme.COLOR_GOLD,
                         LocketTheme.COLOR_GOLD_TINT,
-                        "Now Playing Music spoofer",
+                        "Now Playing Music & Auto-Sync",
                         buildMusicSpooferSubtitle(),
                         LocketTheme.COLOR_WHITE,
                         () -> LocketMusicSpooferDialog.show(hostActivity, () -> {
@@ -413,7 +413,6 @@ final class LocketPatchesDialog extends Dialog {
                                 musicSpooferSubtitle.setText(buildMusicSpooferSubtitle());
                             }
                             syncFeatureOptionsUi(LocketPatchFeature.MUSIC_CAPTION_SPOOFER);
-                            showRestartBanner();
                         })
                 );
                 View musicRow = (View) musicSpooferSubtitle.getParent().getParent();
@@ -421,7 +420,7 @@ final class LocketPatchesDialog extends Dialog {
                 registerSearchEntry(
                         musicRow,
                         null,
-                        "tools captions overlays now playing music spoofer spotify apple youtube song artist",
+                        "tools captions overlays now playing music spoofer auto sync live spotify apple youtube soundcloud song artist",
                         "",
                         () -> LocketPatchesSettings.isApplied(LocketPatchFeature.MUSIC_CAPTION_SPOOFER)
                                 && !LocketPatchesSettings.isPaused()
@@ -1946,10 +1945,23 @@ final class LocketPatchesDialog extends Dialog {
     private String buildMusicSpooferSubtitle() {
         String title = LocketPatchesSettings.getExtraString(LocketMusicSpooferDialog.PREF_MUSIC_TITLE, "").trim();
         boolean enabled = LocketPatchesSettings.isEnabled(LocketPatchFeature.MUSIC_CAPTION_SPOOFER);
-        if (title.isEmpty()) {
-            return (enabled ? "ON" : "OFF") + " \u00B7 No custom track set — tap to configure";
+        boolean autoSync = LocketPatchesSettings.getOptionBoolean(LocketPatchOption.MUSIC_AUTO_SYNC_LIVE);
+        String state = enabled ? "LIVE" : "OFF";
+        if (autoSync) {
+            boolean granted = LocketMediaListenerService.isPermissionGranted(hostActivity);
+            if (!granted) {
+                return state + " \u00B7 Auto-sync ready (tap to grant Notification Access)";
+            }
+            String live = LocketLiveMusicReader.getCurrentLivePreviewLabel(hostActivity);
+            if (!live.isEmpty()) {
+                return state + " \u00B7 Auto-sync: " + live;
+            }
+            return state + " \u00B7 Auto-sync YT Music / Spotify" + (title.isEmpty() ? "" : " + custom fallback");
         }
-        return (enabled ? "ON" : "OFF") + " \u00B7 " + title + " — tap to edit";
+        if (title.isEmpty()) {
+            return state + " \u00B7 No custom track set — tap to configure";
+        }
+        return state + " \u00B7 " + title + " — tap to edit";
     }
 
     private String buildCustomFontImportSubtitle() {

@@ -87,7 +87,9 @@ class Tier1PatchesTest {
         assertEquals(false, cleanMinimalWidgetPatch.options["hideSenderAvatar"]?.default)
         assertEquals(true, cleanMinimalWidgetPatch.options["hideBadges"]?.default)
         assertEquals(false, cleanMinimalWidgetPatch.options["hideFrame"]?.default)
-        assertEquals(4, cleanMinimalWidgetPatch.options.size)
+        assertEquals(false, cleanMinimalWidgetPatch.options["privacyBlur"]?.default)
+        assertEquals(75, cleanMinimalWidgetPatch.options["privacyBlurStrength"]?.default)
+        assertEquals(6, cleanMinimalWidgetPatch.options.size)
 
         // High refresh rate & fast gallery (2 options)
         val refreshOption = checkNotNull(highRefreshRatePatch.options["refreshMode"])

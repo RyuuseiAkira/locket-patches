@@ -1365,6 +1365,21 @@ public enum LocketPatchOption {
             new Preset[0],
             true
     ),
+    MUSIC_AUTO_SYNC_LIVE(
+            "music_auto_sync_live",
+            LocketPatchFeature.MUSIC_CAPTION_SPOOFER,
+            "lp_opt_music_auto_sync_live",
+            null,
+            Type.BOOL,
+            0,
+            1,
+            "true",
+            "",
+            "Auto-sync live playing music",
+            "Reads live songs from YouTube Music, ReVanced, Spotify & SoundCloud before custom track fallback",
+            new Preset[0],
+            true
+    ),
     MUSIC_SPOOF_PROVIDER(
             "music_spoof_provider",
             LocketPatchFeature.MUSIC_CAPTION_SPOOFER,
@@ -1376,12 +1391,13 @@ public enum LocketPatchOption {
             "spotify",
             "",
             "Spoofed music platform",
-            "Streaming platform badge shown on spoofed Now Playing music cards",
+            "Streaming platform badge shown on custom spoofed Now Playing music cards",
             new Preset[]{
                     new Preset("Spotify", "spotify"),
                     new Preset("Apple Music", "apple_music"),
                     new Preset("YouTube Music", "youtube_music"),
-            }
+            },
+            true
     ),
     INCLUDE_POLL_CAPTION(
             "include_poll_caption",
@@ -1673,6 +1689,40 @@ public enum LocketPatchOption {
                     new Preset("Stock nav bar", "stock"),
             },
             false
+    ),
+    WIDGET_PRIVACY_BLUR(
+            "widget_privacy_blur",
+            LocketPatchFeature.CLEAN_MINIMAL_WIDGET,
+            "lp_opt_widget_privacy_blur",
+            null,
+            Type.BOOL,
+            0,
+            1,
+            "false",
+            "",
+            "Widget Privacy Blur",
+            "Blurs the live home-screen widget photo and hides captions/avatar (also toggleable via Quick Settings 'Locket Blur' tile)",
+            new Preset[0],
+            true
+    ),
+    WIDGET_BLUR_STRENGTH(
+            "widget_blur_strength",
+            LocketPatchFeature.CLEAN_MINIMAL_WIDGET,
+            "lp_opt_widget_blur_strength",
+            null,
+            Type.INT_CHOICE,
+            20,
+            100,
+            "75",
+            "%",
+            "Widget Privacy Blur strength",
+            "Frost intensity applied to the home-screen widget photo when Privacy Blur is active (20-100%)",
+            new Preset[]{
+                    new Preset("Soft (40%)", "40"),
+                    new Preset("Strong (75% - Default)", "75"),
+                    new Preset("Maximum Frost (100%)", "100"),
+            },
+            true
     );
 
     public enum Type {

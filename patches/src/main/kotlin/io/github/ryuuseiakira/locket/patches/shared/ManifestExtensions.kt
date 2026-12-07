@@ -73,3 +73,28 @@ internal fun XmlElement.ensureQuickSettingsTileService(
         }
     }
 }
+
+/** Ensures a non-root `NotificationListenerService` `<service>` entry exists under `<application>` (idempotent). */
+internal fun XmlElement.ensureNotificationListenerService(
+    serviceName: String,
+    label: String,
+) {
+    val existing = children("service").firstOrNull { it.attribute("android:name") == serviceName }
+    if (existing != null) {
+        existing.setAttribute("android:label", label)
+        existing.setAttribute("android:permission", "android.permission.BIND_NOTIFICATION_LISTENER_SERVICE")
+        existing.setAttribute("android:exported", "true")
+        return
+    }
+    appendChild("service") {
+        setAttribute("android:name", serviceName)
+        setAttribute("android:label", label)
+        setAttribute("android:permission", "android.permission.BIND_NOTIFICATION_LISTENER_SERVICE")
+        setAttribute("android:exported", "true")
+        appendChild("intent-filter") {
+            appendChild("action") {
+                setAttribute("android:name", "android.service.notification.NotificationListenerService")
+            }
+        }
+    }
+}

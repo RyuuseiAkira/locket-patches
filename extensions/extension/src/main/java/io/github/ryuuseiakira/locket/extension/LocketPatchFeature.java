@@ -1071,14 +1071,14 @@ public enum LocketPatchFeature {
             "music_caption_spoofer",
             "music_caption_spoofer",
             "lp_music_caption_spoofer",
-            "musicCaptionData",
+            null,
             true,
             Section.CAPTIONS,
-            ToggleMode.RESTART,
+            ToggleMode.LIVE,
             "ic_music_note",
             true,
             "Now Playing Music spoofer",
-            "Spoof Locket's Now Playing caption card with any custom song, artist & platform badge"
+            "Live YouTube Music / Spotify / SoundCloud auto-sync with HD cover art & 30s previews, or custom spoofed tracks"
     ),
     POLL_STREAK_ZODIAC_CAPTIONS(
             "poll_streak_zodiac_captions",

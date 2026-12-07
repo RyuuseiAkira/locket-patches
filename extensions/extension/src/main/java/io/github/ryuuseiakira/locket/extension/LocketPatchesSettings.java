@@ -80,6 +80,7 @@ public final class LocketPatchesSettings {
         LocketVipStore.setStorageDirOnly(appContext);
         LocketLifecycle.ensureRegistered(appContext);
         LocketShortcutsManager.syncShortcuts(appContext);
+        LocketLiveMusicReader.ensurePassiveReceiverRegistered(appContext);
     }
 
     /**
@@ -817,6 +818,11 @@ public final class LocketPatchesSettings {
         } else if (option == LocketPatchOption.NOTIF_PRIVACY_MODE) {
             if (appContext != null) {
                 LocketNotificationPrivacy.ensureScreenOffReceiverIfNeeded(appContext);
+            }
+        } else if (option == LocketPatchOption.WIDGET_PRIVACY_BLUR
+                || option == LocketPatchOption.WIDGET_BLUR_STRENGTH) {
+            if (appContext != null) {
+                LocketCleanWidget.requestWidgetRefresh(appContext);
             }
         }
     }

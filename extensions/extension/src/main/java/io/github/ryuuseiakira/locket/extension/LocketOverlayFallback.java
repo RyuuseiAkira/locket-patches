@@ -3,11 +3,17 @@
 
 package io.github.ryuuseiakira.locket.extension;
 
+import android.app.Activity;
+import android.content.Context;
+import android.os.Handler;
+import android.os.Looper;
+import android.widget.Toast;
+
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.lang.reflect.Method;
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -21,6 +27,7 @@ import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.TimeZone;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -48,11 +55,12 @@ public final class LocketOverlayFallback {
     private static final String FUNCTION_NAME = "getMomentOverlayData";
     private static final String USER_AGENT = "LocketPatches/1.0 (https://github.com/RyuuseiAkira/locket-patches)";
     private static final String PLACE_ID_PREFIX = "locket_osm:";
-    private static final int CONNECT_TIMEOUT_MS = 4_000;
-    private static final int READ_TIMEOUT_MS = 5_000;
-    private static final int MAX_HTTP_RESPONSE_CHARS = 256 * 1024;
+    private static final int CONNECT_TIMEOUT_MS = 3_500;
+    private static final int READ_TIMEOUT_MS = 4_500;
+    private static final int MAX_HTTP_BODY_BYTES = 512 * 1024;
     private static final long WEATHER_CACHE_TTL_MS = 10L * 60L * 1000L;
-    private static final int MAX_WEATHER_CACHE = 64;
+    private static final long WEATHER_STALE_TTL_MS = 60L * 60L * 1000L;
+    private static final int MAX_WEATHER_CACHE = 128;
     private static final int MAX_LOCATION_CACHE = 256;
     private static final long NOMINATIM_MIN_INTERVAL_MS = 1_100L;
 
@@ -62,12 +70,13 @@ public final class LocketOverlayFallback {
     private static long lastNominatimCallMonoMs;
 
     private static final ConcurrentHashMap<String, CachedWeather> WEATHER_CACHE = new ConcurrentHashMap<>();
+    private static final Set<String> IN_FLIGHT_WEATHER = ConcurrentHashMap.newKeySet();
     private static final ConcurrentHashMap<String, PlaceRecord> PLACE_CACHE = new ConcurrentHashMap<>();
 
     private static ThreadPoolExecutor createBoundedExecutor() {
         ThreadPoolExecutor pool = new ThreadPoolExecutor(
                 2,
-                3,
+                4,
                 30L,
                 TimeUnit.SECONDS,
                 new LinkedBlockingQueue<>(32),
@@ -228,16 +237,6 @@ public final class LocketOverlayFallback {
         if (!isTargetCallable(nameOrUrl) || wrapperObj == null || promiseObj == null) {
             return false;
         }
-        if (LocketPatchesSettings.isPaused()) {
-            return false;
-        }
-        boolean fallbackOn = LocketPatchesSettings.isApplied(LocketPatchFeature.FIX_WEATHER_LOCATION_OVERLAYS)
-                && LocketPatchesSettings.isActive(LocketPatchFeature.FIX_WEATHER_LOCATION_OVERLAYS);
-        boolean weatherSpoofOn = isWeatherSpoofActive();
-        boolean locationSpoofOn = isLocationSpoofActive();
-        if (!fallbackOn && !weatherSpoofOn && !locationSpoofOn) {
-            return false;
-        }
         if (!ensureReflection()) {
             return false;
         }
@@ -253,11 +252,40 @@ public final class LocketOverlayFallback {
             }
             payload = (Map<?, ?>) inner;
         } catch (Throwable t) {
-            LocketPatchesLogger.warn("OverlayFallback", "Failed to read callable payload: " + t.getMessage());
+            if (!LocketPatchesSettings.isPaused()) {
+                LocketPatchesLogger.warn("OverlayFallback", "Failed to read callable payload: " + t.getMessage());
+            }
             return false;
         }
 
+        final boolean paused = LocketPatchesSettings.isPaused();
         final String requestType = asString(payload.get("request_type"));
+        if ("music".equals(requestType)) {
+            if (paused) {
+                rejectPromise(promiseObj, "STOCK_FALLBACK", "Paused");
+                return true;
+            }
+            if (!LocketPatchesSettings.isApplied(LocketPatchFeature.MUSIC_CAPTION_SPOOFER)
+                    || !LocketPatchesSettings.isActive(LocketPatchFeature.MUSIC_CAPTION_SPOOFER)) {
+                rejectPromise(promiseObj, "STOCK_FALLBACK", "Now Playing integration inactive");
+                return true;
+            }
+            final String existingProvider = asString(payload.get("provider"));
+            final String source = asString(payload.get("source"));
+            EXECUTOR.execute(() -> handleMusicRequest(existingProvider, source, promiseObj));
+            return true;
+        }
+        if (paused) {
+            return false;
+        }
+
+        boolean fallbackOn = LocketPatchesSettings.isApplied(LocketPatchFeature.FIX_WEATHER_LOCATION_OVERLAYS)
+                && LocketPatchesSettings.isActive(LocketPatchFeature.FIX_WEATHER_LOCATION_OVERLAYS);
+        boolean weatherSpoofOn = isWeatherSpoofActive();
+        boolean locationSpoofOn = isLocationSpoofActive();
+        if (!fallbackOn && !weatherSpoofOn && !locationSpoofOn) {
+            return false;
+        }
         if ("weather".equals(requestType)) {
             if (!fallbackOn && !weatherSpoofOn) {
                 return false;
@@ -407,7 +435,131 @@ public final class LocketOverlayFallback {
     }
 
     // -------------------------------------------------------------------------
-    // Weather (3-tier free failover: MET Norway -> wttr.in -> Open-Meteo)
+    // Live Now Playing Music (YouTube Music / Universal MediaSession + Custom Studio)
+    // -------------------------------------------------------------------------
+
+    private static void handleMusicRequest(String existingProvider, String source, Object promiseObj) {
+        final boolean isRefresh = !"tap".equals(source);
+        final boolean hasStockProvider = existingProvider != null && !existingProvider.trim().isEmpty();
+        try {
+            boolean autoSync = LocketPatchesSettings.getOptionBoolean(LocketPatchOption.MUSIC_AUTO_SYNC_LIVE);
+            Activity act = LocketPatchesEntry.getCurrentActivity();
+            Context ctx = act != null ? act : LocketPatchesSettings.getAppContext();
+
+            if (autoSync) {
+                LocketLiveMusicReader.LiveTrack live = LocketLiveMusicReader.detectAndEnrichLiveTrack(ctx);
+                if (live != null) {
+                    Object map = buildMusicCaptionMap(
+                            live.title,
+                            live.artist,
+                            live.coverUrl,
+                            live.openUrl,
+                            live.isAppleMusic,
+                            live.previewUrl
+                    );
+                    mResolve.invoke(promiseObj, map);
+                    LocketPatchesLogger.info("OverlayFallback",
+                            "Resolved live Now Playing [platform=" + live.platform
+                                    + ", preview=" + (live.previewUrl != null) + "]");
+                    return;
+                }
+            }
+
+            if (LocketMusicSpooferDialog.hasCustomTrack()) {
+                resolveCustomSpoofedTrack(promiseObj);
+                return;
+            }
+
+            if (hasStockProvider) {
+                rejectPromise(promiseObj, "STOCK_PROVIDER", "No live session; fall back to connected provider");
+                return;
+            }
+
+            if (autoSync && ctx != null && !LocketMediaListenerService.isPermissionGranted(ctx) && act != null) {
+                LocketLiveMusicReader.showPermissionOrChoiceSheet(
+                        act,
+                        () -> rejectPromise(promiseObj, "STOCK_PICKER", "User chose stock music provider"),
+                        () -> EXECUTOR.execute(() -> {
+                            try {
+                                resolveCustomSpoofedTrack(promiseObj);
+                            } catch (Throwable ex) {
+                                settleMusicNoChange(promiseObj, isRefresh);
+                            }
+                        }),
+                        () -> settleMusicNoChange(promiseObj, isRefresh)
+                );
+                return;
+            }
+
+            if (ctx != null && !LocketAppLock.isLocked()) {
+                final Context toastCtx = ctx.getApplicationContext() != null ? ctx.getApplicationContext() : ctx;
+                new Handler(Looper.getMainLooper()).post(() -> {
+                    try {
+                        Toast.makeText(
+                                toastCtx,
+                                "No music playing — start a song in YouTube Music / Spotify and tap again",
+                                Toast.LENGTH_SHORT
+                        ).show();
+                    } catch (Throwable ignored) {
+                    }
+                });
+            }
+            settleMusicNoChange(promiseObj, isRefresh);
+        } catch (Throwable t) {
+            LocketPatchesLogger.warn("OverlayFallback", "Music request failed: " + t.getMessage());
+            rejectPromise(promiseObj, "MUSIC_ERROR", String.valueOf(t.getMessage()));
+        }
+    }
+
+    private static void resolveCustomSpoofedTrack(Object promiseObj) throws Exception {
+        String title = LocketMusicSpooferDialog.getTitle();
+        String artist = LocketMusicSpooferDialog.getArtist();
+        String cover = LocketMusicSpooferDialog.getArtUrl();
+        String provider = LocketMusicSpooferDialog.getProvider();
+        boolean isApple = LocketLiveMusicReader.PLATFORM_APPLE_MUSIC.equals(provider);
+        String openUrl = LocketLiveMusicReader.buildPlatformSearchUrl(provider, title, artist);
+        Object map = buildMusicCaptionMap(title, artist, cover, openUrl, isApple, null);
+        mResolve.invoke(promiseObj, map);
+        LocketPatchesLogger.info("OverlayFallback", "Resolved custom spoofed track [provider=" + provider + "]");
+    }
+
+    private static void settleMusicNoChange(Object promiseObj, boolean isRefresh) {
+        if (isRefresh) {
+            rejectPromise(promiseObj, "NO_CHANGE", "Keep existing music card");
+        } else {
+            try {
+                if (mResolve != null) {
+                    mResolve.invoke(promiseObj, new Object[]{null});
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    private static Object buildMusicCaptionMap(
+            String title,
+            String artist,
+            String coverUrl,
+            String openUrl,
+            boolean isAppleMusic,
+            String previewUrl
+    ) throws Exception {
+        Object map = mCreateMap.invoke(null);
+        mPutString.invoke(map, "song_title", title);
+        mPutString.invoke(map, "artist", artist);
+        mPutString.invoke(map, "icon_url", coverUrl != null ? coverUrl : "");
+        mPutString.invoke(map, "spotify_url", openUrl);
+        if (isAppleMusic) {
+            mPutString.invoke(map, "apple_music_url", openUrl);
+        }
+        if (previewUrl != null && !previewUrl.isEmpty()) {
+            mPutString.invoke(map, "preview_url", previewUrl);
+        }
+        return map;
+    }
+
+    // -------------------------------------------------------------------------
+    // Weather (3-tier free failover: Open-Meteo -> MET Norway -> wttr.in + SWR)
     // -------------------------------------------------------------------------
 
     private static void handleWeatherRequest(double lat, double lon, Object promiseObj) {
@@ -419,11 +571,28 @@ public final class LocketOverlayFallback {
                 boolean spoofDay = LocketPatchesSettings.getOptionBoolean(LocketPatchOption.SPOOF_WEATHER_DAYLIGHT);
                 snapshot = buildSpoofedWeatherSnapshot(spoofTemp, spoofCond, spoofDay);
             } else {
-                String cacheKey = Math.round(lat * 100.0d) + "," + Math.round(lon * 100.0d);
+                final String cacheKey = Math.round(lat * 100.0d) + "," + Math.round(lon * 100.0d);
                 long now = System.currentTimeMillis();
                 CachedWeather cached = WEATHER_CACHE.get(cacheKey);
                 if (cached != null && (now - cached.fetchedAtMs) < WEATHER_CACHE_TTL_MS) {
                     snapshot = cached.snapshot;
+                } else if (cached != null && (now - cached.fetchedAtMs) < WEATHER_STALE_TTL_MS) {
+                    // Instant stale-while-revalidate (<1 ms) with per-key in-flight deduplication.
+                    snapshot = cached.snapshot;
+                    if (IN_FLIGHT_WEATHER.add(cacheKey)) {
+                        EXECUTOR.execute(() -> {
+                            try {
+                                WeatherSnapshot fresh = fetchWeatherWithFailover(lat, lon);
+                                if (fresh != null) {
+                                    long ts = System.currentTimeMillis();
+                                    evictWeatherCacheIfNeeded(ts);
+                                    WEATHER_CACHE.put(cacheKey, new CachedWeather(fresh, ts));
+                                }
+                            } finally {
+                                IN_FLIGHT_WEATHER.remove(cacheKey);
+                            }
+                        });
+                    }
                 } else {
                     snapshot = fetchWeatherWithFailover(lat, lon);
                     if (snapshot == null) {
@@ -460,7 +629,7 @@ public final class LocketOverlayFallback {
         }
         for (Map.Entry<String, CachedWeather> entry : WEATHER_CACHE.entrySet()) {
             CachedWeather cw = entry.getValue();
-            if (cw == null || (nowMs - cw.fetchedAtMs) >= WEATHER_CACHE_TTL_MS) {
+            if (cw == null || (nowMs - cw.fetchedAtMs) >= WEATHER_STALE_TTL_MS) {
                 WEATHER_CACHE.remove(entry.getKey());
             }
         }
@@ -484,15 +653,16 @@ public final class LocketOverlayFallback {
     }
 
     private static WeatherSnapshot fetchWeatherWithFailover(double lat, double lon) {
-        WeatherSnapshot snap = tryFetchMetNorway(lat, lon);
+        // Open-Meteo has the lowest SEA/global latency; failover cleanly to MET Norway then wttr.in.
+        WeatherSnapshot snap = tryFetchOpenMeteo(lat, lon);
         if (snap != null) {
             return snap;
         }
-        snap = tryFetchWttrIn(lat, lon);
+        snap = tryFetchMetNorway(lat, lon);
         if (snap != null) {
             return snap;
         }
-        return tryFetchOpenMeteo(lat, lon);
+        return tryFetchWttrIn(lat, lon);
     }
 
     private static WeatherSnapshot tryFetchMetNorway(double lat, double lon) {
@@ -1226,10 +1396,14 @@ public final class LocketOverlayFallback {
     // -------------------------------------------------------------------------
 
     private static String httpGet(String urlStr) throws Exception {
+        if (urlStr == null || !urlStr.startsWith("https://")) {
+            return null;
+        }
         HttpURLConnection conn = null;
         try {
             conn = (HttpURLConnection) new URL(urlStr).openConnection();
             conn.setRequestMethod("GET");
+            conn.setInstanceFollowRedirects(false);
             conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
             conn.setReadTimeout(READ_TIMEOUT_MS);
             conn.setRequestProperty("User-Agent", USER_AGENT);
@@ -1239,26 +1413,28 @@ public final class LocketOverlayFallback {
                 return null;
             }
             long contentLength = conn.getContentLengthLong();
-            if (contentLength > (long) MAX_HTTP_RESPONSE_CHARS * 4L) {
-                LocketPatchesLogger.warn("OverlayFallback", "HTTP response Content-Length exceeded cap");
+            if (contentLength > (long) MAX_HTTP_BODY_BYTES) {
+                LocketPatchesLogger.warn("OverlayFallback", "HTTP response Content-Length exceeded 512KB cap");
                 return null;
             }
             InputStream stream = conn.getInputStream();
             if (stream == null) {
                 return null;
             }
-            try (InputStreamReader reader = new InputStreamReader(stream, StandardCharsets.UTF_8)) {
-                StringBuilder sb = new StringBuilder(2048);
-                char[] buf = new char[4096];
+            try (InputStream in = stream) {
+                ByteArrayOutputStream baos = new ByteArrayOutputStream(2048);
+                byte[] buf = new byte[8192];
+                int total = 0;
                 int n;
-                while ((n = reader.read(buf)) != -1) {
-                    if (sb.length() + n > MAX_HTTP_RESPONSE_CHARS) {
-                        LocketPatchesLogger.warn("OverlayFallback", "HTTP response exceeded 256KB char cap");
+                while ((n = in.read(buf)) > 0) {
+                    total += n;
+                    if (total > MAX_HTTP_BODY_BYTES) {
+                        LocketPatchesLogger.warn("OverlayFallback", "HTTP response exceeded 512KB byte cap");
                         return null;
                     }
-                    sb.append(buf, 0, n);
+                    baos.write(buf, 0, n);
                 }
-                return sb.toString();
+                return new String(baos.toByteArray(), StandardCharsets.UTF_8);
             }
         } finally {
             if (conn != null) {

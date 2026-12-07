@@ -50,7 +50,7 @@ class Wave6Tier12PatchesTest {
 
         assertEquals(Constants.CATEGORY_CAPTIONS, musicCaptionSpooferPatch.category)
         assertTrue(musicCaptionSpooferPatch.default)
-        assertEquals(setOf("musicSpoofProvider"), musicCaptionSpooferPatch.options.keys)
+        assertEquals(setOf("autoSyncLiveMusic", "musicSpoofProvider"), musicCaptionSpooferPatch.options.keys)
 
         assertEquals(Constants.CATEGORY_CAPTIONS, pollStreakZodiacCaptionsPatch.category)
         assertTrue(pollStreakZodiacCaptionsPatch.default)
@@ -142,6 +142,12 @@ class Wave6Tier12PatchesTest {
                 val exc = HbcRelocator.readExceptionHandlers(doc, meta)
                 HbcValidator.validateFunction(doc, code, meta.frameSize, meta.highestReadCacheIndex, exc)
             }
+            assertTrue(
+                result.appliedSites.any { it.label.endsWith(":NowPlayingOnPress") } &&
+                    result.appliedSites.any { it.label.endsWith(":MusicInfoOnPress") } &&
+                    result.appliedSites.any { it.label.endsWith(":isValidMusicUrl") },
+                "SpoofMusicCaption must patch NowPlayingOnPress, MusicInfoOnPress, and isValidMusicUrl.",
+            )
         }
     }
 }
