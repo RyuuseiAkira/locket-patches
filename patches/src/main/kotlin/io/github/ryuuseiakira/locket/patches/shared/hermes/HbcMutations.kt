@@ -743,6 +743,8 @@ object HermesPatcher {
                         add(stringIds.getValue("?anon_0_"))
                     }
                     is HermesMutation.CopyText -> {
+                        add(stringIds.getValue(""))
+                        add(stringIds.getValue("Caption"))
                         add(stringIds.getValue("DynamicAnimatedText"))
                         add(stringIds.getValue("getBodyText"))
                     }
@@ -1374,6 +1376,9 @@ object HermesPatcher {
                 }
                 is HermesMutation.CopyText -> {
                     add("DynamicAnimatedText"); add("getBodyText")
+                    add("toBeShowedOnCaptionsSheet"); add("CAPTIONS_SHEET"); add("CAPTION_PADDING_VERTICAL")
+                    add("textColorOverride"); add("Caption"); add("captionContainer")
+                    add("captionInnerContent"); add("EmojiChecker")
                     add("isAnimated"); add("children"); add("Text"); add("FadeIn"); add("FadeOut")
                     add("type"); add("text"); add("content"); add("moment"); add("caption"); add("")
                     add("string"); add("onLongPress"); add("locket"); add(":"); add("copy")

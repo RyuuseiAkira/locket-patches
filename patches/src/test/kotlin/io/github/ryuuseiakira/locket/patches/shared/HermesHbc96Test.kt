@@ -875,11 +875,11 @@ class HermesHbc96Test {
         // EnableCameraRollVideoUpload (+3), UpgradeCameraQualityAndVideoConfig (+1), UnlockMomentSavingAndSharing (+2),
         // GuardChatReadReceipts (+6, sharing ghostActionDispatcher with GhostMomentManualView),
         // UnlockUnsendAndDelete (+6), UnlockUnlimitedCaptions (+3), UnmirrorFrontCameraSelfie (+3),
-        // UnlockCatchUpPreview (+1), ZoomTapStops (+1: useZoom maxZoom mirror M7), ExactTimestamps (+3), AntiUnsend (+6), CopyText (+1),
+        // UnlockCatchUpPreview (+1), ZoomTapStops (+1: useZoom maxZoom mirror M7), ExactTimestamps (+3), AntiUnsend (+6), CopyText (+3),
         // VolumeZoomAndTimer (+5), StreakNudgeSilencer (+1), CommandChannel (+1), AppChatLock (+1),
         // DefaultStartTab (+1), SelfieScreenFlash (+3), AlwaysOnTorch (+9), FriendDirectorySync (+1),
-        // LocalFriendMute (+1), VideoPlaybackControl (+9: HistoryCell + onPressMute + onLoad + 7) = +74 extra sites.
-        assertEquals(productionMutations.size + 74, fullResult.appliedSites.size)
+        // LocalFriendMute (+1), VideoPlaybackControl (+9: HistoryCell + onPressMute + onLoad + 7) = +76 extra sites.
+        assertEquals(productionMutations.size + 76, fullResult.appliedSites.size)
 
         // Verify all Hermes-wired runtime option value keys + Wave-5/torch keys + quick-reaction split strings resolve in the real bundle.
         val stockDoc = HbcDocument.parse(rawBundle)

@@ -21,6 +21,7 @@ import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_GET_BY_
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_GET_ENVIRONMENT
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_JMP_LONG
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_NULL
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_TRUE
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_UNDEFINED
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_FROM_ENVIRONMENT
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_FROM_ENVIRONMENT_L
@@ -37,8 +38,10 @@ import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_STORE_T
  *   `deletedMessageUids` closures and soft-deleted Group Chat rows in SQLite `pageMessages` + its
  *   row mapper, optionally prefixing `[unsent] ` via `RNFBConfigModule["deletedAt"]`.
  * - [applyCopyText]: attaches live long-press copy (`VolumeKeyModule.addListener("locket:copy:...")`)
- *   to `DynamicAnimatedText` (used exclusively by `Caption`) and extends `getBodyText` for group
- *   moment captions.
+ *   to `DynamicAnimatedText` (used exclusively by `Caption`), tags interactive `OverlayItem` renders
+ *   via `toBeShowedOnCaptionsSheet` -> `Caption` -> `DynamicAnimatedText` so Captions-sheet /
+ *   `NowPlayingButton` / Post-Capture carousel pills skip `onLongPress` and never swallow short taps,
+ *   and extends `getBodyText` for group moment captions.
  * - [applyAvatarSave]: wraps `AvatarV2InnerCircle`'s `profile_picture_url` `FastImage` element in
  *   a passive `<View onTouchStart=...>` -> `VolumeKeyModule.addListener("locket:avatar:<url>")`
  *   paired with `MainActivity.dispatchTouchEvent` hold-and-cancel tracking so short taps on parent
@@ -1711,10 +1714,205 @@ internal object Wave4Phase2Rewriter {
         stringIds: Map<String, Int>,
         mutation: HermesMutation.CopyText,
     ): RelocationResult {
-        val sites = ArrayList<AppliedSite>(2)
+        val sites = ArrayList<AppliedSite>(4)
+        sites.addAll(patchOverlayItemSuppressCopy(doc, stringIds, mutation).sites)
+        sites.addAll(patchCaptionForwardSuppressCopy(doc, stringIds, mutation).sites)
         sites.addAll(patchDynamicAnimatedText(doc, stringIds, mutation).sites)
         sites.addAll(patchGetBodyText(doc, stringIds, mutation).sites)
         return RelocationResult(sites)
+    }
+
+    private data class JsxComponentCallSite(
+        val callPc: Int,
+        val calleeReg: Int,
+        val undefReg: Int,
+        val compReg: Int,
+        val propsReg: Int,
+    )
+
+    private fun findUniqueJsxCallForComponent(
+        code: ByteArray,
+        componentId: Int,
+        label: String,
+    ): JsxComponentCallSite {
+        val matches = ArrayList<JsxComponentCallSite>()
+        var pos = 0
+        while (pos < code.size) {
+            val g = HbcDecoder.decodeGetById(code, pos, code.size)
+            if (g != null && g.stringId == componentId) {
+                val compReg = g.dstReg
+                var scan = pos + HbcOpcodes.stepInstruction(code, pos, code.size)
+                var steps = 0
+                while (scan < code.size && steps < 28) {
+                    val call = HbcDecoder.decodeCall(code, scan, code.size)
+                    if (call != null && call.argRegs.size == 3 && call.argRegs[1] == compReg) {
+                        matches.add(
+                            JsxComponentCallSite(
+                                callPc = scan,
+                                calleeReg = call.calleeReg,
+                                undefReg = call.argRegs[0],
+                                compReg = compReg,
+                                propsReg = call.argRegs[2],
+                            ),
+                        )
+                        break
+                    }
+                    if (code[scan] == OP_RET || HbcDecoder.decodeJump(code, scan, code.size) != null) break
+                    val access = HbcOpcodes.instructionRegAccess(code, scan, code.size)
+                    if (compReg in access.writes) break
+                    scan += HbcOpcodes.stepInstruction(code, scan, code.size)
+                    steps++
+                }
+            }
+            pos += HbcOpcodes.stepInstruction(code, pos, code.size)
+        }
+        require(matches.size == 1) {
+            "Expected 1 Call3 jsx(component=$componentId, props) site in $label, found ${matches.size}."
+        }
+        return matches.single()
+    }
+
+    private fun patchOverlayItemSuppressCopy(
+        doc: HbcDocument,
+        stringIds: Map<String, Int>,
+        mutation: HermesMutation.CopyText,
+    ): RelocationResult {
+        val emptyId = stringIds.getValue("")
+        val toBeShowedId = stringIds.getValue("toBeShowedOnCaptionsSheet")
+        val captionId = stringIds.getValue("Caption")
+        val requiredIds = listOf(
+            toBeShowedId,
+            stringIds.getValue("CAPTIONS_SHEET"),
+            stringIds.getValue("CAPTION_PADDING_VERTICAL"),
+            stringIds.getValue("textColorOverride"),
+            captionId,
+        )
+        val candidates = doc.functionsNamed(emptyId).filter { fn ->
+            fn.paramCount == 2 && HbcDecoder.containsAllStringRefs(doc, fn, requiredIds)
+        }
+        require(candidates.size == 1) {
+            "Expected 1 OverlayItem function, found ${candidates.size}."
+        }
+        val orig = doc.readFunctionMeta(candidates.single().index)
+        require(!orig.overflowed) { "OverlayItem fn#${orig.index} uses overflowed header." }
+        require((orig.flags and FLAG_HAS_DEBUG_INFO) == 0) { "OverlayItem fn#${orig.index} carries debug info." }
+        require(doc.isIdentifier(toBeShowedId)) {
+            "Expected 'toBeShowedOnCaptionsSheet' ($toBeShowedId) to be an HBC Identifier."
+        }
+
+        val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
+        val site = findUniqueJsxCallForComponent(origCode, captionId, "${mutation.label}:OverlayItem")
+        val excHandlers = HbcRelocator.readExceptionHandlers(doc, orig)
+
+        // OverlayItem contains Construct stack-top call ops -> frameSize MUST remain orig.frameSize!
+        val deadRegs = MomentSaveShareRewriter.findDeadLowRegisters(
+            code = origCode,
+            atPc = site.callPc,
+            frameSize = orig.frameSize,
+            exclude = setOf(site.propsReg, site.calleeReg, site.undefReg, site.compReg),
+            count = 1,
+            exceptionHandlers = excHandlers,
+        )
+        val s0 = deadRegs[0]
+        require(s0 <= orig.frameSize - CALL3_OUTGOING_SLOTS - 1) {
+            "OverlayItem dead reg r$s0 exceeds Call3 local budget (frameSize=${orig.frameSize})."
+        }
+
+        val insAsm = HbcAssembler(doc, initialReadCacheIndex = 1, initialCapacity = 16)
+        insAsm.loadConstOp(OP_LOAD_CONST_TRUE, s0)
+        insAsm.putNewOwnById(site.propsReg, s0, toBeShowedId)
+
+        val outcome = HbcRelocator.insertAndAdjustJumpsWithMap(
+            origCode = origCode,
+            insertOff = site.callPc,
+            insertedBlock = insAsm.finish(),
+            label = "${mutation.label}:OverlayItem",
+        )
+
+        return HbcRelocator.relocateSmallFunction(
+            doc = doc,
+            orig = orig,
+            newCode = outcome.code,
+            newFrameSize = orig.frameSize,
+            newHighestReadCacheIndex = orig.highestReadCacheIndex,
+            siteLabel = "${mutation.label}:OverlayItem",
+            exceptionHandlerMap = outcome.origToNewPc,
+        )
+    }
+
+    private fun patchCaptionForwardSuppressCopy(
+        doc: HbcDocument,
+        stringIds: Map<String, Int>,
+        mutation: HermesMutation.CopyText,
+    ): RelocationResult {
+        val orig = RNFBConfigGuardRewriter.findUniqueTarget(
+            doc = doc,
+            stringIds = stringIds,
+            functionName = "Caption",
+            requiredStrings = listOf(
+                "DynamicAnimatedText",
+                "captionContainer",
+                "captionInnerContent",
+                "EmojiChecker",
+            ),
+        )
+        require(orig.paramCount == 2) { "Caption fn#${orig.index} has unexpected paramCount=${orig.paramCount}." }
+        require(!orig.overflowed) { "Caption fn#${orig.index} uses overflowed header." }
+        require((orig.flags and FLAG_HAS_DEBUG_INFO) == 0) { "Caption fn#${orig.index} carries debug info." }
+
+        val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
+        require(!HbcDecoder.containsStackTopCallOp(origCode)) {
+            "Caption fn#${orig.index} unexpectedly contains a stack-top call opcode."
+        }
+
+        val dynTextId = stringIds.getValue("DynamicAnimatedText")
+        val toBeShowedId = stringIds.getValue("toBeShowedOnCaptionsSheet")
+        require(doc.isIdentifier(toBeShowedId)) {
+            "Expected 'toBeShowedOnCaptionsSheet' ($toBeShowedId) to be an HBC Identifier."
+        }
+
+        val site = findUniqueJsxCallForComponent(origCode, dynTextId, "${mutation.label}:Caption")
+        val excHandlers = HbcRelocator.readExceptionHandlers(doc, orig)
+        val deadRegs = MomentSaveShareRewriter.findDeadLowRegisters(
+            code = origCode,
+            atPc = site.callPc,
+            frameSize = orig.frameSize,
+            exclude = setOf(site.propsReg, site.calleeReg, site.undefReg, site.compReg),
+            count = 2,
+            exceptionHandlers = excHandlers,
+        )
+        val s0 = deadRegs[0]
+        val s1 = deadRegs[1]
+        val newFrameSize = maxOf(orig.frameSize, maxOf(s0, s1) + 1 + CALL3_OUTGOING_SLOTS)
+        require(newFrameSize <= MAX_SMALL_FRAME_SIZE) {
+            "Caption fn#${orig.index} frameSize=$newFrameSize exceeds small header."
+        }
+
+        val baseCache = maxOf(orig.highestReadCacheIndex, HbcDecoder.maxUsedReadCacheIndex(origCode)) + 1
+        val insAsm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = 32)
+        val lblSkip = insAsm.createLabel("capSuppressSkip")
+        insAsm.loadParam(s0, 1)
+        insAsm.getById(s1, s0, toBeShowedId)
+        insAsm.jmpFalse(s1, lblSkip)
+        insAsm.putNewOwnById(site.propsReg, s1, toBeShowedId)
+        insAsm.bind(lblSkip)
+
+        val outcome = HbcRelocator.insertAndAdjustJumpsWithMap(
+            origCode = origCode,
+            insertOff = site.callPc,
+            insertedBlock = insAsm.finish(),
+            label = "${mutation.label}:Caption",
+        )
+
+        return HbcRelocator.relocateSmallFunction(
+            doc = doc,
+            orig = orig,
+            newCode = outcome.code,
+            newFrameSize = newFrameSize,
+            newHighestReadCacheIndex = maxOf(orig.highestReadCacheIndex, insAsm.highestReadCacheIndex),
+            siteLabel = "${mutation.label}:Caption",
+            exceptionHandlerMap = outcome.origToNewPc,
+        )
     }
 
     private fun patchDynamicAnimatedText(
@@ -1798,6 +1996,7 @@ internal object Wave4Phase2Rewriter {
                 payloadReg = site.childrenReg,
                 tagStrId = stringIds.getValue("copy"),
                 requireNoExistingHandler = true,
+                suppressPropStrId = stringIds.getValue("toBeShowedOnCaptionsSheet"),
                 s0 = s0,
                 s1 = s1,
                 s2 = s2,
@@ -3170,6 +3369,7 @@ internal object Wave4Phase2Rewriter {
         payloadReg: Int,
         tagStrId: Int,
         requireNoExistingHandler: Boolean,
+        suppressPropStrId: Int? = null,
         s0: Int,
         s1: Int,
         s2: Int,
@@ -3194,6 +3394,12 @@ internal object Wave4Phase2Rewriter {
 
         if (requireNoExistingHandler) {
             asm.loadConstString(s1, onLongPressId)
+            asm.getByVal(s0, propsReg, s1)
+            asm.jmpTrue(s0, lblBack)
+        }
+
+        if (suppressPropStrId != null) {
+            asm.loadConstString(s1, suppressPropStrId)
             asm.getByVal(s0, propsReg, s1)
             asm.jmpTrue(s0, lblBack)
         }
