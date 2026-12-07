@@ -1,6 +1,6 @@
 # Patches
 
-> Generated from `patches-list.json` — **v1.6.0-dev.2** (`dev`) · **86 patches** across **1 app** · back to [README](README.md)
+> Generated from `patches-list.json` — **v1.6.0-dev.3** (`dev`) · **87 patches** across **1 app** · back to [README](README.md)
 
 ---
 
@@ -26,6 +26,7 @@
 | **Camera orientation rotation** | Unlocks automatic camera control rotation and orientation handling when holding the phone sideways. [Toggle in Settings: Restart] |
 | **Cap camera photo resolution** | Caps VisionCamera's default photo output fallback at 1440x1920 (FHD_4_3) instead of 12MP+ UHD_4_3 for ~4x faster photo capture and lower RAM usage. [Patch-time only] |
 | **Chat conversation export** | Exports 1-on-1 DM threads (merging loaded messages and kept unsent vault entries) and full Group Chat histories to formatted .txt or structured .json files. [Toggle in Settings: Live]<br><sub>Options: Default export format</sub> |
+| **Cover screen &amp; Z Flip layout** | Fixes clipped camera controls on Galaxy Z Flip Flex Window, Motorola Razr, and compact square cover screens with live fold/unfold reactivity, Split Studio &amp; Compact Vertical presets, and FloatingNavBar auto-hide/compact modes. [Toggle in Settings: Restart]<br><sub>Options: Cover screen detection mode, Cover screen layout preset, Cover screen navigation bar</sub> |
 | **Custom font** | Replaces Locket's UI text with a chosen system font or your own imported .ttf / .otf font file in Akira Patches Settings while preserving all vector icon fonts. [Toggle in Settings: Restart, default OFF]<br><sub>Options: Default system font family</sub> |
 | **Custom quick reactions** | Replaces the Moment quick-reaction bar with your own custom emojis. [Toggle in Settings: Restart (defaults OFF)]<br><sub>Options: Quick-reaction emojis, Pin exact emoji order</sub> |
 | **Default back camera** | Starts the main camera on the back lens instead of the front selfie camera. [Toggle in Settings: Restart, default OFF] |

@@ -1,3 +1,14 @@
+## [1.6.0-dev.3](https://github.com/RyuuseiAkira/locket-patches/compare/v1.6.0-dev.2...v1.6.0-dev.3) (2026-12-07)
+
+### ✨ New Features
+
+* **locket:** add Cover screen & Z Flip layout patch ([#87](https://github.com/RyuuseiAkira/locket-patches/issues/87)) ([4576358](https://github.com/RyuuseiAkira/locket-patches/commit/4576358b130b44bb5e3008657c0c3957fbcf56e6))
+
+### 🐛 Bug Fixes
+
+* **locket:** harden CoverScreenRewriter and address code review findings ([ca15745](https://github.com/RyuuseiAkira/locket-patches/commit/ca15745c2b228525adc494cb1676d2b368130664))
+* **locket:** remove unreleased LiveReloadCaptionOverlays references from HbcMutations ([abdfbd7](https://github.com/RyuuseiAkira/locket-patches/commit/abdfbd775c123c59fdafba42dec071223f3c99a5))
+
 ## [1.6.0-dev.2](https://github.com/RyuuseiAkira/locket-patches/compare/v1.6.0-dev.1...v1.6.0-dev.2) (2026-12-07)
 
 ### 🐛 Bug Fixes
