@@ -1,3 +1,9 @@
+## [1.5.0-dev.14](https://github.com/RyuuseiAkira/locket-patches/compare/v1.5.0-dev.13...v1.5.0-dev.14) (2026-12-07)
+
+### 🐛 Bug Fixes
+
+* **locket:** preserve branch labels on RNFB getAllValuesForApp hooks & add live ON/OFF toggles to Spoofer dialog ([ee5b2ef](https://github.com/RyuuseiAkira/locket-patches/commit/ee5b2ef4c9dc65dddaf522e8e5b55f7a43e2e919))
+
 ## [1.5.0-dev.13](https://github.com/RyuuseiAkira/locket-patches/compare/v1.5.0-dev.12...v1.5.0-dev.13) (2026-12-06)
 
 ### ✨ New Features
