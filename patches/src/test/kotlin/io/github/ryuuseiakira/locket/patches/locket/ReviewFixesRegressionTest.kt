@@ -260,6 +260,68 @@ class ReviewFixesRegressionTest {
         )
     }
 
+    @Test
+    fun `RNFB getAllValuesForApp hooks preserve branch labels via replaceAndShiftPreservingLabels`() {
+        val repoRoot = checkNotNull(locateRepoRoot()) {
+            "Could not locate repository root from user.dir=${System.getProperty("user.dir")}"
+        }
+        val dexHookEngine = File(
+            repoRoot,
+            "patches/src/main/kotlin/io/github/ryuuseiakira/locket/patches/shared/DexHookEngine.kt",
+        ).readText()
+
+        fun extractFunctionBody(src: String, signature: String): String {
+            val sigStart = src.indexOf(signature)
+            assertTrue(sigStart >= 0, "Expected function signature: $signature")
+            val openBrace = src.indexOf('{', sigStart)
+            assertTrue(openBrace > sigStart, "Expected opening brace for $signature")
+            var depth = 0
+            for (i in openBrace until src.length) {
+                when (src[i]) {
+                    '{' -> depth++
+                    '}' -> {
+                        depth--
+                        if (depth == 0) {
+                            return src.substring(openBrace, i + 1)
+                        }
+                    }
+                }
+            }
+            error("Unclosed function body for $signature")
+        }
+
+        val helperBody = extractFunctionBody(
+            dexHookEngine,
+            "internal fun MutableMethod.replaceAndShiftPreservingLabels(",
+        )
+        assertTrue(
+            helperBody.contains("replaceInstruction(index, trimmed)") &&
+                helperBody.contains("addInstructions(index + 1, displacedSmali)") &&
+                helperBody.contains("!trimmed.contains('\\n')"),
+            "replaceAndShiftPreservingLabels must validate single-line smali, replace index in place (keeping incoming branch labels), then re-insert displacedSmali at index + 1.",
+        )
+
+        val rcHookBody = extractFunctionBody(
+            dexHookEngine,
+            "internal fun hookRNFBGetAllValuesForRemoteConfigOverrides(",
+        )
+        assertTrue(
+            rcHookBody.contains("valuesMapMethod.replaceAndShiftPreservingLabels(") &&
+                !rcHookBody.contains("valuesMapMethod.addInstructions("),
+            "hookRNFBGetAllValuesForRemoteConfigOverrides must use replaceAndShiftPreservingLabels so :cond_return jumps onto the hook.",
+        )
+
+        val captionsHookBody = extractFunctionBody(
+            dexHookEngine,
+            "internal fun hookRNFBGetAllValuesForCustomCaptions(",
+        )
+        assertTrue(
+            captionsHookBody.contains("valuesMapMethod.replaceAndShiftPreservingLabels(") &&
+                !captionsHookBody.contains("valuesMapMethod.addInstructions("),
+            "hookRNFBGetAllValuesForCustomCaptions must use replaceAndShiftPreservingLabels so :cond_return jumps onto the hook.",
+        )
+    }
+
     private fun locateRepoRoot(): File? {
         var dir: File? = File(System.getProperty("user.dir")).canonicalFile
         repeat(4) {

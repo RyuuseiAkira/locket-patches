@@ -358,9 +358,14 @@ public final class LocketPatchesSettings {
             SharedPreferences.Editor editor = clean.isEmpty()
                     ? prefs.edit().remove(KEY_CUSTOM_CAPTIONS_SPEC)
                     : prefs.edit().putString(KEY_CUSTOM_CAPTIONS_SPEC, clean);
-            editor.apply();
+            if (editor.commit()) {
+                LocketPatchesLogger.info("Settings", "Saved custom captions spec (len=" + clean.length() + ")");
+            } else {
+                LocketPatchesLogger.warn("Settings", "Failed to persist custom captions spec (len=" + clean.length() + ")");
+            }
+        } else {
+            LocketPatchesLogger.warn("Settings", "Skipped saving custom captions spec (prefs unavailable)");
         }
-        LocketPatchesLogger.info("Settings", "Saved custom captions spec (len=" + clean.length() + ")");
     }
 
     /** Master live visibility toggle for all custom viewfinder overlay icons (grid, timer, etc.). */

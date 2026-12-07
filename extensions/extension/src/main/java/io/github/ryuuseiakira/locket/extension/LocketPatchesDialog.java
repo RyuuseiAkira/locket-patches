@@ -109,6 +109,8 @@ final class LocketPatchesDialog extends Dialog {
     private final List<View> pauseAffectedRows = new ArrayList<>();
     private final Map<LocketPatchFeature, LocketSheetComponents.OptionGroupViews> featureOptionGroups =
             new EnumMap<>(LocketPatchFeature.class);
+    private final Map<LocketPatchFeature, LocketToggleView> featureToggleViews =
+            new EnumMap<>(LocketPatchFeature.class);
     private final Map<LocketPatchOption, LocketToggleView> optionToggleViews =
             new EnumMap<>(LocketPatchOption.class);
     private final Map<LocketPatchOption, TextView> optionValueChips =
@@ -232,6 +234,10 @@ final class LocketPatchesDialog extends Dialog {
         if (feature == null) {
             return;
         }
+        LocketToggleView featureToggle = featureToggleViews.get(feature);
+        if (featureToggle != null) {
+            featureToggle.setChecked(LocketPatchesSettings.isEnabled(feature), false);
+        }
         List<LocketPatchOption> options = LocketPatchOption.forFeature(feature);
         for (LocketPatchOption opt : options) {
             if (opt.type == LocketPatchOption.Type.BOOL) {
@@ -250,11 +256,13 @@ final class LocketPatchesDialog extends Dialog {
         if (group != null) {
             group.refreshSummary(LocketPatchesSettings.formatFeatureOptionsSummary(feature));
         }
+        updateFeatureOptionRowStates(feature);
     }
 
     private void buildUi() {
         pauseAffectedRows.clear();
         featureOptionGroups.clear();
+        featureToggleViews.clear();
         optionToggleViews.clear();
         optionValueChips.clear();
         searchEntries.clear();
@@ -359,7 +367,12 @@ final class LocketPatchesDialog extends Dialog {
                         "Weather & Location spoofer",
                         buildSpooferStudioSubtitle(),
                         LocketTheme.COLOR_WHITE,
-                        () -> LocketOverlaySpooferDialog.show(hostActivity)
+                        () -> LocketOverlaySpooferDialog.show(hostActivity, () -> {
+                            if (spooferStudioSubtitle != null) {
+                                spooferStudioSubtitle.setText(buildSpooferStudioSubtitle());
+                            }
+                            syncFeatureOptionsUi(LocketPatchFeature.WEATHER_LOCATION_SPOOFER);
+                        })
                 );
                 View spoofRow = (View) spooferStudioSubtitle.getParent().getParent();
                 groupRows.add(spoofRow);
@@ -728,6 +741,10 @@ final class LocketPatchesDialog extends Dialog {
                                     || currentFeature == LocketPatchFeature.UNLOCK_OVERLAYS
                                     || currentFeature == LocketPatchFeature.ANTI_UNSEND
                                     || currentFeature == LocketPatchFeature.REMOTE_CONFIG_EXPLORER) {
+                                if (currentFeature == LocketPatchFeature.WEATHER_LOCATION_SPOOFER
+                                        && spooferStudioSubtitle != null) {
+                                    spooferStudioSubtitle.setText(buildSpooferStudioSubtitle());
+                                }
                                 refreshConditionalActionRows();
                             }
                             if (currentFeature == LocketPatchFeature.APP_CHAT_LOCK
@@ -760,6 +777,10 @@ final class LocketPatchesDialog extends Dialog {
                 featureRowRef[0] = row;
                 if (feature.isToggleable()) {
                     pauseAffectedRows.add(row);
+                    LocketToggleView featureToggle = findToggleView(row);
+                    if (featureToggle != null) {
+                        featureToggleViews.put(feature, featureToggle);
+                    }
                 }
 
                 LocketSheetComponents.OptionGroupViews group = null;
@@ -1723,7 +1744,7 @@ final class LocketPatchesDialog extends Dialog {
 
     private boolean isWeatherSpooferLauncherActive() {
         return LocketPatchesSettings.isApplied(LocketPatchFeature.WEATHER_LOCATION_SPOOFER)
-                && LocketPatchesSettings.isActive(LocketPatchFeature.WEATHER_LOCATION_SPOOFER);
+                && !LocketPatchesSettings.isPaused();
     }
 
     private boolean isVipAutoSaveLauncherActive() {
@@ -1769,7 +1790,9 @@ final class LocketPatchesDialog extends Dialog {
         if (loc == null || loc.trim().isEmpty()) {
             loc = "Tokyo";
         }
-        return "Custom place: " + loc + " — tap to edit or pick a world city preset";
+        boolean enabled = LocketPatchesSettings.isEnabled(LocketPatchFeature.WEATHER_LOCATION_SPOOFER);
+        return (enabled ? "ON" : "OFF") + " \u00B7 " + loc
+                + (enabled ? " — tap to toggle or edit" : " — tap to enable or edit");
     }
 
     private String buildVipAutoSaveSubtitle() {

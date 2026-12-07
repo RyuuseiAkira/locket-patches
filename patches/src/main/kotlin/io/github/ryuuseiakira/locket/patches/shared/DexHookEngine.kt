@@ -6,6 +6,7 @@ package io.github.ryuuseiakira.locket.patches.shared
 import app.morphe.patcher.Fingerprint
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.extensions.InstructionExtensions.instructions
+import app.morphe.patcher.extensions.InstructionExtensions.replaceInstruction
 import app.morphe.patcher.methodCall
 import app.morphe.patcher.opcode
 import app.morphe.patcher.patch.PatchException
@@ -1135,6 +1136,29 @@ internal fun findRNFBGetAllValuesForAppMethod(): RNFBGetAllValuesMatch {
 }
 
 /**
+ * Replaces the instruction at [index] with [singleSmaliInstruction] (preserving all incoming
+ * branch `Label`s and try-block boundaries attached to `instructions[index]`) and re-inserts
+ * [displacedSmali] immediately afterward at `index + 1`.
+ *
+ * `dexlib2`'s `MutableMethodImplementation.addInstruction(index, insn)` inserts before `index`
+ * without moving labels from the old `MethodLocation`, which turns code inserted before a
+ * branch-targeted `return-object` (such as `UniversalFirebaseConfigModule.getAllValuesForApp`'s
+ * loop exit after an unconditional `goto`) into unreachable dead code.
+ */
+internal fun MutableMethod.replaceAndShiftPreservingLabels(
+    index: Int,
+    singleSmaliInstruction: String,
+    displacedSmali: String,
+) {
+    val trimmed = singleSmaliInstruction.trim()
+    require(trimmed.isNotEmpty() && !trimmed.contains('\n') && !trimmed.contains('\r')) {
+        "replaceAndShiftPreservingLabels requires exactly one Dalvik instruction: '$singleSmaliInstruction'"
+    }
+    replaceInstruction(index, trimmed)
+    addInstructions(index + 1, displacedSmali)
+}
+
+/**
  * Idempotently hooks `UniversalFirebaseConfigModule.getAllValuesForApp(String)Map` to invoke
  * `LocketRemoteConfigStore.applyOverridesToRNFBValuesMap(Map)V` before every `return-object`.
  *
@@ -1169,9 +1193,15 @@ internal fun hookRNFBGetAllValuesForRemoteConfigOverrides(
                 insertIdx -= 1
             }
         }
-        valuesMapMethod.addInstructions(
+        val displacedSmali = if (insertIdx < retIdx) {
+            "invoke-static/range {$regName .. $regName}, $LOCKET_CAPTION_PRESETS_CLASS->applyCustomCaptionsToRNFBValuesMap($MAP_TYPE)V"
+        } else {
+            "return-object $regName"
+        }
+        valuesMapMethod.replaceAndShiftPreservingLabels(
             insertIdx,
             "invoke-static/range {$regName .. $regName}, $LOCKET_REMOTE_CONFIG_STORE_CLASS->applyOverridesToRNFBValuesMap($MAP_TYPE)V",
+            displacedSmali,
         )
     }
 }
@@ -1199,9 +1229,10 @@ internal fun hookRNFBGetAllValuesForCustomCaptions(
         val reg = (valuesMapMethod.instructions[retIdx] as? OneRegisterInstruction)?.registerA
             ?: throw PatchException("Unable to inspect return register in ${valuesMapMethod.name}.")
         val regName = valuesMapMethod.smaliRegisterName(reg)
-        valuesMapMethod.addInstructions(
+        valuesMapMethod.replaceAndShiftPreservingLabels(
             retIdx,
             "invoke-static/range {$regName .. $regName}, $LOCKET_CAPTION_PRESETS_CLASS->applyCustomCaptionsToRNFBValuesMap($MAP_TYPE)V",
+            "return-object $regName",
         )
     }
 }
