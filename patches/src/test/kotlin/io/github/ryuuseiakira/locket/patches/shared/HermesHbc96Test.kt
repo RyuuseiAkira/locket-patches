@@ -2865,6 +2865,8 @@ class HermesHbc96Test {
             "JSON", "parse", "stringify", "globalThis",
             "friends", "moments", "conversations", "chat", "commands", "locket", ":", "[]",
             "Object", "values", "slice", "authUserId", "hiddenFriendUids", "total", "uid", "items",
+            "draft", "drafts", "POSTCAPTURE", "caption", "draftId", "id",
+            "setTextCaption", "setMediaToUpload", "goToCaptureStage",
         )
         fun sid(s: String): Int = strings.indexOf(s).also { require(it >= 0) { "Missing $s" } }
 

@@ -119,9 +119,9 @@ class Wave6Tier12PatchesTest {
                 valueKey = "android_journaling_cached_months",
             ),
             // Coexistence check with existing Home mutations:
-            HermesMutation.GuardInitialCameraFacing("default_back_camera"),
+            HermesMutation.GuardInitialCameraFacing("cameraPosition"),
             HermesMutation.DefaultStartTab("initialRoute", "coldStart", "initialPage"),
-            HermesMutation.AlwaysOnTorch("torchMode", "holdDelayMs", "autoOffAfterCapture", "frontBrightnessBoost"),
+            HermesMutation.AlwaysOnTorch("torchMode", "delayLongPress", "enableTorch", "useBrightness"),
         )
 
         for (batch in listOf(wave6Mutations, wave6Mutations.reversed())) {
