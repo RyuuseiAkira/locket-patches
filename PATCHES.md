@@ -1,6 +1,6 @@
 # Patches
 
-> Generated from `patches-list.json` — **v1.6.0-dev.6** (`dev`) · **87 patches** across **1 app** · back to [README](README.md)
+> Generated from `patches-list.json` — **v1.6.0-dev.7** (`dev`) · **87 patches** across **1 app** · back to [README](README.md)
 
 ---
 
@@ -38,7 +38,7 @@
 | **Extended zoom tap stops** | Customize the camera zoom pill stop cycle (e.g. 0.5x / 1x / 3x or 0.5x / 1x / 2x / 3x) with live presets &amp; custom lists, safely clamped to each lens's hardware range. [Toggle in Settings: Restart]<br><sub>Options: Default zoom tap stops</sub> |
 | **Faster camera shutter** | Uses fast preview snapshots on Android 14+ (API 34+) instead of full-capture takePhoto. Trades HDR/low-light quality for shutter speed. [Toggle in Settings: Restart] |
 | **Faster photo fallback** | Uses speed-first ZSL camera capture when Remote Config omits photo tuning and adds a live JPEG quality control (60–100%) on VisionCamera's PhotoOutputOptions. [Toggle in Settings: Live]<br><sub>Options: Default camera JPEG quality (%)</sub> |
-| **Fix Weather &amp; Location overlays** | Restores live Weather (MET Norway / wttr.in / Open-Meteo failover) and Location search (OpenStreetMap Photon / Nominatim) overlays broken by App Check on re-signed APKs. [Toggle in Settings: Live] |
+| **Fix Weather &amp; Location overlays** | Restores live Weather (Open-Meteo / MET Norway / wttr.in failover with instant cache) and Location search (OpenStreetMap Photon / Nominatim) overlays broken by App Check on re-signed APKs. [Toggle in Settings: Live] |
 | **Fix reactions in History** | Includes from_memory: true in History reaction requests so reactions register on the server. [Patch-time only] |
 | **Force camera roll home preview** | Forces the live thumbnail preview of your latest Camera Roll photo on Locket's home camera screen even if Remote Config disables it for your account. [Toggle in Settings: Restart] |
 | **Force crisp JPEG uploads** | Disables Android's WebP thumbnail down-conversion so Locket uploads crisp universal JPEG images matching iOS quality. [Toggle in Settings: Restart] |
@@ -61,13 +61,13 @@
 | **Long-press copy captions** | Long-press any moment caption to copy it to your clipboard, and enables copying captions on Group Chat moments from the chat menu. [Toggle in Settings: Live] |
 | **Lossless square video passthrough** | Skips Media3 video re-encoding and stream-copies directly when a video already matches target square dimensions and upload size limit. [Toggle in Settings: Live] |
 | **Microphone toggle** | Adds a live microphone mute/unmute toggle in the camera viewfinder drawer and Settings to record videos with or without sound, and auto-requests RECORD_AUDIO permission. [Toggle in Settings: Live]<br><sub>Options: Show viewfinder mic button</sub> |
-| **Minimalist home-screen widget** | Turns Locket's home-screen widget into a clean minimalist photo frame by selectively hiding caption overlays, sender avatar, unread/streak badges, or decorative frames live. [Toggle in Settings: Live, default OFF]<br><sub>Options: Hide widget captions &amp; overlays, Hide sender avatar badge, Hide unread &amp; streak badges, +1 more</sub> |
+| **Minimalist home-screen widget** | Turns Locket's home-screen widget into a clean minimalist photo frame (hide captions, avatar, badges, or frame) and adds 1-tap Widget Privacy Blur + a Quick Settings 'Locket Blur' tile. [Toggle in Settings: Live, default OFF]<br><sub>Options: Hide widget captions &amp; overlays, Hide sender avatar badge, Hide unread &amp; streak badges, +3 more</sub> |
 | **Moment drafts** | Adds a post-capture DRAFT button to save captured photos &amp; videos locally with caption, marks loaded drafts with a DRAFT badge on preview &amp; in the Saved Drafts sheet, and adds a viewfinder drawer shortcut to reopen drafts anytime. [Toggle in Settings: Restart]<br><sub>Options: Return to camera after saving draft, Remove draft after sending, Show Saved drafts viewfinder button</sub> |
 | **Monthly Rewind 24/7** | Unlocks Locket's Monthly Rewind video recap generator and Journal banner every day of the month instead of only during the brief end-of-month window. [Toggle in Settings: Restart] |
 | **Music caption** | Brings back the iOS-gated Now Playing music caption card in the Android caption picker. [Toggle in Settings: Restart] |
 | **No-Crop photos &amp; videos** | Keeps full portrait/landscape gallery photos uncropped inside a 1:1 Gaussian-blurred backdrop or Polaroid / Cinema Matte frame, and fits portrait/landscape videos uncropped inside a 1:1 square via Media3. [Toggle in Settings: Live, default OFF]<br><sub>Options: No-Crop gallery photos, Default No-Crop frame style, No-Crop videos</sub> |
 | **Notification privacy shield** | Masks sender names, DM text, captions, and preview thumbnails on incoming push notifications (Lockscreen-only or Always Stealth mode) while keeping notification taps working. [Toggle in Settings: Live, default OFF]<br><sub>Options: Default privacy masking mode, Default masked text</sub> |
-| **Now Playing Music spoofer** | Spoofs Locket's native Now Playing caption card with any custom song title, artist, album art URL, and Spotify / Apple Music / YouTube Music badge via Akira Patches Settings. [Toggle in Settings: Restart]<br><sub>Options: Spoofed music platform</sub> |
+| **Now Playing Music spoofer** | Auto-detects live playing music from YouTube Music, ReVanced YT Music, Spotify, SoundCloud &amp; Apple Music with HD cover art and 30s previews, or spoofs any custom song live with zero restart. [Toggle in Settings: Live]<br><sub>Options: Auto-sync live playing music, Spoofed music platform</sub> |
 | **Per-friend notification mute** | Silences push notifications (moments, Group Chats, reactions, and Rollcalls) from chosen friends live while optionally still delivering their 1-on-1 direct messages. [Toggle in Settings: Live]<br><sub>Options: Allow 1-on-1 direct messages</sub> |
 | **Poll, Streak &amp; 12-Zodiac captions** | Unlocks Locket's hidden native 2-emoji interactive Poll creator, Live Flame Streak pill, and Zodiac Star Sign caption cards, plus lets you pick any of the 12 Zodiac signs all year round. [Toggle in Settings: Restart]<br><sub>Options: Unlock Interactive Poll caption, Unlock Live Streak Flame caption, Unlock Zodiac Star Sign caption, +1 more</sub> |
 | **Prevent double shutter firing** | Prevents duplicate full-photo shutter fallback on snapshot errors unless the camera preview truly had no frame ready. [Toggle in Settings: Restart] |

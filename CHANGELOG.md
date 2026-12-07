@@ -1,3 +1,14 @@
+## [1.6.0-dev.7](https://github.com/RyuuseiAkira/locket-patches/compare/v1.6.0-dev.6...v1.6.0-dev.7) (2026-12-07)
+
+### ✨ New Features
+
+* **locket:** add live Now Playing sync, weather SWR, widget privacy blur, and history search ([23d3751](https://github.com/RyuuseiAkira/locket-patches/commit/23d3751b03e6635e9f5cb829b9ae6cba6605b34d))
+
+### 🐛 Bug Fixes
+
+* **locket:** bound cover shutter vertically and add compact nav headroom ([497d168](https://github.com/RyuuseiAkira/locket-patches/commit/497d168758b8d766285595be1580e8186a0872aa))
+* **locket:** enlarge cover shutter/send buttons and polish cover screen UX ([f316264](https://github.com/RyuuseiAkira/locket-patches/commit/f3162645890d6185f94cf90833e629cd1ab991df))
+
 ## [1.6.0-dev.6](https://github.com/RyuuseiAkira/locket-patches/compare/v1.6.0-dev.5...v1.6.0-dev.6) (2026-12-07)
 
 ### 🐛 Bug Fixes
