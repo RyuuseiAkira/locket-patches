@@ -600,7 +600,7 @@ class ExtensionSyncTest {
         assertEquals(true, defaultsById["faster_photo_fallback"], "Faster photo fallback must default ON in Settings.")
         assertEquals(true, defaultsById["force_jpeg_uploads"], "Force crisp JPEG uploads must default ON in Settings.")
         assertEquals(true, defaultsById["camera_orientation_rotation"], "Camera orientation rotation must default ON in Settings.")
-        assertEquals(true, defaultsById["camera_roll_home_preview"], "Camera roll home preview must default ON in Settings.")
+        assertEquals(true, defaultsById["camera_roll_home_preview"], "Force camera roll home preview must default ON in Settings.")
         assertEquals(true, defaultsById["cap_camera_photo_resolution"], "Cap camera photo resolution is patch-time enabled.")
         assertEquals(false, defaultsById["amoled_backdrop_theme"], "AMOLED backdrop theme must default OFF in Settings.")
         assertEquals(false, defaultsById["weather_location_spoofer"], "Weather & location overlay spoofer must default OFF in Settings.")

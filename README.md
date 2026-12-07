@@ -55,7 +55,7 @@ Open **Locket → Profile / Settings → Akira Patches** (Support section) — o
 | **Faster photo fallback** | ON | **Toggleable (`Live`)** | Uses speed-first CameraX ZSL capture fallback and adds a live JPEG quality control (`60–100%`) on VisionCamera's `PhotoOutputOptions` |
 | **Force crisp JPEG uploads** | ON | **Toggleable (`Restart`)** | Disables Android's WebP thumbnail down-conversion so Locket uploads universal JPEG images matching iOS quality |
 | **Camera orientation rotation** | ON | **Toggleable (`Restart`)** | Unlocks automatic camera control rotation and orientation handling when holding the phone sideways |
-| **Camera roll home preview** | ON | **Toggleable (`Restart`)** | Unlocks the live thumbnail preview of your latest Camera Roll photo on Locket's home camera screen |
+| **Force camera roll home preview** | ON | **Toggleable (`Restart`)** | Forces the live thumbnail preview of your latest Camera Roll photo on Locket's home camera screen even if Remote Config disables it |
 | **Auto-save sent moments** | ON | **Toggleable (`Live`)** | Automatically saves a clean copy of sent photos and/or videos (`Photos & Videos`, `Photos only`, `Videos only`) into `DCIM/Locket` without saving retakes or avatars (**default OFF in Settings**) |
 | **Unlock QR code & scanner** | ON | **Toggleable (`Restart`)** | Unlocks the 3D gyroscope-tilting QR profile card and live in-app camera QR friend scanner |
 | **Lossless square video passthrough** | ON | **Toggleable (`Live`)** | Stream-copies square videos (`<= 10.0 MB`, silent or with audio) directly without Media3 re-encoding |
@@ -135,7 +135,7 @@ Technical notes, Hermes HBC v96 / DEX patching layout, defaults, and client/serv
 - [Faster photo fallback](docs/faster-photo-fallback.md) — speed-first CameraX ZSL capture fallback + live JPEG quality control (`60–100%`) (`default: true`, Live)
 - [Force crisp JPEG uploads](docs/force-jpeg-uploads.md) — disables Android WebP down-conversion to upload universal JPEG images (`default: true`, Restart)
 - [Camera orientation rotation](docs/camera-orientation-rotation.md) — unlocks automatic camera control rotation and sideways orientation handling (`default: true`, Restart)
-- [Camera roll home preview](docs/camera-roll-home-preview.md) — unlocks the live latest-photo Camera Roll thumbnail preview on the home screen (`default: true`, Restart)
+- [Force camera roll home preview](docs/camera-roll-home-preview.md) — forces the live latest-photo Camera Roll thumbnail preview on the home screen even if Remote Config disables it (`default: true`, Restart)
 - [Auto-save sent moments](docs/auto-save-sent-moments.md) — automatically saves sent photo and/or video Moments to `DCIM/Locket` without saving discarded retakes or avatars (`default: true`, toggle OFF by default in Settings, Live)
 - [Unlock QR code & scanner](docs/unlock-qr-code.md) — 3D gyroscope QR profile card & live camera QR friend scanner (`default: true`)
 - [Lossless square video passthrough](docs/video-passthrough.md) — stream-copies matching square videos (`<= 10.0 MB`, preserving audio) without Media3 re-encoding (`default: true`, Live)

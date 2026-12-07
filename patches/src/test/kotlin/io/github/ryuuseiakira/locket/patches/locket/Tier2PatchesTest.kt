@@ -37,7 +37,7 @@ class Tier2PatchesTest {
             Triple(fasterPhotoFallbackPatch, "Faster photo fallback", Constants.CATEGORY_CAMERA_MEDIA),
             Triple(forceJpegUploadsPatch, "Force crisp JPEG uploads", Constants.CATEGORY_CAMERA_MEDIA),
             Triple(cameraOrientationRotationPatch, "Camera orientation rotation", Constants.CATEGORY_CAMERA_MEDIA),
-            Triple(cameraRollHomePreviewPatch, "Camera roll home preview", Constants.CATEGORY_CAMERA_MEDIA),
+            Triple(cameraRollHomePreviewPatch, "Force camera roll home preview", Constants.CATEGORY_CAMERA_MEDIA),
             Triple(hideRollcallBannersPatch, "Hide Rollcall banners", Constants.CATEGORY_APPEARANCE),
             Triple(hideHistoryFriendCardPatch, "Hide History friend suggestions", Constants.CATEGORY_APPEARANCE),
         )

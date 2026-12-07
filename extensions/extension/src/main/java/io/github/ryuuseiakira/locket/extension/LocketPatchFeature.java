@@ -525,8 +525,8 @@ public enum LocketPatchFeature {
             ToggleMode.RESTART,
             "ic_photo_library",
             false,
-            "Camera roll home preview",
-            "Shows a live thumbnail preview of your latest Camera Roll photo right on the home camera"
+            "Force camera roll home preview",
+            "Forces the live Camera Roll thumbnail preview on the home camera even if Remote Config disables it"
     ),
     CAMERA_GRID_OVERLAY(
             "camera_grid_overlay",
