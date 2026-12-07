@@ -61,10 +61,13 @@ private val editedMediaItemJsonFingerprint = Fingerprint(
  *
  * 1. Hooks `VideoTransformer.cropVideo` right after `File.createTempFile` + both `DOUBLE_TO_INT`
  *    conversions to call `LocketVideoHelper.tryPassthroughOrPrepareTranscode(...)` (returning early
- *    when lossless square passthrough handled the video) and calls `clearTargetVideoBitrate()` on
- *    every normal/catch exit path.
- * 2. Hooks `VideoTransformer`'s completion listener (`onCompleted`) to report the actual finished
- *    `.mp4` output file to `LocketVideoHelper.onTranscodeCompleted(File)` for size telemetry.
+ *    when lossless square passthrough handled the video), resolves macroblock-aligned adaptive
+ *    target dimensions via `resolveTranscodeWidth(I)I` / `resolveTranscodeHeight(I)I`, and calls
+ *    `clearTargetVideoBitrate()` on every normal/catch exit path.
+ * 2. Hooks `VideoTransformer`'s completion listener (`onCompleted` / `onError`) to report the
+ *    finished `.mp4` output file to `LocketVideoHelper.onTranscodeCompletedOrRetry(File, Object, Object)Z`
+ *    (returning early when a 1-shot VBR overshoot rescue pass is scheduled) and to clean up session
+ *    state via `LocketVideoHelper.onTranscodeFailed(File)V` on export errors.
  * 3. Dynamically resolves Media3's obfuscated `VideoEncoderSettings`, its `Builder`, its `setBitrate(I)`
  *    and `build()` methods, and `DefaultEncoderFactory.<init>(Builder)` without hardcoding any R8
  *    names, injecting an adaptive bitrate override right before `DefaultEncoderFactory.<init>` returns.
@@ -380,7 +383,7 @@ private fun hookVideoTransformerCropVideo(cropMethod: MutableMethod) {
         )
     }
 
-    // 2. Insert passthrough / adaptive-bitrate staging right after the two DOUBLE_TO_INT ops.
+    // 2. Insert passthrough / adaptive-bitrate & resolution staging right after the two DOUBLE_TO_INT ops.
     val adjustedInsertIndex = insertIndex + returnIndices.count { it <= insertIndex }
     cropMethod.addInstructions(
         adjustedInsertIndex,
@@ -391,6 +394,10 @@ private fun hookVideoTransformerCropVideo(cropMethod: MutableMethod) {
             invoke-static {}, $LOCKET_VIDEO_HELPER_CLASS->clearTargetVideoBitrate()V
             return-void
             :cond_continue_transcode
+            invoke-static {$wName}, $LOCKET_VIDEO_HELPER_CLASS->resolveTranscodeWidth(I)I
+            move-result $wName
+            invoke-static {$hName}, $LOCKET_VIDEO_HELPER_CLASS->resolveTranscodeHeight(I)I
+            move-result $hName
         """.trimIndent(),
     )
 }
@@ -408,6 +415,26 @@ private fun hookVideoTransformerCompletionListener(listenerType: String) {
     }
     val outputFileField = outputFileFields.single()
 
+    val promiseFields = listenerClass.fields.filter { field ->
+        !AccessFlags.STATIC.isSet(field.accessFlags) && field.type == REACT_PROMISE_TYPE
+    }
+    if (promiseFields.size != 1) {
+        throw PatchException(
+            "Expected 1 $REACT_PROMISE_TYPE instance field on $listenerType, found ${promiseFields.size}.",
+        )
+    }
+    val promiseField = promiseFields.single()
+
+    val transformerFields = listenerClass.fields.filter { field ->
+        !AccessFlags.STATIC.isSet(field.accessFlags) && field.type == VIDEO_TRANSFORMER_CLASS
+    }
+    if (transformerFields.size != 1) {
+        throw PatchException(
+            "Expected 1 $VIDEO_TRANSFORMER_CLASS instance field on $listenerType, found ${transformerFields.size}.",
+        )
+    }
+    val transformerField = transformerFields.single()
+
     val onCompletedCandidates = listenerClass.virtualMethods.filter { method ->
         method.returnType == "V" &&
             method.parameterTypes.size == 2 &&
@@ -420,10 +447,10 @@ private fun hookVideoTransformerCompletionListener(listenerType: String) {
         )
     }
     val onCompleted = onCompletedCandidates.single()
-    if (!onCompleted.containsCallToMethod(LOCKET_VIDEO_HELPER_CLASS, "onTranscodeCompleted")) {
+    if (!onCompleted.containsCallToMethod(LOCKET_VIDEO_HELPER_CLASS, "onTranscodeCompletedOrRetry")) {
         val locals = onCompleted.localRegisterCount()
         val p0RawReg = locals
-        if (locals < 1 || p0RawReg > 15) {
+        if (locals < 3 || p0RawReg > 15) {
             throw PatchException(
                 "$listenerType->${onCompleted.name} has unsupported register layout (locals=$locals, p0RawReg=$p0RawReg).",
             )
@@ -432,7 +459,13 @@ private fun hookVideoTransformerCompletionListener(listenerType: String) {
             0,
             """
                 iget-object v0, p0, $listenerType->${outputFileField.name}:$FILE_TYPE
-                invoke-static {v0}, $LOCKET_VIDEO_HELPER_CLASS->onTranscodeCompleted($FILE_TYPE)V
+                iget-object v1, p0, $listenerType->${transformerField.name}:$VIDEO_TRANSFORMER_CLASS
+                iget-object v2, p0, $listenerType->${promiseField.name}:$REACT_PROMISE_TYPE
+                invoke-static {v0, v1, v2}, $LOCKET_VIDEO_HELPER_CLASS->onTranscodeCompletedOrRetry($FILE_TYPE$OBJECT_TYPE$OBJECT_TYPE)Z
+                move-result v0
+                if-eqz v0, :cond_continue_resolve
+                return-void
+                :cond_continue_resolve
             """.trimIndent(),
         )
     }
@@ -449,10 +482,24 @@ private fun hookVideoTransformerCompletionListener(listenerType: String) {
     }
     val onError = onErrorCandidates.single()
     if (!onError.containsCallToMethod(LOCKET_VIDEO_HELPER_CLASS, "onTranscodeFailed")) {
-        onError.addInstructions(
-            0,
-            "invoke-static {}, $LOCKET_VIDEO_HELPER_CLASS->onTranscodeFailed()V",
-        )
+        val locals = onError.localRegisterCount()
+        val p0RawReg = locals
+        // At method entry (index 0), local v0 (0 < locals) is uninitialized/dead before the
+        // original body defines it; fall back to 0-arg onTranscodeFailed()V if register limits fail.
+        if (locals >= 1 && p0RawReg <= 15) {
+            onError.addInstructions(
+                0,
+                """
+                    iget-object v0, p0, $listenerType->${outputFileField.name}:$FILE_TYPE
+                    invoke-static {v0}, $LOCKET_VIDEO_HELPER_CLASS->onTranscodeFailed($FILE_TYPE)V
+                """.trimIndent(),
+            )
+        } else {
+            onError.addInstructions(
+                0,
+                "invoke-static {}, $LOCKET_VIDEO_HELPER_CLASS->onTranscodeFailed()V",
+            )
+        }
     }
 }
 

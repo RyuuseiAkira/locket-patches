@@ -81,16 +81,18 @@ public enum LocketPatchOption {
             "maximumDuration",
             Type.INT_SECONDS_TO_MS,
             3,
-            60,
+            120,
             "15",
             "s",
             "Max recording length",
-            "Maximum camera video recording duration (3–60 s)",
+            "Maximum camera video recording duration (3–120 s)",
             new Preset[]{
                     new Preset("10 s (Stock Gold)", "10"),
                     new Preset("15 s (Default)", "15"),
                     new Preset("30 s", "30"),
                     new Preset("60 s", "60"),
+                    new Preset("90 s", "90"),
+                    new Preset("120 s", "120"),
             }
     ),
     VIDEO_MAX_SIZE_MIB(

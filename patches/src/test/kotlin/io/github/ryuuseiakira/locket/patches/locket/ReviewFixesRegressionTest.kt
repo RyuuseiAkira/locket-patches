@@ -4,6 +4,7 @@
 package io.github.ryuuseiakira.locket.patches.locket
 
 import app.morphe.patcher.patch.Option
+import io.github.ryuuseiakira.locket.patches.locket.camera.highQualityMediaPatch
 import io.github.ryuuseiakira.locket.patches.shared.ExtensionSyncTest
 import io.github.ryuuseiakira.locket.patches.shared.HbcTestFixtures.assertValidSha1Footer
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcDocument
@@ -321,6 +322,50 @@ class ReviewFixesRegressionTest {
                 !captionsHookBody.contains("valuesMapMethod.addInstructions("),
             "hookRNFBGetAllValuesForCustomCaptions must use replaceAndShiftPreservingLabels so :cond_return jumps onto the hook.",
         )
+    }
+
+    @Test
+    fun `video upload 10 MiB hardening hooks and 120s recording bounds stay wired`() {
+        val repoRoot = checkNotNull(locateRepoRoot()) {
+            "Could not locate repository root from user.dir=${System.getProperty("user.dir")}"
+        }
+        val videoHelper = File(
+            repoRoot,
+            "extensions/extension/src/main/java/io/github/ryuuseiakira/locket/extension/LocketVideoHelper.java",
+        ).readText()
+        assertTrue(
+            videoHelper.contains("resolveTranscodeWidth(") &&
+                videoHelper.contains("resolveTranscodeHeight(") &&
+                videoHelper.contains("onTranscodeCompletedOrRetry(") &&
+                Regex("""onTranscodeFailed\s*\(\s*(?:final\s+)?File\b""").containsMatchIn(videoHelper),
+            "LocketVideoHelper must retain resolveTranscodeWidth, resolveTranscodeHeight, onTranscodeCompletedOrRetry, and onTranscodeFailed(File).",
+        )
+
+        val media3HookHelper = File(
+            repoRoot,
+            "patches/src/main/kotlin/io/github/ryuuseiakira/locket/patches/shared/Media3HookHelper.kt",
+        ).readText()
+        assertTrue(
+            media3HookHelper.contains("->resolveTranscodeWidth(I)I") &&
+                media3HookHelper.contains("->resolveTranscodeHeight(I)I") &&
+                media3HookHelper.contains("->onTranscodeCompletedOrRetry(") &&
+                media3HookHelper.contains("->onTranscodeFailed(\$FILE_TYPE)V"),
+            "Media3HookHelper must wire resolveTranscodeWidth, resolveTranscodeHeight, onTranscodeCompletedOrRetry, and onTranscodeFailed(File).",
+        )
+
+        @Suppress("UNCHECKED_CAST")
+        val maxRecOption = checkNotNull(highQualityMediaPatch.options["maxRecordingSeconds"] as? Option<Int?>) {
+            "HighQualityMediaPatch must define maxRecordingSeconds option."
+        }
+        val previous = maxRecOption.value
+        try {
+            maxRecOption.value = 90
+            assertEquals(90, maxRecOption.value)
+            maxRecOption.value = 120
+            assertEquals(120, maxRecOption.value)
+        } finally {
+            maxRecOption.value = previous
+        }
     }
 
     private fun locateRepoRoot(): File? {
