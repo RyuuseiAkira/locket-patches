@@ -81,12 +81,12 @@ class Tier2PatchesTest {
         )
         assertEquals(1, amoledBackdropThemePatch.options.size)
 
-        // 2. Pro exposure (EV) & focus ring (3 options; frontCameraFilterPreset removed)
+        // 2. Pro exposure (EV) & focus ring (3 core + 4 optical options added in Wave 6; frontCameraFilterPreset removed)
         assertEquals(0, cameraExposureAndFocusPatch.options["defaultExposureEvTenths"]?.default)
         assertEquals(true, cameraExposureAndFocusPatch.options["showExposureButton"]?.default)
         assertEquals(true, cameraExposureAndFocusPatch.options["showFocusRingHud"]?.default)
         assertFalse("frontCameraFilterPreset" in cameraExposureAndFocusPatch.options)
-        assertEquals(3, cameraExposureAndFocusPatch.options.size)
+        assertEquals(7, cameraExposureAndFocusPatch.options.size)
 
         // 3. Weather & location overlay spoofer (5 options)
         assertEquals(true, weatherLocationSpooferPatch.options["spoofWeatherEnabled"]?.default)
