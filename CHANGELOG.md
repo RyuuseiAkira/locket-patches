@@ -1,3 +1,9 @@
+## [1.6.0-dev.4](https://github.com/RyuuseiAkira/locket-patches/compare/v1.6.0-dev.3...v1.6.0-dev.4) (2026-12-07)
+
+### ✨ New Features
+
+* **locket:** upgrade Custom Caption Studio with HSV color picker and live overlay hot-reload ([9180a96](https://github.com/RyuuseiAkira/locket-patches/commit/9180a964a4af6b5edc9210c24bdf0aa42ae27c9d))
+
 ## [1.6.0-dev.3](https://github.com/RyuuseiAkira/locket-patches/compare/v1.6.0-dev.2...v1.6.0-dev.3) (2026-12-07)
 
 ### ✨ New Features

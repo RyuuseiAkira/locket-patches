@@ -1,6 +1,6 @@
 {
   "NOTE": "Do NOT manually edit this file. This file is automatically updated when semantic release (release.yml) runs. Manually editing this file can break your releases and break third party tools that use this file.",
-  "version": "1.6.0-dev.3",
+  "version": "1.6.0-dev.4",
   "patches": [
     {
       "name": "AMOLED black & custom backdrop theme",
@@ -4685,7 +4685,7 @@
     },
     {
       "name": "Unlock all caption overlays",
-      "description": "Unlocks Music, Weather, Location, Review, Streak, and all time-locked decorative camera overlays 24/7, plus appends your custom gradient caption presets (⭐ Custom) and an Akira Patches shortcut inside Locket's Captions picker. [Toggle in Settings: Restart]",
+      "description": "Unlocks Music, Weather, Location, Review, Streak, and all time-locked decorative camera overlays 24/7, plus appends live-apply 2-stop & 3-stop custom gradient caption presets (⭐ Custom) and an Akira Patches shortcut inside Locket's Captions picker. [Toggle in Settings: Restart]",
       "default": true,
       "category": "Captions",
       "compatiblePackages": [
@@ -4733,7 +4733,7 @@
         {
           "key": "customCaptionPresets",
           "title": "Enable custom caption presets",
-          "description": "Appends your custom gradient caption cards (⭐ Custom) inside Locket's in-app caption list alongside live Firebase overlays (manage cards in Tools -> Custom caption presets).",
+          "description": "Appends your custom 2-stop & 3-stop gradient caption cards (⭐ Custom) inside Locket's in-app caption list alongside live Firebase overlays (manage cards live in Tools -> Custom caption presets).",
           "required": false,
           "type": "kotlin.Boolean",
           "default": true,
@@ -4742,7 +4742,7 @@
         {
           "key": "customPresets",
           "title": "Custom gradient captions (optional)",
-          "description": "Semicolon-separated custom cards using 'emoji|Text|#fromHex|#toHex' (e.g. '🚀|To the moon|#0F2027|#2C5364;☕|Coffee break'). Leave blank to configure in-app.",
+          "description": "Semicolon-separated custom cards using 'emoji|Text|#fromHex|#toHex[|#midHex|#textColorHex]' (e.g. '🚀|To the moon|#0F2027|#2C5364;☕|Coffee break'). Leave blank to configure live in-app.",
           "required": false,
           "type": "kotlin.String",
           "default": "",
