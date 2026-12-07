@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-07T14:53:56",
-  "description": "## [1.6.0-dev.4](https://github.com/RyuuseiAkira/locket-patches/compare/v1.6.0-dev.3...v1.6.0-dev.4) (2026-12-07)\n\n### ✨ New Features\n\n* **locket:** upgrade Custom Caption Studio with HSV color picker and live overlay hot-reload ([9180a96](https://github.com/RyuuseiAkira/locket-patches/commit/9180a964a4af6b5edc9210c24bdf0aa42ae27c9d))",
-  "download_url": "https://github.com/RyuuseiAkira/locket-patches/releases/download/v1.6.0-dev.4/patches-1.6.0-dev.4.mpp",
+  "created_at": "2026-12-07T15:53:13",
+  "description": "## [1.6.0-dev.5](https://github.com/RyuuseiAkira/locket-patches/compare/v1.6.0-dev.4...v1.6.0-dev.5) (2026-12-07)\n\n### 🐛 Bug Fixes\n\n* **locket:** scope CopyTextPatch away from interactive OverlayItem caption pills ([9bc355c](https://github.com/RyuuseiAkira/locket-patches/commit/9bc355c5529594bb303c2b7e97e818644657d5bc))",
+  "download_url": "https://github.com/RyuuseiAkira/locket-patches/releases/download/v1.6.0-dev.5/patches-1.6.0-dev.5.mpp",
   "signature_download_url": "",
-  "version": "1.6.0-dev.4"
+  "version": "1.6.0-dev.5"
 }
