@@ -69,6 +69,7 @@ public final class LocketGridDrawable extends Drawable {
     public static final int BTN_DRAWER = 3;
     public static final int BTN_MIC = 4;
     public static final int BTN_EXPOSURE = 7;
+    public static final int BTN_DRAFTS = 8;
 
     /** Home capture stages reported by JS over {@code locket:camera:<stage>}. */
     public static final int STAGE_PRECAPTURE = 0;
@@ -658,7 +659,7 @@ public final class LocketGridDrawable extends Drawable {
 
     /**
      * Returns the ordered list of custom viewfinder icon IDs enabled right now
-     * (Exposure, Grid, Timer, Mic).
+     * (Exposure, Grid, Timer, Mic, Drafts).
      * Empty when master Pause is ON, master Viewfinder icons is OFF, or every icon toggle is OFF.
      */
     private static int[] resolveVisibleIcons() {
@@ -671,14 +672,15 @@ public final class LocketGridDrawable extends Drawable {
         boolean showGrid = isGridButtonVisible();
         boolean showTimer = isTimerButtonVisible();
         boolean showMic = isMicButtonVisible();
+        boolean showDrafts = isDraftsButtonVisible();
         int count = (showExposure ? 1 : 0) + (showGrid ? 1 : 0)
-                + (showTimer ? 1 : 0) + (showMic ? 1 : 0);
+                + (showTimer ? 1 : 0) + (showMic ? 1 : 0) + (showDrafts ? 1 : 0);
         if (count == 0) {
             return new int[0];
         }
         int[] icons = new int[count];
         int idx = 0;
-        // Ordered bottom-to-top from the thumb handle: Exposure, Grid, Timer, Mic.
+        // Ordered bottom-to-top from the thumb handle: Exposure, Grid, Timer, Mic, Drafts.
         if (showExposure) {
             icons[idx++] = BTN_EXPOSURE;
         }
@@ -689,7 +691,10 @@ public final class LocketGridDrawable extends Drawable {
             icons[idx++] = BTN_TIMER;
         }
         if (showMic) {
-            icons[idx] = BTN_MIC;
+            icons[idx++] = BTN_MIC;
+        }
+        if (showDrafts) {
+            icons[idx] = BTN_DRAFTS;
         }
         return icons;
     }
@@ -722,6 +727,13 @@ public final class LocketGridDrawable extends Drawable {
                 && LocketPatchesSettings.getOptionBoolean(LocketPatchOption.MIC_QUICK_TOGGLE);
     }
 
+    private static boolean isDraftsButtonVisible() {
+        return LocketPatchesSettings.isApplied(LocketPatchFeature.MOMENT_DRAFTS)
+                && LocketPatchesSettings.isActive(LocketPatchFeature.MOMENT_DRAFTS)
+                && LocketPatchesSettings.isViewfinderIconsVisible()
+                && LocketPatchesSettings.getOptionBoolean(LocketPatchOption.DRAFTS_QUICK_TOGGLE);
+    }
+
     private static boolean hasAnyActiveTool(int[] visibleIcons, Context context) {
         for (int icon : visibleIcons) {
             if (icon == BTN_EXPOSURE
@@ -740,6 +752,9 @@ public final class LocketGridDrawable extends Drawable {
                 }
             }
             if (icon == BTN_MIC && LocketMicrophone.isEffectivelyEnabled(context)) {
+                return true;
+            }
+            if (icon == BTN_DRAFTS && LocketDraftStore.getDraftCount() > 0) {
                 return true;
             }
         }
@@ -979,6 +994,14 @@ public final class LocketGridDrawable extends Drawable {
                     showCustomHud(v, d, LocketCameraProController.formatEvLabel(nextEv));
                     performSafeHaptic(v, HapticFeedbackConstants.KEYBOARD_TAP);
                     LocketPatchesLogger.debug("CameraPro", "Viewfinder tap cycled EV -> " + nextEv);
+                } else if (btn == BTN_DRAFTS) {
+                    setDrawerExpanded(v, d, false);
+                    performSafeHaptic(v, HapticFeedbackConstants.KEYBOARD_TAP);
+                    Activity hostActivity = activity != null ? activity : LocketLifecycle.getResumedActivity();
+                    if (hostActivity != null) {
+                        LocketDraftDialog.show(hostActivity);
+                    }
+                    LocketPatchesLogger.debug("Drafts", "Viewfinder tap opened Saved Drafts");
                 }
             }
             return true;
@@ -1659,6 +1682,7 @@ public final class LocketGridDrawable extends Drawable {
 
             int timerSec = LocketPatchesSettings.getOptionInt(LocketPatchOption.CAMERA_SELF_TIMER_SEC);
             boolean micEffectiveOn = LocketMicrophone.isEffectivelyEnabled(drawableContext);
+            int draftCount = LocketDraftStore.getDraftCount();
             for (int i = 0; i < visibleIcons.length; i++) {
                 float[] slot = computeDrawerIconRect(width, height, density, i, visibleIcons.length, progress);
                 if (slot.length == 4) {
@@ -1672,6 +1696,8 @@ public final class LocketGridDrawable extends Drawable {
                         drawDrawerTimerItem(canvas, slot, timerSec, iconAlpha);
                     } else if (iconId == BTN_MIC) {
                         drawDrawerMicItem(canvas, slot, micEffectiveOn, iconAlpha);
+                    } else if (iconId == BTN_DRAFTS) {
+                        drawDrawerDraftsItem(canvas, slot, draftCount, iconAlpha);
                     }
                 }
             }
@@ -1950,6 +1976,75 @@ public final class LocketGridDrawable extends Drawable {
         Paint.FontMetrics fm = btnTextPaint.getFontMetrics();
         float baseline = cy - (fm.ascent + fm.descent) * 0.5f;
         canvas.drawText(label, cx, baseline, btnTextPaint);
+
+        canvas.restore();
+    }
+
+    private void drawDrawerDraftsItem(
+            Canvas canvas,
+            float[] rect,
+            int draftCount,
+            float alphaFactor
+    ) {
+        float cx = (rect[0] + rect[2]) * 0.5f;
+        float cy = (rect[1] + rect[3]) * 0.5f;
+        float radius = (rect[2] - rect[0]) * 0.5f;
+        boolean active = draftCount > 0;
+
+        canvas.save();
+        float scale = (0.86f + 0.14f * alphaFactor) * (pressedButton == BTN_DRAFTS ? 0.90f : 1.0f);
+        canvas.scale(scale, scale, cx, cy);
+
+        btnFillPaint.setColor(withAlpha(active ? COLOR_BTN_BG_ON : COLOR_BTN_BG_OFF, alphaFactor));
+        canvas.drawCircle(cx, cy, radius, btnFillPaint);
+
+        btnStrokePaint.setColor(withAlpha(active ? COLOR_BTN_STROKE_ON : COLOR_BTN_STROKE_OFF, alphaFactor));
+        btnStrokePaint.setStrokeWidth((active ? 1.15f : 0.9f) * density);
+        canvas.drawCircle(cx, cy, radius - btnStrokePaint.getStrokeWidth() * 0.5f, btnStrokePaint);
+        scaleDrawerGlyphToSlot(canvas, rect, cx, cy);
+
+        // Crisp document/draft tray glyph
+        btnIconPaint.setColor(withAlpha(active ? COLOR_BTN_ICON_ON : COLOR_BTN_ICON_OFF, alphaFactor));
+        btnIconPaint.setStrokeWidth(1.35f * density);
+        float docHalfW = 4.9f * density;
+        float docHalfH = 5.8f * density;
+        scratchRectF.set(cx - docHalfW, cy - docHalfH, cx + docHalfW, cy + docHalfH);
+        canvas.drawRoundRect(scratchRectF, 1.8f * density, 1.8f * density, btnIconPaint);
+        float lineL = cx - 2.6f * density;
+        float lineR = cx + 2.6f * density;
+        canvas.drawLine(lineL, cy - 1.9f * density, lineR, cy - 1.9f * density, btnIconPaint);
+        canvas.drawLine(lineL, cy + 0.6f * density, lineR, cy + 0.6f * density, btnIconPaint);
+        canvas.drawLine(lineL, cy + 3.1f * density, cx + 0.8f * density, cy + 3.1f * density, btnIconPaint);
+
+        // Gold count pill badge when drafts are saved
+        if (active) {
+            String badgeLabel = draftCount > 99 ? "99+" : Integer.toString(draftCount);
+            btnTextPaint.setTextSize(7.6f * density);
+            float textW = btnTextPaint.measureText(badgeLabel);
+            float badgeH = 10.8f * density;
+            float badgeW = Math.max(badgeH, textW + 4.8f * density);
+            float badgeCx = cx + 9.4f * density;
+            float badgeCy = cy - 9.2f * density;
+            float badgeR = badgeH * 0.5f;
+
+            scratchRectF.set(
+                    badgeCx - badgeW * 0.5f,
+                    badgeCy - badgeH * 0.5f,
+                    badgeCx + badgeW * 0.5f,
+                    badgeCy + badgeH * 0.5f
+            );
+            dotFillPaint.setColor(withAlpha(COLOR_BTN_ICON_ON, alphaFactor));
+            canvas.drawRoundRect(scratchRectF, badgeR, badgeR, dotFillPaint);
+
+            dotRingPaint.setStrokeWidth(1.0f * density);
+            dotRingPaint.setAlpha(Math.round(0xD9 * alphaFactor));
+            canvas.drawRoundRect(scratchRectF, badgeR, badgeR, dotRingPaint);
+
+            btnTextPaint.setColor(withAlpha(0xFF171717, alphaFactor));
+            Paint.FontMetrics fm = btnTextPaint.getFontMetrics();
+            float baseline = badgeCy - (fm.ascent + fm.descent) * 0.5f;
+            canvas.drawText(badgeLabel, badgeCx, baseline, btnTextPaint);
+        }
 
         canvas.restore();
     }

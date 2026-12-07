@@ -1131,6 +1131,19 @@ public enum LocketPatchFeature {
             true,
             "Quick Settings tile & shortcuts",
             "Status-shade 'Locket Snap' tile & 4 app-icon shortcuts (Camera, History, Chat, Settings)"
+    ),
+    MOMENT_DRAFTS(
+            "moment_drafts",
+            "moment_drafts",
+            "lp_moment_drafts",
+            "createDraft",
+            true,
+            Section.CAMERA_MEDIA,
+            ToggleMode.RESTART,
+            "ic_save",
+            true,
+            "Moment drafts",
+            "Save captured photos & videos as local drafts with a post-capture DRAFT button, preview badge, and viewfinder launcher"
     );
 
     public enum Section {

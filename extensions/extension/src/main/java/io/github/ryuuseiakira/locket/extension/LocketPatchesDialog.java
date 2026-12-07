@@ -134,6 +134,7 @@ final class LocketPatchesDialog extends Dialog {
     private TextView rcExplorerSubtitle;
     private TextView clearUnsentSubtitle;
     private TextView friendMuteSubtitle;
+    private TextView savedDraftsSubtitle;
     private TextView bulkSaveSubtitle;
     private TextView chatExportSubtitle;
     private TextView vipAutoSaveSubtitle;
@@ -201,6 +202,9 @@ final class LocketPatchesDialog extends Dialog {
         if (hasFocus) {
             if (friendMuteSubtitle != null) {
                 friendMuteSubtitle.setText(buildFriendMuteSubtitle());
+            }
+            if (savedDraftsSubtitle != null) {
+                savedDraftsSubtitle.setText(buildSavedDraftsSubtitle());
             }
             if (bulkSaveSubtitle != null) {
                 bulkSaveSubtitle.setText(buildBulkSaveSubtitle());
@@ -274,6 +278,7 @@ final class LocketPatchesDialog extends Dialog {
         rcExplorerSubtitle = null;
         clearUnsentSubtitle = null;
         friendMuteSubtitle = null;
+        savedDraftsSubtitle = null;
         bulkSaveSubtitle = null;
         chatExportSubtitle = null;
         vipAutoSaveSubtitle = null;
@@ -448,49 +453,83 @@ final class LocketPatchesDialog extends Dialog {
         }
 
         // 1b. Moments & Media
-        if (LocketPatchesSettings.isApplied(LocketPatchFeature.BULK_SAVE_MOMENTS)) {
+        boolean hasMomentDrafts = LocketPatchesSettings.isApplied(LocketPatchFeature.MOMENT_DRAFTS);
+        boolean hasBulkSave = LocketPatchesSettings.isApplied(LocketPatchFeature.BULK_SAVE_MOMENTS);
+        if (hasMomentDrafts || hasBulkSave) {
             View subHeader = ui.addSubGroupHeader(toolsCard, "MOMENTS & MEDIA");
             List<View> groupRows = new ArrayList<>();
-            bulkSaveSubtitle = ui.addActionRow(
-                    toolsCard,
-                    "ic_save",
-                    LocketTheme.COLOR_GOLD,
-                    LocketTheme.COLOR_GOLD_TINT,
-                    "Bulk save moments",
-                    buildBulkSaveSubtitle(),
-                    LocketTheme.COLOR_WHITE,
-                    () -> LocketBulkSaveDialog.show(hostActivity)
-            );
-            View bulkSaveRow = (View) bulkSaveSubtitle.getParent().getParent();
-            groupRows.add(bulkSaveRow);
-            registerSearchEntry(
-                    bulkSaveRow,
-                    null,
-                    "tools moments media bulk save moments open bulk moment downloader batch save photos videos dcim gallery",
-                    "",
-                    this::isBulkSaveLauncherActive
-            );
+            if (hasMomentDrafts) {
+                LocketDraftStore.init(hostActivity);
+                savedDraftsSubtitle = ui.addActionRow(
+                        toolsCard,
+                        "ic_save",
+                        LocketTheme.COLOR_GOLD,
+                        LocketTheme.COLOR_GOLD_TINT,
+                        "Saved drafts",
+                        buildSavedDraftsSubtitle(),
+                        LocketTheme.COLOR_WHITE,
+                        () -> LocketDraftDialog.show(
+                                hostActivity,
+                                () -> {
+                                    if (savedDraftsSubtitle != null) {
+                                        savedDraftsSubtitle.setText(buildSavedDraftsSubtitle());
+                                    }
+                                },
+                                this::dismiss
+                        )
+                );
+                View draftsRow = (View) savedDraftsSubtitle.getParent().getParent();
+                groupRows.add(draftsRow);
+                registerSearchEntry(
+                        draftsRow,
+                        null,
+                        "tools moments media saved drafts moment drafts photo video caption local post-capture",
+                        "",
+                        this::isMomentDraftsLauncherActive
+                );
+            }
+            if (hasBulkSave) {
+                bulkSaveSubtitle = ui.addActionRow(
+                        toolsCard,
+                        "ic_save",
+                        LocketTheme.COLOR_GOLD,
+                        LocketTheme.COLOR_GOLD_TINT,
+                        "Bulk save moments",
+                        buildBulkSaveSubtitle(),
+                        LocketTheme.COLOR_WHITE,
+                        () -> LocketBulkSaveDialog.show(hostActivity)
+                );
+                View bulkSaveRow = (View) bulkSaveSubtitle.getParent().getParent();
+                groupRows.add(bulkSaveRow);
+                registerSearchEntry(
+                        bulkSaveRow,
+                        null,
+                        "tools moments media bulk save moments open bulk moment downloader batch save photos videos dcim gallery",
+                        "",
+                        this::isBulkSaveLauncherActive
+                );
 
-            LocketVipStore.init(hostActivity);
-            vipAutoSaveSubtitle = ui.addActionRow(
-                    toolsCard,
-                    "ic_sparkle",
-                    LocketTheme.COLOR_GOLD,
-                    LocketTheme.COLOR_GOLD_TINT,
-                    "Manage VIP auto-save friends",
-                    buildVipAutoSaveSubtitle(),
-                    LocketTheme.COLOR_WHITE,
-                    () -> LocketVipDialog.show(hostActivity)
-            );
-            View vipRow = (View) vipAutoSaveSubtitle.getParent().getParent();
-            groupRows.add(vipRow);
-            registerSearchEntry(
-                    vipRow,
-                    null,
-                    "tools moments media manage vip auto-save friends star archive incoming moments dcim subfolder",
-                    "",
-                    this::isVipAutoSaveLauncherActive
-            );
+                LocketVipStore.init(hostActivity);
+                vipAutoSaveSubtitle = ui.addActionRow(
+                        toolsCard,
+                        "ic_sparkle",
+                        LocketTheme.COLOR_GOLD,
+                        LocketTheme.COLOR_GOLD_TINT,
+                        "Manage VIP auto-save friends",
+                        buildVipAutoSaveSubtitle(),
+                        LocketTheme.COLOR_WHITE,
+                        () -> LocketVipDialog.show(hostActivity)
+                );
+                View vipRow = (View) vipAutoSaveSubtitle.getParent().getParent();
+                groupRows.add(vipRow);
+                registerSearchEntry(
+                        vipRow,
+                        null,
+                        "tools moments media manage vip auto-save friends star archive incoming moments dcim subfolder",
+                        "",
+                        this::isVipAutoSaveLauncherActive
+                );
+            }
             subGroups.add(new SubGroup(subHeader, groupRows));
         }
 
@@ -684,7 +723,7 @@ final class LocketPatchesDialog extends Dialog {
                     LocketTheme.COLOR_WHITE,
                     LocketTheme.COLOR_WHITE_08,
                     "Viewfinder icons",
-                    "Show overlay buttons on the camera viewfinder (grid, timer, mic, EV)",
+                    "Show overlay buttons on the camera viewfinder (grid, timer, mic, EV, drafts)",
                     LocketPatchFeature.ToggleMode.LIVE,
                     LocketPatchesSettings.isViewfinderIconsVisible(),
                     checked -> {
@@ -734,11 +773,19 @@ final class LocketPatchesDialog extends Dialog {
                         vfSubKeywords
                 );
             }
+            if (LocketPatchesSettings.isApplied(LocketPatchFeature.MOMENT_DRAFTS)) {
+                addViewfinderIconToggleRow(
+                        vfGroup,
+                        LocketPatchOption.DRAFTS_QUICK_TOGGLE,
+                        "Saved drafts button",
+                        vfSubKeywords
+                );
+            }
             updateViewfinderIconsGroupState();
             registerSearchEntry(
                     vfRow,
                     vfGroup,
-                    "master viewfinder icons overlay buttons camera grid timer mic microphone ev exposure live",
+                    "master viewfinder icons overlay buttons camera grid timer mic microphone ev exposure drafts saved live",
                     vfSubKeywords.toString()
             );
         }
@@ -800,7 +847,8 @@ final class LocketPatchesDialog extends Dialog {
                                     || currentFeature == LocketPatchFeature.WEATHER_LOCATION_SPOOFER
                                     || currentFeature == LocketPatchFeature.UNLOCK_OVERLAYS
                                     || currentFeature == LocketPatchFeature.ANTI_UNSEND
-                                    || currentFeature == LocketPatchFeature.REMOTE_CONFIG_EXPLORER) {
+                                    || currentFeature == LocketPatchFeature.REMOTE_CONFIG_EXPLORER
+                                    || currentFeature == LocketPatchFeature.MOMENT_DRAFTS) {
                                 if (currentFeature == LocketPatchFeature.WEATHER_LOCATION_SPOOFER
                                         && spooferStudioSubtitle != null) {
                                     spooferStudioSubtitle.setText(buildSpooferStudioSubtitle());
@@ -1734,6 +1782,7 @@ final class LocketPatchesDialog extends Dialog {
                 LocketPatchOption.TIMER_QUICK_TOGGLE,
                 LocketPatchOption.MIC_QUICK_TOGGLE,
                 LocketPatchOption.EXPOSURE_QUICK_TOGGLE,
+                LocketPatchOption.DRAFTS_QUICK_TOGGLE,
         };
         for (LocketPatchOption opt : iconOpts) {
             LocketToggleView toggle = optionToggleViews.get(opt);
@@ -1782,6 +1831,13 @@ final class LocketPatchesDialog extends Dialog {
             }
             sb.append("EV");
         }
+        if (LocketPatchesSettings.isApplied(LocketPatchFeature.MOMENT_DRAFTS)
+                && LocketPatchesSettings.getOptionBoolean(LocketPatchOption.DRAFTS_QUICK_TOGGLE)) {
+            if (sb.length() > 0) {
+                sb.append(" \u00B7 ");
+            }
+            sb.append("Drafts");
+        }
         return sb.length() > 0 ? sb.toString() : "All buttons hidden";
     }
 
@@ -1795,6 +1851,11 @@ final class LocketPatchesDialog extends Dialog {
     private boolean isBulkSaveLauncherActive() {
         return LocketPatchesSettings.isApplied(LocketPatchFeature.BULK_SAVE_MOMENTS)
                 && LocketPatchesSettings.isActive(LocketPatchFeature.BULK_SAVE_MOMENTS);
+    }
+
+    private boolean isMomentDraftsLauncherActive() {
+        return LocketPatchesSettings.isApplied(LocketPatchFeature.MOMENT_DRAFTS)
+                && LocketPatchesSettings.isActive(LocketPatchFeature.MOMENT_DRAFTS);
     }
 
     private boolean isChatExportLauncherActive() {
@@ -1913,6 +1974,15 @@ final class LocketPatchesDialog extends Dialog {
         }
         return saved + (saved == 1 ? " saved moment" : " saved moments")
                 + " in ledger — tap to batch-download";
+    }
+
+    private String buildSavedDraftsSubtitle() {
+        int count = LocketDraftStore.getDraftCount();
+        if (count <= 0) {
+            return "No saved drafts yet — tap DRAFT after capturing a moment";
+        }
+        return count + (count == 1 ? " draft saved" : " drafts saved")
+                + " (" + count + " / " + LocketDraftStore.MAX_DRAFTS + ") — tap to open";
     }
 
     private void updateFeatureOptionRowStates(LocketPatchFeature feature) {

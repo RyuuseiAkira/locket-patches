@@ -1570,6 +1570,51 @@ public enum LocketPatchOption {
                     new Preset("100% (Max - Default)", "100"),
             },
             true
+    ),
+    DRAFTS_RETURN_TO_CAMERA(
+            "drafts_return_to_camera",
+            LocketPatchFeature.MOMENT_DRAFTS,
+            "lp_opt_drafts_return_to_camera",
+            "finishDraft",
+            Type.BOOL,
+            0,
+            1,
+            "true",
+            "",
+            "Return to camera after saving draft",
+            "ON returns straight to camera after tapping DRAFT; OFF stays on preview with the DRAFT badge (restart)",
+            new Preset[0],
+            false
+    ),
+    DRAFTS_AUTO_DELETE_ON_SEND(
+            "drafts_auto_delete_on_send",
+            LocketPatchFeature.MOMENT_DRAFTS,
+            "lp_opt_drafts_auto_delete_on_send",
+            null,
+            Type.BOOL,
+            0,
+            1,
+            "true",
+            "",
+            "Remove draft after sending",
+            "Automatically deletes a saved draft from local storage once you send it to friends",
+            new Preset[0],
+            true
+    ),
+    DRAFTS_QUICK_TOGGLE(
+            "drafts_quick_toggle",
+            LocketPatchFeature.MOMENT_DRAFTS,
+            "lp_opt_drafts_quick_toggle",
+            null,
+            Type.BOOL,
+            0,
+            1,
+            "true",
+            "",
+            "Show Saved drafts button",
+            "Displays a quick Saved drafts button with count badge inside the camera viewfinder drawer",
+            new Preset[0],
+            true
     );
 
     public enum Type {
@@ -1714,7 +1759,8 @@ public enum LocketPatchOption {
         return opt == GRID_QUICK_TOGGLE
                 || opt == TIMER_QUICK_TOGGLE
                 || opt == MIC_QUICK_TOGGLE
-                || opt == EXPOSURE_QUICK_TOGGLE;
+                || opt == EXPOSURE_QUICK_TOGGLE
+                || opt == DRAFTS_QUICK_TOGGLE;
     }
 
     public static LocketPatchOption fromId(String id) {

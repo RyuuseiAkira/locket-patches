@@ -185,7 +185,7 @@ final class LocketCacheDialog extends Dialog {
         TextView safeNote = new TextView(hostActivity);
         safeNote.setText(
                 "100% safe: clears cached images, temp media, and HTTP cache only. "
-                        + "Never touches login, unsent vault, or settings."
+                        + "Never touches login, saved drafts, unsent vault, or settings."
         );
         safeNote.setTextColor(LocketTheme.COLOR_WHITE_60);
         safeNote.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);

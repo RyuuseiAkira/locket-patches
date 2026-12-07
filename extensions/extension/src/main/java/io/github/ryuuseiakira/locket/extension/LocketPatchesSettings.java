@@ -76,6 +76,7 @@ public final class LocketPatchesSettings {
         LocketPatchesLogger.init(appContext);
         LocketUnsentStore.init(appContext);
         LocketDeletedMomentsStore.init(appContext);
+        LocketDraftStore.init(appContext);
         LocketVipStore.setStorageDirOnly(appContext);
         LocketLifecycle.ensureRegistered(appContext);
         LocketShortcutsManager.syncShortcuts(appContext);
@@ -386,7 +387,8 @@ public final class LocketPatchesSettings {
         return isApplied(LocketPatchFeature.CAMERA_GRID_OVERLAY)
                 || isApplied(LocketPatchFeature.VOLUME_ZOOM_AND_TIMER)
                 || isApplied(LocketPatchFeature.MICROPHONE_AUDIO)
-                || isApplied(LocketPatchFeature.CAMERA_EXPOSURE_FOCUS);
+                || isApplied(LocketPatchFeature.CAMERA_EXPOSURE_FOCUS)
+                || isApplied(LocketPatchFeature.MOMENT_DRAFTS);
     }
 
     public static boolean isEnabled(LocketPatchFeature feature) {
@@ -406,7 +408,8 @@ public final class LocketPatchesSettings {
         }
         setBoolean(context, feature.prefKey, enabled);
         if (feature == LocketPatchFeature.CAMERA_GRID_OVERLAY
-                || feature == LocketPatchFeature.MICROPHONE_AUDIO) {
+                || feature == LocketPatchFeature.MICROPHONE_AUDIO
+                || feature == LocketPatchFeature.MOMENT_DRAFTS) {
             LocketGridDrawable.refreshAll();
         } else if (feature == LocketPatchFeature.WIDGET_CONTROL) {
             LocketWidgetController.rescheduleNow(appContext);
@@ -788,6 +791,7 @@ public final class LocketPatchesSettings {
         } else if (option == LocketPatchOption.TIMER_QUICK_TOGGLE
                 || option == LocketPatchOption.MIC_QUICK_TOGGLE
                 || option == LocketPatchOption.EXPOSURE_QUICK_TOGGLE
+                || option == LocketPatchOption.DRAFTS_QUICK_TOGGLE
                 || option == LocketPatchOption.FOCUS_RING_HUD) {
             LocketGridDrawable.refreshAll();
         } else if (option == LocketPatchOption.VIP_AUTO_SAVE_ENABLED) {
@@ -1075,6 +1079,12 @@ public final class LocketPatchesSettings {
                 return getOptionBoolean(option) ? "Chat ON" : "Chat OFF";
             case GHOST_REACT_UNSEEN:
                 return getOptionBoolean(option) ? "React unseen ON" : "React marks viewed";
+            case DRAFTS_RETURN_TO_CAMERA:
+                return getOptionBoolean(option) ? "Return to camera" : "Stay on preview";
+            case DRAFTS_AUTO_DELETE_ON_SEND:
+                return getOptionBoolean(option) ? "Auto-delete on send" : "Keep after send";
+            case DRAFTS_QUICK_TOGGLE:
+                return getOptionBoolean(option) ? "Drafts btn ON" : "Drafts btn OFF";
             default:
                 return stripDefaultAnnotations(formatOptionValue(option));
         }

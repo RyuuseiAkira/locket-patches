@@ -23,7 +23,7 @@ class ReviewFixesRegressionTest {
     @Test
     fun `optional patch options accept null reset without failing validation`() {
         val allPatches = ExtensionSyncTest.ALL_PATCHES
-        assertEquals(85, allPatches.size, "Expected all 85 Locket patches for runtime null-option validation.")
+        assertEquals(86, allPatches.size, "Expected all 86 Locket patches for runtime null-option validation.")
 
         var validatedOptionalOptions = 0
         for (patch in allPatches) {
@@ -42,7 +42,7 @@ class ReviewFixesRegressionTest {
                 }
             }
         }
-        assertTrue(validatedOptionalOptions >= 55, "Expected at least 55 optional patch-time options validated across all 85 patches, got $validatedOptionalOptions.")
+        assertTrue(validatedOptionalOptions >= 55, "Expected at least 55 optional patch-time options validated across all 86 patches, got $validatedOptionalOptions.")
 
         val repoRoot = checkNotNull(locateRepoRoot()) {
             "Could not locate repository root from user.dir=${System.getProperty("user.dir")}"
@@ -69,7 +69,7 @@ class ReviewFixesRegressionTest {
     }
 
     @Test
-    fun `all 4 viewfinder drawer patches queue ViewfinderDrawerStageSync`() {
+    fun `all 5 viewfinder drawer patches queue ViewfinderDrawerStageSync`() {
         val repoRoot = checkNotNull(locateRepoRoot()) {
             "Could not locate repository root from user.dir=${System.getProperty("user.dir")}"
         }
@@ -79,6 +79,7 @@ class ReviewFixesRegressionTest {
             "VolumeZoomAndTimerPatch.kt",
             "MicrophoneTogglePatch.kt",
             "CameraExposureAndFocusPatch.kt",
+            "MomentDraftsPatch.kt",
         )
         for (fileName in drawerPatchFiles) {
             val text = File(cameraDir, fileName).readText()

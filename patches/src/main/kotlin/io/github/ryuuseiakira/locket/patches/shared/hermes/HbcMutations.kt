@@ -493,6 +493,14 @@ sealed interface HermesMutation {
             get() = "SpoofZodiacSeason($configKey)"
     }
 
+    data class MomentDrafts(
+        val configKey: String = "createDraft",
+        val returnToCameraValueKey: String = "finishDraft",
+    ) : HermesMutation {
+        override val label: String
+            get() = "MomentDrafts($configKey,$returnToCameraValueKey)"
+    }
+
     companion object {
         const val DEFAULT_VIDEO_PICKER_MAX_FILE_BYTES: Int = 536_870_912 // 512 MiB
         const val STOCK_GOLD_HEX: String = "#FFD871"
@@ -797,6 +805,11 @@ object HermesPatcher {
                         add(stringIds.getValue("MusicCaptionOverlayWritePath"))
                     is HermesMutation.SpoofZodiacSeason ->
                         add(stringIds.getValue("getStarSignSeason"))
+                    is HermesMutation.MomentDrafts -> {
+                        add(stringIds.getValue("Home"))
+                        add(stringIds.getValue("HomeHeader"))
+                        add(stringIds.getValue(""))
+                    }
                 }
             }
         }
@@ -947,6 +960,10 @@ object HermesPatcher {
                     is HermesMutation.SpoofZodiacSeason ->
                         appliedSites.addAll(
                             Wave6HermesRewriter.applySpoofZodiacSeason(doc, stringIds, m).sites,
+                        )
+                    is HermesMutation.MomentDrafts ->
+                        appliedSites.addAll(
+                            MomentDraftsRewriter.applyMomentDrafts(doc, stringIds, m, m.label).sites,
                         )
                 }
             } catch (ex: RuntimeException) {
@@ -1376,6 +1393,9 @@ object HermesPatcher {
                     add("Object"); add("values"); add("slice"); add("length")
                     add("authUserId"); add("hiddenFriendUids")
                     add("index"); add("total"); add("uid"); add("items")
+                    add("draft"); add("drafts"); add("POSTCAPTURE"); add("caption")
+                    add("draftId"); add("id"); add("setTextCaption"); add("setMediaToUpload")
+                    add("goToCaptureStage"); add("reset")
                 }
                 is HermesMutation.AppChatLock -> {
                     add("HomeTabs"); add("HomeTabsProvider"); add("ConversationStack")
@@ -1600,6 +1620,33 @@ object HermesPatcher {
                     add(m.configKey); add(m.mmddValueKey)
                     add("__turboModuleProxy"); add("nativeModuleProxy"); add("RNFBConfigModule")
                     add("getConstants")
+                }
+                is HermesMutation.MomentDrafts -> {
+                    add("Home"); add("HomeHeader"); add("")
+                    add(m.configKey); add(m.returnToCameraValueKey)
+                    add("DRAFT"); add("draft"); add("drafts"); add("draftId")
+                    add("action"); add("delete"); add("save")
+                    add("POSTCAPTURE"); add("PRECAPTURE"); add("SENT"); add("runOnUI")
+                    add("mediaToUpload"); add("setMediaToUpload")
+                    add("textCaption"); add("setTextCaption")
+                    add("goToCaptureStage"); add("HomeCaptureStage")
+                    add("MediaTypes"); add("capturedImage"); add("capturedVideo"); add("cameraRollImage")
+                    add("uri"); add("croppedUri"); add("type"); add("width"); add("height")
+                    add("duration"); add("fileSize"); add("isMirrored"); add("caption"); add("id")
+                    add("reset"); add("bind"); add("JSON"); add("stringify"); add("parse")
+                    add("RNFBConfigModule"); add("getConstants")
+                    add("VolumeKeyModule"); add("NativeModules")
+                    add("__turboModuleProxy"); add("nativeModuleProxy")
+                    add("addListener"); add("locket"); add(":")
+                    add("TouchableOpacity"); add("View"); add("Text"); add("jsx"); add("jsxs")
+                    add("style"); add("children"); add("disabled"); add("onPress")
+                    add("pointerEvents"); add("none"); add("position"); add("absolute")
+                    add("left"); add("top"); add("paddingHorizontal"); add("paddingVertical")
+                    add("borderRadius"); add("borderWidth"); add("borderColor")
+                    add("backgroundColor"); add("rgba(0, 0, 0, 0.5)"); add("#FFB800")
+                    add("color"); add("fontSize"); add("fontWeight"); add("bold")
+                    add("enableDownload"); add("DownloadButton"); add("friendSelectionTitle")
+                    add("collapsable"); add("ref")
                 }
             }
         }

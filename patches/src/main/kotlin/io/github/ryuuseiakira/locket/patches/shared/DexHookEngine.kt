@@ -80,6 +80,8 @@ internal const val LOCKET_VERSION_SPOOF_CLASS =
     "Lio/github/ryuuseiakira/locket/extension/LocketVersionSpoof;"
 internal const val LOCKET_PERFORMANCE_BOOST_CLASS =
     "Lio/github/ryuuseiakira/locket/extension/LocketPerformanceBoost;"
+internal const val LOCKET_DRAFT_STORE_CLASS =
+    "Lio/github/ryuuseiakira/locket/extension/LocketDraftStore;"
 internal const val LOCKET_QUICK_SNAP_TILE_SERVICE_NAME =
     "io.github.ryuuseiakira.locket.extension.LocketQuickSnapTileService"
 internal const val LOCKET_RESULT_ACTIVITY_NAME =
@@ -182,6 +184,7 @@ internal object PatchFeatureId {
     const val HISTORY_SPEED_BOOST = "history_speed_boost"
     const val VIDEO_SPEED_AND_MUTE = "video_speed_and_mute"
     const val QUICK_TILE_SHORTCUTS = "quick_tile_shortcuts"
+    const val MOMENT_DRAFTS = "moment_drafts"
 }
 
 /** Option IDs matching `LocketPatchOption.id` in the Java extension (verified 1:1 by `ExtensionSyncTest`). */
@@ -275,6 +278,9 @@ internal object PatchOptionId {
     const val CAMERA_SMOOTH_AUTO_FOCUS = "camera_smooth_auto_focus"
     const val CAMERA_DISTORTION_CORRECTION = "camera_distortion_correction"
     const val CAMERA_TORCH_STRENGTH_PCT = "camera_torch_strength_pct"
+    const val DRAFTS_RETURN_TO_CAMERA = "drafts_return_to_camera"
+    const val DRAFTS_AUTO_DELETE_ON_SEND = "drafts_auto_delete_on_send"
+    const val DRAFTS_QUICK_TOGGLE = "drafts_quick_toggle"
 }
 
 internal val mainApplicationOnCreateFingerprint = Fingerprint(
