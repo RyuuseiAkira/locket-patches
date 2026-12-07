@@ -38,10 +38,11 @@ internal val VALID_COVER_SCREEN_NAV_BARS = setOf("hidden", "compact", "stock")
  * 2. On square / compact cover screens (`aspectRatio < 1.35 || appHeight < 560` in Auto mode),
  *    removes the top bar (`FloatingHeader` Polls/Friends/Avatar & Post-Capture `HomeHeader`,
  *    `headerHeight = 0`) to maximize viewfinder size, applies either Split Studio (left 1:1
- *    viewfinder + flexible right vertical thumb rail clear of the Z Flip bottom-right camera cutout)
- *    or Compact Vertical, scales the shutter target (`52–62 dp`) with a crisp `~3.6 dp` gold ring,
- *    suppresses clipped cover overlays (`QrCodeDiscoveryTooltip`, `HomeBottomSection`), and hides
- *    or compacts (`0.86x`, `50 dp` reserved) `FloatingNavBar`.
+ *    viewfinder + balanced right vertical thumb rail clear of the Z Flip bottom-right camera cutout)
+ *    or Compact Vertical, scales the shutter/send target to a confident `70–82 dp` (`58–68 dp`
+ *    Vertical) with a crisp `~3.8 dp` gold ring, keeps a slim `History v` cue when `FloatingNavBar`
+ *    is hidden, suppresses clipped cover tooltips (`QrCodeDiscoveryTooltip`), and hides or compacts
+ *    (`0.86x`, `50 dp` reserved) `FloatingNavBar`.
  * 3. Keeps `Home`'s `container` in stock `flexDirection: 'column'` at all times (Split Studio places
  *    the right thumb rail via `position: 'absolute', top: 4, right: 0`) so Fabric/Yoga never retains
  *    stale `computedFlexBasis` across live cover -> main transitions. On tall unfolded screens

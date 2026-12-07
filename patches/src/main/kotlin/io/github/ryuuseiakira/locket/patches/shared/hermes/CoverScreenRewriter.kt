@@ -44,8 +44,8 @@ import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_STORE_T
  *    `alignSelf`, `marginLeft`, `marginTop`, `flex`/`flexGrow`/`flexShrink`/`flexBasis`,
  *    `paddingTop`, `justifyContent`, `alignItems`, `transform`) when unfolded.
  * 5. **`CAPTURE_BUTTON_WIDTH_RATIO` & `CAPTURE_BUTTON_BORDER_RATIO` getters**: return
- *    `layoutState.scale` (`shutterPx / usableH`) and `layoutState.borderWidth` (`max(0.0055, 3.6 / usableH)`)
- *    on cover screens for `52–62 dp` touch targets with a crisp `~3.6 dp` gold ring.
+ *    `layoutState.scale` (`shutterPx / stockSafeH`) and `layoutState.borderWidth` (`max(0.0055, 3.8 / stockSafeH)`)
+ *    on cover screens for bold `70–82 dp` Split Studio (`58–68 dp` Vertical) touch targets with a crisp `~3.8 dp` gold ring.
  * 6. **`NAV_BAR_RESERVED_HEIGHT` getter & `FloatingNavBar`**: returns `layoutState.height`
  *    (`6` / `50` / `78`), hides `FloatingNavBar` AFTER all React hooks run (at the final `Ret`,
  *    preserving hook order across live fold/unfold), and scales the `compact` pill to `0.86x`
@@ -159,7 +159,8 @@ internal object CoverScreenRewriter {
         // Site 8: FloatingNavBarAccessories (post-hook hidden return null so Grid/Share never collide with MomentReplyBar)
         sites.addAll(patchFloatingNavBarAccessories(doc, stringIds, label).sites)
 
-        // Site 9: HomeBottomSection (post-hook active -> null to remove 'History v' pill on cover screens; swipe stays native)
+        // Site 9: HomeBottomSection (keep slim 'History v' cue when nav bar is hidden so Pre-Capture has
+        // a recognizable History affordance; hide when compact/stock FloatingNavBar already occupies the bottom)
         sites.addAll(
             patchPostHookNullWhenCoverActive(
                 doc = doc,
@@ -167,6 +168,7 @@ internal object CoverScreenRewriter {
                 functionName = "HomeBottomSection",
                 requiredStrings = listOf("HistoryButton", "historyButtonWrapper"),
                 siteLabel = "$label:HomeBottomSection",
+                onlyWhenNavVisible = true,
             ).sites,
         )
 
@@ -650,20 +652,20 @@ internal object CoverScreenRewriter {
         asm.loadConstString(rT0, verticalId)
         asm.jStrictEqual(rLayout, rT0, lblVerticalPreset)
 
-        // --- Split Studio Preset (no top bar & no History v pill -> maximized viewfinder + compact right thumb rail) ---
-        // railW (rT2) = clamp(Math.round(appWidth * 0.195), 72, 90)
-        asm.loadConstDouble(rT0, 0.195)
+        // --- Split Studio Preset (no top bar -> big viewfinder + bold 72-82dp thumb shutter rail) ---
+        // railW (rT2) = clamp(Math.round(appWidth * 0.235), 84, 102)
+        asm.loadConstDouble(rT0, 0.235)
         asm.mul(rT0, rAppW, rT0)
         emitMathCall1(asm, rT2, rMath, roundId, rT0, rT1)
-        emitClamp(asm, rT2, 72, 90, rT0)
+        emitClamp(asm, rT2, 84, 102, rT0)
 
-        // candA (rT0) = appWidth - railW - 8 (marginLeft = 8 leaves railW dp for the right thumb rail)
+        // candA (rT0) = appWidth - railW - 4 (marginLeft = 4 leaves railW dp for the right thumb rail)
         asm.sub(rT0, rAppW, rT2)
-        asm.loadConstInt(rT1, 8)
+        asm.loadConstInt(rT1, 4)
         asm.sub(rT0, rT0, rT1)
 
         // navOff (rT3) = (navMode === 'hidden') ? 4 : (navMode === 'compact' ? navReserved + 4 : navReserved + 12)
-        // Extra +8dp in 'stock' mode clears the unscaled 78dp FloatingNavBar top edge beneath the 0.72x HomeFriendsList.
+        // Extra +8dp in 'stock' mode clears the unscaled 78dp FloatingNavBar top edge beneath the 0.82x HomeFriendsList.
         val lblSplitNavStock = asm.createLabel("dimSplitNavStock")
         asm.loadConstInt(rT3, 4)
         asm.loadConstString(rT1, hiddenId)
@@ -678,9 +680,9 @@ internal object CoverScreenRewriter {
         asm.add(rT3, rNavRes, rT1)
         asm.bind(lblSplitNavDone)
 
-        // candB (rT1) = usableH - headerHeight - 48 - navOff
+        // candB (rT1) = usableH - headerHeight - 54 - navOff (leaves room for black-gap dots + 0.82x friends strip)
         asm.sub(rT1, rUsableH, rHeaderH)
-        asm.loadConstInt(rT2, 48)
+        asm.loadConstInt(rT2, 54)
         asm.sub(rT1, rT1, rT2)
         asm.sub(rT1, rT1, rT3)
 
@@ -689,20 +691,24 @@ internal object CoverScreenRewriter {
         emitMathCall1(asm, rCamW, rMath, floorId, rT0, rT1)
         emitClamp(asm, rCamW, 160, 360, rT0)
 
-        // shutterPx = clamp(Math.round(cameraWidth * 0.21), 54, 62)
-        asm.loadConstDouble(rT0, 0.21)
-        asm.mul(rT0, rCamW, rT0)
+        // shutterPx = clamp(Math.round((appWidth - cameraWidth - 4) * 0.85), 70, 82)
+        // Sizes Capture & Send to a confident 72dp on Z Flip 5/6 and 82dp on Z Flip 7 (+60-87% touch area).
+        asm.sub(rT0, rAppW, rCamW)
+        asm.loadConstInt(rT1, 4)
+        asm.sub(rT0, rT0, rT1)
+        asm.loadConstDouble(rT1, 0.85)
+        asm.mul(rT0, rT0, rT1)
         emitMathCall1(asm, rShutterPx, rMath, roundId, rT0, rT1)
-        emitClamp(asm, rShutterPx, 54, 62, rT0)
+        emitClamp(asm, rShutterPx, 70, 82, rT0)
         asm.jmp(lblBuildCoverState)
 
-        // --- Compact Vertical Preset (no History v pill -> larger centered viewfinder) ---
+        // --- Compact Vertical Preset (larger centered viewfinder + bolder horizontal shutter) ---
         asm.bind(lblVerticalPreset)
-        // shutterPx = clamp(Math.round(usableH * 0.155), 52, 60)
-        asm.loadConstDouble(rT0, 0.155)
+        // shutterPx = clamp(Math.round(usableH * 0.175), 58, 68)
+        asm.loadConstDouble(rT0, 0.175)
         asm.mul(rT0, rUsableH, rT0)
         emitMathCall1(asm, rShutterPx, rMath, roundId, rT0, rT1)
-        emitClamp(asm, rShutterPx, 52, 60, rT0)
+        emitClamp(asm, rShutterPx, 58, 68, rT0)
 
         // shutterRowH (rT2) = shutterPx + 6
         asm.loadConstInt(rT0, 6)
@@ -720,10 +726,10 @@ internal object CoverScreenRewriter {
         asm.loadConstInt(rT1, 24)
         asm.sub(rT0, rAppW, rT1)
 
-        // candB (rT1) = usableH - headerHeight - shutterRowH - 46 - navOff
+        // candB (rT1) = usableH - headerHeight - shutterRowH - 50 - navOff
         asm.sub(rT1, rUsableH, rHeaderH)
         asm.sub(rT1, rT1, rT2)
-        asm.loadConstInt(rT2, 46)
+        asm.loadConstInt(rT2, 50)
         asm.sub(rT1, rT1, rT2)
         asm.sub(rT1, rT1, rT3)
 
@@ -751,9 +757,9 @@ internal object CoverScreenRewriter {
         asm.putNewOwnById(rT2, rNavMode, barStyleId)
         asm.putNewOwnById(rT2, rCamW, cameraWidthId)
 
-        // width (railWidth) = Math.floor(appWidth - cameraWidth - 8) (floor avoids fractional-DPI Yoga wrap!)
+        // width (railWidth) = Math.floor(appWidth - cameraWidth - 4) (matches marginLeft: 4)
         asm.sub(rT0, rAppW, rCamW)
-        asm.loadConstInt(rT1, 8)
+        asm.loadConstInt(rT1, 4)
         asm.sub(rT0, rT0, rT1)
         emitMathCall1(asm, rT0, rMath, floorId, rT0, rT1)
         asm.putNewOwnById(rT2, rT0, widthId)
@@ -767,15 +773,21 @@ internal object CoverScreenRewriter {
         emitMathCall1(asm, rT0, rMath, roundId, rT0, rT1)
         asm.putNewOwnById(rT2, rT0, borderRadiusId)
 
-        // scale (shutterRatio) = shutterPx / usableH
-        asm.div(rT0, rShutterPx, rUsableH)
+        // stockSafeH (rT3) = Math.max(200, appHeight - top - bottom)
+        // Matches stock CaptureButton's exact height multiplier so rendered diameter equals shutterPx!
+        asm.sub(rT3, rAppH, rTop)
+        asm.sub(rT3, rT3, rBottom)
+        emitMaxConst(asm, rT3, 200, rT0)
+
+        // scale (shutterRatio) = shutterPx / stockSafeH
+        asm.div(rT0, rShutterPx, rT3)
         asm.putNewOwnById(rT2, rT0, scaleId)
 
-        // borderWidth (CAPTURE_BUTTON_BORDER_RATIO override) = Math.max(0.0055, 3.6 / usableH)
-        // Restores crisp ~3.6dp gold shutter ring stroke on cover screens (vs 1.5dp unscaled stock ratio).
+        // borderWidth (CAPTURE_BUTTON_BORDER_RATIO override) = Math.max(0.0055, 3.8 / stockSafeH)
+        // Crisp ~3.8dp gold shutter ring stroke matched to the larger 72-82dp cover capture button.
         val lblBorderRatioDone = asm.createLabel("dimBorderRatioDone")
-        asm.loadConstDouble(rT0, 3.6)
-        asm.div(rT0, rT0, rUsableH)
+        asm.loadConstDouble(rT0, 3.8)
+        asm.div(rT0, rT0, rT3)
         asm.loadConstDouble(rT1, 0.0055)
         asm.jGreaterEqual(rT0, rT1, lblBorderRatioDone)
         asm.mov(rT0, rT1)
@@ -821,7 +833,10 @@ internal object CoverScreenRewriter {
         asm.loadConstString(rT1, layoutStateId)
         asm.putByVal(rT0, rT1, rT2)
 
-        asm.loadConstOp(OP_LOAD_CONST_TRUE, rT3) // isVerticallyShort = true on cover
+        // Publish dimKey (always truthy non-empty string) as isVerticallyShort on cover screens so
+        // Home's mainButtonsMemo (memoized on [isVerticallyShort]) always re-runs with fresh
+        // railW & cameraWidth whenever cover dimensions/DPI update (fixes stale rail height on refold/Z Flip 7).
+        asm.mov(rT3, rDimKey)
         asm.jmp(lblBuildResult)
 
         // --- 100% Stock Unfolded / Disabled Math ---
@@ -1107,6 +1122,7 @@ internal object CoverScreenRewriter {
         val heightId = stringIds.getValue("height")
         val marginTopId = stringIds.getValue("marginTop")
         val alignItemsId = stringIds.getValue("alignItems")
+        val alignSelfId = stringIds.getValue("alignSelf")
         val justifyContentId = stringIds.getValue("justifyContent")
         val centerId = stringIds.getValue("center")
         val flexStartId = stringIds.getValue("flex-start")
@@ -1121,6 +1137,7 @@ internal object CoverScreenRewriter {
         val paddingBottomId = stringIds.getValue("paddingBottom")
         val transformId = stringIds.getValue("transform")
         val scaleId = stringIds.getValue("scale")
+        val appWidthId = stringIds.getValue("appWidth")
         val appHeightId = stringIds.getValue("appHeight")
 
         val newFrameSize = maxOf(orig.frameSize, 9)
@@ -1151,21 +1168,23 @@ internal object CoverScreenRewriter {
         asm.jmpFalse(4, lblDotsVertical)
 
         // Split dotsContainer:
-        // { position: 'absolute', left: 8, width: s.cameraWidth, top: s.headerHeight + s.cameraWidth - 10,
-        //   height: 16, marginTop: 0, alignItems: 'center', justifyContent: 'center' }
+        // Placed cleanly in the pure #000000 black gap directly beneath the viewfinder (top = cameraWidth + 3)
+        // for guaranteed high contrast on bright photos and zero collision with "Add a message" or friends strip:
+        // { position: 'absolute', left: 4, width: s.cameraWidth, top: s.headerHeight + s.cameraWidth + 3,
+        //   height: 8, marginTop: 0, alignItems: 'center', justifyContent: 'center' }
         asm.newObject(4)
         asm.loadConstString(5, absoluteId)
         asm.putNewOwnById(4, 5, positionId)
-        asm.loadConstInt(5, 8)
+        asm.loadConstInt(5, 4)
         asm.putNewOwnById(4, 5, leftId)
         asm.getProp(5, 3, 6, cameraWidthId)
         asm.putNewOwnById(4, 5, widthId)
         asm.getProp(6, 3, 7, headerHeightId)
         asm.add(6, 6, 5)
-        asm.loadConstInt(7, 10)
-        asm.sub(6, 6, 7)
+        asm.loadConstInt(7, 3)
+        asm.add(6, 6, 7)
         asm.putNewOwnById(4, 6, topId)
-        asm.loadConstInt(5, 16)
+        asm.loadConstInt(5, 8)
         asm.putNewOwnById(4, 5, heightId)
         asm.loadConstInt(5, 0)
         asm.putNewOwnById(4, 5, marginTopId)
@@ -1223,38 +1242,41 @@ internal object CoverScreenRewriter {
         // Home appends { paddingBottom: NAV_BAR_RESERVED_HEIGHT } (= s.height) AFTER styles.bottom, so
         // compensate outer height by +s.height so the FlatList inner content height stays a full 76dp
         // across hidden (6dp), compact (50dp), and stock (78dp) nav modes without clipping avatars/labels!
-        // Center-origin scale(0.72) shifts the top edge down by outerH * (1 - 0.72) / 2 = outerH * 0.14,
-        // so marginTop = -(outerH * 0.14 + 2) tucks the scaled strip cleanly right beneath the camera.
+        // On compact strips (<72dp), scale(0.82) keeps friend chips ~44dp while width = appWidth * 1.22
+        // (alignSelf: 'center') keeps the scaled strip full edge-to-edge width without right-edge sliver clip.
+        // Center-origin scale(0.82) shifts top down by outerH * 0.09, so marginTop = 2 - outerH * 0.09
+        // positions the avatars cleanly beneath the black-gap dotsContainer with 0dp overflow.
         asm.getProp(4, 3, 5, splitId)
         asm.jmpFalse(4, lblBottomVertical)
 
         asm.newObject(4)
         asm.loadConstInt(5, 0)
         asm.putNewOwnById(4, 5, flexId)
-        asm.loadConstString(5, fullPctId)
-        asm.putNewOwnById(4, 5, widthId)
         asm.loadConstInt(6, 0)
         asm.putNewOwnById(4, 6, paddingTopId)
         asm.putNewOwnById(4, 6, paddingBottomId)
         asm.loadConstString(6, centerId)
         asm.putNewOwnById(4, 6, justifyContentId)
         asm.putNewOwnById(4, 6, alignItemsId)
+        asm.putNewOwnById(4, 6, alignSelfId)
         asm.getProp(8, 3, 6, heightId) // r8 = s.height (NAV_BAR_RESERVED_HEIGHT)
         asm.getProp(5, 3, 6, bottomId) // r5 = s.bottom
         asm.loadConstInt(6, 72)
         asm.jGreaterEqual(5, 6, lblSplitBottomNoScale)
+        asm.getProp(6, 3, 7, appWidthId)
+        asm.loadConstDouble(7, 1.22)
+        asm.mul(6, 6, 7) // width = appWidth * 1.22 -> 100% edge-to-edge after scale(0.82)
+        asm.putNewOwnById(4, 6, widthId)
         asm.loadConstInt(6, 76)
         asm.add(6, 6, 8) // outerH = 76 + navReserved
         asm.putNewOwnById(4, 6, heightId)
-        asm.loadConstDouble(7, 0.14)
+        asm.loadConstDouble(7, 0.09)
         asm.mul(7, 6, 7)
-        asm.loadConstInt(6, 2)
-        asm.add(7, 7, 6)
-        asm.loadConstInt(6, 0)
-        asm.sub(6, 6, 7) // marginTop = -(outerH * 0.14 + 2)
+        asm.loadConstInt(6, 9)
+        asm.sub(6, 6, 7) // marginTop = 9 - outerH * 0.09 (clears black-gap dotsContainer above & gesture bar below)
         asm.putNewOwnById(4, 6, marginTopId)
         asm.newObject(6)
-        asm.loadConstDouble(7, 0.72)
+        asm.loadConstDouble(7, 0.82)
         asm.putNewOwnById(6, 7, scaleId)
         asm.newArray(7, 1)
         asm.putOwnByIndex(7, 6, 0)
@@ -1262,6 +1284,8 @@ internal object CoverScreenRewriter {
         asm.ret(4)
 
         asm.bind(lblSplitBottomNoScale)
+        asm.loadConstString(6, fullPctId)
+        asm.putNewOwnById(4, 6, widthId)
         asm.add(5, 5, 8) // outerH = s.bottom + navReserved
         asm.putNewOwnById(4, 5, heightId)
         asm.loadConstInt(6, 0)
@@ -1272,32 +1296,33 @@ internal object CoverScreenRewriter {
 
         asm.bind(lblBottomVertical)
         asm.newObject(4)
-        asm.loadConstString(5, fullPctId)
-        asm.putNewOwnById(4, 5, widthId)
         asm.loadConstInt(5, 0)
         asm.putNewOwnById(4, 5, paddingTopId)
         asm.putNewOwnById(4, 5, paddingBottomId)
         asm.loadConstString(5, centerId)
         asm.putNewOwnById(4, 5, justifyContentId)
         asm.putNewOwnById(4, 5, alignItemsId)
+        asm.putNewOwnById(4, 5, alignSelfId)
         asm.getProp(8, 3, 6, heightId) // r8 = s.height (NAV_BAR_RESERVED_HEIGHT)
         asm.getProp(5, 3, 6, appHeightId)
         asm.loadConstInt(6, 424)
         asm.jGreaterEqual(5, 6, lblVertBottomNoScale)
+        asm.getProp(6, 3, 7, appWidthId)
+        asm.loadConstDouble(7, 1.22)
+        asm.mul(6, 6, 7)
+        asm.putNewOwnById(4, 6, widthId)
         asm.loadConstInt(6, 0)
         asm.putNewOwnById(4, 6, flexId)
         asm.loadConstInt(6, 76)
         asm.add(6, 6, 8) // outerH = 76 + navReserved
         asm.putNewOwnById(4, 6, heightId)
-        asm.loadConstDouble(7, 0.14)
+        asm.loadConstDouble(7, 0.09)
         asm.mul(7, 6, 7)
-        asm.loadConstInt(6, 2)
-        asm.add(7, 7, 6)
         asm.loadConstInt(6, 0)
-        asm.sub(6, 6, 7) // marginTop = -(outerH * 0.14 + 2)
+        asm.sub(6, 6, 7) // marginTop = -(outerH * 0.09)
         asm.putNewOwnById(4, 6, marginTopId)
         asm.newObject(6)
-        asm.loadConstDouble(7, 0.72)
+        asm.loadConstDouble(7, 0.82)
         asm.putNewOwnById(6, 7, scaleId)
         asm.newArray(7, 1)
         asm.putOwnByIndex(7, 6, 0)
@@ -1305,6 +1330,8 @@ internal object CoverScreenRewriter {
         asm.ret(4)
 
         asm.bind(lblVertBottomNoScale)
+        asm.loadConstString(6, fullPctId)
+        asm.putNewOwnById(4, 6, widthId)
         asm.loadConstInt(6, 1)
         asm.putNewOwnById(4, 6, flexId)
         asm.putNewOwnById(4, 6, flexGrowId)
@@ -1318,10 +1345,11 @@ internal object CoverScreenRewriter {
         asm.putNewOwnById(4, 7, transformId)
         asm.ret(4)
 
-        // Inactive bottom reset so Fabric/Yoga clears Cover's cached width:'100%'/height/flexBasis
-        // when container transitions back from flexDirection:'row' -> 'column':
+        // Inactive bottom reset so Fabric/Yoga clears Cover's cached width/height/flexBasis/alignSelf
+        // when unfolding back to the tall main screen:
         // [this.style, { flex: 1, flexGrow: 1, flexShrink: 1, flexBasis: 0, width: 'auto', height: 'auto',
-        //                paddingTop: 0, marginTop: 0, justifyContent: 'flex-start', alignItems: 'stretch', transform: [] }]
+        //                alignSelf: 'auto', paddingTop: 0, marginTop: 0, justifyContent: 'flex-start',
+        //                alignItems: 'stretch', transform: [] }]
         asm.bind(lblBottomReset)
         asm.getProp(4, 0, 5, styleId)
         asm.newObject(5)
@@ -1336,6 +1364,7 @@ internal object CoverScreenRewriter {
         asm.loadConstString(6, autoId)
         asm.putNewOwnById(5, 6, widthId)
         asm.putNewOwnById(5, 6, heightId)
+        asm.putNewOwnById(5, 6, alignSelfId)
         asm.loadConstString(6, flexStartId)
         asm.putNewOwnById(5, 6, justifyContentId)
         asm.loadConstString(6, stretchId)
@@ -1567,7 +1596,7 @@ internal object CoverScreenRewriter {
             asm.jmpFalse(s2, lblNoMarginLeft)
             asm.loadConstString(s2, flexStartId)
             asm.putNewOwnById(s1, s2, alignSelfId)
-            asm.loadConstInt(s2, 8)
+            asm.loadConstInt(s2, 4)
             asm.putNewOwnById(s1, s2, marginLeftId)
             asm.jmp(lblWrap)
             asm.bind(lblNoMarginLeft)
@@ -1674,13 +1703,13 @@ internal object CoverScreenRewriter {
             asm.loadConstString(s2, autoId)
             asm.putNewOwnById(s1, s2, flexBasisId)
             asm.putNewOwnById(s1, s2, alignSelfId)
-            asm.getProp(s2, rState, s3, widthId) // railW = Math.floor(appWidth - cameraWidth - 8)
+            asm.getProp(s2, rState, s3, widthId) // railW = Math.floor(appWidth - cameraWidth - 4)
             asm.putNewOwnById(s1, s2, widthId)
             asm.getProp(s2, rState, s3, cameraWidthId) // exact height of 1:1 viewfinder
             asm.putNewOwnById(s1, s2, heightId)
             asm.loadConstString(s2, columnId)
             asm.putNewOwnById(s1, s2, flexDirectionId)
-            asm.loadConstInt(s2, 10)
+            asm.loadConstInt(s2, 16)
             asm.putNewOwnById(s1, s2, paddingVerticalId)
             asm.loadConstString(s2, spaceBetweenId)
             asm.putNewOwnById(s1, s2, justifyContentId)
@@ -2284,6 +2313,7 @@ internal object CoverScreenRewriter {
         functionName: String,
         requiredStrings: List<String>,
         siteLabel: String,
+        onlyWhenNavVisible: Boolean = false,
     ): RelocationResult {
         val targetFn = RNFBConfigGuardRewriter.findUniqueTarget(
             doc = doc,
@@ -2304,17 +2334,24 @@ internal object CoverScreenRewriter {
         val activeId = stringIds.getValue("active")
 
         val baseReg = maxReferencedReg(origCode, targetFn.frameSize) + 1
-        val (s0, s1, s2) = listOf(baseReg, baseReg + 1, baseReg + 2)
-        val newFrameSize = maxOf(targetFn.frameSize, baseReg + 3)
+        val (s0, s1, s2, s3) = listOf(baseReg, baseReg + 1, baseReg + 2, baseReg + 3)
+        val newFrameSize = maxOf(targetFn.frameSize, baseReg + if (onlyWhenNavVisible) 4 else 3)
         require(newFrameSize <= MAX_SMALL_FRAME_SIZE) {
             "$functionName fn#${targetFn.index} frameSize=$newFrameSize exceeds small header."
         }
 
         val baseCache = maxOf(targetFn.highestReadCacheIndex, HbcDecoder.maxUsedReadCacheIndex(origCode)) + 1
-        val insAsm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = 64)
+        val insAsm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = 96)
         val lblKeep = insAsm.createLabel("coverNullKeep")
 
         emitGuardLayoutStateActive(insAsm, layoutStateId, activeId, rState = s1, rTmp1 = s0, rTmp2 = s2, lblSkip = lblKeep)
+        if (onlyWhenNavVisible) {
+            val barStyleId = stringIds.getValue("barStyle")
+            val hiddenId = stringIds.getValue("hidden")
+            insAsm.getProp(s2, s1, s3, barStyleId)
+            insAsm.loadConstString(s3, hiddenId)
+            insAsm.jStrictEqual(s2, s3, lblKeep)
+        }
         insAsm.loadConstOp(OP_LOAD_CONST_NULL, retReg)
         insAsm.bind(lblKeep)
 
