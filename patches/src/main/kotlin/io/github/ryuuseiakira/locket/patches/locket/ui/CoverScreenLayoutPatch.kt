@@ -24,24 +24,32 @@ internal val VALID_COVER_SCREEN_NAV_BARS = setOf("hidden", "compact", "stock")
 
 /**
  * Attachment:
- * - Hermes HBC v96 (`28` dynamically discovered sites across `useDimensions` module init & hook,
- *   `Home` module init `styles` & export getter, `Home`'s 5 style `useMemo` closures,
+ * - Hermes HBC v96 (`24` dynamically discovered sites across `useDimensions` module init & hook,
+ *   `Home` module init `styles` & export getter, `Home`'s 4 style `useMemo` closures,
  *   `CAPTURE_BUTTON_WIDTH_RATIO` & `CAPTURE_BUTTON_BORDER_RATIO` getters, `NAV_BAR_RESERVED_HEIGHT`
  *   getter, `FloatingNavBar`, `FloatingNavBarAccessories`, `HomeBottomSection`, `QrCodeDiscoveryTooltip`,
- *   `HistoryCell`'s 3 style `useMemo` closures, `FloatingHeader`, `HomeTabHeader`, `FriendsSheetButton`,
- *   and live module-init style getters for `HeaderCenterButton`, `SendReaction`, and `HistoryScreen`).
+ *   `HistoryCell`'s 3 style `useMemo` closures, `FloatingHeader`, `HomeHeader`, and live module-init
+ *   style getters for `SendReaction` and `HistoryScreen`).
  * - `AndroidManifest.xml`: appends `density|fontScale` to `MainActivity`'s `android:configChanges` so
  *   live Z Flip fold/unfold DPI and font-scale transitions never destroy/recreate the Activity.
  * Mechanism:
  * 1. Upgrades `useDimensions()` to subscribe live to React Native's `useWindowDimensions()` so fold
  *    and unfold transitions update all layout consumers instantaneously without restarting Locket.
  * 2. On square / compact cover screens (`aspectRatio < 1.35 || appHeight < 560` in Auto mode),
- *    applies either Split Studio (left 1:1 viewfinder + flexible right vertical thumb rail clear of
- *    the Z Flip bottom-right camera cutout) or Compact Vertical, scales the shutter target (`52–62 dp`)
- *    with a crisp `~3.6 dp` gold ring, scales header chrome (`0.85x` inside `38 dp`) without truncating
- *    `"N Friends"` or History `"Send message..."`, suppresses clipped cover overlays (`QrCodeDiscoveryTooltip`,
- *    `HomeBottomSection`), and hides or compacts (`0.86x`, `50 dp` reserved) `FloatingNavBar`.
- * 3. On tall unfolded screens (`!isCover`), returns 100% stock Locket metrics and styles.
+ *    removes the top bar (`FloatingHeader` Polls/Friends/Avatar & Post-Capture `HomeHeader`,
+ *    `headerHeight = 0`) to maximize viewfinder size, applies either Split Studio (left 1:1
+ *    viewfinder + flexible right vertical thumb rail clear of the Z Flip bottom-right camera cutout)
+ *    or Compact Vertical, scales the shutter target (`52–62 dp`) with a crisp `~3.6 dp` gold ring,
+ *    suppresses clipped cover overlays (`QrCodeDiscoveryTooltip`, `HomeBottomSection`), and hides
+ *    or compacts (`0.86x`, `50 dp` reserved) `FloatingNavBar`.
+ * 3. Keeps `Home`'s `container` in stock `flexDirection: 'column'` at all times (Split Studio places
+ *    the right thumb rail via `position: 'absolute', top: 4, right: 0`) so Fabric/Yoga never retains
+ *    stale `computedFlexBasis` across live cover -> main transitions. On tall unfolded screens
+ *    (`!isCover`), returns 100% stock Locket metrics and explicitly resets every cover-modified Yoga
+ *    property (`position`, `top`, `right`, `left`, `flexDirection`, `width`, `height`, `flex`,
+ *    `flexGrow`, `flexShrink`, `flexBasis`, `alignSelf`, `marginLeft`, `marginTop`, `paddingTop`,
+ *    `justifyContent`, `transform`) with explicit `'auto'` / `0` values so both Pre-Capture and
+ *    Post-Capture snap cleanly back to stock layout.
  * Constraint: Leaves `Home` (`fn#52236`/`52238`/`52240`) bytecode untouched (`0` bytes modified,
  * `frameSize == 125 <= 127`) so it composes cleanly alongside all other camera/UI mutations; never
  * short-circuits before React hooks and introduces zero new HBC strings.

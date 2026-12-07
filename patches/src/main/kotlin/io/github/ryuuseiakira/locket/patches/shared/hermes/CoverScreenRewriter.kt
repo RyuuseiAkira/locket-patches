@@ -15,8 +15,6 @@ import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CO
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_NULL
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_TRUE
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_UNDEFINED
-import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_MOV
-import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_MOV_LONG
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_RET
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_STORE_TO_ENVIRONMENT
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_STORE_TO_ENVIRONMENT_L
@@ -37,9 +35,14 @@ import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_STORE_T
  *    sentinel-bound `Object.defineProperty` getters on `styles.dotsContainer` and `styles.bottom`
  *    so Split Studio lifts `dotsContainer` into `position: 'absolute'` inside the viewfinder bottom
  *    edge and trims `styles.bottom`'s hardcoded `paddingBottom: 40` down to `4`.
- * 4. **`Home`'s 5 compact style `useMemo` closures (`container`, `header`, `image`, `mainButtons`,
- *    `mainButton`)**: dynamically apply Split Studio / Compact Vertical overrides when
- *    `globalThis.layoutState.active` is truthy and pass through 100% stock arrays when unfolded.
+ * 4. **`Home`'s 4 compact style `useMemo` closures (`container`, `image`, `mainButtons`,
+ *    `mainButton`)**: keep `container` in stock `flexDirection: 'column'` at all times (never
+ *    mutating `flexDirection` / `flexWrap` on Reanimated's `Animated.View`, avoiding Fabric/Yoga
+ *    `row -> column` `computedFlexBasis` retention on unfold), position Split Studio's right thumb
+ *    rail cleanly beside the left-aligned 1:1 viewfinder via `position: 'absolute'`, and explicitly
+ *    reset every cover-added Yoga property (`position`, `top`, `right`, `left`, `width`, `height`,
+ *    `alignSelf`, `marginLeft`, `marginTop`, `flex`/`flexGrow`/`flexShrink`/`flexBasis`,
+ *    `paddingTop`, `justifyContent`, `alignItems`, `transform`) when unfolded.
  * 5. **`CAPTURE_BUTTON_WIDTH_RATIO` & `CAPTURE_BUTTON_BORDER_RATIO` getters**: return
  *    `layoutState.scale` (`shutterPx / usableH`) and `layoutState.borderWidth` (`max(0.0055, 3.6 / usableH)`)
  *    on cover screens for `52–62 dp` touch targets with a crisp `~3.6 dp` gold ring.
@@ -48,9 +51,10 @@ import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_STORE_T
  *    preserving hook order across live fold/unfold), and scales the `compact` pill to `0.86x`
  *    without overriding Reanimated's animated opacity/transform style.
  * 7. **Cover polish sites**: `HistoryCell`'s 3 style `useMemo` closures, `FloatingNavBarAccessories`,
- *    `HomeBottomSection`, `QrCodeDiscoveryTooltip`, `FloatingHeader`, `HomeTabHeader`,
- *    `FriendsSheetButton`, and live module-init style getters for `HeaderCenterButton`,
- *    `SendReaction`, and `HistoryScreen` (`28` relocated sites total, `0` new HBC strings).
+ *    `HomeBottomSection`, `QrCodeDiscoveryTooltip`, `FloatingHeader` (hides Rollcall/Polls, Friends
+ *    pill, and Avatar on cover screens to maximize viewfinder height), `HomeHeader` (hides
+ *    Post-Capture header inside the `0 dp` header slot), and live module-init style getters for
+ *    `SendReaction` and `HistoryScreen` (`24` relocated sites total, `0` new HBC strings).
  */
 internal object CoverScreenRewriter {
 
@@ -65,7 +69,7 @@ internal object CoverScreenRewriter {
         mutation: HermesMutation.CoverScreenLayout,
         label: String = mutation.label,
     ): RelocationResult {
-        val sites = ArrayList<AppliedSite>(28)
+        val sites = ArrayList<AppliedSite>(24)
 
         // Site 1 & 2: useDimensions module init + useDimensions hook
         val dimCtx = extractDimensionsContext(doc, stringIds)
@@ -77,10 +81,9 @@ internal object CoverScreenRewriter {
         sites.addAll(patchHomeModuleInit(doc, stringIds, homeModCtx, label).sites)
         sites.addAll(patchHomeStylesGetter(doc, stringIds, homeModCtx, label).sites)
 
-        // Site 4: Home's 5 tiny style useMemo closures (0 bytes modified in Home itself!)
+        // Site 4: Home's 4 tiny style useMemo closures (0 bytes modified in Home itself!)
         val memos = extractHomeStyleMemos(doc, stringIds)
         sites.addAll(patchContainerMemo(doc, stringIds, memos.containerFn, label).sites)
-        sites.addAll(patchHeaderMemo(doc, stringIds, memos.headerFn, label).sites)
         sites.addAll(patchImageMemo(doc, stringIds, memos.imageFn, label).sites)
         sites.addAll(patchMainButtonsMemo(doc, stringIds, memos.mainButtonsFn, label).sites)
         sites.addAll(patchMainButtonMemo(doc, stringIds, memos.mainButtonFn, label).sites)
@@ -178,33 +181,28 @@ internal object CoverScreenRewriter {
             ).sites,
         )
 
-        // Site 11 & 12 & 13 & 14: Header proportions (0.85x avatarLayer, 36dp HomeTabHeader + 14dp padding, untruncated Friends pill)
-        sites.addAll(patchFloatingHeader(doc, stringIds, label).sites)
-        sites.addAll(patchHomeTabHeader(doc, stringIds, label).sites)
-        sites.addAll(patchFriendsSheetButton(doc, stringIds, label).sites)
+        // Site 11 & 12: Hide FloatingHeader (Polls, Friends, Avatar) & HomeHeader (Post-Capture header)
+        // post-hook on cover screens so headerHeight = 0 maximizes viewfinder size without overflow.
         sites.addAll(
-            patchSingleModuleStyleGetter(
+            patchPostHookNullWhenCoverActive(
                 doc = doc,
                 stringIds = stringIds,
-                moduleRequiredStrings = listOf(
-                    "StyleSheet",
-                    "HeaderCenterButton",
-                    "headerCenterButton",
-                    "friendSheetButtonContainer",
-                    "friendSheetButtonText",
-                ),
-                exportName = "HeaderCenterButton",
-                stylePropName = "headerCenterButton",
-                siteLabelPrefix = "$label:HeaderCenterButton",
-            ) { asm, rObj, rTmp ->
-                asm.loadConstInt(rTmp, 12)
-                asm.putNewOwnById(rObj, rTmp, stringIds.getValue("paddingHorizontal"))
-                asm.loadConstInt(rTmp, 260)
-                asm.putNewOwnById(rObj, rTmp, stringIds.getValue("maxWidth"))
-            }.sites,
+                functionName = "FloatingHeader",
+                requiredStrings = listOf("avatarLayer", "tabHeaderLayer", "HomeTabHeader", "innerCircleExactSize"),
+                siteLabel = "$label:FloatingHeader",
+            ).sites,
+        )
+        sites.addAll(
+            patchPostHookNullWhenCoverActive(
+                doc = doc,
+                stringIds = stringIds,
+                functionName = "HomeHeader",
+                requiredStrings = listOf("mediaToUpload", "enableDownload", "DownloadButton", "send_to"),
+                siteLabel = "$label:HomeHeader",
+            ).sites,
         )
 
-        // Site 15 & 16: History reaction bar tightening (SendReaction fontSize: 14 + reactionBarInner paddingHorizontal: 10)
+        // Site 13 & 14: History reaction bar tightening (SendReaction fontSize: 14 + reactionBarInner paddingHorizontal: 10)
         sites.addAll(
             patchSingleModuleStyleGetter(
                 doc = doc,
@@ -631,8 +629,8 @@ internal object CoverScreenRewriter {
         asm.sub(rUsableH, rUsableH, rT1)
         emitMaxConst(asm, rUsableH, 240, rT0)
 
-        // headerHeight = 38 (balances scaled 0.85x header chrome with generous viewfinder height)
-        asm.loadConstInt(rHeaderH, 38)
+        // headerHeight = 0 (FloatingHeader & HomeHeader are hidden on cover screens to maximize viewfinder size)
+        asm.loadConstInt(rHeaderH, 0)
 
         // navReserved = hidden ? 6 : (compact ? 50 : 78)
         asm.loadConstString(rT0, hiddenId)
@@ -652,16 +650,16 @@ internal object CoverScreenRewriter {
         asm.loadConstString(rT0, verticalId)
         asm.jStrictEqual(rLayout, rT0, lblVerticalPreset)
 
-        // --- Split Studio Preset (no History v pill -> larger viewfinder & tighter right thumb rail) ---
-        // railW (rT2) = clamp(Math.round(appWidth * 0.225), 80, 98)
-        asm.loadConstDouble(rT0, 0.225)
+        // --- Split Studio Preset (no top bar & no History v pill -> maximized viewfinder + compact right thumb rail) ---
+        // railW (rT2) = clamp(Math.round(appWidth * 0.195), 72, 90)
+        asm.loadConstDouble(rT0, 0.195)
         asm.mul(rT0, rAppW, rT0)
         emitMathCall1(asm, rT2, rMath, roundId, rT0, rT1)
-        emitClamp(asm, rT2, 80, 98, rT0)
+        emitClamp(asm, rT2, 72, 90, rT0)
 
-        // candA (rT0) = appWidth - railW - 12
+        // candA (rT0) = appWidth - railW - 8 (marginLeft = 8 leaves railW dp for the right thumb rail)
         asm.sub(rT0, rAppW, rT2)
-        asm.loadConstInt(rT1, 12)
+        asm.loadConstInt(rT1, 8)
         asm.sub(rT0, rT0, rT1)
 
         // navOff (rT3) = (navMode === 'hidden') ? 4 : (navMode === 'compact' ? navReserved + 4 : navReserved + 12)
@@ -686,16 +684,16 @@ internal object CoverScreenRewriter {
         asm.sub(rT1, rT1, rT2)
         asm.sub(rT1, rT1, rT3)
 
-        // cameraWidth = clamp(Math.floor(Math.min(candA, candB)), 160, 340)
+        // cameraWidth = clamp(Math.floor(Math.min(candA, candB)), 160, 360)
         emitMin(asm, rT0, rT0, rT1)
         emitMathCall1(asm, rCamW, rMath, floorId, rT0, rT1)
-        emitClamp(asm, rCamW, 160, 340, rT0)
+        emitClamp(asm, rCamW, 160, 360, rT0)
 
-        // shutterPx = clamp(Math.round(cameraWidth * 0.23), 56, 62)
-        asm.loadConstDouble(rT0, 0.23)
+        // shutterPx = clamp(Math.round(cameraWidth * 0.21), 54, 62)
+        asm.loadConstDouble(rT0, 0.21)
         asm.mul(rT0, rCamW, rT0)
         emitMathCall1(asm, rShutterPx, rMath, roundId, rT0, rT1)
-        emitClamp(asm, rShutterPx, 56, 62, rT0)
+        emitClamp(asm, rShutterPx, 54, 62, rT0)
         asm.jmp(lblBuildCoverState)
 
         // --- Compact Vertical Preset (no History v pill -> larger centered viewfinder) ---
@@ -809,14 +807,14 @@ internal object CoverScreenRewriter {
         emitMaxConst(asm, rT0, 46, rT1)
         asm.putNewOwnById(rT2, rT0, bottomId)
 
-        // top (historyImgSize for HistoryCell) = clamp(Math.floor(Math.min(cameraWidth, usableH - headerHeight - navReserved - 120)), 140, 280)
+        // top (historyImgSize for HistoryCell) = clamp(Math.floor(Math.min(cameraWidth, usableH - headerHeight - navReserved - 116)), 140, 320)
         asm.sub(rT0, rUsableH, rHeaderH)
         asm.sub(rT0, rT0, rNavRes)
-        asm.loadConstInt(rT1, 120)
+        asm.loadConstInt(rT1, 116)
         asm.sub(rT0, rT0, rT1)
         emitMin(asm, rT0, rT0, rCamW)
         emitMathCall1(asm, rT0, rMath, floorId, rT0, rT1)
-        emitClamp(asm, rT0, 140, 280, rT1)
+        emitClamp(asm, rT0, 140, 320, rT1)
         asm.putNewOwnById(rT2, rT0, topId)
 
         asm.getGlobalObject(rT0)
@@ -1101,6 +1099,7 @@ internal object CoverScreenRewriter {
         val headerHeightId = stringIds.getValue("headerHeight")
         val positionId = stringIds.getValue("position")
         val absoluteId = stringIds.getValue("absolute")
+        val relativeId = stringIds.getValue("relative")
         val leftId = stringIds.getValue("left")
         val widthId = stringIds.getValue("width")
         val topId = stringIds.getValue("top")
@@ -1110,7 +1109,13 @@ internal object CoverScreenRewriter {
         val alignItemsId = stringIds.getValue("alignItems")
         val justifyContentId = stringIds.getValue("justifyContent")
         val centerId = stringIds.getValue("center")
+        val flexStartId = stringIds.getValue("flex-start")
+        val stretchId = stringIds.getValue("stretch")
         val flexId = stringIds.getValue("flex")
+        val flexGrowId = stringIds.getValue("flexGrow")
+        val flexShrinkId = stringIds.getValue("flexShrink")
+        val flexBasisId = stringIds.getValue("flexBasis")
+        val autoId = stringIds.getValue("auto")
         val fullPctId = stringIds.getValue("100%")
         val paddingTopId = stringIds.getValue("paddingTop")
         val paddingBottomId = stringIds.getValue("paddingBottom")
@@ -1120,10 +1125,11 @@ internal object CoverScreenRewriter {
 
         val newFrameSize = maxOf(orig.frameSize, 9)
         val baseCache = maxOf(orig.highestReadCacheIndex, HbcDecoder.maxUsedReadCacheIndex(origCode)) + 1
-        val asm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = origCode.size + 480)
+        val asm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = origCode.size + 640)
 
         val lblCheckBottom = asm.createLabel("stylesCheckBottom")
-        val lblReturnSavedStyle = asm.createLabel("stylesRetSaved")
+        val lblDotsReset = asm.createLabel("stylesDotsReset")
+        val lblBottomReset = asm.createLabel("stylesBottomReset")
         val lblDotsVertical = asm.createLabel("stylesDotsVert")
         val lblBottomVertical = asm.createLabel("stylesBottomVert")
         val lblSplitBottomNoScale = asm.createLabel("stylesSplitBotNoScale")
@@ -1139,7 +1145,7 @@ internal object CoverScreenRewriter {
         asm.jStrictNotEqual(0, 2, lblCheckBottom)
 
         // r3 = globalThis.layoutState
-        emitGuardLayoutStateActive(asm, layoutStateId, activeId, rState = 3, rTmp1 = 4, rTmp2 = 5, lblSkip = lblReturnSavedStyle)
+        emitGuardLayoutStateActive(asm, layoutStateId, activeId, rState = 3, rTmp1 = 4, rTmp2 = 5, lblSkip = lblDotsReset)
 
         asm.getProp(4, 3, 5, splitId)
         asm.jmpFalse(4, lblDotsVertical)
@@ -1168,9 +1174,18 @@ internal object CoverScreenRewriter {
         asm.putNewOwnById(4, 5, justifyContentId)
         asm.ret(4)
 
-        // Vertical dotsContainer: { height: 6, marginTop: 0, alignItems: 'center', justifyContent: 'center' }
+        // Vertical dotsContainer (explicitly clears Split's absolute positioning):
+        // { position: 'relative', left: 0, top: 0, width: 'auto',
+        //   height: 6, marginTop: 0, alignItems: 'center', justifyContent: 'center' }
         asm.bind(lblDotsVertical)
         asm.newObject(4)
+        asm.loadConstString(5, relativeId)
+        asm.putNewOwnById(4, 5, positionId)
+        asm.loadConstInt(5, 0)
+        asm.putNewOwnById(4, 5, leftId)
+        asm.putNewOwnById(4, 5, topId)
+        asm.loadConstString(5, autoId)
+        asm.putNewOwnById(4, 5, widthId)
         asm.loadConstInt(5, 6)
         asm.putNewOwnById(4, 5, heightId)
         asm.loadConstInt(5, 0)
@@ -1180,12 +1195,29 @@ internal object CoverScreenRewriter {
         asm.putNewOwnById(4, 5, justifyContentId)
         asm.ret(4)
 
+        // Inactive dotsContainer reset so Reanimated Animated.View never retains Cover Split's position: 'absolute':
+        // [this.style, { position: 'relative', left: 0, top: 0, width: 'auto' }]
+        asm.bind(lblDotsReset)
+        asm.getProp(4, 0, 5, styleId)
+        asm.newObject(5)
+        asm.loadConstString(6, relativeId)
+        asm.putNewOwnById(5, 6, positionId)
+        asm.loadConstInt(6, 0)
+        asm.putNewOwnById(5, 6, leftId)
+        asm.putNewOwnById(5, 6, topId)
+        asm.loadConstString(6, autoId)
+        asm.putNewOwnById(5, 6, widthId)
+        asm.newArray(6, 2)
+        asm.putOwnByIndex(6, 4, 0)
+        asm.putOwnByIndex(6, 5, 1)
+        asm.ret(6)
+
         // Check bottom sentinel
         asm.bind(lblCheckBottom)
         asm.loadFromEnv(2, 1, ctx.bottomSentinelSlot)
         asm.jStrictNotEqual(0, 2, lblOrig)
 
-        emitGuardLayoutStateActive(asm, layoutStateId, activeId, rState = 3, rTmp1 = 4, rTmp2 = 5, lblSkip = lblReturnSavedStyle)
+        emitGuardLayoutStateActive(asm, layoutStateId, activeId, rState = 3, rTmp1 = 4, rTmp2 = 5, lblSkip = lblBottomReset)
 
         // Cover bottom:
         // Home appends { paddingBottom: NAV_BAR_RESERVED_HEIGHT } (= s.height) AFTER styles.bottom, so
@@ -1232,6 +1264,10 @@ internal object CoverScreenRewriter {
         asm.bind(lblSplitBottomNoScale)
         asm.add(5, 5, 8) // outerH = s.bottom + navReserved
         asm.putNewOwnById(4, 5, heightId)
+        asm.loadConstInt(6, 0)
+        asm.putNewOwnById(4, 6, marginTopId)
+        asm.newArray(7, 0)
+        asm.putNewOwnById(4, 7, transformId)
         asm.ret(4)
 
         asm.bind(lblBottomVertical)
@@ -1239,6 +1275,7 @@ internal object CoverScreenRewriter {
         asm.loadConstString(5, fullPctId)
         asm.putNewOwnById(4, 5, widthId)
         asm.loadConstInt(5, 0)
+        asm.putNewOwnById(4, 5, paddingTopId)
         asm.putNewOwnById(4, 5, paddingBottomId)
         asm.loadConstString(5, centerId)
         asm.putNewOwnById(4, 5, justifyContentId)
@@ -1270,12 +1307,45 @@ internal object CoverScreenRewriter {
         asm.bind(lblVertBottomNoScale)
         asm.loadConstInt(6, 1)
         asm.putNewOwnById(4, 6, flexId)
+        asm.putNewOwnById(4, 6, flexGrowId)
+        asm.putNewOwnById(4, 6, flexShrinkId)
+        asm.loadConstInt(6, 0)
+        asm.putNewOwnById(4, 6, flexBasisId)
+        asm.putNewOwnById(4, 6, marginTopId)
+        asm.loadConstString(6, autoId)
+        asm.putNewOwnById(4, 6, heightId)
+        asm.newArray(7, 0)
+        asm.putNewOwnById(4, 7, transformId)
         asm.ret(4)
 
-        // Inactive fallback: return this.style
-        asm.bind(lblReturnSavedStyle)
+        // Inactive bottom reset so Fabric/Yoga clears Cover's cached width:'100%'/height/flexBasis
+        // when container transitions back from flexDirection:'row' -> 'column':
+        // [this.style, { flex: 1, flexGrow: 1, flexShrink: 1, flexBasis: 0, width: 'auto', height: 'auto',
+        //                paddingTop: 0, marginTop: 0, justifyContent: 'flex-start', alignItems: 'stretch', transform: [] }]
+        asm.bind(lblBottomReset)
         asm.getProp(4, 0, 5, styleId)
-        asm.ret(4)
+        asm.newObject(5)
+        asm.loadConstInt(6, 1)
+        asm.putNewOwnById(5, 6, flexId)
+        asm.putNewOwnById(5, 6, flexGrowId)
+        asm.putNewOwnById(5, 6, flexShrinkId)
+        asm.loadConstInt(6, 0)
+        asm.putNewOwnById(5, 6, flexBasisId)
+        asm.putNewOwnById(5, 6, paddingTopId)
+        asm.putNewOwnById(5, 6, marginTopId)
+        asm.loadConstString(6, autoId)
+        asm.putNewOwnById(5, 6, widthId)
+        asm.putNewOwnById(5, 6, heightId)
+        asm.loadConstString(6, flexStartId)
+        asm.putNewOwnById(5, 6, justifyContentId)
+        asm.loadConstString(6, stretchId)
+        asm.putNewOwnById(5, 6, alignItemsId)
+        asm.newArray(6, 0)
+        asm.putNewOwnById(5, 6, transformId)
+        asm.newArray(6, 2)
+        asm.putOwnByIndex(6, 4, 0)
+        asm.putOwnByIndex(6, 5, 1)
+        asm.ret(6)
 
         // Stock export getter (returns Home component)
         asm.bind(lblOrig)
@@ -1294,12 +1364,11 @@ internal object CoverScreenRewriter {
     }
 
     // =========================================================================
-    // SITE 4: Home's 5 STYLE useMemo CLOSURES (0 BYTES TOUCHED IN Home)
+    // SITE 4: Home's 4 STYLE useMemo CLOSURES (0 BYTES TOUCHED IN Home)
     // =========================================================================
 
     private data class HomeStyleMemos(
         val containerFn: FunctionMeta,
-        val headerFn: FunctionMeta,
         val imageFn: FunctionMeta,
         val mainButtonsFn: FunctionMeta,
         val mainButtonFn: FunctionMeta,
@@ -1322,7 +1391,6 @@ internal object CoverScreenRewriter {
             .filter { it.paramCount == 1 && it.codeSize <= 220 }
 
         val containerId = stringIds.getValue("container")
-        val headerId = stringIds.getValue("header")
         val imageId = stringIds.getValue("image")
         val mainButtonsId = stringIds.getValue("mainButtons")
         val mainButtonId = stringIds.getValue("mainButton")
@@ -1345,10 +1413,6 @@ internal object CoverScreenRewriter {
             containerFn = findUniqueMemo("container") { fn ->
                 HbcDecoder.containsAllStringRefs(doc, fn, listOf(containerId, heightId, marginTopId, marginBottomId))
             },
-            headerFn = findUniqueMemo("header") { fn ->
-                HbcDecoder.containsAllStringRefs(doc, fn, listOf(headerId, heightId)) &&
-                    !HbcDecoder.containsAllStringRefs(doc, fn, listOf(marginTopId))
-            },
             imageFn = findUniqueMemo("image") { fn ->
                 HbcDecoder.containsAllStringRefs(doc, fn, listOf(imageId, widthId, marginTopId, aspectRatioId))
             },
@@ -1367,6 +1431,7 @@ internal object CoverScreenRewriter {
         stringIds: Map<String, Int>,
         targetFn: FunctionMeta,
         siteLabel: String,
+        emitInactiveReset: ((asm: HbcAssembler, rRet: Int, s1: Int, s2: Int, s3: Int) -> Unit)? = null,
         emitCoverOverride: (asm: HbcAssembler, rRet: Int, rState: Int, s1: Int, s2: Int, s3: Int, lblDone: HbcAssembler.Label) -> Unit,
     ): RelocationResult {
         val orig = doc.readFunctionMeta(targetFn.index)
@@ -1390,13 +1455,21 @@ internal object CoverScreenRewriter {
         }
 
         val baseCache = maxOf(orig.highestReadCacheIndex, HbcDecoder.maxUsedReadCacheIndex(origCode)) + 1
-        val insAsm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = 192)
+        val insAsm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = 256)
+        val lblInactive = insAsm.createLabel("memoInactive")
         val lblDone = insAsm.createLabel("memoDone")
 
-        // s0 = globalThis.layoutState; if (!s0 || !s0.active) goto lblDone
-        emitGuardLayoutStateActive(insAsm, layoutStateId, activeId, rState = s0, rTmp1 = s1, rTmp2 = s2, lblSkip = lblDone)
+        // s0 = globalThis.layoutState; if (!s0 || !s0.active) goto lblInactive
+        emitGuardLayoutStateActive(insAsm, layoutStateId, activeId, rState = s0, rTmp1 = s1, rTmp2 = s2, lblSkip = lblInactive)
 
         emitCoverOverride(insAsm, retReg, s0, s1, s2, s3, lblDone)
+        if (emitInactiveReset != null) {
+            insAsm.jmp(lblDone)
+            insAsm.bind(lblInactive)
+            emitInactiveReset(insAsm, retReg, s1, s2, s3)
+        } else {
+            insAsm.bind(lblInactive)
+        }
         insAsm.bind(lblDone)
 
         val outcome = HbcRelocator.insertAndAdjustJumpsWithMap(
@@ -1424,60 +1497,25 @@ internal object CoverScreenRewriter {
         fn: FunctionMeta,
         label: String,
     ): RelocationResult {
-        val splitId = stringIds.getValue("split")
         val heightId = stringIds.getValue("height")
         val flexId = stringIds.getValue("flex")
         val marginBottomId = stringIds.getValue("marginBottom")
-        val flexDirectionId = stringIds.getValue("flexDirection")
-        val rowId = stringIds.getValue("row")
-        val flexWrapId = stringIds.getValue("flexWrap")
-        val wrapId = stringIds.getValue("wrap")
-        val alignContentId = stringIds.getValue("alignContent")
-        val flexStartId = stringIds.getValue("flex-start")
-        val alignItemsId = stringIds.getValue("alignItems")
-        val centerId = stringIds.getValue("center")
 
-        return patchStyleMemoClosure(doc, stringIds, fn, "$label:containerMemo") { asm, rRet, rState, s1, s2, s3, _ ->
-            val lblNotSplit = asm.createLabel("contNotSplit")
-
+        // Keep container in stock flexDirection:'column' / flexWrap:'nowrap' at all times (both Split
+        // Studio and Compact Vertical) so Reanimated Animated.View never suffers Fabric/Yoga
+        // row->column computedFlexBasis retention when unfolding back to the main screen!
+        return patchStyleMemoClosure(
+            doc = doc,
+            stringIds = stringIds,
+            targetFn = fn,
+            siteLabel = "$label:containerMemo",
+        ) { asm, rRet, rState, s1, s2, s3, _ ->
             // Reclaim excessive Android 15 bottom gesture inset on cover screens (both Split & Vertical).
             asm.newObject(s1)
             asm.getProp(s2, rState, s3, flexId) // usableH = appHeight - top - min(bottom, 14)
             asm.putNewOwnById(s1, s2, heightId)
             asm.getProp(s2, rState, s3, marginBottomId) // effBottom = min(bottom, 14)
             asm.putNewOwnById(s1, s2, marginBottomId)
-
-            asm.getProp(s2, rState, s3, splitId)
-            asm.jmpFalse(s2, lblNotSplit)
-            asm.loadConstString(s2, rowId)
-            asm.putNewOwnById(s1, s2, flexDirectionId)
-            asm.loadConstString(s2, wrapId)
-            asm.putNewOwnById(s1, s2, flexWrapId)
-            asm.loadConstString(s2, flexStartId)
-            asm.putNewOwnById(s1, s2, alignContentId)
-            asm.loadConstString(s2, centerId)
-            asm.putNewOwnById(s1, s2, alignItemsId)
-            asm.bind(lblNotSplit)
-
-            asm.newArray(s3, 2)
-            asm.putOwnByIndex(s3, rRet, 0)
-            asm.putOwnByIndex(s3, s1, 1)
-            asm.mov(rRet, s3)
-        }
-    }
-
-    private fun patchHeaderMemo(
-        doc: HbcDocument,
-        stringIds: Map<String, Int>,
-        fn: FunctionMeta,
-        label: String,
-    ): RelocationResult {
-        val paddingHorizontalId = stringIds.getValue("paddingHorizontal")
-
-        return patchStyleMemoClosure(doc, stringIds, fn, "$label:headerMemo") { asm, rRet, _, s1, s2, s3, _ ->
-            asm.newObject(s1)
-            asm.loadConstInt(s2, 14)
-            asm.putNewOwnById(s1, s2, paddingHorizontalId)
 
             asm.newArray(s3, 2)
             asm.putOwnByIndex(s3, rRet, 0)
@@ -1495,10 +1533,30 @@ internal object CoverScreenRewriter {
         val splitId = stringIds.getValue("split")
         val marginTopId = stringIds.getValue("marginTop")
         val marginLeftId = stringIds.getValue("marginLeft")
+        val alignSelfId = stringIds.getValue("alignSelf")
+        val flexStartId = stringIds.getValue("flex-start")
+        val centerId = stringIds.getValue("center")
         val borderRadiusId = stringIds.getValue("borderRadius")
 
-        return patchStyleMemoClosure(doc, stringIds, fn, "$label:imageMemo") { asm, rRet, rState, s1, s2, s3, _ ->
+        return patchStyleMemoClosure(
+            doc = doc,
+            stringIds = stringIds,
+            targetFn = fn,
+            siteLabel = "$label:imageMemo",
+            emitInactiveReset = { asm, rRet, s1, s2, s3 ->
+                asm.newObject(s1)
+                asm.loadConstInt(s2, 0)
+                asm.putNewOwnById(s1, s2, marginLeftId)
+                asm.loadConstString(s2, centerId)
+                asm.putNewOwnById(s1, s2, alignSelfId)
+                asm.newArray(s3, 2)
+                asm.putOwnByIndex(s3, rRet, 0)
+                asm.putOwnByIndex(s3, s1, 1)
+                asm.mov(rRet, s3)
+            },
+        ) { asm, rRet, rState, s1, s2, s3, _ ->
             val lblNoMarginLeft = asm.createLabel("imgNoMarginLeft")
+            val lblWrap = asm.createLabel("imgWrap")
             asm.newObject(s1)
             asm.loadConstInt(s2, 4)
             asm.putNewOwnById(s1, s2, marginTopId)
@@ -1507,10 +1565,18 @@ internal object CoverScreenRewriter {
 
             asm.getProp(s2, rState, s3, splitId)
             asm.jmpFalse(s2, lblNoMarginLeft)
+            asm.loadConstString(s2, flexStartId)
+            asm.putNewOwnById(s1, s2, alignSelfId)
             asm.loadConstInt(s2, 8)
             asm.putNewOwnById(s1, s2, marginLeftId)
+            asm.jmp(lblWrap)
             asm.bind(lblNoMarginLeft)
+            asm.loadConstString(s2, centerId)
+            asm.putNewOwnById(s1, s2, alignSelfId)
+            asm.loadConstInt(s2, 0)
+            asm.putNewOwnById(s1, s2, marginLeftId)
 
+            asm.bind(lblWrap)
             asm.newArray(s3, 2)
             asm.putOwnByIndex(s3, rRet, 0)
             asm.putOwnByIndex(s3, s1, 1)
@@ -1525,13 +1591,23 @@ internal object CoverScreenRewriter {
         label: String,
     ): RelocationResult {
         val splitId = stringIds.getValue("split")
+        val positionId = stringIds.getValue("position")
+        val absoluteId = stringIds.getValue("absolute")
+        val relativeId = stringIds.getValue("relative")
+        val topId = stringIds.getValue("top")
+        val rightId = stringIds.getValue("right")
         val flexDirectionId = stringIds.getValue("flexDirection")
         val columnId = stringIds.getValue("column")
+        val rowId = stringIds.getValue("row")
         val flexId = stringIds.getValue("flex")
+        val flexGrowId = stringIds.getValue("flexGrow")
+        val flexShrinkId = stringIds.getValue("flexShrink")
+        val flexBasisId = stringIds.getValue("flexBasis")
         val widthId = stringIds.getValue("width")
+        val cameraWidthId = stringIds.getValue("cameraWidth")
+        val fullPctId = stringIds.getValue("100%")
         val autoId = stringIds.getValue("auto")
         val alignSelfId = stringIds.getValue("alignSelf")
-        val stretchId = stringIds.getValue("stretch")
         val heightId = stringIds.getValue("height")
         val sizeId = stringIds.getValue("size")
         val marginTopId = stringIds.getValue("marginTop")
@@ -1542,29 +1618,68 @@ internal object CoverScreenRewriter {
         val alignItemsId = stringIds.getValue("alignItems")
         val centerId = stringIds.getValue("center")
 
-        return patchStyleMemoClosure(doc, stringIds, fn, "$label:mainButtonsMemo") { asm, rRet, rState, s1, s2, s3, _ ->
+        return patchStyleMemoClosure(
+            doc = doc,
+            stringIds = stringIds,
+            targetFn = fn,
+            siteLabel = "$label:mainButtonsMemo",
+            emitInactiveReset = { asm, rRet, s1, s2, s3 ->
+                asm.newObject(s1)
+                asm.loadConstString(s2, relativeId)
+                asm.putNewOwnById(s1, s2, positionId)
+                asm.loadConstInt(s2, 0)
+                asm.putNewOwnById(s1, s2, topId)
+                asm.putNewOwnById(s1, s2, flexBasisId)
+                asm.putNewOwnById(s1, s2, marginTopId)
+                asm.loadConstString(s2, autoId)
+                asm.putNewOwnById(s1, s2, rightId)
+                asm.putNewOwnById(s1, s2, alignSelfId)
+                asm.putNewOwnById(s1, s2, heightId)
+                asm.loadConstString(s2, rowId)
+                asm.putNewOwnById(s1, s2, flexDirectionId)
+                asm.loadConstString(s2, fullPctId)
+                asm.putNewOwnById(s1, s2, widthId)
+                asm.loadConstInt(s2, 1)
+                asm.putNewOwnById(s1, s2, flexId)
+                asm.putNewOwnById(s1, s2, flexGrowId)
+                asm.putNewOwnById(s1, s2, flexShrinkId)
+                asm.newArray(s3, 2)
+                asm.putOwnByIndex(s3, rRet, 0)
+                asm.putOwnByIndex(s3, s1, 1)
+                asm.mov(rRet, s3)
+            },
+        ) { asm, rRet, rState, s1, s2, s3, _ ->
             val lblVertical = asm.createLabel("mainBtnsVert")
             val lblWrap = asm.createLabel("mainBtnsWrap")
 
             asm.getProp(s1, rState, s2, splitId)
             asm.jmpFalse(s1, lblVertical)
 
-            // Split: flexible right vertical thumb rail beside 1:1 viewfinder.
-            // Uses flex: 1 + width: 'auto' + alignSelf: 'stretch' (no baked width/height px) so
-            // multi-step fold/density transitions never cache a stale width that wraps onto Row 3!
+            // Split: right vertical thumb rail positioned cleanly beside the left-aligned 1:1
+            // viewfinder inside the stock flexDirection:'column' container (never wraps onto Row 3
+            // and never mutates container's flexDirection/flexWrap!).
             asm.newObject(s1)
+            asm.loadConstString(s2, absoluteId)
+            asm.putNewOwnById(s1, s2, positionId)
+            asm.loadConstInt(s2, 4)
+            asm.putNewOwnById(s1, s2, topId)
+            asm.loadConstInt(s2, 0)
+            asm.putNewOwnById(s1, s2, rightId)
+            asm.putNewOwnById(s1, s2, flexId)
+            asm.putNewOwnById(s1, s2, flexGrowId)
+            asm.putNewOwnById(s1, s2, marginTopId)
+            asm.putNewOwnById(s1, s2, paddingHorizontalId)
+            asm.loadConstInt(s2, 1)
+            asm.putNewOwnById(s1, s2, flexShrinkId)
+            asm.loadConstString(s2, autoId)
+            asm.putNewOwnById(s1, s2, flexBasisId)
+            asm.putNewOwnById(s1, s2, alignSelfId)
+            asm.getProp(s2, rState, s3, widthId) // railW = Math.floor(appWidth - cameraWidth - 8)
+            asm.putNewOwnById(s1, s2, widthId)
+            asm.getProp(s2, rState, s3, cameraWidthId) // exact height of 1:1 viewfinder
+            asm.putNewOwnById(s1, s2, heightId)
             asm.loadConstString(s2, columnId)
             asm.putNewOwnById(s1, s2, flexDirectionId)
-            asm.loadConstInt(s2, 1)
-            asm.putNewOwnById(s1, s2, flexId)
-            asm.loadConstString(s2, autoId)
-            asm.putNewOwnById(s1, s2, widthId)
-            asm.loadConstString(s2, stretchId)
-            asm.putNewOwnById(s1, s2, alignSelfId)
-            asm.loadConstInt(s2, 4)
-            asm.putNewOwnById(s1, s2, marginTopId)
-            asm.loadConstInt(s2, 0)
-            asm.putNewOwnById(s1, s2, paddingHorizontalId)
             asm.loadConstInt(s2, 10)
             asm.putNewOwnById(s1, s2, paddingVerticalId)
             asm.loadConstString(s2, spaceBetweenId)
@@ -1576,12 +1691,27 @@ internal object CoverScreenRewriter {
             // Vertical: compact centered horizontal capture row
             asm.bind(lblVertical)
             asm.newObject(s1)
+            asm.loadConstString(s2, relativeId)
+            asm.putNewOwnById(s1, s2, positionId)
+            asm.loadConstInt(s2, 0)
+            asm.putNewOwnById(s1, s2, topId)
+            asm.putNewOwnById(s1, s2, flexId)
+            asm.putNewOwnById(s1, s2, flexGrowId)
+            asm.putNewOwnById(s1, s2, marginTopId)
+            asm.loadConstString(s2, autoId)
+            asm.putNewOwnById(s1, s2, rightId)
+            asm.putNewOwnById(s1, s2, flexBasisId)
+            asm.putNewOwnById(s1, s2, alignSelfId)
+            asm.loadConstString(s2, rowId)
+            asm.putNewOwnById(s1, s2, flexDirectionId)
+            asm.loadConstString(s2, fullPctId)
+            asm.putNewOwnById(s1, s2, widthId)
             asm.loadConstInt(s2, 28)
             asm.putNewOwnById(s1, s2, paddingHorizontalId)
             asm.loadConstInt(s2, 2)
             asm.putNewOwnById(s1, s2, paddingVerticalId)
-            asm.loadConstInt(s2, 0)
-            asm.putNewOwnById(s1, s2, flexId)
+            asm.loadConstInt(s2, 1)
+            asm.putNewOwnById(s1, s2, flexShrinkId)
             asm.getProp(s2, rState, s3, sizeId)
             asm.loadConstInt(s3, 6)
             asm.add(s2, s2, s3)
@@ -2208,323 +2338,7 @@ internal object CoverScreenRewriter {
     }
 
     // =========================================================================
-    // SITE 11: FloatingHeader (0.85x scaled avatarLayer + right: 14 on cover screens)
-    // =========================================================================
-
-    private fun patchFloatingHeader(
-        doc: HbcDocument,
-        stringIds: Map<String, Int>,
-        label: String,
-    ): RelocationResult {
-        val headerFn = RNFBConfigGuardRewriter.findUniqueTarget(
-            doc = doc,
-            stringIds = stringIds,
-            functionName = "FloatingHeader",
-            requiredStrings = listOf("avatarLayer", "tabHeaderLayer", "HomeTabHeader", "innerCircleExactSize"),
-        )
-        require(!headerFn.overflowed && (headerFn.flags and FLAG_HAS_DEBUG_INFO) == 0) {
-            "FloatingHeader fn#${headerFn.index} uses unsupported header/debug flags."
-        }
-        val origCode = doc.copySlice(headerFn.codeOffset, headerFn.codeSize)
-        require(!HbcDecoder.containsStackTopCallOp(origCode)) {
-            "FloatingHeader fn#${headerFn.index} unexpectedly contains stack-top call opcode."
-        }
-        val pcs = collectInsnPcs(origCode)
-
-        val avatarLayerId = stringIds.getValue("avatarLayer")
-        val (convPc, avatarStyleReg) = findMemoStyleConvergence(
-            code = origCode,
-            pcs = pcs,
-            styleKeyId = avatarLayerId,
-            label = "$label:FloatingHeader",
-        )
-
-        val layoutStateId = stringIds.getValue("layoutState")
-        val activeId = stringIds.getValue("active")
-        val rightId = stringIds.getValue("right")
-        val transformId = stringIds.getValue("transform")
-        val scaleId = stringIds.getValue("scale")
-
-        val baseReg = maxReferencedReg(origCode, headerFn.frameSize) + 1
-        val (s0, s1, s2, s3) = listOf(baseReg, baseReg + 1, baseReg + 2, baseReg + 3)
-        val newFrameSize = maxOf(headerFn.frameSize, baseReg + 4)
-        require(newFrameSize <= MAX_SMALL_FRAME_SIZE) {
-            "FloatingHeader fn#${headerFn.index} frameSize=$newFrameSize exceeds small header."
-        }
-
-        val baseCache = maxOf(headerFn.highestReadCacheIndex, HbcDecoder.maxUsedReadCacheIndex(origCode)) + 1
-        val insAsm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = 128)
-        val lblDone = insAsm.createLabel("fhAvatarDone")
-
-        emitGuardLayoutStateActive(insAsm, layoutStateId, activeId, rState = s1, rTmp1 = s0, rTmp2 = s2, lblSkip = lblDone)
-
-        // avatarStyleReg = [avatarStyleReg, { right: 14, transform: [{ scale: 0.85 }] }]
-        insAsm.newObject(s0)
-        insAsm.loadConstDouble(s1, 0.85)
-        insAsm.putNewOwnById(s0, s1, scaleId)
-        insAsm.newArray(s1, 1)
-        insAsm.putOwnByIndex(s1, s0, 0)
-        insAsm.newObject(s2)
-        insAsm.loadConstInt(s3, 14)
-        insAsm.putNewOwnById(s2, s3, rightId)
-        insAsm.putNewOwnById(s2, s1, transformId)
-        insAsm.newArray(s3, 2)
-        insAsm.putOwnByIndex(s3, avatarStyleReg, 0)
-        insAsm.putOwnByIndex(s3, s2, 1)
-        insAsm.mov(avatarStyleReg, s3)
-        insAsm.bind(lblDone)
-
-        val outcome = HbcRelocator.insertAndAdjustJumpsWithMap(
-            origCode = origCode,
-            insertOff = convPc,
-            insertedBlock = insAsm.finish(),
-            label = "$label:FloatingHeader",
-            redirectTargetsAtInsertOff = true,
-        )
-
-        return HbcRelocator.relocateSmallFunction(
-            doc = doc,
-            orig = headerFn,
-            newCode = outcome.code,
-            newFrameSize = newFrameSize,
-            newHighestReadCacheIndex = maxOf(headerFn.highestReadCacheIndex, insAsm.highestReadCacheIndex),
-            siteLabel = "$label:FloatingHeader",
-            exceptionHandlerMap = outcome.origToNewPc,
-        )
-    }
-
-    // =========================================================================
-    // SITE 12: HomeTabHeader (size 44 -> 36 + headerRow paddingHorizontal: 14 on cover)
-    // =========================================================================
-
-    private fun patchHomeTabHeader(
-        doc: HbcDocument,
-        stringIds: Map<String, Int>,
-        label: String,
-    ): RelocationResult {
-        val tabHeaderFn = RNFBConfigGuardRewriter.findUniqueTarget(
-            doc = doc,
-            stringIds = stringIds,
-            functionName = "HomeTabHeader",
-            requiredStrings = listOf("headerRow", "HeaderCenterButton", "RollcallEntrypoint", "CenterScaleWrapper"),
-        )
-        require(!tabHeaderFn.overflowed && (tabHeaderFn.flags and FLAG_HAS_DEBUG_INFO) == 0) {
-            "HomeTabHeader fn#${tabHeaderFn.index} uses unsupported header/debug flags."
-        }
-        val origCode = doc.copySlice(tabHeaderFn.codeOffset, tabHeaderFn.codeSize)
-        require(!HbcDecoder.containsStackTopCallOp(origCode)) {
-            "HomeTabHeader fn#${tabHeaderFn.index} unexpectedly contains stack-top call opcode."
-        }
-        val pcs = collectInsnPcs(origCode)
-
-        val sizeId = stringIds.getValue("size")
-        val headerRowId = stringIds.getValue("headerRow")
-        val layoutStateId = stringIds.getValue("layoutState")
-        val activeId = stringIds.getValue("active")
-        val paddingHorizontalId = stringIds.getValue("paddingHorizontal")
-
-        var sizeReg = -1
-        var sizeInsertPc = -1
-        for (i in 0 until pcs.size - 1) {
-            val g = HbcDecoder.decodeGetById(origCode, pcs[i])
-            if (g != null && g.stringId == sizeId) {
-                sizeReg = g.dstReg
-                sizeInsertPc = pcs[i + 1]
-                break
-            }
-        }
-        require(sizeReg >= 0 && sizeInsertPc > 0) {
-            "Could not locate 'size' prop read in HomeTabHeader fn#${tabHeaderFn.index}."
-        }
-
-        val (headerRowConvPc, headerRowStyleReg) = findMemoStyleConvergence(
-            code = origCode,
-            pcs = pcs,
-            styleKeyId = headerRowId,
-            label = "$label:HomeTabHeader",
-        )
-        require(headerRowConvPc > sizeInsertPc) {
-            "Expected headerRow convergence (+$headerRowConvPc) after size read (+$sizeInsertPc) in HomeTabHeader."
-        }
-
-        val baseReg = maxReferencedReg(origCode, tabHeaderFn.frameSize) + 1
-        val (s0, s1, s2, s3) = listOf(baseReg, baseReg + 1, baseReg + 2, baseReg + 3)
-        val newFrameSize = maxOf(tabHeaderFn.frameSize, baseReg + 4)
-        require(newFrameSize <= MAX_SMALL_FRAME_SIZE) {
-            "HomeTabHeader fn#${tabHeaderFn.index} frameSize=$newFrameSize exceeds small header."
-        }
-
-        val baseCache = maxOf(tabHeaderFn.highestReadCacheIndex, HbcDecoder.maxUsedReadCacheIndex(origCode)) + 1
-
-        // Block A: if (globalThis.layoutState?.active) sizeReg = 36
-        val asmA = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = 64)
-        val lblSizeKeep = asmA.createLabel("hthSizeKeep")
-        emitGuardLayoutStateActive(asmA, layoutStateId, activeId, rState = s1, rTmp1 = s0, rTmp2 = s2, lblSkip = lblSizeKeep)
-        asmA.loadConstInt(sizeReg, 36)
-        asmA.bind(lblSizeKeep)
-
-        // Block B: if (globalThis.layoutState?.active) headerRowStyleReg = [headerRowStyleReg, { paddingHorizontal: 14 }]
-        val asmB = HbcAssembler(doc, initialReadCacheIndex = asmA.highestReadCacheIndex + 1, initialCapacity = 96)
-        val lblRowKeep = asmB.createLabel("hthRowKeep")
-        emitGuardLayoutStateActive(asmB, layoutStateId, activeId, rState = s1, rTmp1 = s0, rTmp2 = s2, lblSkip = lblRowKeep)
-        asmB.newObject(s0)
-        asmB.loadConstInt(s1, 14)
-        asmB.putNewOwnById(s0, s1, paddingHorizontalId)
-        asmB.newArray(s2, 2)
-        asmB.putOwnByIndex(s2, headerRowStyleReg, 0)
-        asmB.putOwnByIndex(s2, s0, 1)
-        asmB.mov(headerRowStyleReg, s2)
-        asmB.bind(lblRowKeep)
-
-        val outcome = insertMultipleAndAdjustJumps(
-            origCode = origCode,
-            insertions = listOf(
-                InsertionSite(sizeInsertPc, asmA.finish(), redirectTargetsAtInsertOff = false),
-                InsertionSite(headerRowConvPc, asmB.finish(), redirectTargetsAtInsertOff = true),
-            ),
-            label = "$label:HomeTabHeader",
-        )
-
-        return HbcRelocator.relocateSmallFunction(
-            doc = doc,
-            orig = tabHeaderFn,
-            newCode = outcome.code,
-            newFrameSize = newFrameSize,
-            newHighestReadCacheIndex = maxOf(tabHeaderFn.highestReadCacheIndex, asmB.highestReadCacheIndex),
-            siteLabel = "$label:HomeTabHeader",
-            exceptionHandlerMap = outcome.origToNewPc,
-        )
-    }
-
-    // =========================================================================
-    // SITE 13: FriendsSheetButton (live friendSheetButtonText fontSize: 14, letterSpacing: 0 on cover)
-    // =========================================================================
-
-    private fun patchFriendsSheetButton(
-        doc: HbcDocument,
-        stringIds: Map<String, Int>,
-        label: String,
-    ): RelocationResult {
-        val btnFn = RNFBConfigGuardRewriter.findUniqueTarget(
-            doc = doc,
-            stringIds = stringIds,
-            functionName = "FriendsSheetButton",
-            requiredStrings = listOf(
-                "friendSheetButtonContainer",
-                "friendSheetButtonText",
-                "peopleIconContainer",
-                "LocketTextWithEllipsis",
-            ),
-        )
-        require(!btnFn.overflowed && (btnFn.flags and FLAG_HAS_DEBUG_INFO) == 0) {
-            "FriendsSheetButton fn#${btnFn.index} uses unsupported header/debug flags."
-        }
-        val origCode = doc.copySlice(btnFn.codeOffset, btnFn.codeSize)
-        require(!HbcDecoder.containsStackTopCallOp(origCode)) {
-            "FriendsSheetButton fn#${btnFn.index} unexpectedly contains stack-top call opcode."
-        }
-        val pcs = collectInsnPcs(origCode)
-
-        val containerStyleId = stringIds.getValue("friendSheetButtonContainer")
-        val textStyleId = stringIds.getValue("friendSheetButtonText")
-        val layoutStateId = stringIds.getValue("layoutState")
-        val activeId = stringIds.getValue("active")
-        val fontSizeId = stringIds.getValue("fontSize")
-        val letterSpacingId = stringIds.getValue("letterSpacing")
-
-        // 1. Locate the cache-hit Jmp/JmpLong that skips the rebuild block containing 'friendSheetButtonContainer'.
-        var containerIdx = -1
-        for (i in pcs.indices) {
-            val g = HbcDecoder.decodeGetById(origCode, pcs[i])
-            if (g != null && g.stringId == containerStyleId) {
-                containerIdx = i
-                break
-            }
-        }
-        require(containerIdx > 0) {
-            "Could not locate 'friendSheetButtonContainer' in FriendsSheetButton fn#${btnFn.index}."
-        }
-        var cacheHitJmpIdx = -1
-        for (k in containerIdx - 1 downTo maxOf(0, containerIdx - 12)) {
-            val op = origCode[pcs[k]]
-            if (op == OP_JMP || op == OP_JMP_LONG) {
-                cacheHitJmpIdx = k
-                break
-            }
-        }
-        require(cacheHitJmpIdx >= 0 && cacheHitJmpIdx + 1 < pcs.size) {
-            "Could not locate cache-hit Jmp before rebuild block in FriendsSheetButton fn#${btnFn.index}."
-        }
-        val cacheHitJmpPc = pcs[cacheHitJmpIdx]
-        val rebuildOrigPc = pcs[cacheHitJmpIdx + 1]
-        // Emit a 5-byte JmpLong stub and patch its relative displacement AFTER jump widening so it
-        // always lands on the exact start of rebuildOrigPc even if cacheHitJmp widens from 2B to 5B.
-        val skipCacheStub = byteArrayOf(OP_JMP_LONG, 0, 0, 0, 0)
-
-        // 2. Locate GetById 'friendSheetButtonText' -> textStyleReg and insert cover override right after it.
-        var textStyleReg = -1
-        var textStyleInsertPc = -1
-        for (i in containerIdx until pcs.size - 1) {
-            val g = HbcDecoder.decodeGetById(origCode, pcs[i])
-            if (g != null && g.stringId == textStyleId) {
-                textStyleReg = g.dstReg
-                textStyleInsertPc = pcs[i + 1]
-                break
-            }
-        }
-        require(textStyleReg >= 0 && textStyleInsertPc > cacheHitJmpPc) {
-            "Could not locate 'friendSheetButtonText' in FriendsSheetButton fn#${btnFn.index}."
-        }
-
-        val baseReg = maxReferencedReg(origCode, btnFn.frameSize) + 1
-        val (s0, s1, s2, s3) = listOf(baseReg, baseReg + 1, baseReg + 2, baseReg + 3)
-        val newFrameSize = maxOf(btnFn.frameSize, baseReg + 4)
-        require(newFrameSize <= MAX_SMALL_FRAME_SIZE) {
-            "FriendsSheetButton fn#${btnFn.index} frameSize=$newFrameSize exceeds small header."
-        }
-
-        val baseCache = maxOf(btnFn.highestReadCacheIndex, HbcDecoder.maxUsedReadCacheIndex(origCode)) + 1
-        val styleAsm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = 112)
-        val lblKeep = styleAsm.createLabel("fsbTextKeep")
-
-        emitGuardLayoutStateActive(styleAsm, layoutStateId, activeId, rState = s1, rTmp1 = s0, rTmp2 = s2, lblSkip = lblKeep)
-        styleAsm.newObject(s0)
-        styleAsm.loadConstInt(s1, 14)
-        styleAsm.putNewOwnById(s0, s1, fontSizeId)
-        styleAsm.loadConstInt(s1, 0)
-        styleAsm.putNewOwnById(s0, s1, letterSpacingId)
-        styleAsm.newArray(s2, 2)
-        styleAsm.putOwnByIndex(s2, textStyleReg, 0)
-        styleAsm.putOwnByIndex(s2, s0, 1)
-        styleAsm.mov(textStyleReg, s2)
-        styleAsm.bind(lblKeep)
-
-        val outcome = insertMultipleAndAdjustJumps(
-            origCode = origCode,
-            insertions = listOf(
-                InsertionSite(cacheHitJmpPc, skipCacheStub, redirectTargetsAtInsertOff = false),
-                InsertionSite(textStyleInsertPc, styleAsm.finish(), redirectTargetsAtInsertOff = false),
-            ),
-            label = "$label:FriendsSheetButton",
-        )
-        val finalCode = outcome.code
-        val skipStubPc = outcome.insertedAtPc.getValue(cacheHitJmpPc)
-        val rebuildNewPc = outcome.origToNewPc.getValue(rebuildOrigPc)
-        writeI32Le(finalCode, skipStubPc + 1, rebuildNewPc - skipStubPc)
-
-        return HbcRelocator.relocateSmallFunction(
-            doc = doc,
-            orig = btnFn,
-            newCode = finalCode,
-            newFrameSize = newFrameSize,
-            newHighestReadCacheIndex = maxOf(btnFn.highestReadCacheIndex, styleAsm.highestReadCacheIndex),
-            siteLabel = "$label:FriendsSheetButton",
-            exceptionHandlerMap = outcome.origToNewPc,
-        )
-    }
-
-    // =========================================================================
-    // REUSABLE SINGLE-STYLE MODULE-INIT GETTER HELPER (HeaderCenterButton / SendReaction / HistoryScreen)
+    // REUSABLE SINGLE-STYLE MODULE-INIT GETTER HELPER (SendReaction / HistoryScreen)
     // =========================================================================
 
     private fun patchSingleModuleStyleGetter(
@@ -2713,53 +2527,6 @@ internal object CoverScreenRewriter {
         )
 
         return RelocationResult(modSite.sites + getterSite.sites)
-    }
-
-    /**
-     * Locates the React Compiler cache-convergence PC and target style register right after a
-     * `styles.<styleKey>` rebuild block (`Jmp -> convPc` with `Mov rDst, rSrc` immediately before `convPc`).
-     */
-    private fun findMemoStyleConvergence(
-        code: ByteArray,
-        pcs: IntArray,
-        styleKeyId: Int,
-        label: String,
-    ): Pair<Int, Int> {
-        var getIdx = -1
-        for (i in pcs.indices) {
-            val g = HbcDecoder.decodeGetById(code, pcs[i])
-            if (g != null && g.stringId == styleKeyId) {
-                getIdx = i
-                break
-            }
-        }
-        require(getIdx > 0) {
-            "Could not locate style key GetById ($styleKeyId) in $label."
-        }
-        var convPc = -1
-        for (k in getIdx - 1 downTo maxOf(0, getIdx - 6)) {
-            val op = code[pcs[k]]
-            if (op == OP_JMP || op == OP_JMP_LONG) {
-                convPc = HbcDecoder.decodeJump(code, pcs[k])?.targetRelPc ?: -1
-                break
-            }
-        }
-        require(convPc > pcs[getIdx]) {
-            "Could not resolve memo convergence PC after style key ($styleKeyId) in $label."
-        }
-        val convIdx = pcs.indexOf(convPc)
-        require(convIdx > 0) {
-            "Convergence PC +$convPc is not on an instruction boundary in $label."
-        }
-        val movPc = pcs[convIdx - 1]
-        val movDst: Int = when (code[movPc]) {
-            OP_MOV -> code[movPc + 1].toInt() and 0xff
-            OP_MOV_LONG -> HbcOpcodes.readU32Le(code, movPc + 1).toInt()
-            else -> throw IllegalArgumentException(
-                "Expected Mov immediately before convergence PC +$convPc in $label, got 0x${(code[movPc].toInt() and 0xff).toString(16)}.",
-            )
-        }
-        return convPc to movDst
     }
 
     // =========================================================================

@@ -140,9 +140,9 @@ class CoverScreenLayoutPatchTest {
                 return doc
             }
 
-            // 1. Solo CoverScreenLayout verification: 28 sites valid and Home 100% untouched (0 bytes changed, frameSize == 125).
+            // 1. Solo CoverScreenLayout verification: 24 sites valid and Home 100% untouched (0 bytes changed, frameSize == 125).
             val solo = HermesPatcher.patch(rawBundle, coverMutation)
-            assertEquals(28, solo.appliedSites.size, "$bundleLabel: CoverScreenLayout must patch all 28 target sites.")
+            assertEquals(24, solo.appliedSites.size, "$bundleLabel: CoverScreenLayout must patch all 24 target sites.")
             val soloDoc = validatePatchedBundle(
                 solo.bytes,
                 solo.appliedSites.map { it.functionIndex },
@@ -190,7 +190,7 @@ class CoverScreenLayoutPatchTest {
 
             val fwd = HermesPatcher.patch(rawBundle, forwardBatch)
             val fwdCoverSites = fwd.appliedSites.filter { it.label.startsWith("CoverScreenLayout") }
-            assertEquals(28, fwdCoverSites.size, "$bundleLabel FWD: must apply all 28 CoverScreenLayout sites.")
+            assertEquals(24, fwdCoverSites.size, "$bundleLabel FWD: must apply all 24 CoverScreenLayout sites.")
             val fwdDoc = validatePatchedBundle(
                 fwd.bytes,
                 fwd.appliedSites.map { it.functionIndex },
@@ -203,7 +203,7 @@ class CoverScreenLayoutPatchTest {
 
             val rev = HermesPatcher.patch(rawBundle, reverseBatch)
             val revCoverSites = rev.appliedSites.filter { it.label.startsWith("CoverScreenLayout") }
-            assertEquals(28, revCoverSites.size, "$bundleLabel REV: must apply all 28 CoverScreenLayout sites.")
+            assertEquals(24, revCoverSites.size, "$bundleLabel REV: must apply all 24 CoverScreenLayout sites.")
             val revDoc = validatePatchedBundle(
                 rev.bytes,
                 rev.appliedSites.map { it.functionIndex },
@@ -217,7 +217,7 @@ class CoverScreenLayoutPatchTest {
             assertEquals(
                 fwdCoverSites.map { it.functionIndex }.toSet(),
                 revCoverSites.map { it.functionIndex }.toSet(),
-                "$bundleLabel: FWD and REV orders must patch the exact same 28 CoverScreenLayout functions.",
+                "$bundleLabel: FWD and REV orders must patch the exact same 24 CoverScreenLayout functions.",
             )
         }
     }
