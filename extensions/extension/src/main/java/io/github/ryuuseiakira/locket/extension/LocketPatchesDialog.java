@@ -138,6 +138,8 @@ final class LocketPatchesDialog extends Dialog {
     private TextView chatExportSubtitle;
     private TextView vipAutoSaveSubtitle;
     private TextView spooferStudioSubtitle;
+    private TextView musicSpooferSubtitle;
+    private TextView customFontImportSubtitle;
     private TextView customCaptionsSubtitle;
     private TextView exportLogSubtitle;
     private View exportLogRow;
@@ -329,7 +331,9 @@ final class LocketPatchesDialog extends Dialog {
         // 1a. Captions & Overlays
         boolean hasUnlockOverlays = LocketPatchesSettings.isApplied(LocketPatchFeature.UNLOCK_OVERLAYS);
         boolean hasWeatherSpoofer = LocketPatchesSettings.isApplied(LocketPatchFeature.WEATHER_LOCATION_SPOOFER);
-        if (hasUnlockOverlays || hasWeatherSpoofer) {
+        boolean hasMusicSpoofer = LocketPatchesSettings.isApplied(LocketPatchFeature.MUSIC_CAPTION_SPOOFER);
+        boolean hasCustomFont = LocketPatchesSettings.isApplied(LocketPatchFeature.CUSTOM_FONT);
+        if (hasUnlockOverlays || hasWeatherSpoofer || hasMusicSpoofer || hasCustomFont) {
             View subHeader = ui.addSubGroupHeader(toolsCard, "CAPTIONS & OVERLAYS");
             List<View> groupRows = new ArrayList<>();
             if (hasUnlockOverlays) {
@@ -382,6 +386,62 @@ final class LocketPatchesDialog extends Dialog {
                         "tools captions overlays weather location spoofer custom city place tokyo paris temperature",
                         "",
                         this::isWeatherSpooferLauncherActive
+                );
+            }
+            if (hasMusicSpoofer) {
+                musicSpooferSubtitle = ui.addActionRow(
+                        toolsCard,
+                        "ic_music_note",
+                        LocketTheme.COLOR_GOLD,
+                        LocketTheme.COLOR_GOLD_TINT,
+                        "Now Playing Music spoofer",
+                        buildMusicSpooferSubtitle(),
+                        LocketTheme.COLOR_WHITE,
+                        () -> LocketMusicSpooferDialog.show(hostActivity, () -> {
+                            if (musicSpooferSubtitle != null) {
+                                musicSpooferSubtitle.setText(buildMusicSpooferSubtitle());
+                            }
+                            syncFeatureOptionsUi(LocketPatchFeature.MUSIC_CAPTION_SPOOFER);
+                            showRestartBanner();
+                        })
+                );
+                View musicRow = (View) musicSpooferSubtitle.getParent().getParent();
+                groupRows.add(musicRow);
+                registerSearchEntry(
+                        musicRow,
+                        null,
+                        "tools captions overlays now playing music spoofer spotify apple youtube song artist",
+                        "",
+                        () -> LocketPatchesSettings.isApplied(LocketPatchFeature.MUSIC_CAPTION_SPOOFER)
+                                && !LocketPatchesSettings.isPaused()
+                );
+            }
+            if (hasCustomFont) {
+                customFontImportSubtitle = ui.addActionRow(
+                        toolsCard,
+                        "ic_text",
+                        LocketTheme.COLOR_GOLD,
+                        LocketTheme.COLOR_GOLD_TINT,
+                        "Import custom font (.ttf / .otf)",
+                        buildCustomFontImportSubtitle(),
+                        LocketTheme.COLOR_WHITE,
+                        () -> LocketFonts.launchFontFilePicker(hostActivity, () -> {
+                            if (customFontImportSubtitle != null) {
+                                customFontImportSubtitle.setText(buildCustomFontImportSubtitle());
+                            }
+                            syncFeatureOptionsUi(LocketPatchFeature.CUSTOM_FONT);
+                            showRestartBanner();
+                        })
+                );
+                View fontRow = (View) customFontImportSubtitle.getParent().getParent();
+                groupRows.add(fontRow);
+                registerSearchEntry(
+                        fontRow,
+                        null,
+                        "tools appearance custom font import ttf otf typeface file",
+                        "",
+                        () -> LocketPatchesSettings.isApplied(LocketPatchFeature.CUSTOM_FONT)
+                                && !LocketPatchesSettings.isPaused()
                 );
             }
             subGroups.add(new SubGroup(subHeader, groupRows));
@@ -1793,6 +1853,21 @@ final class LocketPatchesDialog extends Dialog {
         boolean enabled = LocketPatchesSettings.isEnabled(LocketPatchFeature.WEATHER_LOCATION_SPOOFER);
         return (enabled ? "ON" : "OFF") + " \u00B7 " + loc
                 + (enabled ? " — tap to toggle or edit" : " — tap to enable or edit");
+    }
+
+    private String buildMusicSpooferSubtitle() {
+        String title = LocketPatchesSettings.getExtraString(LocketMusicSpooferDialog.PREF_MUSIC_TITLE, "").trim();
+        boolean enabled = LocketPatchesSettings.isEnabled(LocketPatchFeature.MUSIC_CAPTION_SPOOFER);
+        if (title.isEmpty()) {
+            return (enabled ? "ON" : "OFF") + " \u00B7 No custom track set — tap to configure";
+        }
+        return (enabled ? "ON" : "OFF") + " \u00B7 " + title + " — tap to edit";
+    }
+
+    private String buildCustomFontImportSubtitle() {
+        return LocketFonts.hasCustomImportedFont()
+                ? "Custom font file imported — tap to replace"
+                : "Select a .ttf or .otf file from device storage";
     }
 
     private String buildVipAutoSaveSubtitle() {

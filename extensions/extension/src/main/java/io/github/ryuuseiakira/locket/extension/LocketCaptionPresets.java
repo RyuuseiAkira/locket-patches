@@ -205,8 +205,23 @@ public final class LocketCaptionPresets {
      * </ul>
      */
     public static String mergeCustomSectionIntoLiveOverlayJson(String liveJson, String customSpec) {
+        return mergeOverlayExtensionsIntoLiveJson(liveJson, customSpec, false, false, false);
+    }
+
+    /**
+     * Merges configured {@code ⭐ Custom} caption cards and/or unlocked native local captions
+     * ({@code poll}, {@code streak}, {@code star_sign}) into Firebase Remote Config's
+     * {@code overlay_items} JSON array without duplicating existing items.
+     */
+    public static String mergeOverlayExtensionsIntoLiveJson(
+            String liveJson,
+            String customSpec,
+            boolean includePoll,
+            boolean includeStreak,
+            boolean includeStarSign
+    ) {
         List<CustomCard> customCards = parseCustomCards(customSpec);
-        if (customCards.isEmpty()) {
+        if (customCards.isEmpty() && !includePoll && !includeStreak && !includeStarSign) {
             return "";
         }
         try {
@@ -215,17 +230,45 @@ public final class LocketCaptionPresets {
                 baseSections = new JSONArray("[" + STOCK_SECTIONS_PREFIX + "]");
             }
             JSONArray out = new JSONArray();
+            JSONObject generalSection = null;
             for (int i = 0; i < baseSections.length(); i++) {
                 JSONObject sectionObj = baseSections.optJSONObject(i);
                 if (sectionObj == null) {
                     continue;
                 }
-                if (CUSTOM_SECTION_TITLE.equals(sectionObj.optString("section", ""))) {
+                String title = sectionObj.optString("section", "");
+                if (CUSTOM_SECTION_TITLE.equals(title)) {
                     continue;
+                }
+                if (generalSection == null && "General".equals(title)) {
+                    generalSection = sectionObj;
                 }
                 out.put(sectionObj);
             }
-            out.put(buildCustomSectionJson(customCards));
+            if (includePoll || includeStreak || includeStarSign) {
+                if (generalSection == null && out.length() > 0) {
+                    generalSection = out.optJSONObject(0);
+                }
+                if (generalSection != null) {
+                    JSONArray items = generalSection.optJSONArray("items");
+                    if (items == null) {
+                        items = new JSONArray();
+                        generalSection.put("items", items);
+                    }
+                    if (includePoll) {
+                        ensureLocalCaptionItem(items, "caption:poll", "poll");
+                    }
+                    if (includeStreak) {
+                        ensureLocalCaptionItem(items, "caption:streak", "streak");
+                    }
+                    if (includeStarSign) {
+                        ensureLocalCaptionItem(items, "caption:star_sign", "star_sign");
+                    }
+                }
+            }
+            if (!customCards.isEmpty()) {
+                out.put(buildCustomSectionJson(customCards));
+            }
             return out.toString();
         } catch (JSONException ex) {
             LocketPatchesLogger.warn("Captions", "Failed to build merged overlay_items JSON: " + ex.getMessage());
@@ -233,33 +276,95 @@ public final class LocketCaptionPresets {
         }
     }
 
+    private static void ensureLocalCaptionItem(JSONArray items, String overlayId, String captionType)
+            throws JSONException {
+        for (int i = 0; i < items.length(); i++) {
+            JSONObject existing = items.optJSONObject(i);
+            if (existing == null) {
+                continue;
+            }
+            if (overlayId.equals(existing.optString("overlay_id", ""))) {
+                return;
+            }
+            JSONObject cap = existing.optJSONObject("caption");
+            if (cap != null && captionType.equals(cap.optString("type", ""))) {
+                return;
+            }
+        }
+        JSONObject caption = new JSONObject();
+        caption.put("type", captionType);
+        JSONObject item = new JSONObject();
+        item.put("overlay_id", overlayId);
+        item.put("source", "local");
+        item.put("caption", caption);
+        items.put(item);
+    }
+
     /**
-     * Merges configured {@code ⭐ Custom} caption cards directly into
-     * {@code UniversalFirebaseConfigModule.getAllValuesForApp}'s returned {@code Map} under
-     * {@code "overlay_items"}, preserving live Firebase holiday/seasonal overlays and Remote Config
-     * Explorer overrides.
+     * Resolves a Zodiac sign name ({@code "aries"}..{@code "pisces"}) to a representative
+     * {@code month * 100 + day} integer inside that sign's date window, or {@code 0} for
+     * {@code "auto"} (keep current calendar season).
+     */
+    public static int resolveZodiacOverrideMmdd(String sign) {
+        if (sign == null) {
+            return 0;
+        }
+        switch (sign.trim().toLowerCase(java.util.Locale.US)) {
+            case "aries": return 401;
+            case "taurus": return 501;
+            case "gemini": return 601;
+            case "cancer": return 701;
+            case "leo": return 801;
+            case "virgo": return 901;
+            case "libra": return 1001;
+            case "scorpio": return 1101;
+            case "sagittarius": return 1201;
+            case "capricorn": return 101;
+            case "aquarius": return 201;
+            case "pisces": return 301;
+            default: return 0;
+        }
+    }
+
+    /**
+     * Merges configured {@code ⭐ Custom} caption cards and/or unlocked native Poll/Streak/Zodiac
+     * items directly into {@code UniversalFirebaseConfigModule.getAllValuesForApp}'s returned
+     * {@code Map} under {@code "overlay_items"}.
      */
     @SuppressWarnings({"unchecked", "rawtypes"})
     public static void applyCustomCaptionsToRNFBValuesMap(Map values) {
-        if (values == null
-                || LocketPatchesSettings.isPaused()
-                || !LocketPatchesSettings.isApplied(LocketPatchFeature.UNLOCK_OVERLAYS)
-                || !LocketPatchesSettings.isEnabled(LocketPatchFeature.UNLOCK_OVERLAYS)
-                || !LocketPatchesSettings.getOptionBoolean(LocketPatchOption.CUSTOM_CAPTION_PRESETS)) {
+        if (values == null || LocketPatchesSettings.isPaused()) {
             return;
         }
-        String effectiveCustom = resolveEffectiveCustomPresets(LocketPatchesSettings.getCustomCaptionsSpec());
-        if (parseCustomCards(effectiveCustom).isEmpty()) {
+        boolean customActive = LocketPatchesSettings.isApplied(LocketPatchFeature.UNLOCK_OVERLAYS)
+                && LocketPatchesSettings.isEnabled(LocketPatchFeature.UNLOCK_OVERLAYS)
+                && LocketPatchesSettings.getOptionBoolean(LocketPatchOption.CUSTOM_CAPTION_PRESETS);
+        String effectiveCustom = customActive
+                ? resolveEffectiveCustomPresets(LocketPatchesSettings.getCustomCaptionsSpec())
+                : "";
+
+        boolean pszActive = LocketPatchesSettings.isApplied(LocketPatchFeature.POLL_STREAK_ZODIAC_CAPTIONS)
+                && LocketPatchesSettings.isEnabled(LocketPatchFeature.POLL_STREAK_ZODIAC_CAPTIONS);
+        boolean includePoll = pszActive
+                && LocketPatchesSettings.getOptionBoolean(LocketPatchOption.INCLUDE_POLL_CAPTION);
+        boolean includeStreak = pszActive
+                && LocketPatchesSettings.getOptionBoolean(LocketPatchOption.INCLUDE_STREAK_CAPTION);
+        boolean includeStarSign = pszActive
+                && LocketPatchesSettings.getOptionBoolean(LocketPatchOption.INCLUDE_STAR_SIGN_CAPTION);
+
+        if (parseCustomCards(effectiveCustom).isEmpty() && !includePoll && !includeStreak && !includeStarSign) {
             return;
         }
         String liveJson = extractOverlayItemsValue(values.get("overlay_items"));
-        String merged = mergeCustomSectionIntoLiveOverlayJson(liveJson, effectiveCustom);
+        String merged = mergeOverlayExtensionsIntoLiveJson(
+                liveJson, effectiveCustom, includePoll, includeStreak, includeStarSign
+        );
         if (!merged.isEmpty()) {
             Bundle b = new Bundle();
             b.putString("value", merged);
             b.putString("source", "remote");
             values.put("overlay_items", b);
-            LocketPatchesLogger.debug("Captions", "Merged custom caption presets into RNFB overlay_items (len="
+            LocketPatchesLogger.debug("Captions", "Merged caption extensions into RNFB overlay_items (len="
                     + merged.length() + ")");
         }
     }

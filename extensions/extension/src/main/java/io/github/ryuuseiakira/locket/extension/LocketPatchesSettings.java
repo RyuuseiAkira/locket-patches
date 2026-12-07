@@ -78,6 +78,7 @@ public final class LocketPatchesSettings {
         LocketDeletedMomentsStore.init(appContext);
         LocketVipStore.setStorageDirOnly(appContext);
         LocketLifecycle.ensureRegistered(appContext);
+        LocketShortcutsManager.syncShortcuts(appContext);
     }
 
     /**
@@ -87,6 +88,7 @@ public final class LocketPatchesSettings {
     public static void recordLaunchIntent(Activity activity, Bundle savedInstanceState) {
         if (activity != null) {
             LocketLifecycle.registerHostMainActivity(activity);
+            LocketShortcutsManager.handleLaunchIntent(activity, activity.getIntent());
         }
         if (launchIntentRecorded || activity == null) {
             return;
@@ -428,7 +430,12 @@ public final class LocketPatchesSettings {
             }
         } else if (feature == LocketPatchFeature.CAMERA_EXPOSURE_FOCUS) {
             LocketCameraProController.applyCurrentEv();
+            LocketCameraProController.applyOpticalControls();
             LocketGridDrawable.refreshAll();
+        } else if (feature == LocketPatchFeature.QUICK_TILE_SHORTCUTS) {
+            if (appContext != null) {
+                LocketShortcutsManager.syncShortcuts(appContext);
+            }
         } else if (feature == LocketPatchFeature.WEATHER_LOCATION_SPOOFER) {
             LocketOverlayFallback.clearWeatherCache();
         } else if (feature == LocketPatchFeature.VOLUME_ZOOM_AND_TIMER) {
@@ -790,6 +797,11 @@ public final class LocketPatchesSettings {
         } else if (option == LocketPatchOption.CAMERA_EXPOSURE_EV_TENTHS) {
             LocketCameraProController.applyCurrentEv();
             LocketGridDrawable.refreshAll();
+        } else if (option == LocketPatchOption.CAMERA_LOW_LIGHT_BOOST
+                || option == LocketPatchOption.CAMERA_SMOOTH_AUTO_FOCUS
+                || option == LocketPatchOption.CAMERA_DISTORTION_CORRECTION
+                || option == LocketPatchOption.CAMERA_TORCH_STRENGTH_PCT) {
+            LocketCameraProController.applyOpticalControls();
         } else if (option.feature == LocketPatchFeature.WEATHER_LOCATION_SPOOFER) {
             LocketOverlayFallback.clearWeatherCache();
         } else if (option == LocketPatchOption.APP_LOCK_SCOPE || option == LocketPatchOption.APP_LOCK_TIMEOUT_SEC) {

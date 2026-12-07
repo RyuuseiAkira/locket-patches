@@ -298,6 +298,19 @@ public final class LocketBridgeDispatcher {
                         }
                     });
                 }
+            } else if ("music".equals(target)) {
+                if (LocketPatchesSettings.isApplied(LocketPatchFeature.MUSIC_CAPTION_SPOOFER)
+                        && !LocketPatchesSettings.isPaused()) {
+                    postMain(() -> {
+                        Activity act = LocketPatchesEntry.getCurrentActivity();
+                        if (act == null) {
+                            act = LocketLifecycle.getResumedActivity();
+                        }
+                        if (act != null) {
+                            LocketMusicSpooferDialog.show(act);
+                        }
+                    });
+                }
             }
             return true;
         }

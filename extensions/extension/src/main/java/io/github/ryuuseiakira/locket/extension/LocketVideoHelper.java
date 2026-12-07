@@ -14,7 +14,9 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
 
 /**
@@ -85,6 +87,10 @@ public final class LocketVideoHelper {
     private static volatile Method putDoubleMethod;
     private static volatile Method resolveMethod;
 
+    private static volatile String speedProviderIfaceName;
+    private static volatile String speedGetMethodName;
+    private static volatile String speedNextChangeMethodName;
+
     private static final class TrackProbe {
         final boolean hasAudio;
         final long audioBitrateBps;
@@ -107,6 +113,111 @@ public final class LocketVideoHelper {
         return LocketPatchesSettings.isApplied(LocketPatchFeature.NO_CROP_GALLERY_FIT)
                 && LocketPatchesSettings.isActive(LocketPatchFeature.NO_CROP_GALLERY_FIT)
                 && LocketPatchesSettings.getOptionBoolean(LocketPatchOption.VIDEO_NO_CROP_FIT);
+    }
+
+    /** Called once from {@code MainApplication.onCreate} with `<iface>|<getSpeed>|<nextChange>`. */
+    public static void registerMedia3SpeedProviderSpec(String spec) {
+        if (spec == null || spec.isEmpty()) {
+            return;
+        }
+        String[] parts = spec.split("\\|");
+        if (parts.length == 3 && !parts[0].isEmpty() && !parts[1].isEmpty() && !parts[2].isEmpty()) {
+            speedProviderIfaceName = parts[0];
+            speedGetMethodName = parts[1];
+            speedNextChangeMethodName = parts[2];
+        }
+    }
+
+    static float resolveConfiguredExportSpeed() {
+        if (LocketPatchesSettings.isPaused()
+                || !LocketPatchesSettings.isApplied(LocketPatchFeature.VIDEO_SPEED_AND_MUTE)
+                || !LocketPatchesSettings.isActive(LocketPatchFeature.VIDEO_SPEED_AND_MUTE)) {
+            return 1.0f;
+        }
+        String raw = LocketPatchesSettings.getOptionString(LocketPatchOption.VIDEO_EXPORT_SPEED);
+        if (raw == null || raw.trim().isEmpty()) {
+            return 1.0f;
+        }
+        try {
+            float val = Float.parseFloat(raw.trim());
+            if (val >= 0.25f && val <= 4.0f) {
+                return val;
+            }
+        } catch (NumberFormatException ignored) {
+        }
+        return 1.0f;
+    }
+
+    static boolean isMuteExportActive() {
+        return !LocketPatchesSettings.isPaused()
+                && LocketPatchesSettings.isApplied(LocketPatchFeature.VIDEO_SPEED_AND_MUTE)
+                && LocketPatchesSettings.isActive(LocketPatchFeature.VIDEO_SPEED_AND_MUTE)
+                && LocketPatchesSettings.getOptionBoolean(LocketPatchOption.VIDEO_MUTE_EXPORT);
+    }
+
+    static boolean isSpeedOrMuteActive() {
+        return isMuteExportActive() || Math.abs(resolveConfiguredExportSpeed() - 1.0f) > 0.01f;
+    }
+
+    /** Hooked before `iput-boolean removeAudio` in Media3 `EditedMediaItem.<init>`. */
+    public static boolean resolveRemoveAudio(boolean stockRemoveAudio) {
+        if (isMuteExportActive()) {
+            LocketPatchesLogger.info("Video", "Stripping audio track on Media3 video export");
+            return true;
+        }
+        return stockRemoveAudio;
+    }
+
+    /** Hooked before `iput-object speedProvider` in Media3 `EditedMediaItem.<init>`. */
+    public static Object resolveSpeedProvider(Object stockSpeedProvider) {
+        final float speed = resolveConfiguredExportSpeed();
+        if (Math.abs(speed - 1.0f) <= 0.01f) {
+            return stockSpeedProvider;
+        }
+        String ifaceName = speedProviderIfaceName;
+        final String getMethod = speedGetMethodName;
+        final String nextMethod = speedNextChangeMethodName;
+        if (ifaceName == null || getMethod == null || nextMethod == null) {
+            return stockSpeedProvider;
+        }
+        try {
+            ClassLoader loader = stockSpeedProvider != null
+                    ? stockSpeedProvider.getClass().getClassLoader()
+                    : LocketVideoHelper.class.getClassLoader();
+            Class<?> iface = Class.forName(ifaceName, false, loader);
+            Object proxy = Proxy.newProxyInstance(
+                    loader,
+                    new Class<?>[]{iface},
+                    new InvocationHandler() {
+                        @Override
+                        public Object invoke(Object p, Method m, Object[] args) {
+                            String name = m.getName();
+                            if (getMethod.equals(name)) {
+                                return Float.valueOf(speed);
+                            }
+                            if (nextMethod.equals(name)) {
+                                // C.TIME_UNSET = Long.MIN_VALUE + 1 (-9223372036854775807L)
+                                return Long.valueOf(-9223372036854775807L);
+                            }
+                            if ("toString".equals(name)) {
+                                return "LocketSpeedProvider(" + speed + "x)";
+                            }
+                            if ("hashCode".equals(name)) {
+                                return Integer.valueOf(Float.floatToIntBits(speed));
+                            }
+                            if ("equals".equals(name)) {
+                                return Boolean.valueOf(p == (args != null && args.length > 0 ? args[0] : null));
+                            }
+                            return null;
+                        }
+                    }
+            );
+            LocketPatchesLogger.info("Video", "Applied Media3 export speed: " + speed + "x");
+            return proxy;
+        } catch (Throwable t) {
+            LocketPatchesLogger.warn("Video", "Failed to build SpeedProvider proxy: " + t.getMessage());
+            return stockSpeedProvider;
+        }
     }
 
     /**
@@ -145,6 +256,7 @@ public final class LocketVideoHelper {
         clearTargetVideoBitrate();
 
         boolean passthroughActive = !isVideoNoCropActive()
+                && !isSpeedOrMuteActive()
                 && LocketPatchesSettings.isApplied(LocketPatchFeature.VIDEO_PASSTHROUGH)
                 && LocketPatchesSettings.isActive(LocketPatchFeature.VIDEO_PASSTHROUGH);
         boolean adaptiveActive = (LocketPatchesSettings.isApplied(LocketPatchFeature.HIGH_QUALITY_MEDIA)

@@ -72,6 +72,16 @@ internal const val LOCKET_CAMERA_PRO_CONTROLLER_CLASS =
     "Lio/github/ryuuseiakira/locket/extension/LocketCameraProController;"
 internal const val LOCKET_PHOTO_PROCESSOR_CLASS =
     "Lio/github/ryuuseiakira/locket/extension/LocketPhotoProcessor;"
+internal const val LOCKET_USERNAME_LOOKUP_CLASS =
+    "Lio/github/ryuuseiakira/locket/extension/LocketUsernameLookup;"
+internal const val LOCKET_EXIF_SCRUBBER_CLASS =
+    "Lio/github/ryuuseiakira/locket/extension/LocketExifScrubber;"
+internal const val LOCKET_VERSION_SPOOF_CLASS =
+    "Lio/github/ryuuseiakira/locket/extension/LocketVersionSpoof;"
+internal const val LOCKET_PERFORMANCE_BOOST_CLASS =
+    "Lio/github/ryuuseiakira/locket/extension/LocketPerformanceBoost;"
+internal const val LOCKET_QUICK_SNAP_TILE_SERVICE_NAME =
+    "io.github.ryuuseiakira.locket.extension.LocketQuickSnapTileService"
 internal const val LOCKET_RESULT_ACTIVITY_NAME =
     "io.github.ryuuseiakira.locket.extension.LocketResultActivity"
 internal const val VOLUME_BUTTON_MODULE_CLASS =
@@ -162,6 +172,16 @@ internal object PatchFeatureId {
     const val MUSIC_CAPTION = "music_caption"
     const val GOLD_COLOR = "gold_color"
     const val CUSTOM_FONT = "custom_font"
+    const val USERNAME_LOOKUP_BYPASS = "username_lookup_bypass"
+    const val SHOW_EMAIL_LOGIN = "show_email_login"
+    const val ALWAYS_SHOW_ZOOM_BUTTON = "always_show_zoom_button"
+    const val PRIVACY_EXIF_SCRUBBER = "privacy_exif_scrubber"
+    const val DISABLE_PLAY_STORE_UPDATES = "disable_play_store_updates"
+    const val MUSIC_CAPTION_SPOOFER = "music_caption_spoofer"
+    const val POLL_STREAK_ZODIAC_CAPTIONS = "poll_streak_zodiac_captions"
+    const val HISTORY_SPEED_BOOST = "history_speed_boost"
+    const val VIDEO_SPEED_AND_MUTE = "video_speed_and_mute"
+    const val QUICK_TILE_SHORTCUTS = "quick_tile_shortcuts"
 }
 
 /** Option IDs matching `LocketPatchOption.id` in the Java extension (verified 1:1 by `ExtensionSyncTest`). */
@@ -242,6 +262,19 @@ internal object PatchOptionId {
     const val ANTI_UNSEND_SHOW_LOCKET_BADGE = "anti_unsend_show_locket_badge"
     const val TORCH_FRONT_BRIGHTNESS_BOOST = "torch_front_brightness_boost"
     const val MIC_QUICK_TOGGLE = "mic_quick_toggle"
+    const val EXIF_STRIP_CAMERA_MODEL = "exif_strip_camera_model"
+    const val MUSIC_SPOOF_PROVIDER = "music_spoof_provider"
+    const val INCLUDE_POLL_CAPTION = "include_poll_caption"
+    const val INCLUDE_STREAK_CAPTION = "include_streak_caption"
+    const val INCLUDE_STAR_SIGN_CAPTION = "include_star_sign_caption"
+    const val ZODIAC_OVERRIDE_SIGN = "zodiac_override_sign"
+    const val JOURNAL_CACHED_MONTHS = "journal_cached_months"
+    const val VIDEO_EXPORT_SPEED = "video_export_speed"
+    const val VIDEO_MUTE_EXPORT = "video_mute_export"
+    const val CAMERA_LOW_LIGHT_BOOST = "camera_low_light_boost"
+    const val CAMERA_SMOOTH_AUTO_FOCUS = "camera_smooth_auto_focus"
+    const val CAMERA_DISTORTION_CORRECTION = "camera_distortion_correction"
+    const val CAMERA_TORCH_STRENGTH_PCT = "camera_torch_strength_pct"
 }
 
 internal val mainApplicationOnCreateFingerprint = Fingerprint(

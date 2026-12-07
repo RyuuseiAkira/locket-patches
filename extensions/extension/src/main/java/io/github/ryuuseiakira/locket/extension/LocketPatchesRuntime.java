@@ -163,6 +163,19 @@ public final class LocketPatchesRuntime {
                     detailBuf.append("RewindScheduleJsonCodec=<len=").append(rewindScheduleJson.length()).append('>');
                 }
             }
+            if (feature == LocketPatchFeature.MUSIC_CAPTION_SPOOFER) {
+                String musicJson = LocketMusicSpooferDialog.buildSpoofedMusicCaptionJson();
+                if (!musicJson.isEmpty()) {
+                    values.put("musicCaptionOverlayProps", musicJson);
+                    injectedKeys++;
+                    if (detailBuf != null) {
+                        if (detailBuf.length() > 0) {
+                            detailBuf.append(", ");
+                        }
+                        detailBuf.append("musicCaptionOverlayProps=<len=").append(musicJson.length()).append('>');
+                    }
+                }
+            }
             List<LocketPatchOption> options = LocketPatchOption.forFeature(feature);
             for (LocketPatchOption option : options) {
                 if (option.valueKey == null) {
@@ -224,6 +237,12 @@ public final class LocketPatchesRuntime {
                 }
                 if (option == LocketPatchOption.SELFIE_FLASH_TONE) {
                     return LocketScreenFlash.resolveToneHex(LocketPatchesSettings.getOptionString(option));
+                }
+                if (option == LocketPatchOption.ZODIAC_OVERRIDE_SIGN) {
+                    int mmdd = LocketCaptionPresets.resolveZodiacOverrideMmdd(
+                            LocketPatchesSettings.getOptionString(option)
+                    );
+                    return Integer.valueOf(mmdd);
                 }
                 // DEFAULT_START_TAB_TARGET and VIDEO_AUTOPLAY_MODE publish raw preset strings
                 // ("camera"/"history"/"chat", "always"/"wifi_only"/"off") directly.

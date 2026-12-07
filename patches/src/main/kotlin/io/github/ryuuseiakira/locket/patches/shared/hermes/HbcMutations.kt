@@ -463,6 +463,36 @@ sealed interface HermesMutation {
             get() = "ReplaceGoldAccentColor($targetHex)"
     }
 
+    data class ShowEmailLogin(
+        val configKey: String = "android_auth_config",
+    ) : HermesMutation {
+        override val label: String
+            get() = "ShowEmailLogin($configKey)"
+    }
+
+    data class AlwaysShowZoomButton(
+        val configKey: String = "minZoom",
+    ) : HermesMutation {
+        override val label: String
+            get() = "AlwaysShowZoomButton($configKey)"
+    }
+
+    data class SpoofMusicCaption(
+        val configKey: String = "musicCaptionData",
+        val payloadValueKey: String = "musicCaptionOverlayProps",
+    ) : HermesMutation {
+        override val label: String
+            get() = "SpoofMusicCaption($configKey)"
+    }
+
+    data class SpoofZodiacSeason(
+        val configKey: String = "star_sign",
+        val mmddValueKey: String = "starSignCaptionImageUrl",
+    ) : HermesMutation {
+        override val label: String
+            get() = "SpoofZodiacSeason($configKey)"
+    }
+
     companion object {
         const val DEFAULT_VIDEO_PICKER_MAX_FILE_BYTES: Int = 536_870_912 // 512 MiB
         const val STOCK_GOLD_HEX: String = "#FFD871"
@@ -759,6 +789,14 @@ object HermesPatcher {
                     is HermesMutation.KeepHolidayCaptions ->
                         add(stringIds.getValue("isItemEnabled"))
                     is HermesMutation.ReplaceGoldAccentColor -> Unit
+                    is HermesMutation.ShowEmailLogin ->
+                        add(stringIds.getValue("androidAuthConfig"))
+                    is HermesMutation.AlwaysShowZoomButton ->
+                        add(stringIds.getValue("Home"))
+                    is HermesMutation.SpoofMusicCaption ->
+                        add(stringIds.getValue("MusicCaptionOverlayWritePath"))
+                    is HermesMutation.SpoofZodiacSeason ->
+                        add(stringIds.getValue("getStarSignSeason"))
                 }
             }
         }
@@ -894,6 +932,22 @@ object HermesPatcher {
                     is HermesMutation.ReplaceGoldAccentColor ->
                         CommunityEnhancementsRewriter.applyReplaceGoldAccentColor(doc, stringIds, m)
                             ?.let(appliedSites::add)
+                    is HermesMutation.ShowEmailLogin ->
+                        appliedSites.addAll(
+                            Wave6HermesRewriter.applyShowEmailLogin(doc, stringIds, m).sites,
+                        )
+                    is HermesMutation.AlwaysShowZoomButton ->
+                        appliedSites.addAll(
+                            Wave6HermesRewriter.applyAlwaysShowZoomButton(doc, stringIds, m).sites,
+                        )
+                    is HermesMutation.SpoofMusicCaption ->
+                        appliedSites.addAll(
+                            Wave6HermesRewriter.applySpoofMusicCaption(doc, stringIds, m).sites,
+                        )
+                    is HermesMutation.SpoofZodiacSeason ->
+                        appliedSites.addAll(
+                            Wave6HermesRewriter.applySpoofZodiacSeason(doc, stringIds, m).sites,
+                        )
                 }
             } catch (ex: RuntimeException) {
                 // Keep going so one patch run reports every incompatible patch at once; the partially
@@ -1519,6 +1573,33 @@ object HermesPatcher {
                 is HermesMutation.ReplaceGoldAccentColor -> {
                     add(HermesMutation.STOCK_GOLD_HEX)
                     add(m.targetHex)
+                }
+                is HermesMutation.ShowEmailLogin -> {
+                    add("androidAuthConfig"); add("android_auth_config")
+                    add(m.configKey)
+                    add("__turboModuleProxy"); add("nativeModuleProxy"); add("RNFBConfigModule")
+                    add("getConstants")
+                }
+                is HermesMutation.AlwaysShowZoomButton -> {
+                    add("Home"); add("CameraZoomOverlay"); add("minZoom"); add("neutralZoom")
+                    add(m.configKey)
+                    add("__turboModuleProxy"); add("nativeModuleProxy"); add("RNFBConfigModule")
+                    add("getConstants")
+                }
+                is HermesMutation.SpoofMusicCaption -> {
+                    add("MusicCaptionOverlayWritePath"); add("NowPlayingButton")
+                    add("setMusicCaptionData"); add("musicCaptionData"); add("onPress")
+                    add("JSON"); add("parse")
+                    add(m.configKey); add(m.payloadValueKey)
+                    add("__turboModuleProxy"); add("nativeModuleProxy"); add("RNFBConfigModule")
+                    add("getConstants")
+                }
+                is HermesMutation.SpoofZodiacSeason -> {
+                    add("getStarSignSeason"); add("getMonth"); add("getDate")
+                    add("starSignCaptionImageUrl"); add("iconUrl")
+                    add(m.configKey); add(m.mmddValueKey)
+                    add("__turboModuleProxy"); add("nativeModuleProxy"); add("RNFBConfigModule")
+                    add("getConstants")
                 }
             }
         }

@@ -45,3 +45,31 @@ internal fun XmlElement.ensureActivity(activityName: String, attributes: Map<Str
         }
     }
 }
+
+/** Ensures a Quick Settings `TileService` `<service>` entry exists under `<application>` (idempotent). */
+internal fun XmlElement.ensureQuickSettingsTileService(
+    serviceName: String,
+    label: String,
+    iconRes: String,
+) {
+    val existing = children("service").firstOrNull { it.attribute("android:name") == serviceName }
+    if (existing != null) {
+        existing.setAttribute("android:label", label)
+        existing.setAttribute("android:icon", iconRes)
+        existing.setAttribute("android:permission", "android.permission.BIND_QUICK_SETTINGS_TILE")
+        existing.setAttribute("android:exported", "true")
+        return
+    }
+    appendChild("service") {
+        setAttribute("android:name", serviceName)
+        setAttribute("android:label", label)
+        setAttribute("android:icon", iconRes)
+        setAttribute("android:permission", "android.permission.BIND_QUICK_SETTINGS_TILE")
+        setAttribute("android:exported", "true")
+        appendChild("intent-filter") {
+            appendChild("action") {
+                setAttribute("android:name", "android.service.quicksettings.action.QS_TILE")
+            }
+        }
+    }
+}

@@ -440,6 +440,54 @@ internal class HbcDocument private constructor(
         return resolved
     }
 
+    /**
+     * Scans the HBC string table for a unique string containing [needle] and returns its
+     * `(stringId, fullString)` pair. Throws if 0 or >1 strings match.
+     */
+    fun findUniqueStringContaining(needle: String, label: String): Pair<Int, String> {
+        require(needle.isNotEmpty()) { "Needle for $label must not be empty." }
+        var foundId = -1
+        var foundStr: String? = null
+        for (index in 0 until stringCount) {
+            val entry = HbcOpcodes.readI32Le(base, smallStrOff + index * 4)
+            val isUtf16 = (entry and 1) != 0
+            var off = (entry ushr 1) and 0x7fffff
+            var len = (entry ushr 24) and 0xff
+            if (len == 0xff) {
+                require(off < overflowStringCount) {
+                    "Overflow string index $off out of bounds ($overflowStringCount)."
+                }
+                val ovfPos = ovfStrOff + off * OVERFLOW_STRING_ENTRY_SIZE
+                off = HbcOpcodes.readU32Le(base, ovfPos).toInt()
+                len = HbcOpcodes.readU32Le(base, ovfPos + 4).toInt()
+            }
+            if (len < needle.length) continue
+            val byteLen = if (isUtf16) len * 2 else len
+            require(off >= 0 && off.toLong() + byteLen.toLong() <= stringStorageSize.toLong()) {
+                "String #$index storage span out of bounds."
+            }
+            val start = strStorageOff + off
+            val decoded = if (!isUtf16) {
+                val chars = CharArray(len) { i -> (base[start + i].toInt() and 0xff).toChar() }
+                String(chars)
+            } else {
+                val chars = CharArray(len) { i -> HbcOpcodes.readU16Le(base, start + i * 2).toChar() }
+                String(chars)
+            }
+            if (decoded.contains(needle)) {
+                require(foundId < 0) {
+                    "Ambiguous match for $label containing '$needle' (str#$foundId and str#$index)."
+                }
+                foundId = index
+                foundStr = decoded
+            }
+        }
+        require(foundId >= 0 && foundStr != null) {
+            "Could not locate $label containing '$needle' in HBC string table."
+        }
+        return foundId to foundStr
+    }
+
     /** Populates function lookup buckets for all functions whose `nameId` is in [wantedNameIds]. */
     fun indexWantedFunctions(wantedNameIds: Set<Int>) {
         functionsByName.clear()
