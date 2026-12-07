@@ -45,7 +45,7 @@ import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_STORE_T
  *    `paddingTop`, `justifyContent`, `alignItems`, `transform`) when unfolded.
  * 5. **`CAPTURE_BUTTON_WIDTH_RATIO` & `CAPTURE_BUTTON_BORDER_RATIO` getters**: return
  *    `layoutState.scale` (`shutterPx / stockSafeH`) and `layoutState.borderWidth` (`max(0.0055, 3.8 / stockSafeH)`)
- *    on cover screens for bold `70–82 dp` Split Studio (`58–68 dp` Vertical) touch targets with a crisp `~3.8 dp` gold ring.
+ *    on cover screens for bold `56–82 dp` Split Studio (`58–68 dp` Vertical) touch targets with a crisp `~3.8 dp` gold ring.
  * 6. **`NAV_BAR_RESERVED_HEIGHT` getter & `FloatingNavBar`**: returns `layoutState.height`
  *    (`6` / `50` / `78`), hides `FloatingNavBar` AFTER all React hooks run (at the final `Ret`,
  *    preserving hook order across live fold/unfold), and scales the `compact` pill to `0.86x`
@@ -652,7 +652,7 @@ internal object CoverScreenRewriter {
         asm.loadConstString(rT0, verticalId)
         asm.jStrictEqual(rLayout, rT0, lblVerticalPreset)
 
-        // --- Split Studio Preset (no top bar -> big viewfinder + bold 72-82dp thumb shutter rail) ---
+        // --- Split Studio Preset (no top bar -> big viewfinder + bold 56-82dp thumb shutter rail) ---
         // railW (rT2) = clamp(Math.round(appWidth * 0.235), 84, 102)
         asm.loadConstDouble(rT0, 0.235)
         asm.mul(rT0, rAppW, rT0)
@@ -664,15 +664,15 @@ internal object CoverScreenRewriter {
         asm.loadConstInt(rT1, 4)
         asm.sub(rT0, rT0, rT1)
 
-        // navOff (rT3) = (navMode === 'hidden') ? 4 : (navMode === 'compact' ? navReserved + 4 : navReserved + 12)
-        // Extra +8dp in 'stock' mode clears the unscaled 78dp FloatingNavBar top edge beneath the 0.82x HomeFriendsList.
+        // navOff (rT3) = (navMode === 'hidden') ? 4 : (navMode === 'compact' ? navReserved + 8 : navReserved + 12)
+        // Extra headroom in 'compact' (+8dp) and 'stock' (+12dp) clears the FloatingNavBar pill beneath the 0.82x HomeFriendsList.
         val lblSplitNavStock = asm.createLabel("dimSplitNavStock")
         asm.loadConstInt(rT3, 4)
         asm.loadConstString(rT1, hiddenId)
         asm.jStrictEqual(rNavMode, rT1, lblSplitNavDone)
         asm.loadConstString(rT1, compactId)
         asm.jStrictNotEqual(rNavMode, rT1, lblSplitNavStock)
-        asm.loadConstInt(rT1, 4)
+        asm.loadConstInt(rT1, 8)
         asm.add(rT3, rNavRes, rT1)
         asm.jmp(lblSplitNavDone)
         asm.bind(lblSplitNavStock)
@@ -691,15 +691,19 @@ internal object CoverScreenRewriter {
         emitMathCall1(asm, rCamW, rMath, floorId, rT0, rT1)
         emitClamp(asm, rCamW, 160, 360, rT0)
 
-        // shutterPx = clamp(Math.round((appWidth - cameraWidth - 4) * 0.85), 70, 82)
-        // Sizes Capture & Send to a confident 72dp on Z Flip 5/6 and 82dp on Z Flip 7 (+60-87% touch area).
+        // shutterPx = clamp(Math.round(Math.min((appWidth - cameraWidth - 4) * 0.85, cameraWidth * 0.28)), 56, 82)
+        // Bounds shutter against both horizontal rail width and vertical rail height (72dp Flip 5/6 hidden,
+        // 82dp Flip 7 hidden, 63dp Flip 5/6 compact, 56dp Flip 5/6 stock with zero vertical overflow).
         asm.sub(rT0, rAppW, rCamW)
         asm.loadConstInt(rT1, 4)
         asm.sub(rT0, rT0, rT1)
         asm.loadConstDouble(rT1, 0.85)
         asm.mul(rT0, rT0, rT1)
+        asm.loadConstDouble(rT2, 0.28)
+        asm.mul(rT2, rCamW, rT2)
+        emitMin(asm, rT0, rT0, rT2)
         emitMathCall1(asm, rShutterPx, rMath, roundId, rT0, rT1)
-        emitClamp(asm, rShutterPx, 70, 82, rT0)
+        emitClamp(asm, rShutterPx, 56, 82, rT0)
         asm.jmp(lblBuildCoverState)
 
         // --- Compact Vertical Preset (larger centered viewfinder + bolder horizontal shutter) ---

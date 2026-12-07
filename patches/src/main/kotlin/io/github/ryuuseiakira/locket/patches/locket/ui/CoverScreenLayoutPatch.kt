@@ -39,7 +39,7 @@ internal val VALID_COVER_SCREEN_NAV_BARS = setOf("hidden", "compact", "stock")
  *    removes the top bar (`FloatingHeader` Polls/Friends/Avatar & Post-Capture `HomeHeader`,
  *    `headerHeight = 0`) to maximize viewfinder size, applies either Split Studio (left 1:1
  *    viewfinder + balanced right vertical thumb rail clear of the Z Flip bottom-right camera cutout)
- *    or Compact Vertical, scales the shutter/send target to a confident `70–82 dp` (`58–68 dp`
+ *    or Compact Vertical, scales the shutter/send target to a confident `56–82 dp` (`58–68 dp`
  *    Vertical) with a crisp `~3.8 dp` gold ring, keeps a slim `History v` cue when `FloatingNavBar`
  *    is hidden, suppresses clipped cover tooltips (`QrCodeDiscoveryTooltip`), and hides or compacts
  *    (`0.86x`, `50 dp` reserved) `FloatingNavBar`.
