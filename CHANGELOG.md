@@ -1,3 +1,9 @@
+## [1.6.0-dev.6](https://github.com/RyuuseiAkira/locket-patches/compare/v1.6.0-dev.5...v1.6.0-dev.6) (2026-12-07)
+
+### 🐛 Bug Fixes
+
+* **locket:** hide cover top bar, expand viewfinder, and fix live unfold layout ([15608c8](https://github.com/RyuuseiAkira/locket-patches/commit/15608c82249b0a05ef49c42b006d41b80341f889))
+
 ## [1.6.0-dev.5](https://github.com/RyuuseiAkira/locket-patches/compare/v1.6.0-dev.4...v1.6.0-dev.5) (2026-12-07)
 
 ### 🐛 Bug Fixes
