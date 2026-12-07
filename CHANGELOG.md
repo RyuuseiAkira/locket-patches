@@ -1,3 +1,15 @@
+## [1.6.0-dev.1](https://github.com/RyuuseiAkira/locket-patches/compare/v1.5.0...v1.6.0-dev.1) (2026-12-07)
+
+### ✨ New Features
+
+* **locket:** add Moment drafts patch with post-capture DRAFT button, preview badge & Saved Drafts sheet ([a877315](https://github.com/RyuuseiAkira/locket-patches/commit/a877315e119ba30232a00bad616dde331c5765cd))
+* **locket:** add Tier 1 & Tier 2 patches (10 new, 2 upgrades; 85 total) ([6a9b94b](https://github.com/RyuuseiAkira/locket-patches/commit/6a9b94b520c3ae30d60389c1f14335d59ce40e6c))
+* **locket:** harden Media3 video transcoding for 10 MiB limit with adaptive resolution, overshoot retry & 120s recording ([d5da5d0](https://github.com/RyuuseiAkira/locket-patches/commit/d5da5d05be94e48a67fe93c42da226a5d5204c80))
+
+### 🐛 Bug Fixes
+
+* **locket:** rename Camera roll home preview to Force camera roll home preview ([15ca895](https://github.com/RyuuseiAkira/locket-patches/commit/15ca8951cfb0806deee23e2e5490aceea22adf53))
+
 ## [1.5.0-dev.15](https://github.com/RyuuseiAkira/locket-patches/compare/v1.5.0-dev.14...v1.5.0-dev.15) (2026-12-07)
 
 ### ✨ New Features

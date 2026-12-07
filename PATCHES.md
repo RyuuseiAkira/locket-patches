@@ -1,6 +1,6 @@
 # Patches
 
-> Generated from `patches-list.json` — **v1.5.0-dev.15** (`dev`) · **85 patches** across **1 app** · back to [README](README.md)
+> Generated from `patches-list.json` — **v1.6.0-dev.1** (`dev`) · **86 patches** across **1 app** · back to [README](README.md)
 
 ---
 
@@ -61,6 +61,7 @@
 | **Lossless square video passthrough** | Skips Media3 video re-encoding and stream-copies directly when a video already matches target square dimensions and upload size limit. [Toggle in Settings: Live] |
 | **Microphone toggle** | Adds a live microphone mute/unmute toggle in the camera viewfinder drawer and Settings to record videos with or without sound, and auto-requests RECORD_AUDIO permission. [Toggle in Settings: Live]<br><sub>Options: Show viewfinder mic button</sub> |
 | **Minimalist home-screen widget** | Turns Locket's home-screen widget into a clean minimalist photo frame by selectively hiding caption overlays, sender avatar, unread/streak badges, or decorative frames live. [Toggle in Settings: Live, default OFF]<br><sub>Options: Hide widget captions &amp; overlays, Hide sender avatar badge, Hide unread &amp; streak badges, +1 more</sub> |
+| **Moment drafts** | Adds a post-capture DRAFT button to save captured photos &amp; videos locally with caption, marks loaded drafts with a DRAFT badge on preview &amp; in the Saved Drafts sheet, and adds a viewfinder drawer shortcut to reopen drafts anytime. [Toggle in Settings: Restart]<br><sub>Options: Return to camera after saving draft, Remove draft after sending, Show Saved drafts viewfinder button</sub> |
 | **Monthly Rewind 24/7** | Unlocks Locket's Monthly Rewind video recap generator and Journal banner every day of the month instead of only during the brief end-of-month window. [Toggle in Settings: Restart] |
 | **Music caption** | Brings back the iOS-gated Now Playing music caption card in the Android caption picker. [Toggle in Settings: Restart] |
 | **No-Crop photos &amp; videos** | Keeps full portrait/landscape gallery photos uncropped inside a 1:1 Gaussian-blurred backdrop or Polaroid / Cinema Matte frame, and fits portrait/landscape videos uncropped inside a 1:1 square via Media3. [Toggle in Settings: Live, default OFF]<br><sub>Options: No-Crop gallery photos, Default No-Crop frame style, No-Crop videos</sub> |
