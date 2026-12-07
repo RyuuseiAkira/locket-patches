@@ -1,3 +1,9 @@
+## [1.6.0-dev.5](https://github.com/RyuuseiAkira/locket-patches/compare/v1.6.0-dev.4...v1.6.0-dev.5) (2026-12-07)
+
+### 🐛 Bug Fixes
+
+* **locket:** scope CopyTextPatch away from interactive OverlayItem caption pills ([9bc355c](https://github.com/RyuuseiAkira/locket-patches/commit/9bc355c5529594bb303c2b7e97e818644657d5bc))
+
 ## [1.6.0-dev.4](https://github.com/RyuuseiAkira/locket-patches/compare/v1.6.0-dev.3...v1.6.0-dev.4) (2026-12-07)
 
 ### ✨ New Features
