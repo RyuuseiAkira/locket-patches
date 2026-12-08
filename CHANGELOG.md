@@ -1,3 +1,9 @@
+## [1.6.0-dev.16](https://github.com/RyuuseiAkira/locket-patches/compare/v1.6.0-dev.15...v1.6.0-dev.16) (2026-12-08)
+
+### 🐛 Bug Fixes
+
+* **cover-screen,drafts,settings:** dismiss cover top bar on horizontal swipe, deduplicate drafts config check, and clean up credits UI ([22b896f](https://github.com/RyuuseiAkira/locket-patches/commit/22b896fd381c0309757a2e07c704fc59c86e148b))
+
 ## [1.6.0-dev.15](https://github.com/RyuuseiAkira/locket-patches/compare/v1.6.0-dev.14...v1.6.0-dev.15) (2026-12-08)
 
 ### ✨ New Features
