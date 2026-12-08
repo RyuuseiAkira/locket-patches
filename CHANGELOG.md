@@ -1,3 +1,17 @@
+## [1.6.0-dev.8](https://github.com/RyuuseiAkira/locket-patches/compare/v1.6.0-dev.7...v1.6.0-dev.8) (2026-12-08)
+
+### ⚠ BREAKING CHANGES
+
+* **locket:** fix project-wide review bugs and consolidate overlapping patches
+
+### refactor
+
+* **locket:** fix project-wide review bugs and consolidate overlapping patches ([6206cff](https://github.com/RyuuseiAkira/locket-patches/commit/6206cff4c53f7cc8b3ac1d07bafa2eb89db52055))
+
+### ✨ New Features
+
+* **locket:** implement Wave A — Keep reaction animations, History Speed Boost V2 & Unlock Groups/Rollcall/Birthday ([65eb278](https://github.com/RyuuseiAkira/locket-patches/commit/65eb278adf2c11a26aab525c09a0a0a994632fe0))
+
 ## [1.6.0-dev.7](https://github.com/RyuuseiAkira/locket-patches/compare/v1.6.0-dev.6...v1.6.0-dev.7) (2026-12-07)
 
 ### ✨ New Features
