@@ -1,3 +1,9 @@
+## [1.6.0-dev.14](https://github.com/RyuuseiAkira/locket-patches/compare/v1.6.0-dev.13...v1.6.0-dev.14) (2026-12-08)
+
+### 🐛 Bug Fixes
+
+* **layout:** polish Z Flip cover History reaction rail, stacked avatars, and live fold/unfold remount ([19de950](https://github.com/RyuuseiAkira/locket-patches/commit/19de9508b1152891642e3e70581b27f241d85d57))
+
 ## [1.6.0-dev.13](https://github.com/RyuuseiAkira/locket-patches/compare/v1.6.0-dev.12...v1.6.0-dev.13) (2026-12-08)
 
 ### 🐛 Bug Fixes
