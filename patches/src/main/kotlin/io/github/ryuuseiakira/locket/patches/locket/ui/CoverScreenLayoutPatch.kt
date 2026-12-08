@@ -24,14 +24,16 @@ internal val VALID_COVER_SCREEN_NAV_BARS = setOf("hidden", "compact", "stock")
 
 /**
  * Attachment:
- * - Hermes HBC v96 (`36` dynamically discovered sites across `useDimensions` module init & hook,
+ * - Hermes HBC v96 (`41` dynamically discovered sites across `useDimensions` module init & hook,
  *   `Home` module init `styles` & export getter, `Home`'s 4 style `useMemo` closures,
  *   `CAPTURE_BUTTON_WIDTH_RATIO` & `CAPTURE_BUTTON_BORDER_RATIO` getters, `NAV_BAR_RESERVED_HEIGHT`
  *   & `REACTION_BAR_NAV_GAP` getters, `FloatingNavBar`, `FloatingNavBarAccessories`, `HomeBottomSection`,
  *   `QrCodeDiscoveryTooltip`, `HistoryCell`'s 3 style `useMemo` closures, `FloatingHeader`, `HomeHeader`,
- *   `REACTION_BAR_HEIGHT` getter, and live module-init style getters for `SendReaction`, `HistoryScreen`,
- *   `HistoryCell`, `HistoryCellBottomData`, `ReactionSelectorWithEmojiPicker`, `ActivitySharedStyles`,
- *   and `ActivityPill`).
+ *   `REACTION_BAR_HEIGHT` getter, live module-init style getters for `SendReaction`, `HistoryScreen`,
+ *   `HistoryCell`, `HistoryCellBottomData` (regular & group metadata), `ReactionSelectorWithEmojiPicker`,
+ *   `ActivitySharedStyles`, `ActivityPill`, and `StackedAvatars`, plus live fold/unfold remount keys on
+ *   `History` `reactionBar` & `HistoryCell` `HistoryCellBottomData` and `SendReaction`'s `hideTextReply`
+ *   prop for the 5-icon vertical rail).
  * - `AndroidManifest.xml`: appends `density|fontScale` to `MainActivity`'s `android:configChanges` so
  *   live Z Flip fold/unfold DPI and font-scale transitions never destroy/recreate the Activity.
  * Mechanism:

@@ -7,7 +7,9 @@ import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcDocument.Companion
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcDocument.Companion.MAX_SMALL_FRAME_SIZE
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.CALL2_OUTGOING_SLOTS
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.CALL_HEADER_SLOTS
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_CALL3
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_CREATE_ENVIRONMENT
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_DEFINE_OWN_BY_INDEX
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_GET_ENVIRONMENT
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_JMP
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_JMP_LONG
@@ -50,19 +52,24 @@ import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_STORE_T
  *    (`6` / `50` / `78`), hides `FloatingNavBar` AFTER all React hooks run (at the final `Ret`,
  *    preserving hook order across live fold/unfold), and scales the `compact` pill to `0.86x`
  *    without overriding Reanimated's animated opacity/transform style.
- * 7. **Cover polish & History optimization sites**: `HistoryCell`'s 3 style `useMemo` closures,
+ * 7. **Cover polish & History right-rail sites**: `HistoryCell`'s 3 style `useMemo` closures,
  *    `FloatingNavBarAccessories`, `HomeBottomSection`, `QrCodeDiscoveryTooltip`, `FloatingHeader`,
- *    `HomeHeader`, `REACTION_BAR_NAV_GAP` (`24 -> 6`), `REACTION_BAR_HEIGHT` (`56 -> 42`), and live
- *    module-init style getters for `SendReaction`, `HistoryScreen`, `HistoryCell` (compact bottom-anchored
- *    captions), `HistoryCellBottomData` (compact `30 dp` scaled metadata strip),
- *    `ReactionSelectorWithEmojiPicker` (`0.82x` quick reactions), `ActivitySharedStyles` (`38 dp` capsule),
- *    and `ActivityPill` (`15 dp` sparkles) — `36` relocated sites total, `0` bytes touched in `Home`
- *    or `HistoryCell`, `0` new HBC strings.
+ *    `HomeHeader`, `REACTION_BAR_NAV_GAP` (`24 -> 6`), `REACTION_BAR_HEIGHT` (`56 -> 0`), live
+ *    module-init style getters for `SendReaction` (56 dp vertical glass capsule, hidden text label),
+ *    `HistoryScreen` (vertically centered right rail, stock `overflow: 'hidden'` on wrapper),
+ *    `HistoryCell` (left-aligned photo + compact captions), `HistoryCellBottomData` (compact `30 dp`
+ *    regular & group metadata strips), `ReactionSelectorWithEmojiPicker` (vertical 5-icon column with
+ *    `22 sp` emojis, zero double-scaling), `ActivitySharedStyles`, `ActivityPill` (incl. vertical
+ *    `loadingContent`), and `StackedAvatars` (vertical `0.78x` avatar column with solid mask), plus
+ *    live fold/unfold remount keys on `History` `reactionBar` & `HistoryCell` `HistoryCellBottomData`
+ *    and `SendReaction`'s `hideTextReply: !(layoutState?.active)` prop — `41` relocated sites total,
+ *    `0` bytes touched in `Home`, `0` new HBC strings.
  */
 internal object CoverScreenRewriter {
 
     private const val OP_LESS: Byte = 0x12
     private const val OP_DIV: Byte = 0x1a
+    private const val OP_PUT_OWN_BY_VAL: Byte = 0x46
     private const val CALL3_OUTGOING_SLOTS = CALL_HEADER_SLOTS + 3 // 9 slots
     private const val CALL4_OUTGOING_SLOTS = CALL_HEADER_SLOTS + 4 // 10 slots
 
@@ -72,7 +79,7 @@ internal object CoverScreenRewriter {
         mutation: HermesMutation.CoverScreenLayout,
         label: String = mutation.label,
     ): RelocationResult {
-        val sites = ArrayList<AppliedSite>(36)
+        val sites = ArrayList<AppliedSite>(41)
 
         // Site 1 & 2: useDimensions module init + useDimensions hook
         val dimCtx = extractDimensionsContext(doc, stringIds)
@@ -249,8 +256,9 @@ internal object CoverScreenRewriter {
             ).sites,
         )
 
-        // Site 13b: SendReaction vertical right-rail capsule (matches Split Studio viewfinder rail)
+        // Site 13b: SendReaction vertical right-rail 5-icon capsule (matches Split Studio viewfinder rail)
         val fontSizeId = stringIds.getValue("fontSize")
+        val lineHeightId = stringIds.getValue("lineHeight")
         val heightId = stringIds.getValue("height")
         val widthId = stringIds.getValue("width")
         val minHeightId = stringIds.getValue("minHeight")
@@ -258,13 +266,17 @@ internal object CoverScreenRewriter {
         val paddingRightId = stringIds.getValue("paddingRight")
         val paddingVerticalId = stringIds.getValue("paddingVertical")
         val paddingHorizontalId = stringIds.getValue("paddingHorizontal")
+        val paddingBottomId = stringIds.getValue("paddingBottom")
         val borderRadiusId = stringIds.getValue("borderRadius")
+        val borderWidthId = stringIds.getValue("borderWidth")
         val topId = stringIds.getValue("top")
         val bottomId = stringIds.getValue("bottom")
         val leftId = stringIds.getValue("left")
         val rightId = stringIds.getValue("right")
         val gapId = stringIds.getValue("gap")
         val flexId = stringIds.getValue("flex")
+        val displayId = stringIds.getValue("display")
+        val noneId = stringIds.getValue("none")
         val flexDirectionId = stringIds.getValue("flexDirection")
         val columnId = stringIds.getValue("column")
         val alignItemsId = stringIds.getValue("alignItems")
@@ -273,7 +285,6 @@ internal object CoverScreenRewriter {
         val centerId = stringIds.getValue("center")
         val stretchId = stringIds.getValue("stretch")
         val autoId = stringIds.getValue("auto")
-        val fullPctId = stringIds.getValue("100%")
         val textAlignId = stringIds.getValue("textAlign")
         val overflowId = stringIds.getValue("overflow")
         val visibleId = stringIds.getValue("visible")
@@ -300,15 +311,14 @@ internal object CoverScreenRewriter {
                             asm.putNewOwnById(rObj, rTmp1, widthId)
                             asm.loadConstString(rTmp1, autoId)
                             asm.putNewOwnById(rObj, rTmp1, heightId)
-                            asm.loadConstInt(rTmp1, 4)
+                            asm.loadConstInt(rTmp1, 0)
                             asm.putNewOwnById(rObj, rTmp1, paddingLeftId)
                             asm.putNewOwnById(rObj, rTmp1, paddingRightId)
-                            asm.loadConstInt(rTmp1, 10)
+                            asm.putNewOwnById(rObj, rTmp1, gapId)
+                            asm.loadConstInt(rTmp1, 14)
                             asm.putNewOwnById(rObj, rTmp1, paddingVerticalId)
                             asm.loadConstInt(rTmp1, 28)
                             asm.putNewOwnById(rObj, rTmp1, borderRadiusId)
-                            asm.loadConstInt(rTmp1, 6)
-                            asm.putNewOwnById(rObj, rTmp1, gapId)
                         },
                         emitInactiveProps = { asm, rObj, rTmp1, _, _ ->
                             asm.loadConstString(rTmp1, autoId)
@@ -321,26 +331,21 @@ internal object CoverScreenRewriter {
                     StylePropOverride(
                         propName = "sendMessageText",
                         emitCoverProps = { asm, rObj, rTmp1, _, _ ->
-                            asm.loadConstInt(rTmp1, 0)
-                            asm.putNewOwnById(rObj, rTmp1, flexId)
-                            asm.loadConstInt(rTmp1, 10)
-                            asm.putNewOwnById(rObj, rTmp1, fontSizeId)
-                            asm.loadConstString(rTmp1, centerId)
-                            asm.putNewOwnById(rObj, rTmp1, textAlignId)
-                            asm.loadConstString(rTmp1, fullPctId)
-                            asm.putNewOwnById(rObj, rTmp1, widthId)
+                            asm.loadConstString(rTmp1, noneId)
+                            asm.putNewOwnById(rObj, rTmp1, displayId)
                         },
                         emitInactiveProps = { asm, rObj, rTmp1, _, _ ->
-                            asm.loadConstString(rTmp1, autoId)
-                            asm.putNewOwnById(rObj, rTmp1, widthId)
+                            asm.loadConstString(rTmp1, flexId)
+                            asm.putNewOwnById(rObj, rTmp1, displayId)
                         },
                     ),
                 ),
             ).sites,
         )
 
-        // Site 14: HistoryScreen right-side vertical reaction rail (clear of top MultiStar bar,
-        // bottom nav/gesture inset, Z Flip camera cutout, and the left-aligned photo!)
+        // Site 14: HistoryScreen right-side vertical reaction rail (vertically centered with the
+        // left-aligned photo via paddingBottom: 32, keeping stock overflow: 'hidden' on wrapper so
+        // indexTsx2 fade-out never leaks SendReaction over the photo).
         sites.addAll(
             patchModuleStyleGetters(
                 doc = doc,
@@ -364,6 +369,8 @@ internal object CoverScreenRewriter {
                             asm.putNewOwnById(rObj, rTmp1, rightId)
                             asm.loadConstInt(rTmp1, 24)
                             asm.putNewOwnById(rObj, rTmp1, topId)
+                            asm.loadConstInt(rTmp1, 32)
+                            asm.putNewOwnById(rObj, rTmp1, paddingBottomId)
                             asm.loadConstInt(rTmp1, 64)
                             asm.putNewOwnById(rObj, rTmp1, widthId)
                             asm.loadConstInt(rTmp1, 0)
@@ -376,6 +383,8 @@ internal object CoverScreenRewriter {
                             asm.loadConstString(rTmp1, autoId)
                             asm.putNewOwnById(rObj, rTmp1, topId)
                             asm.putNewOwnById(rObj, rTmp1, widthId)
+                            asm.loadConstInt(rTmp1, 0)
+                            asm.putNewOwnById(rObj, rTmp1, paddingBottomId)
                             asm.loadConstString(rTmp1, flexStartId)
                             asm.putNewOwnById(rObj, rTmp1, justifyContentId)
                         },
@@ -389,8 +398,6 @@ internal object CoverScreenRewriter {
                             asm.loadConstString(rTmp1, centerId)
                             asm.putNewOwnById(rObj, rTmp1, justifyContentId)
                             asm.putNewOwnById(rObj, rTmp1, alignItemsId)
-                            asm.loadConstString(rTmp1, visibleId)
-                            asm.putNewOwnById(rObj, rTmp1, overflowId)
                         },
                         emitInactiveProps = { asm, rObj, rTmp1, _, _ ->
                             asm.loadConstString(rTmp1, autoId)
@@ -418,9 +425,8 @@ internal object CoverScreenRewriter {
             ).sites,
         )
 
-        // Site 15: HistoryCell module styles (0 bytes modified in HistoryCell body!)
-        // Left-aligns photo + metadata beside the right vertical reaction rail (matching Split Studio
-        // viewfinder) and anchors captions cleanly at the bottom edge of the photo.
+        // Site 15: HistoryCell module styles (left-aligns photo + metadata beside the right rail
+        // and anchors captions cleanly at the bottom edge of the photo).
         sites.addAll(
             patchModuleStyleGetters(
                 doc = doc,
@@ -469,7 +475,8 @@ internal object CoverScreenRewriter {
             ).sites,
         )
 
-        // Site 16: HistoryCellBottomData styles (44dp -> 30dp strip + crisp 0.86x metadata scale)
+        // Site 16: HistoryCellBottomData styles (both regular env[25] & GroupHistoryCellMetadata env[26]
+        // compact 30dp strips with crisp scaled metadata)
         sites.addAll(
             patchModuleStyleGetters(
                 doc = doc,
@@ -505,11 +512,25 @@ internal object CoverScreenRewriter {
                         asm.loadConstInt(rTmp1, 30)
                         asm.putNewOwnById(rObj, rTmp1, heightId)
                     },
+                    StylePropOverride(
+                        propName = "container",
+                        emitCoverProps = { asm, rObj, rTmp1, rTmp2, rTmp3 ->
+                            asm.loadConstInt(rTmp1, 30)
+                            asm.putNewOwnById(rObj, rTmp1, heightId)
+                            asm.loadConstInt(rTmp1, 6)
+                            asm.putNewOwnById(rObj, rTmp1, gapId)
+                            emitTransformScale(asm, rObj, 0.80, transformId, scaleId, rTmp1, rTmp2, rTmp3)
+                        },
+                        emitInactiveProps = { asm, rObj, rTmp1, rTmp2, rTmp3 ->
+                            emitTransformScale(asm, rObj, 1.0, transformId, scaleId, rTmp1, rTmp2, rTmp3)
+                        },
+                    ),
                 ),
             ).sites,
         )
 
-        // Site 17: ReactionSelectorWithEmojiPicker (vertical stacked quick emojis + picker icon inside right rail)
+        // Site 17: ReactionSelectorWithEmojiPicker (vertical stacked 5-icon column: chat + 3 emojis + picker,
+        // using crisp 22sp emoji fontSize with zero transform scale so nested styles.row never double-scales)
         sites.addAll(
             patchModuleStyleGetters(
                 doc = doc,
@@ -518,28 +539,31 @@ internal object CoverScreenRewriter {
                     "StyleSheet",
                     "ReactionSelectorWithEmojiPicker",
                     "row",
+                    "reactionButtonText",
                 ),
                 exportName = "ReactionSelectorWithEmojiPicker",
                 siteLabelPrefix = "$label:ReactionSelector",
                 overrides = listOf(
                     StylePropOverride(
                         propName = "row",
-                        emitCoverProps = { asm, rObj, rTmp1, rTmp2, rTmp3 ->
+                        emitCoverProps = { asm, rObj, rTmp1, _, _ ->
                             asm.loadConstString(rTmp1, columnId)
                             asm.putNewOwnById(rObj, rTmp1, flexDirectionId)
                             asm.loadConstString(rTmp1, centerId)
                             asm.putNewOwnById(rObj, rTmp1, alignItemsId)
                             asm.putNewOwnById(rObj, rTmp1, justifyContentId)
-                            asm.loadConstInt(rTmp1, 4)
+                            asm.loadConstInt(rTmp1, 8)
                             asm.putNewOwnById(rObj, rTmp1, gapId)
-                            emitTransformScale(asm, rObj, 0.90, transformId, scaleId, rTmp1, rTmp2, rTmp3)
                         },
-                        emitInactiveProps = { asm, rObj, rTmp1, rTmp2, rTmp3 ->
+                        emitInactiveProps = { asm, rObj, rTmp1, _, _ ->
                             asm.loadConstString(rTmp1, flexStartId)
                             asm.putNewOwnById(rObj, rTmp1, justifyContentId)
-                            emitTransformScale(asm, rObj, 1.0, transformId, scaleId, rTmp1, rTmp2, rTmp3)
                         },
                     ),
+                    StylePropOverride("reactionButtonText") { asm, rObj, rTmp1, _, _ ->
+                        asm.loadConstInt(rTmp1, 22)
+                        asm.putNewOwnById(rObj, rTmp1, fontSizeId)
+                    },
                 ),
             ).sites,
         )
@@ -576,6 +600,8 @@ internal object CoverScreenRewriter {
                         emitCoverProps = { asm, rObj, rTmp1, _, _ ->
                             asm.loadConstInt(rTmp1, 10)
                             asm.putNewOwnById(rObj, rTmp1, fontSizeId)
+                            asm.loadConstInt(rTmp1, 12)
+                            asm.putNewOwnById(rObj, rTmp1, lineHeightId)
                             asm.loadConstString(rTmp1, centerId)
                             asm.putNewOwnById(rObj, rTmp1, textAlignId)
                         },
@@ -588,7 +614,7 @@ internal object CoverScreenRewriter {
             ).sites,
         )
 
-        // Site 19: ActivityPill vertical capsule + stacked reactions + sparkles inside right rail
+        // Site 19: ActivityPill vertical capsule + stacked reactions + vertical loadingContent + sparkles
         sites.addAll(
             patchModuleStyleGetters(
                 doc = doc,
@@ -597,6 +623,7 @@ internal object CoverScreenRewriter {
                     "StyleSheet",
                     "ActivityPill",
                     "activitiesContainer",
+                    "loadingContent",
                     "sparkles",
                     "pill",
                 ),
@@ -624,6 +651,12 @@ internal object CoverScreenRewriter {
                         asm.loadConstInt(rTmp1, 4)
                         asm.putNewOwnById(rObj, rTmp1, gapId)
                     },
+                    StylePropOverride("loadingContent") { asm, rObj, rTmp1, _, _ ->
+                        asm.loadConstString(rTmp1, columnId)
+                        asm.putNewOwnById(rObj, rTmp1, flexDirectionId)
+                        asm.loadConstInt(rTmp1, 4)
+                        asm.putNewOwnById(rObj, rTmp1, gapId)
+                    },
                     StylePropOverride("sparkles") { asm, rObj, rTmp1, _, _ ->
                         asm.loadConstInt(rTmp1, 18)
                         asm.putNewOwnById(rObj, rTmp1, widthId)
@@ -632,6 +665,72 @@ internal object CoverScreenRewriter {
                 ),
             ).sites,
         )
+
+        // Site 20: StackedAvatars vertical 0.78x column inside the 56dp ActivityPill (width: 32 +
+        // alignItems: 'flex-start' + overflow: 'visible' keeps 32dp circles centered inside 24dp wrappers
+        // with zero wall clipping; solid maskField removes the horizontal right-side crescent cutout).
+        sites.addAll(
+            patchModuleStyleGetters(
+                doc = doc,
+                stringIds = stringIds,
+                moduleRequiredStrings = listOf(
+                    "StyleSheet",
+                    "StackedAvatars",
+                    "stacked",
+                    "maskField",
+                    "row",
+                ),
+                exportName = "StackedAvatars",
+                siteLabelPrefix = "$label:StackedAvatars",
+                overrides = listOf(
+                    StylePropOverride(
+                        propName = "row",
+                        emitCoverProps = { asm, rObj, rTmp1, rTmp2, rTmp3 ->
+                            asm.loadConstString(rTmp1, columnId)
+                            asm.putNewOwnById(rObj, rTmp1, flexDirectionId)
+                            asm.loadConstString(rTmp1, flexStartId)
+                            asm.putNewOwnById(rObj, rTmp1, alignItemsId)
+                            asm.loadConstString(rTmp1, centerId)
+                            asm.putNewOwnById(rObj, rTmp1, justifyContentId)
+                            asm.loadConstInt(rTmp1, 32)
+                            asm.putNewOwnById(rObj, rTmp1, widthId)
+                            asm.loadConstString(rTmp1, visibleId)
+                            asm.putNewOwnById(rObj, rTmp1, overflowId)
+                            asm.loadConstInt(rTmp1, 2)
+                            asm.putNewOwnById(rObj, rTmp1, gapId)
+                            emitTransformScale(asm, rObj, 0.78, transformId, scaleId, rTmp1, rTmp2, rTmp3)
+                        },
+                        emitInactiveProps = { asm, rObj, rTmp1, rTmp2, rTmp3 ->
+                            asm.loadConstString(rTmp1, autoId)
+                            asm.putNewOwnById(rObj, rTmp1, widthId)
+                            asm.loadConstInt(rTmp1, 0)
+                            asm.putNewOwnById(rObj, rTmp1, gapId)
+                            emitTransformScale(asm, rObj, 1.0, transformId, scaleId, rTmp1, rTmp2, rTmp3)
+                        },
+                    ),
+                    StylePropOverride("maskField") { asm, rObj, rTmp1, _, _ ->
+                        asm.loadConstInt(rTmp1, -11)
+                        asm.putNewOwnById(rObj, rTmp1, leftId)
+                        asm.putNewOwnById(rObj, rTmp1, topId)
+                        asm.loadConstInt(rTmp1, 54)
+                        asm.putNewOwnById(rObj, rTmp1, widthId)
+                        asm.putNewOwnById(rObj, rTmp1, heightId)
+                        asm.putNewOwnById(rObj, rTmp1, borderWidthId)
+                    },
+                ),
+            ).sites,
+        )
+
+        // Site 21 & 22: Live fold/unfold remount keys on History reactionBar & HistoryCell BottomData
+        // so React-Compiler-memoized children (SendReaction, ReactionSelector, ActivityPill,
+        // StackedAvatars, HistoryCellBottomData, RegularHistoryCellMetadata, GroupHistoryCellMetadata)
+        // cleanly re-evaluate live style getters on every cover <-> unfolded transition.
+        sites.addAll(patchHistoryReactionBarRemountKey(doc, stringIds, label).sites)
+        sites.addAll(patchHistoryCellBottomDataRemountKey(doc, stringIds, label).sites)
+
+        // Site 23: SendReaction hideTextReply = !(globalThis.layoutState?.active) so cover screens
+        // render Locket's built-in 26x26 chat bubble SVG icon above the 3 quick emojis + picker.
+        sites.addAll(patchSendReactionHideTextReply(doc, stringIds, label).sites)
 
         return RelocationResult(sites)
     }
@@ -2870,6 +2969,339 @@ internal object CoverScreenRewriter {
         asm.putNewOwnById(rObj, rTmp3, transformId)
     }
 
+    // =========================================================================
+    // SITE 21 & 22: LIVE FOLD/UNFOLD REMOUNT KEYS (History & HistoryCell)
+    // =========================================================================
+
+    private fun patchHistoryReactionBarRemountKey(
+        doc: HbcDocument,
+        stringIds: Map<String, Int>,
+        label: String,
+    ): RelocationResult {
+        val emptyId = stringIds.getValue("")
+        val reqIds = listOf(
+            stringIds.getValue("reactionBar"),
+            stringIds.getValue("reactionBarWrapper"),
+            stringIds.getValue("reactionBarInner"),
+            stringIds.getValue("ActivityPill"),
+            stringIds.getValue("SendReaction"),
+        )
+        val candidates = doc.functionsNamed(emptyId).filter { fn ->
+            fn.paramCount == 1 && HbcDecoder.containsAllStringRefs(doc, fn, reqIds)
+        }
+        require(candidates.size == 1) {
+            "Expected 1 History component function for reactionBar remount key, found ${candidates.size}."
+        }
+        val orig = doc.readFunctionMeta(candidates.single().index)
+        require(!orig.overflowed && (orig.flags and FLAG_HAS_DEBUG_INFO) == 0) {
+            "History fn#${orig.index} uses unsupported header/debug flags."
+        }
+        val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
+        val pcs = collectInsnPcs(origCode)
+
+        val reactionBarId = stringIds.getValue("reactionBar")
+        val styleId = stringIds.getValue("style")
+
+        // Anchor: GetById(rBarStyle, _, "reactionBar") -> PutOwnByIndex(rArr, rBarStyle, 0)
+        // -> PutNewOwnById(rProps, rArr, "style") -> first Call3(_, _, _, _, rProps) for reactionBar.
+        var barStyleReg = -1
+        var barStyleArrReg = -1
+        var barPropsReg = -1
+        var call3Pc = -1
+
+        for (pc in pcs) {
+            if (barStyleReg < 0) {
+                val g = HbcDecoder.decodeGetById(origCode, pc, origCode.size)
+                if (g != null && g.stringId == reactionBarId) {
+                    // Skip the initial useSharedValue(barVis.reactionBar) read earlier in the function:
+                    // only match the JSX style array construction (followed shortly by PutOwnByIndex 0).
+                    barStyleReg = g.dstReg
+                }
+                continue
+            }
+            if (barStyleArrReg < 0) {
+                if (origCode[pc] == OP_DEFINE_OWN_BY_INDEX &&
+                    (origCode[pc + 2].toInt() and 0xff) == barStyleReg &&
+                    (origCode[pc + 3].toInt() and 0xff) == 0
+                ) {
+                    barStyleArrReg = origCode[pc + 1].toInt() and 0xff
+                    continue
+                }
+                val g = HbcDecoder.decodeGetById(origCode, pc, origCode.size)
+                if (g != null && g.stringId == reactionBarId) {
+                    barStyleReg = g.dstReg
+                }
+                continue
+            }
+            if (barPropsReg < 0) {
+                val put = HbcDecoder.decodePutNewOwnById(origCode, pc, origCode.size)
+                if (put != null && put.stringId == styleId && put.valReg == barStyleArrReg) {
+                    barPropsReg = put.objReg
+                }
+                continue
+            }
+            if (origCode[pc] == OP_CALL3 && (origCode[pc + 5].toInt() and 0xff) == barPropsReg) {
+                call3Pc = pc
+                break
+            }
+        }
+        require(call3Pc > 0) {
+            "Could not locate reactionBar jsxs Call3 in History fn#${orig.index} " +
+                "(barStyleReg=$barStyleReg, arrReg=$barStyleArrReg, propsReg=$barPropsReg)."
+        }
+
+        return upgradeJsxCall3ToCoverKeyCall4(
+            doc = doc,
+            stringIds = stringIds,
+            orig = orig,
+            origCode = origCode,
+            call3Pc = call3Pc,
+            siteLabel = "$label:HistoryReactionBarKey",
+        )
+    }
+
+    private fun patchHistoryCellBottomDataRemountKey(
+        doc: HbcDocument,
+        stringIds: Map<String, Int>,
+        label: String,
+    ): RelocationResult {
+        val emptyId = stringIds.getValue("")
+        val reqIds = listOf(
+            stringIds.getValue("HistoryCellBottomData"),
+            stringIds.getValue("historyCell"),
+            stringIds.getValue("ZoomRotateSnapView"),
+            stringIds.getValue("bottomReserve"),
+        )
+        val candidates = doc.functionsNamed(emptyId).filter { fn ->
+            fn.paramCount == 2 && HbcDecoder.containsAllStringRefs(doc, fn, reqIds)
+        }
+        require(candidates.size == 1) {
+            "Expected 1 HistoryCell component function for BottomData remount key, found ${candidates.size}."
+        }
+        val orig = doc.readFunctionMeta(candidates.single().index)
+        require(!orig.overflowed && (orig.flags and FLAG_HAS_DEBUG_INFO) == 0) {
+            "HistoryCell fn#${orig.index} uses unsupported header/debug flags."
+        }
+        val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
+        val pcs = collectInsnPcs(origCode)
+
+        val bottomDataId = stringIds.getValue("HistoryCellBottomData")
+        var compReg = -1
+        var call3Pc = -1
+
+        for (pc in pcs) {
+            if (compReg < 0) {
+                val g = HbcDecoder.decodeGetById(origCode, pc, origCode.size)
+                if (g != null && g.stringId == bottomDataId) {
+                    compReg = g.dstReg
+                }
+                continue
+            }
+            if (origCode[pc] == OP_CALL3 && (origCode[pc + 4].toInt() and 0xff) == compReg) {
+                require(call3Pc < 0) {
+                    "Ambiguous HistoryCellBottomData jsx Call3 in HistoryCell fn#${orig.index}."
+                }
+                call3Pc = pc
+            }
+        }
+        require(call3Pc > 0) {
+            "Could not locate HistoryCellBottomData jsx Call3 in HistoryCell fn#${orig.index} (compReg=$compReg)."
+        }
+
+        return upgradeJsxCall3ToCoverKeyCall4(
+            doc = doc,
+            stringIds = stringIds,
+            orig = orig,
+            origCode = origCode,
+            call3Pc = call3Pc,
+            siteLabel = "$label:HistoryCellBottomDataKey",
+        )
+    }
+
+    /**
+     * Replaces a 6-byte `Call3 rDst, rCallee, rThis, rType, rProps` (`jsx`/`jsxs(Type, props)`) with
+     * `rKey = globalThis.layoutState?.active ? "1" : "0"; Call4 rDst, rCallee, rThis, rType, rProps, rKey`
+     * while keeping [orig.frameSize] unchanged (safe even for functions containing stack-top `OP_CALL`).
+     */
+    private fun upgradeJsxCall3ToCoverKeyCall4(
+        doc: HbcDocument,
+        stringIds: Map<String, Int>,
+        orig: FunctionMeta,
+        origCode: ByteArray,
+        call3Pc: Int,
+        siteLabel: String,
+    ): RelocationResult {
+        val rDst = origCode[call3Pc + 1].toInt() and 0xff
+        val rCallee = origCode[call3Pc + 2].toInt() and 0xff
+        val rThis = origCode[call3Pc + 3].toInt() and 0xff
+        val rType = origCode[call3Pc + 4].toInt() and 0xff
+        val rProps = origCode[call3Pc + 5].toInt() and 0xff
+
+        val excHandlers = HbcRelocator.readExceptionHandlers(doc, orig)
+        val maxCall4Reg = orig.frameSize - CALL4_OUTGOING_SLOTS - 1
+        require(maxCall4Reg >= 2) {
+            "$siteLabel fn#${orig.index} frameSize=${orig.frameSize} lacks Call4-safe register headroom."
+        }
+        val excludeRegs = buildSet {
+            add(rDst); add(rCallee); add(rThis); add(rType); add(rProps)
+            for (r in (maxCall4Reg + 1) until orig.frameSize) add(r)
+        }
+        val dead = MomentSaveShareRewriter.findDeadLowRegisters(
+            code = origCode,
+            atPc = call3Pc + 6,
+            frameSize = orig.frameSize,
+            exclude = excludeRegs,
+            count = 4,
+            exceptionHandlers = excHandlers,
+        )
+        require(dead.all { it <= maxCall4Reg }) {
+            "$siteLabel fn#${orig.index} selected non-Call4-safe scratch registers $dead (max=$maxCall4Reg)."
+        }
+        val rKey = dead[0]
+        val rState = dead[1]
+        val rTmp1 = dead[2]
+        val rTmp2 = dead[3]
+
+        val layoutStateId = stringIds.getValue("layoutState")
+        val activeId = stringIds.getValue("active")
+        val keyStockId = stringIds.getValue("0")
+        val keyCoverId = stringIds.getValue("1")
+
+        val baseCache = maxOf(orig.highestReadCacheIndex, HbcDecoder.maxUsedReadCacheIndex(origCode)) + 1
+        val asm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = 64)
+        val lblDoCall = asm.createLabel("keyCall4")
+
+        asm.loadConstString(rKey, keyStockId)
+        emitGuardLayoutStateActive(asm, layoutStateId, activeId, rState = rState, rTmp1 = rTmp1, rTmp2 = rTmp2, lblSkip = lblDoCall)
+        asm.loadConstString(rKey, keyCoverId)
+        asm.bind(lblDoCall)
+        asm.call4(rDst, rCallee, rThis, rType, rProps, rKey)
+
+        val outcome = HbcRelocator.replaceInstructionAndAdjustJumps(
+            origCode = origCode,
+            replaceOff = call3Pc,
+            replacementBlock = asm.finish(),
+            label = siteLabel,
+        )
+        return HbcRelocator.relocateSmallFunction(
+            doc = doc,
+            orig = orig,
+            newCode = outcome.code,
+            newFrameSize = orig.frameSize,
+            newHighestReadCacheIndex = maxOf(orig.highestReadCacheIndex, asm.highestReadCacheIndex),
+            siteLabel = siteLabel,
+            exceptionHandlerMap = outcome.origToNewPc,
+            exceptionHandlerEndMap = outcome.origEndToNewPc,
+        )
+    }
+
+    // =========================================================================
+    // SITE 23: SendReaction hideTextReply = !(globalThis.layoutState?.active)
+    // =========================================================================
+
+    private fun patchSendReactionHideTextReply(
+        doc: HbcDocument,
+        stringIds: Map<String, Int>,
+        label: String,
+    ): RelocationResult {
+        val fnNameId = stringIds.getValue("SendReaction")
+        val reqIds = listOf(
+            stringIds.getValue("sendMessageText"),
+            stringIds.getValue("hideTextReply"),
+            stringIds.getValue("ReactionSelectorWithEmojiPicker"),
+        )
+        val candidates = doc.functionsNamed(fnNameId).filter { fn ->
+            fn.paramCount == 2 && HbcDecoder.containsAllStringRefs(doc, fn, reqIds)
+        }
+        require(candidates.size == 1) {
+            "Expected 1 SendReaction function for hideTextReply toggle, found ${candidates.size}."
+        }
+        val orig = doc.readFunctionMeta(candidates.single().index)
+        require(!orig.overflowed && (orig.flags and FLAG_HAS_DEBUG_INFO) == 0) {
+            "SendReaction fn#${orig.index} uses unsupported header/debug flags."
+        }
+        val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
+        val pcs = collectInsnPcs(origCode)
+        val hideTextReplyId = stringIds.getValue("hideTextReply")
+
+        var loadTruePc = -1
+        var valReg = -1
+
+        for (i in 0 until pcs.size - 1) {
+            val pc = pcs[i]
+            if (origCode[pc] != OP_LOAD_CONST_TRUE) continue
+            val rVal = origCode[pc + 1].toInt() and 0xff
+
+            // Pattern 1: LoadConstTrue rVal; LoadConstString rKey, 'hideTextReply'; PutOwnByVal rObj, rVal, rKey, _
+            if (i + 2 < pcs.size) {
+                val strPc = pcs[i + 1]
+                val strMatch = HbcDecoder.matchLoadConstString(origCode, strPc, hideTextReplyId)
+                val putPc = pcs[i + 2]
+                if (strMatch != null && origCode[putPc] == OP_PUT_OWN_BY_VAL &&
+                    (origCode[putPc + 2].toInt() and 0xff) == rVal &&
+                    (origCode[putPc + 3].toInt() and 0xff) == (origCode[strPc + 1].toInt() and 0xff)
+                ) {
+                    require(loadTruePc < 0) { "Ambiguous hideTextReply LoadConstTrue in SendReaction fn#${orig.index}." }
+                    loadTruePc = pc
+                    valReg = rVal
+                    continue
+                }
+            }
+            // Pattern 2: LoadConstTrue rVal; PutNewOwnById rObj, rVal, 'hideTextReply'
+            val putId = HbcDecoder.decodePutNewOwnById(origCode, pcs[i + 1], origCode.size)
+            if (putId != null && putId.stringId == hideTextReplyId && putId.valReg == rVal) {
+                require(loadTruePc < 0) { "Ambiguous hideTextReply LoadConstTrue in SendReaction fn#${orig.index}." }
+                loadTruePc = pc
+                valReg = rVal
+            }
+        }
+        require(loadTruePc > 0 && valReg >= 0) {
+            "Could not locate hideTextReply: true assignment in SendReaction fn#${orig.index}."
+        }
+
+        // Preserve orig.frameSize so SendReaction's preceding CallBuiltin stack-top args stay intact.
+        val excHandlers = HbcRelocator.readExceptionHandlers(doc, orig)
+        val dead = MomentSaveShareRewriter.findDeadLowRegisters(
+            code = origCode,
+            atPc = loadTruePc + 2,
+            frameSize = orig.frameSize,
+            exclude = setOf(valReg),
+            count = 3,
+            exceptionHandlers = excHandlers,
+        )
+        val rState = dead[0]
+        val rTmp1 = dead[1]
+        val rTmp2 = dead[2]
+
+        val layoutStateId = stringIds.getValue("layoutState")
+        val activeId = stringIds.getValue("active")
+        val baseCache = maxOf(orig.highestReadCacheIndex, HbcDecoder.maxUsedReadCacheIndex(origCode)) + 1
+        val asm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = 48)
+        val lblKeepTrue = asm.createLabel("hideReplyKeepTrue")
+
+        asm.loadConstOp(OP_LOAD_CONST_TRUE, valReg)
+        emitGuardLayoutStateActive(asm, layoutStateId, activeId, rState = rState, rTmp1 = rTmp1, rTmp2 = rTmp2, lblSkip = lblKeepTrue)
+        asm.loadConstOp(OP_LOAD_CONST_FALSE, valReg)
+        asm.bind(lblKeepTrue)
+
+        val outcome = HbcRelocator.replaceInstructionAndAdjustJumps(
+            origCode = origCode,
+            replaceOff = loadTruePc,
+            replacementBlock = asm.finish(),
+            label = "$label:SendReactionHideTextReply",
+        )
+        return HbcRelocator.relocateSmallFunction(
+            doc = doc,
+            orig = orig,
+            newCode = outcome.code,
+            newFrameSize = orig.frameSize,
+            newHighestReadCacheIndex = maxOf(orig.highestReadCacheIndex, asm.highestReadCacheIndex),
+            siteLabel = "$label:SendReactionHideTextReply",
+            exceptionHandlerMap = outcome.origToNewPc,
+            exceptionHandlerEndMap = outcome.origEndToNewPc,
+        )
+    }
+
     private fun patchModuleStyleGetters(
         doc: HbcDocument,
         stringIds: Map<String, Int>,
@@ -2881,9 +3313,10 @@ internal object CoverScreenRewriter {
         require(overrides.isNotEmpty()) { "$siteLabelPrefix requires at least one style property override." }
         val emptyId = stringIds.getValue("")
         val getId = stringIds.getValue("get")
+        val styleSheetId = stringIds.getValue("StyleSheet")
         val exportId = stringIds.getValue(exportName)
-        val anchorStylePropId = stringIds.getValue(overrides.first().propName)
         val reqIds = moduleRequiredStrings.map(stringIds::getValue)
+        val overridePropIds = overrides.map { stringIds.getValue(it.propName) }
 
         val modCandidates = doc.functionsNamed(emptyId).filter { fn ->
             fn.paramCount == 8 && HbcDecoder.containsAllStringRefs(doc, fn, reqIds)
@@ -2903,8 +3336,9 @@ internal object CoverScreenRewriter {
 
         var envReg = -1
         var exportGetterFn: FunctionMeta? = null
-        var sawPropPut = false
-        var stylesEnvSlot = -1
+        var sawStyleSheet = false
+        val pendingStyleProps = ArrayList<Int>(overrides.size)
+        val propToStylesSlot = HashMap<Int, Int>(overrides.size)
         var retPc = -1
         var retReg = -1
 
@@ -2921,14 +3355,24 @@ internal object CoverScreenRewriter {
                     exportGetterFn = doc.readFunctionMeta(cl.funcIdx)
                 }
             }
-            val put = HbcDecoder.decodePutNewOwnById(modCode, pc)
-            if (put != null && put.stringId == anchorStylePropId) {
-                sawPropPut = true
-            }
-            if (sawPropPut && stylesEnvSlot < 0) {
-                val st = decodeStoreEnv(modCode, pc)
-                if (st != null && st.envReg == envReg) {
-                    stylesEnvSlot = st.slot
+            if (!sawStyleSheet) {
+                val g = HbcDecoder.decodeGetById(modCode, pc, modCode.size)
+                if (g != null && g.stringId == styleSheetId) {
+                    sawStyleSheet = true
+                }
+            } else {
+                val put = HbcDecoder.decodePutNewOwnById(modCode, pc)
+                if (put != null && put.stringId in overridePropIds && put.stringId !in propToStylesSlot) {
+                    pendingStyleProps.add(put.stringId)
+                }
+                if (pendingStyleProps.isNotEmpty()) {
+                    val st = decodeStoreEnv(modCode, pc)
+                    if (st != null && st.envReg == envReg) {
+                        for (pid in pendingStyleProps) {
+                            propToStylesSlot[pid] = st.slot
+                        }
+                        pendingStyleProps.clear()
+                    }
                 }
             }
             if (modCode[pc] == OP_RET) {
@@ -2937,9 +3381,12 @@ internal object CoverScreenRewriter {
             }
         }
 
-        require(envReg >= 0 && stylesEnvSlot >= 0 && retPc > 0 && retReg >= 0 && exportGetterFn != null) {
+        val overrideSlots = overridePropIds.map { pid ->
+            propToStylesSlot[pid] ?: -1
+        }
+        require(envReg >= 0 && overrideSlots.all { it >= 0 } && retPc > 0 && retReg >= 0 && exportGetterFn != null) {
             "Could not resolve $siteLabelPrefix module init structure in fn#${modFn.index} " +
-                "(env=$envReg, stylesSlot=$stylesEnvSlot, retPc=$retPc, getter=${exportGetterFn?.index})."
+                "(env=$envReg, slots=$overrideSlots, retPc=$retPc, getter=${exportGetterFn?.index})."
         }
         val getterMeta = doc.readFunctionMeta(exportGetterFn.index)
         require(!getterMeta.overflowed && (getterMeta.flags and FLAG_HAS_DEBUG_INFO) == 0) {
@@ -2958,7 +3405,7 @@ internal object CoverScreenRewriter {
         val configurableId = stringIds.getValue("configurable")
         val bindId = stringIds.getValue("bind")
 
-        // 1. Patch module init right before Ret: reload styles from env[stylesEnvSlot] and install live getters.
+        // 1. Patch module init right before Ret: reload each StyleSheet env slot and install live getters.
         val reserved = setOf(envReg, retReg)
         val scratch = (0..31).filter { it !in reserved }.take(9)
         val (s0, s1, s2, s3) = scratch.subList(0, 4)
@@ -2971,15 +3418,20 @@ internal object CoverScreenRewriter {
 
         val modBaseCache = maxOf(modFn.highestReadCacheIndex, HbcDecoder.maxUsedReadCacheIndex(modCode)) + 1
         val insAsm = HbcAssembler(doc, initialReadCacheIndex = modBaseCache, initialCapacity = 128 + overrides.size * 96)
-        insAsm.loadFromEnv(sStyles, envReg, stylesEnvSlot)
         insAsm.getGlobalObject(s4)
         insAsm.getProp(s0, s4, s5, objectId)
         insAsm.getProp(s1, s0, s5, definePropertyId)
         insAsm.createClosure(s2, envReg, getterMeta.index)
         insAsm.getProp(s3, s2, s5, bindId)
 
+        var loadedStylesSlot = -1
         for ((idx, spec) in overrides.withIndex()) {
-            val stylePropId = stringIds.getValue(spec.propName)
+            val stylePropId = overridePropIds[idx]
+            val targetSlot = overrideSlots[idx]
+            if (targetSlot != loadedStylesSlot) {
+                insAsm.loadFromEnv(sStyles, envReg, targetSlot)
+                loadedStylesSlot = targetSlot
+            }
             val sentinelSlot = firstSentinelSlot + idx
             insAsm.getProp(s4, sStyles, s5, stylePropId)
             insAsm.newObject(s5)
