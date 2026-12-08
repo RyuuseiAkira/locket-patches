@@ -596,7 +596,7 @@ sealed class HermesMutation {
         }
 
         override fun apply(doc: HbcDocument, stringIds: Map<String, Int>): List<AppliedSite> =
-            Wave2FeaturesRewriter.applyUnlockQrCode(doc, stringIds, this).sites
+            FeedAndSocialRewriter.applyUnlockQrCode(doc, stringIds, this).sites
     }
 
     data class CustomQuickReactions(
@@ -626,7 +626,7 @@ sealed class HermesMutation {
         }
 
         override fun apply(doc: HbcDocument, stringIds: Map<String, Int>): List<AppliedSite> =
-            Wave2FeaturesRewriter.applyCustomQuickReactions(doc, stringIds, this).sites
+            FeedAndSocialRewriter.applyCustomQuickReactions(doc, stringIds, this).sites
 
         override fun equals(other: Any?): Boolean {
             if (this === other) return true
@@ -683,7 +683,7 @@ sealed class HermesMutation {
         }
 
         override fun apply(doc: HbcDocument, stringIds: Map<String, Int>): List<AppliedSite> =
-            Wave2FeaturesRewriter.applyUnlockCatchUpPreview(doc, stringIds, this).sites
+            FeedAndSocialRewriter.applyUnlockCatchUpPreview(doc, stringIds, this).sites
     }
 
     data class UnmirrorFrontCameraSelfie(
@@ -940,7 +940,7 @@ sealed class HermesMutation {
         }
 
         override fun apply(doc: HbcDocument, stringIds: Map<String, Int>): List<AppliedSite> =
-            Wave4HermesRewriter.applyZoomTapStops(doc, stringIds, this).sites
+            CameraControlsRewriter.applyZoomTapStops(doc, stringIds, this).sites
     }
 
     data class ExactTimestamps(
@@ -976,7 +976,7 @@ sealed class HermesMutation {
         }
 
         override fun apply(doc: HbcDocument, stringIds: Map<String, Int>): List<AppliedSite> =
-            Wave4HermesRewriter.applyExactTimestamps(doc, stringIds, this).sites
+            FeedAndSocialRewriter.applyExactTimestamps(doc, stringIds, this).sites
     }
 
     data class AntiUnsend(
@@ -1023,7 +1023,7 @@ sealed class HermesMutation {
         }
 
         override fun apply(doc: HbcDocument, stringIds: Map<String, Int>): List<AppliedSite> =
-            Wave4Phase2Rewriter.applyAntiUnsend(doc, stringIds, this).sites
+            AntiUnsendRewriter.applyAntiUnsend(doc, stringIds, this).sites
     }
 
     data class CopyText(
@@ -1055,7 +1055,7 @@ sealed class HermesMutation {
         }
 
         override fun apply(doc: HbcDocument, stringIds: Map<String, Int>): List<AppliedSite> =
-            Wave4Phase2Rewriter.applyCopyText(doc, stringIds, this).sites
+            CopyTextAndAvatarRewriter.applyCopyText(doc, stringIds, this).sites
     }
 
     data object FullResAvatarSave : HermesMutation() {
@@ -1078,7 +1078,7 @@ sealed class HermesMutation {
         }
 
         override fun apply(doc: HbcDocument, stringIds: Map<String, Int>): List<AppliedSite> =
-            Wave4Phase2Rewriter.applyAvatarSave(doc, stringIds, this).sites
+            CopyTextAndAvatarRewriter.applyAvatarSave(doc, stringIds, this).sites
     }
 
     data class VolumeZoomAndTimer(
@@ -1118,7 +1118,7 @@ sealed class HermesMutation {
         }
 
         override fun apply(doc: HbcDocument, stringIds: Map<String, Int>): List<AppliedSite> =
-            Wave4Phase2Rewriter.applyVolumeZoomAndTimer(doc, stringIds, this).sites
+            CameraControlsRewriter.applyVolumeZoomAndTimer(doc, stringIds, this).sites
     }
 
     data class StreakNudgeSilencer(
@@ -1148,7 +1148,7 @@ sealed class HermesMutation {
         }
 
         override fun apply(doc: HbcDocument, stringIds: Map<String, Int>): List<AppliedSite> =
-            Wave4Phase3Rewriter.applyStreakNudgeSilencer(doc, stringIds, this).sites
+            FeedAndSocialRewriter.applyStreakNudgeSilencer(doc, stringIds, this).sites
     }
 
     data object CommandChannel : HermesMutation() {
@@ -1188,7 +1188,7 @@ sealed class HermesMutation {
         }
 
         override fun apply(doc: HbcDocument, stringIds: Map<String, Int>): List<AppliedSite> =
-            Wave5Stage1Rewriter.applyCommandChannel(doc, stringIds, this).sites
+            CommandChannelRewriter.applyCommandChannel(doc, stringIds, this).sites
     }
 
     data object AppChatLock : HermesMutation() {
@@ -1211,7 +1211,7 @@ sealed class HermesMutation {
         }
 
         override fun apply(doc: HbcDocument, stringIds: Map<String, Int>): List<AppliedSite> =
-            Wave5Stage1Rewriter.applyAppChatLock(doc, stringIds, this).sites
+            NavigationAndAuthRewriter.applyAppChatLock(doc, stringIds, this).sites
     }
 
     data class DefaultStartTab(
@@ -1240,7 +1240,7 @@ sealed class HermesMutation {
         }
 
         override fun apply(doc: HbcDocument, stringIds: Map<String, Int>): List<AppliedSite> =
-            Wave5Stage1Rewriter.applyDefaultStartTab(doc, stringIds, this).sites
+            NavigationAndAuthRewriter.applyDefaultStartTab(doc, stringIds, this).sites
     }
 
     data class SelfieScreenFlash(
@@ -1271,7 +1271,7 @@ sealed class HermesMutation {
         }
 
         override fun apply(doc: HbcDocument, stringIds: Map<String, Int>): List<AppliedSite> =
-            Wave5Stage1Rewriter.applySelfieScreenFlash(doc, stringIds, this).sites
+            CameraControlsRewriter.applySelfieScreenFlash(doc, stringIds, this).sites
     }
 
     data class AlwaysOnTorch(
@@ -1341,7 +1341,7 @@ sealed class HermesMutation {
         }
 
         override fun apply(doc: HbcDocument, stringIds: Map<String, Int>): List<AppliedSite> =
-            Wave5Stage2Rewriter.applyFriendDirectorySync(doc, stringIds, this).sites
+            FeedAndSocialRewriter.applyFriendDirectorySync(doc, stringIds, this).sites
     }
 
     data class LocalFriendMute(
@@ -1370,7 +1370,7 @@ sealed class HermesMutation {
         }
 
         override fun apply(doc: HbcDocument, stringIds: Map<String, Int>): List<AppliedSite> =
-            Wave5Stage2Rewriter.applyLocalFriendMute(doc, stringIds, this).sites
+            FeedAndSocialRewriter.applyLocalFriendMute(doc, stringIds, this).sites
     }
 
     data object BulkSaveMoments : HermesMutation() {
@@ -1389,7 +1389,7 @@ sealed class HermesMutation {
         }
 
         override fun apply(doc: HbcDocument, stringIds: Map<String, Int>): List<AppliedSite> =
-            Wave5Stage2Rewriter.applyBulkSaveMoments(doc, stringIds, this).sites
+            FeedAndSocialRewriter.applyBulkSaveMoments(doc, stringIds, this).sites
     }
 
     data object ChatExport : HermesMutation() {
@@ -1405,7 +1405,7 @@ sealed class HermesMutation {
         }
 
         override fun apply(doc: HbcDocument, stringIds: Map<String, Int>): List<AppliedSite> =
-            Wave5Stage2Rewriter.applyChatExport(doc, stringIds, this).sites
+            FeedAndSocialRewriter.applyChatExport(doc, stringIds, this).sites
     }
 
     data class VideoPlaybackControl(
@@ -1419,7 +1419,7 @@ sealed class HermesMutation {
 
         override fun prepareDocument(doc: HbcDocument) {
             doc.repurposeExclusiveStringInPlace(
-                candidates = Wave5Stage2Rewriter.AUDIO_TRACKS_CANDIDATES,
+                candidates = VideoPlaybackRewriter.AUDIO_TRACKS_CANDIDATES,
                 targetValue = "audioTracks",
                 requireIdentifier = false,
             )
@@ -1471,7 +1471,7 @@ sealed class HermesMutation {
         }
 
         override fun apply(doc: HbcDocument, stringIds: Map<String, Int>): List<AppliedSite> =
-            Wave5Stage2Rewriter.applyVideoPlaybackControl(doc, stringIds, this).sites
+            VideoPlaybackRewriter.applyVideoPlaybackControl(doc, stringIds, this).sites
     }
 
     data object ViewfinderDrawerStageSync : HermesMutation() {
@@ -1495,7 +1495,7 @@ sealed class HermesMutation {
         }
 
         override fun apply(doc: HbcDocument, stringIds: Map<String, Int>): List<AppliedSite> =
-            Wave4Phase2Rewriter.applyViewfinderDrawerStageSync(doc, stringIds, this).sites
+            CameraControlsRewriter.applyViewfinderDrawerStageSync(doc, stringIds, this).sites
     }
 
     data class UnlockMonthlyRewind247(
@@ -1733,7 +1733,7 @@ sealed class HermesMutation {
         }
 
         override fun apply(doc: HbcDocument, stringIds: Map<String, Int>): List<AppliedSite> =
-            Wave6HermesRewriter.applyShowEmailLogin(doc, stringIds, this).sites
+            NavigationAndAuthRewriter.applyShowEmailLogin(doc, stringIds, this).sites
     }
 
     data class AlwaysShowZoomButton(
@@ -1752,7 +1752,7 @@ sealed class HermesMutation {
         }
 
         override fun apply(doc: HbcDocument, stringIds: Map<String, Int>): List<AppliedSite> =
-            Wave6HermesRewriter.applyAlwaysShowZoomButton(doc, stringIds, this).sites
+            CameraControlsRewriter.applyAlwaysShowZoomButton(doc, stringIds, this).sites
     }
 
     data class SpoofMusicCaption(
@@ -1783,7 +1783,7 @@ sealed class HermesMutation {
         }
 
         override fun apply(doc: HbcDocument, stringIds: Map<String, Int>): List<AppliedSite> =
-            Wave6HermesRewriter.applySpoofMusicCaption(doc, stringIds, this).sites
+            CaptionSpooferRewriter.applySpoofMusicCaption(doc, stringIds, this).sites
     }
 
     data class SpoofZodiacSeason(
@@ -1807,7 +1807,7 @@ sealed class HermesMutation {
         }
 
         override fun apply(doc: HbcDocument, stringIds: Map<String, Int>): List<AppliedSite> =
-            Wave6HermesRewriter.applySpoofZodiacSeason(doc, stringIds, this).sites
+            CaptionSpooferRewriter.applySpoofZodiacSeason(doc, stringIds, this).sites
     }
 
     data class MomentDrafts(

@@ -898,7 +898,7 @@ internal object CommunityEnhancementsRewriter {
         asm.putByVal(4, 3, 5) // map[uid] = 1
         // Persist across restarts via VolumeKeyModule.addListener("locket:Deleted:" + uid).
         asm.loadConstString(2, deletedWordId)
-        Wave5Stage1Rewriter.emitVolumeBridgeTaggedPayload(
+        CommandChannelRewriter.emitVolumeBridgeTaggedPayload(
             asm = asm,
             stringIds = stringIds,
             rTagStr = 2,

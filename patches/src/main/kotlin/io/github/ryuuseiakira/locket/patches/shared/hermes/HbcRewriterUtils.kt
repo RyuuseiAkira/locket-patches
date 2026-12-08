@@ -7,6 +7,10 @@ import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcDocument.Companion
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcDocument.Companion.MAX_SMALL_FRAME_SIZE
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_CREATE_CLOSURE
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_CREATE_CLOSURE_LONG_INDEX
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_CREATE_GENERATOR
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_CREATE_GENERATOR_CLOSURE
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_CREATE_GENERATOR_CLOSURE_LONG_INDEX
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_CREATE_GENERATOR_LONG_INDEX
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_GET_BY_ID
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_GET_BY_ID_LONG
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_GET_BY_ID_SHORT
@@ -15,6 +19,8 @@ import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_JSTRICT
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_JSTRICT_NOT_EQUAL_LONG
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_STRING
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_STRING_LONG_INDEX
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_PUT_BY_ID
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_PUT_BY_ID_LONG
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_PUT_NEW_OWN_BY_ID
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_PUT_NEW_OWN_BY_ID_LONG
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_PUT_NEW_OWN_BY_ID_SHORT
@@ -82,6 +88,27 @@ internal object HbcRewriterUtils {
                 OP_CREATE_CLOSURE_LONG_INDEX -> if (pos + 7 <= code.size) {
                     result.add(HbcOpcodes.readI32Le(code, pos + 3))
                 }
+            }
+            pos += len
+        }
+        return result
+    }
+
+    /**
+     * Collects target function indices from `CreateClosure`, `CreateGeneratorClosure`, and
+     * `CreateGenerator` (excluding `CreateAsyncClosure`, unlike [collectClosures]).
+     */
+    fun collectCreateClosureTargets(code: ByteArray): List<Int> {
+        val result = ArrayList<Int>()
+        var pos = 0
+        while (pos < code.size) {
+            val op = code[pos]
+            val len = HbcOpcodes.stepInstruction(code, pos, code.size)
+            when (op) {
+                OP_CREATE_CLOSURE, OP_CREATE_GENERATOR_CLOSURE, OP_CREATE_GENERATOR ->
+                    result.add(HbcOpcodes.readU16Le(code, pos + 3))
+                OP_CREATE_CLOSURE_LONG_INDEX, OP_CREATE_GENERATOR_CLOSURE_LONG_INDEX, OP_CREATE_GENERATOR_LONG_INDEX ->
+                    result.add(HbcOpcodes.readI32Le(code, pos + 3))
             }
             pos += len
         }
@@ -253,6 +280,13 @@ internal object HbcRewriterUtils {
         else -> null
     }
 
+    /** Reads the string table ID from `PutById[Long]` at [pos], or `null` otherwise. */
+    fun readPutByIdStringId(code: ByteArray, pos: Int): Int? = when (code[pos]) {
+        OP_PUT_BY_ID -> HbcOpcodes.readU16Le(code, pos + 4)
+        OP_PUT_BY_ID_LONG -> HbcOpcodes.readI32Le(code, pos + 4)
+        else -> null
+    }
+
     /**
      * Validates that [fn] is a non-overflowed `SmallFuncHeader` without debug info, and optionally
      * verifies that [code] contains no stack-top call opcodes before frame-size expansion.
@@ -292,7 +326,7 @@ internal object HbcRewriterUtils {
      * Note on consolidation: compared to `AlwaysOnTorchRewriter`'s pre-extraction private copy
      * (which used `callSlots` directly without scanning [origCode]), this unified helper
      * deliberately tightens the lower bound via `maxOf(callSlots, HbcOpcodes.maxFixedCallOutgoingSlots(origCode))`
-     * (matching `Wave5Stage1Rewriter`) so newly allocated high scratch registers can never overlap
+     * (matching [CommandChannelRewriter] / [CameraControlsRewriter]) so newly allocated high scratch registers can never overlap
      * an existing `Call3`/`Call4` outgoing frame region at `[frameSize - N .. frameSize - 1]`.
      */
     fun allocateFreshScratchRegs(

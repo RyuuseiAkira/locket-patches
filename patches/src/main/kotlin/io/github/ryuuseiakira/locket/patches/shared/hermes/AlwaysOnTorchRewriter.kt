@@ -579,7 +579,7 @@ internal object AlwaysOnTorchRewriter {
         asm.bind(lblEmitOne)
         asm.loadConstString(s5, oneWordId) // payload = "1"
         asm.bind(lblDoEmit)
-        Wave5Stage1Rewriter.emitVolumeBridgeTaggedPayload(
+        CommandChannelRewriter.emitVolumeBridgeTaggedPayload(
             asm = asm,
             stringIds = stringIds,
             rTagStr = s4,

@@ -420,7 +420,7 @@ internal object MomentDraftsRewriter {
 
         // Emit VolumeKeyModule.addListener("locket:draft:" + jsonStr)
         asm.loadConstString(4, draftStrId)
-        Wave5Stage1Rewriter.emitVolumeBridgeTaggedPayload(
+        CommandChannelRewriter.emitVolumeBridgeTaggedPayload(
             asm = asm,
             stringIds = stringIds,
             rTagStr = 4,
@@ -990,7 +990,7 @@ internal object MomentDraftsRewriter {
 
         // 5. Emit VolumeKeyModule.addListener("locket:draft:" + jsonStr) — preserves r0 (this) & r3 (media).
         asm.loadConstString(4, draftStrId)
-        Wave5Stage1Rewriter.emitVolumeBridgeTaggedPayload(
+        CommandChannelRewriter.emitVolumeBridgeTaggedPayload(
             asm = asm,
             stringIds = stringIds,
             rTagStr = 4,

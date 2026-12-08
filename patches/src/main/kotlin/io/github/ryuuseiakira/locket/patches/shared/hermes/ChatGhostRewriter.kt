@@ -2115,7 +2115,7 @@ internal object ChatGhostRewriter {
      *
      * Preserves `orig.frameSize` (`59`, required because `HistoryCell` contains `CallBuiltin`) by
      * reusing a provably dead low register at `CreateClosure(metaFnIdx)`, and composes cleanly in
-     * both `FWD` and `REV` orders with `Wave5Stage2Rewriter.patchHistoryCellVideoFocus`.
+     * both `FWD` and `REV` orders with `VideoPlaybackRewriter.patchHistoryCellVideoFocus`.
      */
     private fun patchHistoryCellMetadataDeps(
         doc: HbcDocument,

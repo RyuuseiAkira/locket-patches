@@ -458,7 +458,7 @@ class AdversarialReviewFixesTest {
     }
 
     @Test
-    fun `P1-23 Wave6HermesRewriter synthetic bundle covers ShowEmailLogin AlwaysShowZoomButton and SpoofZodiacSeason in CI`() {
+    fun `P1-23 domain rewriters synthetic bundle covers ShowEmailLogin AlwaysShowZoomButton and SpoofZodiacSeason in CI`() {
         val bundledEmailAuthJson = """{"sign_in_auth_type_config": "email_primary_phone_secondary"}"""
         val strings = listOf(
             "androidAuthConfig",

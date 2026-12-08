@@ -1,5 +1,5 @@
-// patches/src/main/kotlin/io/github/ryuuseiakira/locket/patches/shared/hermes/Wave6HermesRewriter.kt
-// Kotlin / Morphe Patcher (JVM 11, Android API 26) / Dynamic HBC v96 rewriters for Wave-6 features (Email Login, Always Zoom Button, Music Spoofer, 12-Zodiac Season Spoofer)
+// patches/src/main/kotlin/io/github/ryuuseiakira/locket/patches/shared/hermes/CaptionSpooferRewriter.kt
+// Kotlin / Morphe Patcher (JVM 11, Android API 26) / Caption spoofer Hermes HBC v96 rewriter (custom music caption & 12-Zodiac season spoofer)
 
 package io.github.ryuuseiakira.locket.patches.shared.hermes
 
@@ -7,196 +7,23 @@ import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcDocument.Companion
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.CALL2_OUTGOING_SLOTS
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.CALL3_OUTGOING_SLOTS
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_JMP_LONG
-import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LESS
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_FALSE
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_NULL
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_TRUE
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_UNDEFINED
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_MOV
-import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_STORE_TO_ENVIRONMENT
-import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_STORE_TO_ENVIRONMENT_L
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcRewriterUtils.requireSmallMutableFn
 
 /**
- * Dynamic, zero-hardcoded-offset Hermes HBC v96 rewriters for Wave-6 features:
+ * Hermes HBC v96 rewriter for caption spoofing:
  *
- * 1. [applyShowEmailLogin]: guards `androidAuthConfig()` behind `RNFBConfigModule[configKey]` to
- *    return Locket's own bundled email-first `auth_config` JSON string so Remote Config cannot hide
- *    email sign-in / sign-up on re-signed builds.
- * 2. [applyAlwaysShowZoomButton]: locates `Home`'s `OP_LESS rDst, rMinZoom, rNeutralZoom` zoom-pill
- *    visibility gate and guards it via an end-of-function trampoline using dead local registers
- *    (strictly preserving `Home`'s `frameSize <= 127` for coexistence with all other `Home` patches).
- * 3. [applySpoofMusicCaption]: intercepts `MusicCaptionOverlayWritePath`'s `NowPlayingButton.onPress`
- *    closure so tapping "Now Playing" injects configured custom track JSON directly into
- *    `setMusicCaptionData(parsed)` without requiring Spotify/Apple Music auth.
- * 4. [applySpoofZodiacSeason]: intercepts `getStarSignSeason()` right before storing `mmdd` into
- *    `env[0]` so any of the 12 native Zodiac signs can be displayed year-round with Locket's own
- *    localized names, gradients, and CDN icons.
+ * - [applySpoofMusicCaption]: intercepts `MusicCaptionOverlayWritePath`'s `NowPlayingButton.onPress`
+ *   closure and extends `isValidMusicUrl` so custom track JSON can be injected directly without
+ *   Spotify/Apple Music auth.
+ * - [applySpoofZodiacSeason]: intercepts `getStarSignSeason()` right before storing `mmdd` into
+ *   `env[0]` so any of the 12 native Zodiac signs can be displayed year-round.
  */
-internal object Wave6HermesRewriter {
-
-    fun applyShowEmailLogin(
-        doc: HbcDocument,
-        stringIds: Map<String, Int>,
-        mutation: HermesMutation.ShowEmailLogin,
-    ): RelocationResult {
-        val orig = RNFBConfigGuardRewriter.findUniqueTarget(
-            doc = doc,
-            stringIds = stringIds,
-            functionName = "androidAuthConfig",
-            requiredStrings = listOf("android_auth_config"),
-        )
-        val (bundledEmailAuthJsonId, _) = doc.findUniqueStringContaining(
-            needle = "\"sign_in_auth_type_config\": \"email_primary_phone_secondary\"",
-            label = "bundled email-first android_auth_config JSON",
-        )
-        return RNFBConfigGuardRewriter.guardFunctionBody(
-            doc = doc,
-            stringIds = stringIds,
-            orig = orig,
-            configKey = mutation.configKey,
-            siteLabel = "${mutation.label}:androidAuthConfig",
-        ) { asm ->
-            asm.loadConstString(0, bundledEmailAuthJsonId)
-            asm.ret(0)
-        }
-    }
-
-    /**
-     * Locates `Home`'s `Less rDst, rMinZoom, rNeutralZoom` comparison and appends a trampoline that
-     * forces `rDst = true` when `RNFBConfigModule[configKey]` is enabled, while strictly keeping
-     * `Home`'s `frameSize` unchanged (`<= 127`).
-     */
-    fun applyAlwaysShowZoomButton(
-        doc: HbcDocument,
-        stringIds: Map<String, Int>,
-        mutation: HermesMutation.AlwaysShowZoomButton,
-    ): RelocationResult {
-        val targetRef = RNFBConfigGuardRewriter.findUniqueTarget(
-            doc = doc,
-            stringIds = stringIds,
-            functionName = "Home",
-            requiredStrings = listOf("CameraZoomOverlay", "minZoom", "neutralZoom"),
-        )
-        val orig = doc.readFunctionMeta(targetRef.index)
-        requireSmallMutableFn(orig, "Home")
-        val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
-        val excHandlers = HbcRelocator.readExceptionHandlers(doc, orig)
-        val minZoomId = stringIds.getValue("minZoom")
-        val neutralZoomId = stringIds.getValue("neutralZoom")
-        val configKeyId = stringIds.getValue(mutation.configKey)
-
-        // 1. Dynamically locate `rMinZoom` and `rNeutralZoom` defined via `GetById*` in `Home`.
-        val minZoomRegs = LinkedHashSet<Int>()
-        val neutralZoomRegs = LinkedHashSet<Int>()
-        var pos = 0
-        while (pos < origCode.size) {
-            val g = HbcDecoder.decodeGetById(origCode, pos)
-            if (g != null) {
-                if (g.stringId == minZoomId) minZoomRegs.add(g.dstReg)
-                if (g.stringId == neutralZoomId) neutralZoomRegs.add(g.dstReg)
-            }
-            pos += HbcOpcodes.stepInstruction(origCode, pos, origCode.size)
-        }
-        require(minZoomRegs.isNotEmpty() && neutralZoomRegs.isNotEmpty()) {
-            "Could not locate minZoom ($minZoomRegs) / neutralZoom ($neutralZoomRegs) registers in Home fn#${orig.index}."
-        }
-
-        // 2. Find the unique `OP_LESS rDst, rMinZoom, rNeutralZoom` (4 bytes).
-        var lessPc = -1
-        var rDst = -1
-        var matchCount = 0
-        pos = 0
-        while (pos < origCode.size) {
-            val step = HbcOpcodes.stepInstruction(origCode, pos, origCode.size)
-            if (origCode[pos] == OP_LESS && step == 4) {
-                val dst = origCode[pos + 1].toInt() and 0xff
-                val lhs = origCode[pos + 2].toInt() and 0xff
-                val rhs = origCode[pos + 3].toInt() and 0xff
-                if (lhs in minZoomRegs && rhs in neutralZoomRegs) {
-                    matchCount++
-                    lessPc = pos
-                    rDst = dst
-                }
-            }
-            pos += step
-        }
-        require(matchCount == 1 && lessPc >= 0 && rDst >= 0) {
-            "Expected 1 Less(minZoom, neutralZoom) in Home fn#${orig.index}, found $matchCount."
-        }
-
-        val afterLessPc = lessPc + 4
-        // 3. Allocate 3 dead local scratch registers WITHOUT expanding Home's frameSize (already 125/127!).
-        val maxOutgoing = HbcOpcodes.maxFixedCallOutgoingSlots(origCode).coerceAtLeast(CALL2_OUTGOING_SLOTS)
-        val maxLocalRegs = orig.frameSize - maxOutgoing
-        require(maxLocalRegs >= 4) {
-            "Home fn#${orig.index} has insufficient local registers ($maxLocalRegs) for AlwaysShowZoomButton."
-        }
-        val scratch = HbcDecoder.findUnusedRegistersInRange(
-            code = origCode,
-            hasExceptionHandlers = excHandlers.isNotEmpty(),
-            fromRelPc = afterLessPc,
-            maxLocalRegs = maxLocalRegs,
-            count = 3,
-            excluded = setOf(rDst),
-            frameSize = orig.frameSize,
-        )
-        val (s0, s1, s2) = scratch
-
-        val jumpStub = byteArrayOf(OP_JMP_LONG, 0, 0, 0, 0)
-        val insertion = HbcRelocator.insertAndAdjustJumpsWithMap(
-            origCode = origCode,
-            insertOff = afterLessPc,
-            insertedBlock = jumpStub,
-            label = "${mutation.label}:Home",
-            redirectTargetsAtInsertOff = true,
-        )
-        val body = insertion.code
-        val stubOff = insertion.insertedAtPc
-        val trampOff = body.size
-        HbcOpcodes.writeU32Le(body, stubOff + 1, (trampOff - stubOff).toLong() and 0xffffffffL)
-        val resumePc = insertion.origToNewPc.getValue(afterLessPc)
-
-        val baseCache = maxOf(orig.highestReadCacheIndex, HbcDecoder.maxUsedReadCacheIndex(body)) + 1
-        val asm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = body.size + 180)
-        asm.emitRaw(body)
-
-        val lblForceTrue = asm.createLabel("zoomBtnForceTrue")
-        val lblResume = asm.createLabel("zoomBtnResume")
-
-        // Fast skip if device already has ultrawide (`minZoom < neutralZoom` is true).
-        asm.jmpTrue(rDst, lblResume)
-
-        RNFBConfigGuardRewriter.emitCachedConfigCheck(
-            asm = asm,
-            doc = doc,
-            stringIds = stringIds,
-            r0 = s0,
-            r1 = s1,
-            r2 = s2,
-            configKeyId = configKeyId,
-            onTrue = lblForceTrue,
-            onFalse = lblResume,
-        )
-
-        asm.bind(lblForceTrue)
-        asm.loadConstOp(OP_LOAD_CONST_TRUE, rDst)
-
-        asm.bind(lblResume)
-        val backOff = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(resumePc - backOff)
-
-        return HbcRelocator.relocateSmallFunction(
-            doc = doc,
-            orig = orig,
-            newCode = asm.finish(),
-            newFrameSize = orig.frameSize,
-            newHighestReadCacheIndex = maxOf(orig.highestReadCacheIndex, asm.highestReadCacheIndex),
-            siteLabel = "${mutation.label}:Home",
-            exceptionHandlerMap = insertion.origToNewPc,
-            exceptionHandlerEndMap = insertion.origEndToNewPc,
-        )
-    }
+internal object CaptionSpooferRewriter {
 
     /**
      * Intercepts BOTH `NowPlayingButton.onPress` (`t5`, `source="tap"`) and `MusicInfo.onPress`

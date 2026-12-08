@@ -1,0 +1,1835 @@
+// patches/src/main/kotlin/io/github/ryuuseiakira/locket/patches/shared/hermes/FeedAndSocialRewriter.kt
+// Kotlin / Morphe Patcher (JVM 11, Android API 26) / Feed, history, and social Hermes HBC v96 rewriter (QR unlock, quick reactions, catch-up preview, exact timestamps, streak silencer, friend sync/mute, bulk export)
+
+package io.github.ryuuseiakira.locket.patches.shared.hermes
+
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcDocument.Companion.FLAG_HAS_DEBUG_INFO
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcDocument.Companion.FLAG_HAS_EXCEPTION_HANDLER
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcDocument.Companion.MAX_SMALL_FRAME_SIZE
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.CALL2_OUTGOING_SLOTS
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.CALL3_OUTGOING_SLOTS
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.CALL_HEADER_SLOTS
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_CALL2
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_CALL3
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_GET_BY_ID
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_GET_BY_ID_LONG
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_GET_BY_ID_SHORT
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_GET_ENVIRONMENT
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_JMP_FALSE
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_JMP_FALSE_LONG
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_JMP_LONG
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_JSTRICT_NOT_EQUAL
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_JSTRICT_NOT_EQUAL_LONG
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_FALSE
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_TRUE
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_UNDEFINED
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_FROM_ENVIRONMENT
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_FROM_ENVIRONMENT_L
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_MOV
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_PUT_BY_ID
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_PUT_BY_ID_LONG
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_PUT_BY_VAL
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcRewriterUtils.findEnvSlotBeforeGetById
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcRewriterUtils.guardWithFallback
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcRewriterUtils.readLoadConstStringId
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcRewriterUtils.requireSmallMutableFn
+import java.text.BreakIterator
+import java.util.Locale
+
+/**
+ * Hermes HBC v96 rewriter for feed, history, friend, and social features:
+ *
+ * - [applyUnlockQrCode]: unlocks profile QR code & scanner config (`androidQrCodeConfig`).
+ * - [applyCustomQuickReactions] (+ [parseEmojiCodePoints]): customizes `quickReactionParams` emojis.
+ * - [applyUnlockCatchUpPreview]: exposes Catch-Up Preview in Settings and bypasses the beta gate.
+ * - [applyExactTimestamps]: replaces coarse relative timestamps with exact formatted times.
+ * - [applyStreakNudgeSilencer]: silences streak reminder notifications and streak nudges.
+ * - [applyFriendDirectorySync]: bridges the friends directory to native storage via `VolumeKeyModule`.
+ * - [applyLocalFriendMute]: hides muted friends' moments from History and Catch-Up eligibility.
+ * - [applyBulkSaveMoments]: caches History moments for native bulk download.
+ * - [applyChatExport]: caches conversations and messages for native chat export.
+ */
+internal object FeedAndSocialRewriter {
+
+    /** Locals `r0..r8` used by the quick-reaction stub (`r8` holds cached RNFBConfigModule constants). */
+    private const val QUICK_REACTION_STUB_LOCALS = 9
+
+    private val DELIMITER_REGEX = Regex("[\\s,]+")
+
+    /**
+     * Parses a user-supplied emoji configuration string (e.g. `"❤️ 🔥 😂 😭 💀"` or `"❤️🔥😂"`)
+     * into 1..9 non-empty Unicode codepoint sequences (`IntArray` per emoji).
+     */
+    fun parseEmojiCodePoints(raw: String): List<IntArray> {
+        val trimmed = raw.trim()
+        require(trimmed.isNotEmpty()) { "Quick-reaction emojis string must not be blank." }
+
+        val rawTokens = trimmed
+            .split(DELIMITER_REGEX)
+            .filter { it.isNotEmpty() }
+            .flatMap(::splitGraphemeClusters)
+
+        val emojis = rawTokens.map { token ->
+            val cps = ArrayList<Int>(4)
+            var i = 0
+            while (i < token.length) {
+                val cp = Character.codePointAt(token, i)
+                cps.add(cp)
+                i += Character.charCount(cp)
+            }
+            cps.toIntArray()
+        }.filter { it.isNotEmpty() }
+
+        require(emojis.size in 1..9) {
+            "Expected between 1 and 9 quick-reaction emojis, got ${emojis.size}."
+        }
+        return emojis
+    }
+
+    private fun splitGraphemeClusters(text: String): List<String> {
+        val iter = BreakIterator.getCharacterInstance(Locale.ROOT)
+        iter.setText(text)
+        val rawClusters = ArrayList<String>()
+        var start = iter.first()
+        var end = iter.next()
+        while (end != BreakIterator.DONE) {
+            val sub = text.substring(start, end).trim()
+            if (sub.isNotEmpty()) rawClusters.add(sub)
+            start = end
+            end = iter.next()
+        }
+
+        // Coalesce ZWJ (U+200D), variation selectors, and Fitzpatrick skin-tone modifiers across older ICU tables.
+        val merged = ArrayList<String>(rawClusters.size)
+        for (cluster in rawClusters) {
+            val firstCp = Character.codePointAt(cluster, 0)
+            val prevEndsZwj = merged.isNotEmpty() &&
+                Character.codePointBefore(merged.last(), merged.last().length) == 0x200D
+            val isContinuation = firstCp == 0x200D ||
+                firstCp in 0xFE0E..0xFE0F ||
+                firstCp == 0x20E3 ||
+                firstCp in 0x1F3FB..0x1F3FF
+            if (merged.isNotEmpty() && (prevEndsZwj || isContinuation)) {
+                merged[merged.lastIndex] = merged.last() + cluster
+            } else {
+                merged.add(cluster)
+            }
+        }
+        return merged
+    }
+
+    fun applyUnlockQrCode(
+        doc: HbcDocument,
+        stringIds: Map<String, Int>,
+        mutation: HermesMutation.UnlockQrCode,
+    ): RelocationResult {
+        val fn = RNFBConfigGuardRewriter.findUniqueTarget(
+            doc = doc,
+            stringIds = stringIds,
+            functionName = "androidQrCodeConfig",
+            requiredStrings = listOf("android_qr_code_config", "QrCodeConfigJsonCodec"),
+        )
+        val profileEnabledId = stringIds.getValue("profileEnabled")
+        val scanningEnabledId = stringIds.getValue("scanningEnabled")
+
+        return RNFBConfigGuardRewriter.guardFunctionBody(
+            doc = doc,
+            stringIds = stringIds,
+            orig = fn,
+            configKey = mutation.configKey,
+            siteLabel = mutation.label,
+        ) { asm ->
+            asm.newObject(0)
+            asm.loadConstOp(OP_LOAD_CONST_TRUE, 1)
+            asm.putNewOwnById(0, 1, profileEnabledId)
+            asm.putNewOwnById(0, 1, scanningEnabledId)
+            asm.ret(0)
+        }
+    }
+
+    fun applyCustomQuickReactions(
+        doc: HbcDocument,
+        stringIds: Map<String, Int>,
+        mutation: HermesMutation.CustomQuickReactions,
+    ): RelocationResult {
+        require(mutation.emojiCodePoints.size in 1..9) {
+            "CustomQuickReactions requires 1..9 emojis, got ${mutation.emojiCodePoints.size}."
+        }
+        val fn = RNFBConfigGuardRewriter.findUniqueTarget(
+            doc = doc,
+            stringIds = stringIds,
+            functionName = "quickReactionParams",
+            requiredStrings = listOf("quick_reaction_params", "Invalid JSON in quick_reaction_params"),
+        )
+
+        val stringCtorId = stringIds.getValue("String")
+        val fromCodePointId = stringIds.getValue("fromCodePoint")
+        val concatId = stringIds.getValue("concat")
+        val suggestionsEnabledId = stringIds.getValue("suggestions_enabled")
+        val defaultReactionsId = stringIds.getValue("default_reactions")
+        val defaultBonusId = stringIds.getValue("default_bonus_count")
+        val freqWeightId = stringIds.getValue("frequency_weight")
+        val timeWeightId = stringIds.getValue("time_weight")
+        val splitId = stringIds.getValue("split")
+        val pipeId = stringIds.getValue("|")
+        val emojisValueKeyId = stringIds.getValue(mutation.emojisValueKey)
+        val suggestionsValueKeyId = stringIds.getValue(mutation.suggestionsValueKey)
+
+        // Note: fn#16956 has frameSize = 17 and a stack-top `Construct` in its Catch handler.
+        // Using strictly `Call2` (8 outgoing slots) with locals r0..r8 needs frameSize >= 17, so
+        // `orig.frameSize` (`17`) is preserved with zero stack-top register displacement.
+        return RNFBConfigGuardRewriter.guardFunctionBody(
+            doc = doc,
+            stringIds = stringIds,
+            orig = fn,
+            configKey = mutation.configKey,
+            siteLabel = mutation.label,
+            minFrameSize = QUICK_REACTION_STUB_LOCALS + CALL2_OUTGOING_SLOTS,
+        ) { asm ->
+            // r1 holds cached RNFBConfigModule constants on stub entry; stash in r8.
+            asm.mov(8, 1)
+
+            val lblBakedEmojis = asm.createLabel("bakedEmojis")
+            val lblBuildResult = asm.createLabel("buildResult")
+
+            // Fast runtime path: if typeof constants[emojisValueKey] === "string" && non-empty, r1 = value.split("|").
+            val stringWordId = stringIds.getValue("string")
+            asm.loadConstString(5, emojisValueKeyId)
+            asm.getByVal(4, 8, 5)
+            asm.jmpFalse(4, lblBakedEmojis)
+            asm.typeOf(5, 4)
+            asm.loadConstString(6, stringWordId)
+            asm.jStrictNotEqual(5, 6, lblBakedEmojis)
+            asm.getById(5, 4, splitId)
+            asm.loadConstString(6, pipeId)
+            asm.call2(1, 5, 4, 6)
+            asm.jmp(lblBuildResult)
+
+            // Fallback path: construct baked patch-time emoji array via String.fromCodePoint(...).
+            asm.bind(lblBakedEmojis)
+            // r2 = global.String, r3 = String.fromCodePoint
+            asm.getGlobalObject(2)
+            asm.getById(2, 2, stringCtorId)
+            asm.getById(3, 2, fromCodePointId)
+
+            // r1 = []
+            asm.newArray(1, mutation.emojiCodePoints.size)
+
+            for ((idx, cps) in mutation.emojiCodePoints.withIndex()) {
+                require(cps.isNotEmpty()) { "Emoji #$idx has empty codepoint sequence." }
+                // r4 = String.fromCodePoint(cps[0])
+                asm.loadConstInt(5, cps[0])
+                asm.call2(4, 3, 2, 5)
+                for (k in 1 until cps.size) {
+                    // r6 = String.fromCodePoint(cps[k]); r4 = r4.concat(r6)
+                    asm.loadConstInt(5, cps[k])
+                    asm.call2(6, 3, 2, 5)
+                    asm.getById(7, 4, concatId)
+                    asm.call2(4, 7, 4, 6)
+                }
+                asm.putOwnByIndex(1, 4, idx)
+            }
+
+            // r0 = { suggestions_enabled: runtime || !pinOrder, default_reactions: r1, default_bonus_count: 10, frequency_weight: 1, time_weight: 1 }
+            asm.bind(lblBuildResult)
+            asm.newObject(0)
+            RNFBConfigGuardRewriter.emitReadConfigValue(asm, rConst = 8, rDst = 4, rTmp = 5, valueKeyId = suggestionsValueKeyId) { dst ->
+                asm.loadConstOp(if (mutation.pinOrder) OP_LOAD_CONST_FALSE else OP_LOAD_CONST_TRUE, dst)
+            }
+            asm.putNewOwnById(0, 4, suggestionsEnabledId)
+            asm.putNewOwnById(0, 1, defaultReactionsId)
+            asm.loadConstInt(4, 10)
+            asm.putNewOwnById(0, 4, defaultBonusId)
+            asm.loadConstInt(4, 1)
+            asm.putNewOwnById(0, 4, freqWeightId)
+            asm.putNewOwnById(0, 4, timeWeightId)
+            asm.ret(0)
+        }
+    }
+
+    fun applyUnlockCatchUpPreview(
+        doc: HbcDocument,
+        stringIds: Map<String, Int>,
+        mutation: HermesMutation.UnlockCatchUpPreview,
+    ): RelocationResult {
+        val settingsRes = exposeCatchUpPreviewInSettings(doc, stringIds, mutation)
+        val previewRes = bypassCatchUpPreviewBetaGate(doc, stringIds, mutation)
+        return RelocationResult(sites = settingsRes.sites + previewRes.sites)
+    }
+
+    private fun exposeCatchUpPreviewInSettings(
+        doc: HbcDocument,
+        stringIds: Map<String, Int>,
+        mutation: HermesMutation.UnlockCatchUpPreview,
+    ): RelocationResult {
+        val amsCandidates = doc.functionsNamed(stringIds.getValue("AccountManagementSheet"))
+        require(amsCandidates.size == 1) {
+            "Expected 1 AccountManagementSheet function, found ${amsCandidates.size}."
+        }
+        val fn = amsCandidates.single()
+        require(!fn.overflowed) { "AccountManagementSheet unexpectedly uses overflowed header." }
+        require((fn.flags and FLAG_HAS_EXCEPTION_HANDLER) == 0) {
+            "AccountManagementSheet unexpectedly carries exception handlers."
+        }
+        require((fn.flags and FLAG_HAS_DEBUG_INFO) == 0) {
+            "AccountManagementSheet unexpectedly carries debug info."
+        }
+
+        val code = doc.copySlice(fn.codeOffset, fn.codeSize)
+        val debugMenuEnabledId = stringIds.getValue("debugMenuEnabled")
+        val debugTitleId = stringIds.getValue("Debug")
+        val androidCatchUpEnabledId = stringIds.getValue("androidCatchUpEnabled")
+        val catchUpPreviewId = stringIds.getValue("Catch-Up Preview")
+        val jsxId = stringIds.getValue("jsx")
+        val sectionId = stringIds.getValue("Section")
+        val cellId = stringIds.getValue("Cell")
+        val drawableId = stringIds.getValue("LocketVectorDrawable")
+        val icPhotoLibraryId = stringIds.getValue("ic_photo_library")
+        val catchUpPreviewIconId = stringIds.getValue("catchUpPreviewIcon")
+        val resourceNameId = stringIds.getValue("resourceName")
+        val styleId = stringIds.getValue("style")
+        val iconPropId = stringIds.getValue("icon")
+        val titlePropId = stringIds.getValue("title")
+        val onPressPropId = stringIds.getValue("onPress")
+        val childrenPropId = stringIds.getValue("children")
+
+        // 1. Locate `debugMenuEnabled` check + JmpFalse/JmpFalseLong around the Debug section.
+        var debugBlockStart = -1
+        var debugBlockEnd = -1
+        var rDebugOut = -1
+        var pos = 0
+        while (pos < code.size) {
+            val get = HbcDecoder.decodeGetById(code, pos)
+            if (get != null && get.stringId == debugMenuEnabledId) {
+                val pJmp = pos + get.len
+                val jmp = HbcDecoder.decodeJump(code, pJmp)
+                if (jmp != null && (code[pJmp] == OP_JMP_FALSE || code[pJmp] == OP_JMP_FALSE_LONG)) {
+                    rDebugOut = get.dstReg
+                    debugBlockStart = pJmp + jmp.len
+                    debugBlockEnd = jmp.targetRelPc
+                    break
+                }
+            }
+            pos += HbcOpcodes.stepInstruction(code, pos, code.size)
+        }
+        require(rDebugOut >= 0 && debugBlockStart in 0 until debugBlockEnd && debugBlockEnd <= code.size) {
+            "Unable to locate debugMenuEnabled Section block in AccountManagementSheet."
+        }
+
+        // 2. Extract env slots, undefined reg, and Catch-Up Preview onPress handler from inside the Debug block.
+        var rEnvBase = -1
+        var slotJsx = -1
+        var slotSection = -1
+        var slotCell = -1
+        var slotDrawable = -1
+        var slotStyles = -1
+        var slotCatchUpConfig = -1
+        var rUndef = -1
+        var rOnPress = -1
+        var sawCatchUpTitle = false
+        val debugScratchRegs = LinkedHashSet<Int>()
+
+        pos = debugBlockStart
+        var lastEnv: LoadEnvMatch? = null
+        while (pos < debugBlockEnd) {
+            val insLen = HbcOpcodes.stepInstruction(code, pos, debugBlockEnd)
+            val access = HbcOpcodes.instructionRegAccess(code, pos, debugBlockEnd)
+            for (w in access.writes) debugScratchRegs.add(w)
+
+            val env = HbcDecoder.decodeLoadFromEnvironment(code, pos, debugBlockEnd)
+            if (env != null) {
+                rEnvBase = env.envReg
+                lastEnv = env
+                pos += env.len
+                continue
+            }
+            val get = HbcDecoder.decodeGetById(code, pos, debugBlockEnd)
+            if (get != null && lastEnv != null && get.objReg == lastEnv.dstReg) {
+                when (get.stringId) {
+                    jsxId -> if (slotJsx < 0) slotJsx = lastEnv.slot
+                    sectionId -> if (slotSection < 0) slotSection = lastEnv.slot
+                    cellId -> if (slotCell < 0) slotCell = lastEnv.slot
+                    drawableId -> if (slotDrawable < 0) slotDrawable = lastEnv.slot
+                    catchUpPreviewIconId -> if (slotStyles < 0) slotStyles = lastEnv.slot
+                    androidCatchUpEnabledId -> if (slotCatchUpConfig < 0) slotCatchUpConfig = lastEnv.slot
+                }
+                lastEnv = null
+                pos += get.len
+                continue
+            }
+            lastEnv = null
+
+            val loadedStrId = readLoadConstStringId(code, pos, debugBlockEnd) ?: -1
+            if (loadedStrId == catchUpPreviewId) {
+                sawCatchUpTitle = true
+            }
+            if (sawCatchUpTitle && rOnPress < 0) {
+                val put = HbcDecoder.decodePutNewOwnById(code, pos, debugBlockEnd)
+                if (put != null && put.stringId == onPressPropId) {
+                    rOnPress = put.valReg
+                }
+            }
+            val call = HbcDecoder.decodeCall(code, pos, debugBlockEnd)
+            if (call != null && code[pos] == OP_CALL3 && pos + call.len == debugBlockEnd) {
+                require(call.dstReg == rDebugOut) {
+                    "Unexpected Debug Section Call3 dstReg=${call.dstReg}, expected r$rDebugOut."
+                }
+                rUndef = call.argRegs[0]
+            }
+            pos += insLen
+        }
+        require(
+            rEnvBase >= 0 && slotJsx >= 0 && slotSection >= 0 && slotCell >= 0 &&
+                slotDrawable >= 0 && slotStyles >= 0 && slotCatchUpConfig >= 0 &&
+                rUndef >= 0 && rOnPress >= 0,
+        ) {
+            "Missing Catch-Up Preview anchors in AccountManagementSheet Debug block " +
+                "(env=$rEnvBase, jsx=$slotJsx, section=$slotSection, cell=$slotCell, " +
+                "drawable=$slotDrawable, styles=$slotStyles, cfg=$slotCatchUpConfig, " +
+                "undef=$rUndef, onPress=$rOnPress)."
+        }
+
+        // 3. Locate the React Compiler memo store `PutByVal(rMemoArr, rSlotReg, rDebugOut); Mov(rMemoTarget, rDebugOut)`.
+        var rMemoArr = -1
+        var rSlotReg = -1
+        var rMemoTarget = -1
+        var insertOff = -1
+        pos = debugBlockEnd
+        var scanSteps = 0
+        while (pos < code.size && scanSteps < 32) {
+            if (code[pos] == OP_PUT_BY_VAL &&
+                pos + 7 <= code.size &&
+                (code[pos + 3].toInt() and 0xff) == rDebugOut &&
+                code[pos + 4] == OP_MOV &&
+                (code[pos + 6].toInt() and 0xff) == rDebugOut
+            ) {
+                rMemoArr = code[pos + 1].toInt() and 0xff
+                rSlotReg = code[pos + 2].toInt() and 0xff
+                rMemoTarget = code[pos + 5].toInt() and 0xff
+                insertOff = pos
+                break
+            }
+            pos += HbcOpcodes.stepInstruction(code, pos, code.size)
+            scanSteps++
+        }
+        require(insertOff > debugBlockEnd) {
+            "Unable to locate Debug section memo PutByVal/Mov in AccountManagementSheet."
+        }
+
+        // Verify no jump lands directly on `insertOff` (so both `debugMenuEnabled` branches execute our fallback check).
+        pos = 0
+        while (pos < code.size) {
+            val jmp = HbcDecoder.decodeJump(code, pos, code.size)
+            if (jmp != null) {
+                require(jmp.targetRelPc != insertOff) {
+                    "Unexpected jump at +$pos targeting Catch-Up Preview insertion point +$insertOff."
+                }
+            }
+            pos += HbcOpcodes.stepInstruction(code, pos, code.size)
+        }
+
+        // 4. Allocate 6 dead scratch registers below Call3's outgoing frame (`frameSize - 9`).
+        val safeCall3Limit = (fn.frameSize - (CALL_HEADER_SLOTS + 3)).coerceAtLeast(0)
+        val excluded = setOf(rEnvBase, rUndef, rOnPress, rMemoArr, rSlotReg, rDebugOut, rMemoTarget)
+        val deadRegs = ArrayList<Int>(6)
+        val candidatePool = debugScratchRegs.filter { it < safeCall3Limit && it !in excluded } +
+            ((safeCall3Limit - 1) downTo 0).filter { it !in excluded }
+        for (cand in candidatePool.distinct()) {
+            if (!HbcDecoder.canReadBeforeWrite(code, listOf(insertOff), cand, fn.frameSize)) {
+                deadRegs.add(cand)
+                if (deadRegs.size == 6) break
+            }
+        }
+        require(deadRegs.size == 6) {
+            "Unable to allocate 6 dead scratch registers below $safeCall3Limit in AccountManagementSheet at +$insertOff."
+        }
+        val (rProps, rJsxFn, rComp, rIcon, rTmp1, rTmp2) = deadRegs
+
+        val baseCache = maxOf(fn.highestReadCacheIndex, HbcDecoder.maxUsedReadCacheIndex(code)) + 1
+        val asm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = 224)
+        val lblDone = asm.createLabel("catchUpPreviewDone")
+
+        // If full Debug section already rendered (debugMenuEnabled === true), keep it unchanged.
+        asm.jmpTrue(rDebugOut, lblDone)
+
+        // Check `androidCatchUpEnabled()` (respects Locket Patches toggle + Master Pause).
+        asm.loadFromEnv(rTmp1, rEnvBase, slotCatchUpConfig)
+        asm.getById(rTmp1, rTmp1, androidCatchUpEnabledId)
+        asm.call1(dst = rTmp1, callee = rTmp1, thisArg = rUndef)
+        asm.jmpFalse(rTmp1, lblDone)
+
+        // rJsxFn = env[slotJsx].jsx
+        asm.loadFromEnv(rTmp1, rEnvBase, slotJsx)
+        asm.getById(rJsxFn, rTmp1, jsxId)
+
+        // rIcon = jsx(LocketVectorDrawable, { resourceName: "ic_photo_library", style: styles.catchUpPreviewIcon })
+        asm.loadFromEnv(rTmp1, rEnvBase, slotDrawable)
+        asm.getById(rComp, rTmp1, drawableId)
+        asm.newObject(rProps)
+        asm.loadConstString(rTmp1, icPhotoLibraryId)
+        asm.putNewOwnById(rProps, rTmp1, resourceNameId)
+        asm.loadFromEnv(rTmp1, rEnvBase, slotStyles)
+        asm.getById(rTmp1, rTmp1, catchUpPreviewIconId)
+        asm.putNewOwnById(rProps, rTmp1, styleId)
+        asm.call3(dst = rIcon, callee = rJsxFn, thisArg = rUndef, arg0 = rComp, arg1 = rProps)
+
+        // rTmp2 = jsx(Cell, { title: "Catch-Up Preview", onPress: rOnPress, icon: rIcon })
+        asm.newObject(rProps)
+        asm.loadConstString(rTmp1, catchUpPreviewId)
+        asm.putNewOwnById(rProps, rTmp1, titlePropId)
+        asm.putNewOwnById(rProps, rOnPress, onPressPropId)
+        asm.putNewOwnById(rProps, rIcon, iconPropId)
+        asm.loadFromEnv(rTmp1, rEnvBase, slotCell)
+        asm.getById(rComp, rTmp1, cellId)
+        asm.call3(dst = rTmp2, callee = rJsxFn, thisArg = rUndef, arg0 = rComp, arg1 = rProps)
+
+        // rDebugOut = jsx(Section, { title: "Debug", children: rTmp2 })
+        asm.newObject(rProps)
+        asm.loadConstString(rTmp1, debugTitleId)
+        asm.putNewOwnById(rProps, rTmp1, titlePropId)
+        asm.putNewOwnById(rProps, rTmp2, childrenPropId)
+        asm.loadFromEnv(rTmp1, rEnvBase, slotSection)
+        asm.getById(rComp, rTmp1, sectionId)
+        asm.call3(dst = rDebugOut, callee = rJsxFn, thisArg = rUndef, arg0 = rComp, arg1 = rProps)
+
+        asm.bind(lblDone)
+
+        val inserted = HbcRelocator.insertAndAdjustJumpsWithMap(
+            origCode = code,
+            insertOff = insertOff,
+            insertedBlock = asm.finish(),
+            label = "AccountManagementSheet.catchUpPreview",
+        )
+
+        return HbcRelocator.relocateSmallFunction(
+            doc = doc,
+            orig = fn,
+            newCode = inserted.code,
+            newFrameSize = fn.frameSize,
+            newHighestReadCacheIndex = maxOf(fn.highestReadCacheIndex, asm.highestReadCacheIndex),
+            siteLabel = "${mutation.label}:AccountManagementSheet",
+            exceptionHandlerMap = inserted.origToNewPc,
+            exceptionHandlerEndMap = inserted.origEndToNewPc,
+        )
+    }
+
+    private fun bypassCatchUpPreviewBetaGate(
+        doc: HbcDocument,
+        stringIds: Map<String, Int>,
+        mutation: HermesMutation.UnlockCatchUpPreview,
+    ): RelocationResult {
+        val fn = RNFBConfigGuardRewriter.findUniqueTarget(
+            doc = doc,
+            stringIds = stringIds,
+            functionName = "t2",
+            requiredStrings = listOf(
+                "expoConfig",
+                "extra",
+                "isBeta",
+                "flatMap",
+                "momentTimestampMillis",
+                "lastSeenMs",
+                "latestMomentTimestampMs",
+            ),
+        )
+        require(!fn.overflowed) { "requestCatchUpDebugPreview (fn#${fn.index}) uses overflowed header." }
+        require((fn.flags and FLAG_HAS_EXCEPTION_HANDLER) == 0) {
+            "requestCatchUpDebugPreview (fn#${fn.index}) unexpectedly carries exception handlers."
+        }
+        require((fn.flags and FLAG_HAS_DEBUG_INFO) == 0) {
+            "requestCatchUpDebugPreview (fn#${fn.index}) unexpectedly carries debug info."
+        }
+
+        val code = doc.copySlice(fn.codeOffset, fn.codeSize)
+        val isBetaId = stringIds.getValue("isBeta")
+        val configKeyId = stringIds.getValue(mutation.configKey)
+
+        // Locate `GetById(rIsBeta, ..., "isBeta"); LoadConstTrue(rTrue); JStrictNotEqual[Long](..., rIsBeta, rTrue)`.
+        var rIsBeta = -1
+        var rTrue = -1
+        var insertOff = -1
+        var pos = 0
+        while (pos < code.size) {
+            val get = HbcDecoder.decodeGetById(code, pos)
+            if (get != null && get.stringId == isBetaId) {
+                val pTrue = pos + get.len
+                if (pTrue + 2 <= code.size && code[pTrue] == OP_LOAD_CONST_TRUE) {
+                    val candTrue = code[pTrue + 1].toInt() and 0xff
+                    val pJmp = pTrue + 2
+                    val jmp = HbcDecoder.decodeJump(code, pJmp)
+                    val jmpOp = if (pJmp < code.size) code[pJmp] else 0
+                    val regPairMatches = when (jmpOp) {
+                        OP_JSTRICT_NOT_EQUAL -> pJmp + 4 <= code.size &&
+                            setOf(code[pJmp + 2].toInt() and 0xff, code[pJmp + 3].toInt() and 0xff) == setOf(get.dstReg, candTrue)
+                        OP_JSTRICT_NOT_EQUAL_LONG -> pJmp + 7 <= code.size &&
+                            setOf(code[pJmp + 5].toInt() and 0xff, code[pJmp + 6].toInt() and 0xff) == setOf(get.dstReg, candTrue)
+                        else -> false
+                    }
+                    if (jmp != null && regPairMatches) {
+                        rIsBeta = get.dstReg
+                        rTrue = candTrue
+                        insertOff = pJmp
+                        break
+                    }
+                }
+            }
+            pos += HbcOpcodes.stepInstruction(code, pos, code.size)
+        }
+        require(insertOff > 0 && rIsBeta >= 0 && rTrue >= 0) {
+            "Unable to locate isBeta !== true guard in requestCatchUpDebugPreview (fn#${fn.index})."
+        }
+
+        // Allocate 3 dead scratch registers strictly below Call2's outgoing frame (`frameSize - 8`).
+        val safeCall2Limit = (fn.frameSize - CALL2_OUTGOING_SLOTS).coerceAtLeast(0)
+        val excluded = setOf(rIsBeta, rTrue)
+        val scratch = ArrayList<Int>(3)
+        for (cand in 0 until safeCall2Limit) {
+            if (cand !in excluded && !HbcDecoder.canReadBeforeWrite(code, listOf(insertOff), cand, fn.frameSize)) {
+                scratch.add(cand)
+                if (scratch.size == 3) break
+            }
+        }
+        require(scratch.size == 3) {
+            "Unable to allocate 3 dead scratch registers below $safeCall2Limit in requestCatchUpDebugPreview (fn#${fn.index}) at +$insertOff."
+        }
+
+        val baseCache = maxOf(fn.highestReadCacheIndex, HbcDecoder.maxUsedReadCacheIndex(code)) + 1
+        val asm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = 96)
+        val lblForce = asm.createLabel("forceCatchUpPreview")
+        val lblDone = asm.createLabel("keepStockBetaCheck")
+
+        RNFBConfigGuardRewriter.emitCachedConfigCheck(
+            asm = asm,
+            doc = doc,
+            stringIds = stringIds,
+            r0 = scratch[0],
+            r1 = scratch[1],
+            r2 = scratch[2],
+            configKeyId = configKeyId,
+            onTrue = lblForce,
+            onFalse = lblDone,
+        )
+        asm.bind(lblForce)
+        asm.loadConstOp(OP_LOAD_CONST_TRUE, rIsBeta)
+        asm.bind(lblDone)
+
+        val inserted = HbcRelocator.insertAndAdjustJumpsWithMap(
+            origCode = code,
+            insertOff = insertOff,
+            insertedBlock = asm.finish(),
+            label = "requestCatchUpDebugPreview",
+        )
+
+        return HbcRelocator.relocateSmallFunction(
+            doc = doc,
+            orig = fn,
+            newCode = inserted.code,
+            newFrameSize = fn.frameSize,
+            newHighestReadCacheIndex = maxOf(fn.highestReadCacheIndex, asm.highestReadCacheIndex),
+            siteLabel = "${mutation.label}:requestCatchUpDebugPreview",
+            exceptionHandlerMap = inserted.origToNewPc,
+            exceptionHandlerEndMap = inserted.origEndToNewPc,
+        )
+    }
+
+    private operator fun <T> List<T>.component6(): T = this[5]
+
+    fun applyExactTimestamps(
+        doc: HbcDocument,
+        stringIds: Map<String, Int>,
+        mutation: HermesMutation.ExactTimestamps,
+    ): RelocationResult {
+        val sites = ArrayList<AppliedSite>(4)
+        sites.addAll(patchShortDateString(doc, stringIds, mutation).sites)
+        sites.addAll(patchCreatedAtString(doc, stringIds, mutation).sites)
+        sites.addAll(patchGetShortDateString(doc, stringIds, mutation).sites)
+        sites.addAll(patchChatShowsTimestamp(doc, stringIds, mutation).sites)
+        return RelocationResult(sites)
+    }
+
+    private fun patchShortDateString(
+        doc: HbcDocument,
+        stringIds: Map<String, Int>,
+        mutation: HermesMutation.ExactTimestamps,
+    ): RelocationResult {
+        val orig = RNFBConfigGuardRewriter.findUniqueTarget(
+            doc = doc,
+            stringIds = stringIds,
+            functionName = "shortDateString",
+            requiredStrings = listOf("isValid", "DateTime", "now", "diff", "a few seconds"),
+        )
+        val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
+        val (envLevel, envSlot) = findDateTimeEnvSlot(origCode, stringIds.getValue("DateTime"))
+        val hour12KeyId = stringIds.getValue(mutation.hour12ValueKey)
+
+        return guardWithFallback(
+            doc = doc,
+            stringIds = stringIds,
+            orig = orig,
+            configKey = mutation.configKey,
+            siteLabel = "${mutation.label}:shortDateString",
+            minFrameSize = 8 + CALL3_OUTGOING_SLOTS,
+        ) { asm, lblOrig ->
+            emitReadHour12(asm, rConst = 1, rDst = 7, rTmp = 2, hour12KeyId = hour12KeyId, use24HourDefault = mutation.use24Hour)
+
+            // r3 = param1 (dt); fall through to stock if falsy or invalid.
+            asm.loadParam(3, 1)
+            asm.jmpFalse(3, lblOrig)
+            asm.getById(0, 3, stringIds.getValue("isValid"))
+            asm.jmpFalse(0, lblOrig)
+
+            // r4 = env[envLevel][envSlot].DateTime.now()
+            asm.getEnvironment(0, envLevel)
+            asm.loadFromEnv(0, 0, envSlot)
+            asm.getById(2, 0, stringIds.getValue("DateTime"))
+            asm.getById(0, 2, stringIds.getValue("now"))
+            asm.call1(4, 0, 2)
+
+            emitCompactAgeLadder(asm, stringIds, dtReg = 3, nowReg = 4, hour12Reg = 7)
+        }
+    }
+
+    private fun patchCreatedAtString(
+        doc: HbcDocument,
+        stringIds: Map<String, Int>,
+        mutation: HermesMutation.ExactTimestamps,
+    ): RelocationResult {
+        val orig = RNFBConfigGuardRewriter.findUniqueTarget(
+            doc = doc,
+            stringIds = stringIds,
+            functionName = "createdAtString",
+            requiredStrings = listOf("minus", "minutes", "weeks", "just_now"),
+        )
+        val hour12KeyId = stringIds.getValue(mutation.hour12ValueKey)
+
+        return guardWithFallback(
+            doc = doc,
+            stringIds = stringIds,
+            orig = orig,
+            configKey = mutation.configKey,
+            siteLabel = "${mutation.label}:createdAtString",
+            minFrameSize = 8 + CALL3_OUTGOING_SLOTS,
+        ) { asm, lblOrig ->
+            emitReadHour12(asm, rConst = 1, rDst = 7, rTmp = 2, hour12KeyId = hour12KeyId, use24HourDefault = mutation.use24Hour)
+
+            // param1 = dt (r3), param2 = now (r4).
+            asm.loadParam(3, 1)
+            asm.loadParam(4, 2)
+            asm.jmpFalse(3, lblOrig)
+            asm.jmpFalse(4, lblOrig)
+            asm.getById(0, 3, stringIds.getValue("isValid"))
+            asm.jmpFalse(0, lblOrig)
+            asm.getById(0, 4, stringIds.getValue("isValid"))
+            asm.jmpFalse(0, lblOrig)
+
+            emitCompactAgeLadder(asm, stringIds, dtReg = 3, nowReg = 4, hour12Reg = 7)
+        }
+    }
+
+    private fun patchGetShortDateString(
+        doc: HbcDocument,
+        stringIds: Map<String, Int>,
+        mutation: HermesMutation.ExactTimestamps,
+    ): RelocationResult {
+        val orig = RNFBConfigGuardRewriter.findUniqueTarget(
+            doc = doc,
+            stringIds = stringIds,
+            functionName = "getShortDateString",
+            requiredStrings = listOf("now", "then", "isValid", "diff", "just_now"),
+        )
+        val hour12KeyId = stringIds.getValue(mutation.hour12ValueKey)
+
+        return guardWithFallback(
+            doc = doc,
+            stringIds = stringIds,
+            orig = orig,
+            configKey = mutation.configKey,
+            siteLabel = "${mutation.label}:getShortDateString",
+            minFrameSize = 8 + CALL3_OUTGOING_SLOTS,
+        ) { asm, lblOrig ->
+            emitReadHour12(asm, rConst = 1, rDst = 7, rTmp = 2, hour12KeyId = hour12KeyId, use24HourDefault = mutation.use24Hour)
+
+            // param1 = { now, then }.
+            asm.loadParam(0, 1)
+            asm.jmpFalse(0, lblOrig)
+            asm.getById(4, 0, stringIds.getValue("now"))
+            asm.getById(3, 0, stringIds.getValue("then"))
+            asm.jmpFalse(3, lblOrig)
+            asm.jmpFalse(4, lblOrig)
+            asm.getById(0, 3, stringIds.getValue("isValid"))
+            asm.jmpFalse(0, lblOrig)
+            asm.getById(0, 4, stringIds.getValue("isValid"))
+            asm.jmpFalse(0, lblOrig)
+
+            emitCompactAgeLadder(asm, stringIds, dtReg = 3, nowReg = 4, hour12Reg = 7)
+        }
+    }
+
+    private fun patchChatShowsTimestamp(
+        doc: HbcDocument,
+        stringIds: Map<String, Int>,
+        mutation: HermesMutation.ExactTimestamps,
+    ): RelocationResult {
+        val orig = RNFBConfigGuardRewriter.findUniqueTarget(
+            doc = doc,
+            stringIds = stringIds,
+            functionName = "conversationsStateReducer",
+            requiredStrings = listOf("showsTimestamp", "createdAt", "conversations", "deletedMessageUids"),
+        )
+        requireSmallMutableFn(orig, "conversationsStateReducer")
+
+        val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
+        val showsTsId = stringIds.getValue("showsTimestamp")
+        val putSites = findPutByIdSites(origCode, showsTsId)
+        require(putSites.size == 1) {
+            "Expected 1 PutById(...,'showsTimestamp') in conversationsStateReducer, found ${putSites.size}."
+        }
+        val putSite = putSites.single()
+        val excHandlers = HbcRelocator.readExceptionHandlers(doc, orig)
+        val dead = MomentSaveShareRewriter.findDeadLowRegisters(
+            code = origCode,
+            atPc = putSite.pc,
+            frameSize = orig.frameSize,
+            exclude = setOf(putSite.objReg, putSite.valReg),
+            count = 3,
+            exceptionHandlers = excHandlers,
+        )
+        val (s0, s1, s2) = Triple(dead[0], dead[1], dead[2])
+
+        val placeholderJmp = byteArrayOf(OP_JMP_LONG, 0, 0, 0, 0)
+        // Redirect existing jumps targeting PutById (e.g. single-message branch JmpFalse -> putPc)
+        // so BOTH 1-message and multi-message branches enter our trampoline before PutById.
+        val inserted = HbcRelocator.insertAndAdjustJumpsWithMap(
+            origCode = origCode,
+            insertOff = putSite.pc,
+            insertedBlock = placeholderJmp,
+            label = "${mutation.label}:conversationsStateReducer",
+            redirectTargetsAtInsertOff = true,
+        )
+        val newBody = inserted.code
+        val jmpSitePc = inserted.insertedAtPc
+        val putMovedPc = inserted.origToNewPc.getValue(putSite.pc)
+
+        val baseCache = maxOf(orig.highestReadCacheIndex, HbcDecoder.maxUsedReadCacheIndex(newBody)) + 1
+        val asm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = newBody.size + 160)
+        asm.emitRaw(newBody)
+
+        val trampStartPc = asm.pc
+        val lblReturn = asm.createLabel("retToPut")
+        val lblCheckOpt = asm.createLabel("checkShowsTsOpt")
+        val lblDone = asm.createLabel("doneShowsTs")
+
+        // Check RNFBConfigModule[configKey] && (RNFBConfigModule[alwaysShowKey] ?? default)
+        RNFBConfigGuardRewriter.emitCachedConfigCheck(
+            asm = asm,
+            doc = doc,
+            stringIds = stringIds,
+            r0 = s0,
+            r1 = s1,
+            r2 = s2,
+            configKeyId = stringIds.getValue(mutation.configKey),
+            onTrue = lblCheckOpt,
+            onFalse = lblReturn,
+        )
+
+        asm.bind(lblCheckOpt)
+        RNFBConfigGuardRewriter.emitReadConfigValue(
+            asm = asm,
+            rConst = s1,
+            rDst = s0,
+            rTmp = s2,
+            valueKeyId = stringIds.getValue(mutation.alwaysShowInChatValueKey),
+        ) { dst ->
+            asm.loadConstOp(
+                if (mutation.alwaysShowInChat) OP_LOAD_CONST_TRUE else OP_LOAD_CONST_FALSE,
+                dst,
+            )
+        }
+        asm.jmpFalse(s0, lblDone)
+        asm.loadConstOp(OP_LOAD_CONST_TRUE, putSite.valReg)
+
+        asm.bind(lblDone)
+        asm.bind(lblReturn)
+        val backJmpPc = asm.pc
+        asm.emitByte(OP_JMP_LONG)
+        asm.emitI32Le(putMovedPc - backJmpPc)
+
+        val finalCode = asm.finish()
+        HbcOpcodes.writeU32Le(finalCode, jmpSitePc + 1, (trampStartPc - jmpSitePc).toLong() and 0xffffffffL)
+
+        return HbcRelocator.relocateSmallFunction(
+            doc = doc,
+            orig = orig,
+            newCode = finalCode,
+            newFrameSize = orig.frameSize,
+            newHighestReadCacheIndex = maxOf(orig.highestReadCacheIndex, asm.highestReadCacheIndex),
+            siteLabel = "${mutation.label}:conversationsStateReducer",
+            exceptionHandlerMap = inserted.origToNewPc,
+            exceptionHandlerEndMap = inserted.origEndToNewPc,
+        )
+    }
+
+    /**
+     * Emits the compact age ladder using `dtReg.toLocaleString(...)`:
+     * - Today (`dt.hasSame(now, 'day')`): `{ hour: '2-digit', minute: '2-digit', hour12 }`
+     * - Last 7 days (`0 <= now.diff(dt).as('days') < 7`): `{ weekday: 'short', hour: '2-digit', minute: '2-digit', hour12 }`
+     * - Same year (`dt.hasSame(now, 'year')`): `{ month: 'short', day: 'numeric' }`
+     * - Older: `{ month: 'short', day: 'numeric', year: 'numeric' }`
+     *
+     * Clobbers `r0, r2, r5, r6` (distinct from `dtReg=r3`, `nowReg=r4`, `hour12Reg=r7`).
+     */
+    private fun emitCompactAgeLadder(
+        asm: HbcAssembler,
+        stringIds: Map<String, Int>,
+        dtReg: Int,
+        nowReg: Int,
+        hour12Reg: Int,
+    ) {
+        val hasSameId = stringIds.getValue("hasSame")
+        val dayId = stringIds.getValue("day")
+        val yearId = stringIds.getValue("year")
+        val diffId = stringIds.getValue("diff")
+        val asId = stringIds.getValue("as")
+        val daysId = stringIds.getValue("days")
+        val toLocaleStringId = stringIds.getValue("toLocaleString")
+        val hourId = stringIds.getValue("hour")
+        val minuteId = stringIds.getValue("minute")
+        val hour12Id = stringIds.getValue("hour12")
+        val weekdayId = stringIds.getValue("weekday")
+        val monthId = stringIds.getValue("month")
+        val twoDigitId = stringIds.getValue("2-digit")
+        val shortId = stringIds.getValue("short")
+        val numericId = stringIds.getValue("numeric")
+
+        val lblCheckWeek = asm.createLabel("checkWeek")
+        val lblCheckYear = asm.createLabel("checkYear")
+        val lblOlder = asm.createLabel("older")
+        val lblFormat = asm.createLabel("formatDt")
+
+        // 1. Today: dt.hasSame(now, "day")
+        asm.getById(0, dtReg, hasSameId)
+        asm.loadConstString(2, dayId)
+        asm.call3(0, 0, dtReg, nowReg, 2)
+        asm.jmpFalse(0, lblCheckWeek)
+        asm.newObject(5)
+        asm.loadConstString(6, twoDigitId)
+        asm.putNewOwnById(5, 6, hourId)
+        asm.putNewOwnById(5, 6, minuteId)
+        asm.putNewOwnById(5, hour12Reg, hour12Id)
+        asm.jmp(lblFormat)
+
+        // 2. < 7 days (and non-negative): 0 <= now.diff(dt).as("days") < 7
+        asm.bind(lblCheckWeek)
+        asm.getById(0, nowReg, diffId)
+        asm.call2(2, 0, nowReg, dtReg)
+        asm.getById(0, 2, asId)
+        asm.loadConstString(5, daysId)
+        asm.call2(2, 0, 2, 5)
+        asm.loadConstInt(5, 0)
+        asm.jLess(2, 5, lblCheckYear)
+        asm.loadConstInt(5, 7)
+        asm.jGreaterEqual(2, 5, lblCheckYear)
+        asm.newObject(5)
+        asm.loadConstString(6, shortId)
+        asm.putNewOwnById(5, 6, weekdayId)
+        asm.loadConstString(6, twoDigitId)
+        asm.putNewOwnById(5, 6, hourId)
+        asm.putNewOwnById(5, 6, minuteId)
+        asm.putNewOwnById(5, hour12Reg, hour12Id)
+        asm.jmp(lblFormat)
+
+        // 3. Same year: dt.hasSame(now, "year")
+        asm.bind(lblCheckYear)
+        asm.getById(0, dtReg, hasSameId)
+        asm.loadConstString(2, yearId)
+        asm.call3(0, 0, dtReg, nowReg, 2)
+        asm.jmpFalse(0, lblOlder)
+        asm.newObject(5)
+        asm.loadConstString(6, shortId)
+        asm.putNewOwnById(5, 6, monthId)
+        asm.loadConstString(6, numericId)
+        asm.putNewOwnById(5, 6, dayId)
+        asm.jmp(lblFormat)
+
+        // 4. Older (different year)
+        asm.bind(lblOlder)
+        asm.newObject(5)
+        asm.loadConstString(6, shortId)
+        asm.putNewOwnById(5, 6, monthId)
+        asm.loadConstString(6, numericId)
+        asm.putNewOwnById(5, 6, dayId)
+        asm.putNewOwnById(5, 6, yearId)
+
+        // Shared format tail: return dt.toLocaleString(r5)
+        asm.bind(lblFormat)
+        asm.getById(0, dtReg, toLocaleStringId)
+        asm.call2(0, 0, dtReg, 5)
+        asm.ret(0)
+    }
+
+    private fun emitReadHour12(
+        asm: HbcAssembler,
+        rConst: Int,
+        rDst: Int,
+        rTmp: Int,
+        hour12KeyId: Int,
+        use24HourDefault: Boolean,
+    ) {
+        RNFBConfigGuardRewriter.emitReadConfigValue(
+            asm = asm,
+            rConst = rConst,
+            rDst = rDst,
+            rTmp = rTmp,
+            valueKeyId = hour12KeyId,
+        ) { dst ->
+            // wire key is `hour12 = !use24Hour`
+            asm.loadConstOp(if (use24HourDefault) OP_LOAD_CONST_FALSE else OP_LOAD_CONST_TRUE, dst)
+        }
+    }
+
+    private fun findDateTimeEnvSlot(code: ByteArray, dateTimeStrId: Int): Pair<Int, Int> {
+        var pos = 0
+        var lastEnvLevel = -1
+        var lastEnvReg = -1
+        var lastLoadedReg = -1
+        var lastLoadedSlot = -1
+        while (pos < code.size) {
+            val op = code[pos]
+            val len = HbcOpcodes.stepInstruction(code, pos, code.size)
+            when (op) {
+                OP_GET_ENVIRONMENT -> {
+                    lastEnvReg = code[pos + 1].toInt() and 0xff
+                    lastEnvLevel = code[pos + 2].toInt() and 0xff
+                }
+                OP_LOAD_FROM_ENVIRONMENT -> {
+                    val dst = code[pos + 1].toInt() and 0xff
+                    val env = code[pos + 2].toInt() and 0xff
+                    val slot = code[pos + 3].toInt() and 0xff
+                    if (env == lastEnvReg) {
+                        lastLoadedReg = dst
+                        lastLoadedSlot = slot
+                    }
+                }
+                OP_LOAD_FROM_ENVIRONMENT_L -> {
+                    val dst = code[pos + 1].toInt() and 0xff
+                    val env = code[pos + 2].toInt() and 0xff
+                    val slot = HbcOpcodes.readU16Le(code, pos + 3)
+                    if (env == lastEnvReg) {
+                        lastLoadedReg = dst
+                        lastLoadedSlot = slot
+                    }
+                }
+                OP_GET_BY_ID_SHORT, OP_GET_BY_ID, OP_GET_BY_ID_LONG -> {
+                    val obj = code[pos + 2].toInt() and 0xff
+                    val sid = when (op) {
+                        OP_GET_BY_ID_SHORT -> code[pos + 4].toInt() and 0xff
+                        OP_GET_BY_ID -> HbcOpcodes.readU16Le(code, pos + 4)
+                        else -> HbcOpcodes.readI32Le(code, pos + 4)
+                    }
+                    if (sid == dateTimeStrId && obj == lastLoadedReg && lastEnvLevel >= 0 && lastLoadedSlot >= 0) {
+                        return lastEnvLevel to lastLoadedSlot
+                    }
+                }
+            }
+            pos += len
+        }
+        throw IllegalArgumentException("Could not resolve DateTime environment slot in shortDateString.")
+    }
+
+    private data class PutByIdSite(val pc: Int, val objReg: Int, val valReg: Int)
+
+    private fun findPutByIdSites(code: ByteArray, propStrId: Int): List<PutByIdSite> {
+        val result = ArrayList<PutByIdSite>(2)
+        var pos = 0
+        while (pos < code.size) {
+            val op = code[pos]
+            val len = HbcOpcodes.stepInstruction(code, pos, code.size)
+            if (op == OP_PUT_BY_ID || op == OP_PUT_BY_ID_LONG) {
+                val sid = if (op == OP_PUT_BY_ID) {
+                    HbcOpcodes.readU16Le(code, pos + 4)
+                } else {
+                    HbcOpcodes.readI32Le(code, pos + 4)
+                }
+                if (sid == propStrId) {
+                    result.add(
+                        PutByIdSite(
+                            pc = pos,
+                            objReg = code[pos + 1].toInt() and 0xff,
+                            valReg = code[pos + 2].toInt() and 0xff,
+                        ),
+                    )
+                }
+            }
+            pos += len
+        }
+        return result
+    }
+
+    private const val HIDDEN_STREAK_THRESHOLD = 999_999
+
+    fun applyStreakNudgeSilencer(
+        doc: HbcDocument,
+        stringIds: Map<String, Int>,
+        mutation: HermesMutation.StreakNudgeSilencer,
+    ): RelocationResult {
+        val sites = ArrayList<AppliedSite>(2)
+        sites.addAll(patchAvailableNotificationSettings(doc, stringIds, mutation).sites)
+        sites.addAll(patchGetStreakConfig(doc, stringIds, mutation).sites)
+        return RelocationResult(sites)
+    }
+
+    /**
+     * Unlocks Locket's built-in server-synced `NotificationPreferencesSheet` in Settings when
+     * `STREAK_NUDGE_SILENCER` is active by returning all 5 Android notification toggles enabled
+     * from `getAvailableNotificationSettings(uid)`.
+     */
+    private fun patchAvailableNotificationSettings(
+        doc: HbcDocument,
+        stringIds: Map<String, Int>,
+        mutation: HermesMutation.StreakNudgeSilencer,
+    ): RelocationResult {
+        val orig = RNFBConfigGuardRewriter.findUniqueTarget(
+            doc = doc,
+            stringIds = stringIds,
+            functionName = "getAvailableNotificationSettings",
+            requiredStrings = listOf(
+                "androidNotificationPreferences",
+                "new_rollcall_posts",
+                "live_activities",
+                "rollcall_prompt",
+            ),
+        )
+        return guardWithFallback(
+            doc = doc,
+            stringIds = stringIds,
+            orig = orig,
+            configKey = mutation.configKey,
+            siteLabel = "${mutation.label}:notifPrefsSheet",
+            minFrameSize = 6 + CALL2_OUTGOING_SLOTS,
+        ) { asm, _ ->
+            asm.newObject(3)
+            asm.loadConstOp(OP_LOAD_CONST_TRUE, 4)
+            asm.loadConstOp(OP_LOAD_CONST_FALSE, 5)
+            for (key in listOf("new_moments", "memory_moments", "rollcall_prompt", "new_rollcall_posts", "daily_reminder")) {
+                asm.loadConstString(2, stringIds.getValue(key))
+                asm.putByVal(3, 2, 4)
+            }
+            asm.loadConstString(2, stringIds.getValue("live_activities"))
+            asm.putByVal(3, 2, 5)
+            asm.ret(3)
+        }
+    }
+
+    /**
+     * Suppresses streak UI counters (`StatsFooter`, calendar streak flame, streak record fetch)
+     * in `getStreakConfig()` when both `STREAK_NUDGE_SILENCER` and `HIDE_STREAK_COUNTERS_UI`
+     * (`RNFBConfigModule["enableStreakRecord"]`) are enabled.
+     */
+    private fun patchGetStreakConfig(
+        doc: HbcDocument,
+        stringIds: Map<String, Int>,
+        mutation: HermesMutation.StreakNudgeSilencer,
+    ): RelocationResult {
+        val orig = RNFBConfigGuardRewriter.findUniqueTarget(
+            doc = doc,
+            stringIds = stringIds,
+            functionName = "getStreakConfig",
+            requiredStrings = listOf(
+                "streak_config",
+                "enabled",
+                "enableStreakRecord",
+                "minimumDisplayCount",
+                "widgetStreakVisibilitySettingEnabled",
+                "calendarMinimumStreakVisualizationCount",
+            ),
+        )
+        val hideKeyId = stringIds.getValue(mutation.hideStreakCountersValueKey)
+        return guardWithFallback(
+            doc = doc,
+            stringIds = stringIds,
+            orig = orig,
+            configKey = mutation.configKey,
+            siteLabel = "${mutation.label}:streakConfig",
+            minFrameSize = 6 + CALL2_OUTGOING_SLOTS,
+        ) { asm, lblOrig ->
+            RNFBConfigGuardRewriter.emitReadConfigValue(
+                asm = asm,
+                rConst = 1,
+                rDst = 0,
+                rTmp = 2,
+                valueKeyId = hideKeyId,
+            ) { dst ->
+                asm.loadConstOp(if (mutation.hideStreakCountersDefault) OP_LOAD_CONST_TRUE else OP_LOAD_CONST_FALSE, dst)
+            }
+            asm.jmpFalse(0, lblOrig)
+
+            asm.newObject(3)
+            asm.loadConstOp(OP_LOAD_CONST_FALSE, 4)
+            asm.loadConstOp(OP_LOAD_CONST_TRUE, 5)
+
+            asm.loadConstString(2, stringIds.getValue("enabled"))
+            asm.putByVal(3, 2, 4)
+            asm.loadConstString(2, stringIds.getValue("enableStreakRecord"))
+            asm.putByVal(3, 2, 4)
+            asm.loadConstString(2, stringIds.getValue("widgetStreakVisibilitySettingEnabled"))
+            asm.putByVal(3, 2, 5)
+
+            asm.loadConstInt(4, HIDDEN_STREAK_THRESHOLD)
+            asm.loadConstString(2, stringIds.getValue("minimumDisplayCount"))
+            asm.putByVal(3, 2, 4)
+            asm.loadConstString(2, stringIds.getValue("calendarMinimumStreakVisualizationCount"))
+            asm.putByVal(3, 2, 4)
+            asm.ret(3)
+        }
+    }
+
+    fun applyFriendDirectorySync(
+        doc: HbcDocument,
+        stringIds: Map<String, Int>,
+        mutation: HermesMutation.FriendDirectorySync,
+    ): RelocationResult {
+        val sites = ArrayList<AppliedSite>(2)
+        sites.addAll(patchMainNavNativeModulesCache(doc, stringIds, mutation).sites)
+        sites.addAll(patchFriendsProviderSyncHelper(doc, stringIds, mutation).sites)
+        return RelocationResult(sites)
+    }
+
+    /**
+     * Caches `globalThis["NativeModules"] = rnMod.NativeModules` at entry of `MainNavigator`
+     * so top-down rendering populates `NativeModules` before child `useEffect`s fire.
+     */
+    private fun patchMainNavNativeModulesCache(
+        doc: HbcDocument,
+        stringIds: Map<String, Int>,
+        mutation: HermesMutation.FriendDirectorySync,
+    ): RelocationResult {
+        val orig = RNFBConfigGuardRewriter.findUniqueTarget(
+            doc = doc,
+            stringIds = stringIds,
+            functionName = "MainNavigator",
+            requiredStrings = listOf("useNavigationContainerRef", "useAuthState", "useNavigationMode", "main_navigation"),
+        )
+        requireSmallMutableFn(orig, "MainNavigator")
+        val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
+
+        val appStateId = stringIds.getValue("AppState")
+        val addEventListenerId = stringIds.getValue("addEventListener")
+        val nativeModulesId = stringIds.getValue("NativeModules")
+
+        val effectFn = HbcDecoder.collectChildClosures(origCode, generatorsOnly = false)
+            .distinct()
+            .map(doc::readFunctionMeta)
+            .firstOrNull { fn ->
+                fn.paramCount == 1 && HbcDecoder.containsAllStringRefs(doc, fn, listOf(appStateId, addEventListenerId))
+            } ?: throw IllegalArgumentException("Could not locate AppState useEffect closure in MainNavigator fn#${orig.index}.")
+
+        val effectCode = doc.copySlice(effectFn.codeOffset, effectFn.codeSize)
+        val rnModEnvSlot = findEnvSlotBeforeGetById(effectCode, envLevel = 1, targetStringId = appStateId)
+        require(rnModEnvSlot >= 0) {
+            "Could not resolve react-native module env slot from MainNavigator useEffect fn#${effectFn.index}."
+        }
+
+        // Stock MainNavigator begins with CreateEnvironment r1; GetEnvironment r13, 0; LoadFromEnvironment r0, r13, 1;
+        // GetByIdShort r2, ... -> r0, r1, r2 are dead on entry and require zero extra frame slots.
+        val baseCache = maxOf(orig.highestReadCacheIndex, HbcDecoder.maxUsedReadCacheIndex(origCode)) + 1
+        val asm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = origCode.size + 48)
+        val lblOrig = asm.createLabel("mnOrig")
+
+        asm.getEnvironment(0, 0)
+        asm.loadFromEnv(0, 0, rnModEnvSlot)
+        asm.jmpFalse(0, lblOrig)
+        asm.getProp(1, 0, 2, nativeModulesId)
+        asm.jmpFalse(1, lblOrig)
+        asm.getGlobalObject(0)
+        asm.loadConstString(2, nativeModulesId)
+        asm.putByVal(0, 2, 1)
+
+        asm.bind(lblOrig)
+        for (r in 0 until minOf(3, orig.frameSize)) {
+            asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, r)
+        }
+        val prefixLen = asm.pc
+        asm.emitRaw(origCode)
+
+        return HbcRelocator.relocateSmallFunction(
+            doc = doc,
+            orig = orig,
+            newCode = asm.finish(),
+            newFrameSize = orig.frameSize,
+            newHighestReadCacheIndex = maxOf(orig.highestReadCacheIndex, asm.highestReadCacheIndex),
+            siteLabel = "${mutation.label}:nativeModules",
+            exceptionHandlerDelta = prefixLen,
+        )
+    }
+
+    /**
+     * Hooks `FriendsProvider`'s persistence closure right after `JSON.stringify(friendsArr)` to
+     * emit `"locket:friends:" + json` whenever the serialized directory changes.
+     */
+    private fun patchFriendsProviderSyncHelper(
+        doc: HbcDocument,
+        stringIds: Map<String, Int>,
+        mutation: HermesMutation.FriendDirectorySync,
+    ): RelocationResult {
+        val provider = RNFBConfigGuardRewriter.findUniqueTarget(
+            doc = doc,
+            stringIds = stringIds,
+            functionName = "FriendsProvider",
+            requiredStrings = listOf("useAuthState", "authUserId", "friends", "friendsMinusHidden", "hiddenFriendUids"),
+        )
+        val providerCode = doc.copySlice(provider.codeOffset, provider.codeSize)
+
+        val setFriendsCountId = stringIds.getValue("setFriendsCount")
+        val mmkvId = stringIds.getValue("MMKVStorage")
+        val sharedKeysId = stringIds.getValue("WIDGET_SHARED_STORAGE_KEYS")
+        val friendsObjectsId = stringIds.getValue("FRIENDS_OBJECTS")
+        val stringifyId = stringIds.getValue("stringify")
+        val friendsId = stringIds.getValue("friends")
+
+        val syncCandidates = HbcDecoder.collectChildClosures(providerCode, generatorsOnly = false)
+            .distinct()
+            .map(doc::readFunctionMeta)
+            .filter { fn ->
+                fn.paramCount == 4 &&
+                    HbcDecoder.containsAllStringRefs(
+                        doc,
+                        fn,
+                        listOf(setFriendsCountId, mmkvId, sharedKeysId, friendsObjectsId),
+                    )
+            }
+        require(syncCandidates.size == 1) {
+            "Expected 1 paramCount=4 sync closure in FriendsProvider fn#${provider.index}, found ${syncCandidates.size}."
+        }
+        val orig = syncCandidates.single()
+        requireSmallMutableFn(orig, "FriendsProvider sync")
+        val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
+
+        var pos = 0
+        var stringifyReg = -1
+        var jsonReg = -1
+        var insertPc = -1
+        while (pos < origCode.size) {
+            val op = origCode[pos]
+            val len = HbcOpcodes.stepInstruction(origCode, pos, origCode.size)
+            val g = HbcDecoder.decodeGetById(origCode, pos)
+            if (g != null && g.stringId == stringifyId) {
+                stringifyReg = g.dstReg
+            } else if (stringifyReg >= 0 && op == OP_CALL2 && (origCode[pos + 2].toInt() and 0xff) == stringifyReg) {
+                jsonReg = origCode[pos + 1].toInt() and 0xff
+                insertPc = pos + len
+                break
+            }
+            pos += len
+        }
+        require(jsonReg >= 0 && insertPc > 0) {
+            "Could not locate JSON.stringify Call2 anchor in FriendsProvider sync fn#${orig.index}."
+        }
+
+        // Allocate 5 fresh scratch registers above stock maxReg; stock fn ends with Call3.
+        val maxReg = HbcDecoder.maxUsedLocalRegister(origCode)
+        val s0 = maxReg + 1
+        val s1 = maxReg + 2
+        val s2 = maxReg + 3
+        val s3 = maxReg + 4
+        val s4 = maxReg + 5
+        val newFrameSize = maxOf(
+            orig.frameSize,
+            s4 + 1 + maxOf(CALL3_OUTGOING_SLOTS, HbcOpcodes.maxFixedCallOutgoingSlots(origCode)),
+        )
+        require(newFrameSize <= MAX_SMALL_FRAME_SIZE) {
+            "FriendsProvider sync fn#${orig.index} frameSize=$newFrameSize exceeds small header."
+        }
+
+        val jumpStub = byteArrayOf(OP_JMP_LONG, 0, 0, 0, 0)
+        val inserted = HbcRelocator.insertAndAdjustJumpsWithMap(
+            origCode = origCode,
+            insertOff = insertPc,
+            insertedBlock = jumpStub,
+            label = "${mutation.label}:sync",
+        )
+        val body = inserted.code
+        val stubOff = inserted.insertedAtPc
+        val resumePc = inserted.origToNewPc.getValue(insertPc)
+
+        val baseCache = maxOf(orig.highestReadCacheIndex, HbcDecoder.maxUsedReadCacheIndex(body)) + 1
+        val asm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = body.size + 180)
+        asm.emitRaw(body)
+
+        val trampPc = asm.pc
+        val lblSkip = asm.createLabel("fdsSkip")
+        asm.getGlobalObject(s0)
+        asm.loadConstString(s1, friendsId)
+        asm.getByVal(s2, s0, s1)
+        asm.jStrictEqual(jsonReg, s2, lblSkip)
+        asm.putByVal(s0, s1, jsonReg) // globalThis["friends"] = jsonStr
+
+        CommandChannelRewriter.emitVolumeBridgeTaggedPayload(
+            asm = asm,
+            stringIds = stringIds,
+            rTagStr = s1, // "friends"
+            rPayloadStr = jsonReg,
+            rMod = s0,
+            rTmp0 = s2,
+            rTmp1 = s3,
+            rTmp2 = s4,
+        )
+
+        asm.bind(lblSkip)
+        val backOff = asm.pc
+        asm.emitByte(OP_JMP_LONG)
+        asm.emitI32Le(resumePc - backOff)
+
+        val finalCode = asm.finish()
+        HbcOpcodes.writeU32Le(finalCode, stubOff + 1, (trampPc - stubOff).toLong() and 0xffffffffL)
+
+        return HbcRelocator.relocateSmallFunction(
+            doc = doc,
+            orig = orig,
+            newCode = finalCode,
+            newFrameSize = newFrameSize,
+            newHighestReadCacheIndex = maxOf(orig.highestReadCacheIndex, asm.highestReadCacheIndex),
+            siteLabel = "${mutation.label}:sync",
+            exceptionHandlerMap = inserted.origToNewPc,
+            exceptionHandlerEndMap = inserted.origEndToNewPc,
+        )
+    }
+
+    fun applyLocalFriendMute(
+        doc: HbcDocument,
+        stringIds: Map<String, Int>,
+        mutation: HermesMutation.LocalFriendMute,
+    ): RelocationResult {
+        val sites = ArrayList<AppliedSite>(2)
+        sites.addAll(patchIsVisibleInHistory(doc, stringIds, mutation).sites)
+        sites.addAll(patchCatchUpIsEligible(doc, stringIds, mutation).sites)
+        return RelocationResult(sites)
+    }
+
+    private fun patchIsVisibleInHistory(
+        doc: HbcDocument,
+        stringIds: Map<String, Int>,
+        mutation: HermesMutation.LocalFriendMute,
+    ): RelocationResult {
+        val orig = RNFBConfigGuardRewriter.findUniqueTarget(
+            doc = doc,
+            stringIds = stringIds,
+            functionName = "isVisibleInHistory",
+            requiredStrings = listOf("user", "group_id", "friendsUids", "hiddenFriendUids"),
+        )
+        return prependMutedMomentGuard(
+            doc = doc,
+            stringIds = stringIds,
+            orig = orig,
+            momentParamIdx = 3,
+            extraOwnUidEnvSlot = -1,
+            mutation = mutation,
+            siteLabel = "${mutation.label}:isVisibleInHistory",
+        )
+    }
+
+    private fun patchCatchUpIsEligible(
+        doc: HbcDocument,
+        stringIds: Map<String, Int>,
+        mutation: HermesMutation.LocalFriendMute,
+    ): RelocationResult {
+        val resolveFn = RNFBConfigGuardRewriter.findUniqueTarget(
+            doc = doc,
+            stringIds = stringIds,
+            functionName = "resolveCatchUpStack",
+            requiredStrings = listOf("enabled", "lastSeenMs", "cachedMoment", "historyMoments", "currentUserUid"),
+        )
+        val resolveCode = doc.copySlice(resolveFn.codeOffset, resolveFn.codeSize)
+        val userId = stringIds.getValue("user")
+        val curUserUidId = stringIds.getValue("currentUserUid")
+
+        val ownUidSlot = findStoredEnvSlotAfterGetById(resolveCode, curUserUidId)
+        require(ownUidSlot >= 0) {
+            "Could not resolve currentUserUid env slot in resolveCatchUpStack fn#${resolveFn.index}."
+        }
+
+        // In HBC, 2 JS parameters = paramCount 3 (including implicit `this` at param 0).
+        val eligibleCandidates = HbcDecoder.collectChildClosures(resolveCode, generatorsOnly = false)
+            .distinct()
+            .map(doc::readFunctionMeta)
+            .filter { fn ->
+                fn.paramCount == 3 && HbcDecoder.containsAllStringRefs(doc, fn, listOf(userId))
+            }
+        require(eligibleCandidates.size == 1) {
+            "Expected 1 isEligible child closure in resolveCatchUpStack fn#${resolveFn.index}, found ${eligibleCandidates.size}."
+        }
+
+        return prependMutedMomentGuard(
+            doc = doc,
+            stringIds = stringIds,
+            orig = eligibleCandidates.single(),
+            momentParamIdx = 1,
+            extraOwnUidEnvSlot = ownUidSlot,
+            mutation = mutation,
+            siteLabel = "${mutation.label}:isEligible",
+        )
+    }
+
+    /**
+     * Prepends a lazy-initialized `globalThis.hiddenFriendUids` (`Array<string>`) membership guard
+     * at entry of [orig], returning `false` when `param[momentParamIdx]?.user` belongs to a
+     * locally muted friend (never muting `authUserId` / `currentUserUid`).
+     */
+    private fun prependMutedMomentGuard(
+        doc: HbcDocument,
+        stringIds: Map<String, Int>,
+        orig: FunctionMeta,
+        momentParamIdx: Int,
+        extraOwnUidEnvSlot: Int,
+        mutation: HermesMutation.LocalFriendMute,
+        siteLabel: String,
+    ): RelocationResult {
+        requireSmallMutableFn(orig, siteLabel)
+        val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
+
+        val configKeyId = stringIds.getValue(mutation.configKey)
+        val mutedUidsKeyId = stringIds.getValue(mutation.mutedUidsValueKey)
+        val hiddenFriendUidsId = stringIds.getValue("hiddenFriendUids")
+        val authUserIdId = stringIds.getValue("authUserId")
+        val userId = stringIds.getValue("user")
+        val arrayId = stringIds.getValue("Array")
+        val isArrayId = stringIds.getValue("isArray")
+        val includesId = stringIds.getValue("includes")
+        val lengthId = stringIds.getValue("length")
+        val stringWordId = stringIds.getValue("string")
+        val jsonId = stringIds.getValue("JSON")
+        val parseId = stringIds.getValue("parse")
+
+        // Uses r0..r6 (7 locals) + max outgoing call slots.
+        val newFrameSize = maxOf(
+            orig.frameSize,
+            7 + maxOf(CALL2_OUTGOING_SLOTS, HbcOpcodes.maxFixedCallOutgoingSlots(origCode)),
+        )
+        require(newFrameSize <= MAX_SMALL_FRAME_SIZE) {
+            "Muted moment guard frameSize=$newFrameSize exceeds small header on fn#${orig.index}."
+        }
+
+        val baseCache = maxOf(orig.highestReadCacheIndex, HbcDecoder.maxUsedReadCacheIndex(origCode)) + 1
+        val asm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = origCode.size + 280)
+
+        val lblEnabled = asm.createLabel("lfmEnabled")
+        val lblHaveArr = asm.createLabel("lfmHaveArr")
+        val lblParseInit = asm.createLabel("lfmParseInit")
+        val lblInitEmpty = asm.createLabel("lfmInitEmpty")
+        val lblStoreArr = asm.createLabel("lfmStoreArr")
+        val lblOrig = asm.createLabel("lfmOrig")
+
+        RNFBConfigGuardRewriter.emitCachedConfigCheck(
+            asm = asm,
+            doc = doc,
+            stringIds = stringIds,
+            r0 = 0,
+            r1 = 1,
+            r2 = 2,
+            configKeyId = configKeyId,
+            onTrue = lblEnabled,
+            onFalse = lblOrig,
+        )
+
+        asm.bind(lblEnabled)
+        // r1 holds cached constants; check if Array.isArray(globalThis["hiddenFriendUids"]).
+        asm.getGlobalObject(0)
+        asm.loadConstString(2, hiddenFriendUidsId)
+        asm.getByVal(3, 0, 2)
+        asm.getProp(4, 0, 5, arrayId)
+        asm.jmpFalse(4, lblOrig)
+        asm.getProp(5, 4, 6, isArrayId)
+        asm.jmpFalse(5, lblOrig)
+        asm.call2(5, 5, 4, 3)
+        asm.jmpTrue(5, lblHaveArr)
+
+        // Lazy cold-init from RNFBConfigModule[mutedUidsValueKey] JSON array.
+        asm.loadConstString(4, mutedUidsKeyId)
+        asm.getByVal(4, 1, 4)
+        asm.typeOf(5, 4)
+        asm.loadConstString(6, stringWordId)
+        asm.jStrictEqual(5, 6, lblParseInit)
+        asm.jmp(lblInitEmpty)
+
+        asm.bind(lblParseInit)
+        val parseHandler = asm.emitSafeJsonParse(
+            rDst = 3,
+            rInput = 4,
+            rTmp0 = 5,
+            rTmp1 = 6,
+            jsonStrId = jsonId,
+            parseStrId = parseId,
+            onError = lblInitEmpty,
+        )
+        asm.getGlobalObject(0)
+        asm.getProp(4, 0, 5, arrayId)
+        asm.jmpFalse(4, lblInitEmpty)
+        asm.getProp(5, 4, 6, isArrayId)
+        asm.jmpFalse(5, lblInitEmpty)
+        asm.call2(5, 5, 4, 3)
+        asm.jmpTrue(5, lblStoreArr)
+
+        asm.bind(lblInitEmpty)
+        asm.newArray(3, 0)
+
+        asm.bind(lblStoreArr)
+        asm.getGlobalObject(0)
+        asm.loadConstString(2, hiddenFriendUidsId)
+        asm.putByVal(0, 2, 3)
+
+        asm.bind(lblHaveArr)
+        asm.getProp(4, 3, 5, lengthId)
+        asm.jmpFalse(4, lblOrig)
+
+        asm.loadParam(4, momentParamIdx)
+        asm.jmpFalse(4, lblOrig)
+        asm.getProp(4, 4, 5, userId)
+        asm.jmpFalse(4, lblOrig)
+
+        // Never mute the signed-in user's own moments.
+        asm.getGlobalObject(0)
+        asm.loadConstString(5, authUserIdId)
+        asm.getByVal(5, 0, 5)
+        asm.jStrictEqual(4, 5, lblOrig)
+        if (extraOwnUidEnvSlot >= 0) {
+            asm.getEnvironment(5, 0)
+            asm.loadFromEnv(5, 5, extraOwnUidEnvSlot)
+            asm.jStrictEqual(4, 5, lblOrig)
+        }
+
+        asm.getProp(5, 3, 6, includesId)
+        asm.jmpFalse(5, lblOrig)
+        asm.call2(5, 5, 3, 4)
+        asm.jmpFalse(5, lblOrig)
+
+        asm.loadConstOp(OP_LOAD_CONST_FALSE, 0)
+        asm.ret(0)
+
+        asm.bind(lblOrig)
+        val resetCount = minOf(7, orig.frameSize)
+        for (r in 0 until resetCount) {
+            asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, r)
+        }
+        val prefixLen = asm.pc
+        asm.emitRaw(origCode)
+
+        val allHandlers = HbcRelocator.remapExceptionHandlers(doc, orig, delta = prefixLen) + listOf(parseHandler)
+        return HbcRelocator.relocateSmallFunction(
+            doc = doc,
+            orig = orig,
+            newCode = asm.finish(),
+            newFrameSize = newFrameSize,
+            newHighestReadCacheIndex = maxOf(orig.highestReadCacheIndex, asm.highestReadCacheIndex),
+            siteLabel = siteLabel,
+            explicitExceptionHandlers = allHandlers,
+        )
+    }
+
+    fun applyBulkSaveMoments(
+        doc: HbcDocument,
+        stringIds: Map<String, Int>,
+        mutation: HermesMutation.BulkSaveMoments,
+    ): RelocationResult {
+        val orig = RNFBConfigGuardRewriter.findUniqueTarget(
+            doc = doc,
+            stringIds = stringIds,
+            functionName = "HistoryProvider",
+            requiredStrings = listOf("useAuthState", "authUserId", "moments", "filteredAndSorted"),
+        )
+        requireSmallMutableFn(orig, "HistoryProvider")
+        val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
+        val authUserIdId = stringIds.getValue("authUserId")
+        val momentsId = stringIds.getValue("moments")
+
+        var pos = 0
+        var envReg = -1
+        var authGetReg = -1
+        var authEnvSlot = -1
+        var momentsGetReg = -1
+        var insertPc = -1
+        while (pos < origCode.size) {
+            val op = origCode[pos]
+            val len = HbcOpcodes.stepInstruction(origCode, pos, origCode.size)
+            val se = HbcDecoder.decodeStoreEnv(origCode, pos)
+            val g = HbcDecoder.decodeGetById(origCode, pos)
+            if (g != null && g.stringId == authUserIdId && authGetReg < 0) {
+                authGetReg = g.dstReg
+            } else if (authGetReg >= 0 && authEnvSlot < 0 && se != null) {
+                if (se.valReg == authGetReg) {
+                    envReg = se.envReg
+                    authEnvSlot = se.slot
+                }
+            }
+
+            if (g != null && g.stringId == momentsId && momentsGetReg < 0) {
+                momentsGetReg = g.dstReg
+            } else if (momentsGetReg >= 0 && insertPc < 0 && se != null) {
+                if (se.envReg == envReg && se.valReg == momentsGetReg) {
+                    insertPc = pos + len
+                    break
+                }
+            }
+            pos += len
+        }
+        require(envReg >= 0 && authEnvSlot >= 0 && momentsGetReg >= 0 && insertPc > 0) {
+            "Could not locate authUserId/moments StoreToEnvironment anchors in HistoryProvider fn#${orig.index}."
+        }
+
+        val excHandlers = HbcRelocator.readExceptionHandlers(doc, orig)
+        val (s0, s1, s2) = MomentSaveShareRewriter.findDeadLowRegisters(
+            code = origCode,
+            atPc = insertPc,
+            frameSize = orig.frameSize,
+            exclude = setOf(envReg, momentsGetReg),
+            count = 3,
+            exceptionHandlers = excHandlers,
+        )
+
+        val jumpStub = byteArrayOf(OP_JMP_LONG, 0, 0, 0, 0)
+        val inserted = HbcRelocator.insertAndAdjustJumpsWithMap(
+            origCode = origCode,
+            insertOff = insertPc,
+            insertedBlock = jumpStub,
+            label = "${mutation.label}:HistoryProvider",
+        )
+        val body = inserted.code
+        val stubOff = inserted.insertedAtPc
+        val resumePc = inserted.origToNewPc.getValue(insertPc)
+
+        val baseCache = maxOf(orig.highestReadCacheIndex, HbcDecoder.maxUsedReadCacheIndex(body)) + 1
+        val asm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = body.size + 64)
+        asm.emitRaw(body)
+
+        val trampPc = asm.pc
+        asm.getGlobalObject(s0)
+        asm.loadConstString(s1, momentsId)
+        asm.putByVal(s0, s1, momentsGetReg)
+        asm.loadFromEnv(s2, envReg, authEnvSlot)
+        asm.loadConstString(s1, authUserIdId)
+        asm.putByVal(s0, s1, s2)
+
+        val backOff = asm.pc
+        asm.emitByte(OP_JMP_LONG)
+        asm.emitI32Le(resumePc - backOff)
+
+        val finalCode = asm.finish()
+        HbcOpcodes.writeU32Le(finalCode, stubOff + 1, (trampPc - stubOff).toLong() and 0xffffffffL)
+
+        return HbcRelocator.relocateSmallFunction(
+            doc = doc,
+            orig = orig,
+            newCode = finalCode,
+            newFrameSize = orig.frameSize,
+            newHighestReadCacheIndex = maxOf(orig.highestReadCacheIndex, asm.highestReadCacheIndex),
+            siteLabel = "${mutation.label}:HistoryProvider",
+            exceptionHandlerMap = inserted.origToNewPc,
+            exceptionHandlerEndMap = inserted.origEndToNewPc,
+        )
+    }
+
+    fun applyChatExport(
+        doc: HbcDocument,
+        stringIds: Map<String, Int>,
+        mutation: HermesMutation.ChatExport,
+    ): RelocationResult {
+        val orig = RNFBConfigGuardRewriter.findUniqueTarget(
+            doc = doc,
+            stringIds = stringIds,
+            functionName = "ConversationsProvider",
+            requiredStrings = listOf("useAuthState", "authUserId", "conversations"),
+        )
+        requireSmallMutableFn(orig, "ConversationsProvider")
+        val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
+        val authUserIdId = stringIds.getValue("authUserId")
+        val conversationsId = stringIds.getValue("conversations")
+
+        var pos = 0
+        var authReg = -1
+        var convReg = -1
+        var insertPc = -1
+        while (pos < origCode.size) {
+            val len = HbcOpcodes.stepInstruction(origCode, pos, origCode.size)
+            val g = HbcDecoder.decodeGetById(origCode, pos)
+            if (g != null && g.stringId == authUserIdId && authReg < 0) {
+                authReg = g.dstReg
+            } else if (g != null && g.stringId == conversationsId && convReg < 0) {
+                convReg = g.dstReg
+                insertPc = pos + len
+                break
+            }
+            pos += len
+        }
+        require(authReg >= 0 && convReg >= 0 && insertPc > 0) {
+            "Could not locate authUserId/conversations GetById anchors in ConversationsProvider fn#${orig.index}."
+        }
+
+        val excHandlers = HbcRelocator.readExceptionHandlers(doc, orig)
+        val dead = MomentSaveShareRewriter.findDeadLowRegisters(
+            code = origCode,
+            atPc = insertPc,
+            frameSize = orig.frameSize,
+            exclude = setOf(authReg, convReg),
+            count = 2,
+            exceptionHandlers = excHandlers,
+        )
+        val s0 = dead[0]
+        val s1 = dead[1]
+
+        val jumpStub = byteArrayOf(OP_JMP_LONG, 0, 0, 0, 0)
+        val inserted = HbcRelocator.insertAndAdjustJumpsWithMap(
+            origCode = origCode,
+            insertOff = insertPc,
+            insertedBlock = jumpStub,
+            label = "${mutation.label}:ConversationsProvider",
+        )
+        val body = inserted.code
+        val stubOff = inserted.insertedAtPc
+        val resumePc = inserted.origToNewPc.getValue(insertPc)
+
+        val baseCache = maxOf(orig.highestReadCacheIndex, HbcDecoder.maxUsedReadCacheIndex(body)) + 1
+        val asm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = body.size + 64)
+        asm.emitRaw(body)
+
+        val trampPc = asm.pc
+        asm.getGlobalObject(s0)
+        asm.loadConstString(s1, conversationsId)
+        asm.putByVal(s0, s1, convReg)
+        asm.loadConstString(s1, authUserIdId)
+        asm.putByVal(s0, s1, authReg)
+
+        val backOff = asm.pc
+        asm.emitByte(OP_JMP_LONG)
+        asm.emitI32Le(resumePc - backOff)
+
+        val finalCode = asm.finish()
+        HbcOpcodes.writeU32Le(finalCode, stubOff + 1, (trampPc - stubOff).toLong() and 0xffffffffL)
+
+        return HbcRelocator.relocateSmallFunction(
+            doc = doc,
+            orig = orig,
+            newCode = finalCode,
+            newFrameSize = orig.frameSize,
+            newHighestReadCacheIndex = maxOf(orig.highestReadCacheIndex, asm.highestReadCacheIndex),
+            siteLabel = "${mutation.label}:ConversationsProvider",
+            exceptionHandlerMap = inserted.origToNewPc,
+            exceptionHandlerEndMap = inserted.origEndToNewPc,
+        )
+    }
+
+    private fun findStoredEnvSlotAfterGetById(code: ByteArray, targetStringId: Int): Int {
+        var pos = 0
+        var targetReg = -1
+        while (pos < code.size) {
+            val op = code[pos]
+            val len = HbcOpcodes.stepInstruction(code, pos, code.size)
+            val se = HbcDecoder.decodeStoreEnv(code, pos)
+            val g = HbcDecoder.decodeGetById(code, pos)
+            if (g != null && g.stringId == targetStringId && targetReg < 0) {
+                targetReg = g.dstReg
+            } else if (targetReg >= 0 && se != null && se.valReg == targetReg) {
+                return se.slot
+            }
+            pos += len
+        }
+        return -1
+    }
+}
