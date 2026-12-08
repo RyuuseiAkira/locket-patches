@@ -38,7 +38,7 @@ internal val VALID_COVER_SCREEN_NAV_BARS = setOf("hidden", "compact", "stock")
  *   cover reveal), `HomeHeader`, `REACTION_BAR_HEIGHT` getter, live module-init style getters for
  *   `SendReaction`, `HistoryScreen`, `HistoryCell`, `HistoryCellBottomData` (regular & group metadata),
  *   `ReactionSelectorWithEmojiPicker`, `ActivitySharedStyles`, `ActivityPill`, `StackedAvatars`
- *   (horizontal `0.62x` crescent-cutout overlap), and `HomeTabHeader` (`54 dp` cover height & `14 dp`
+ *   (vertical `1.0x` crescent-cutout overlap), and `HomeTabHeader` (`54 dp` cover height & `14 dp`
  *   horizontal padding), plus live fold/unfold remount keys on `History` `reactionBar` & `HistoryCell`
  *   `HistoryCellBottomData` and `SendReaction`'s `hideTextReply` prop for the 5-icon vertical rail).
  * - `AndroidManifest.xml`: appends `density|fontScale` to `MainActivity`'s `android:configChanges` so

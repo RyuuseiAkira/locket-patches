@@ -1828,7 +1828,7 @@ object HermesPatcher {
                     add("ReactionSelectorWithEmojiPicker"); add("reactionButtonText")
                     add("sharedStyles"); add("pillContent"); add("activityText"); add("activityTextContainer")
                     add("ActivityPill"); add("activitiesContainer"); add("loadingContent"); add("sparkles")
-                    add("StackedAvatars"); add("stacked"); add("maskField")
+                    add("StackedAvatars"); add("stacked"); add("masked"); add("maskField")
                     add("View"); add("jsx"); add("jsxs"); add("style"); add("pointerEvents"); add("box-none"); add("children")
                     add("transform")
                     add("__turboModuleProxy"); add("nativeModuleProxy"); add("RNFBConfigModule"); add("getConstants")

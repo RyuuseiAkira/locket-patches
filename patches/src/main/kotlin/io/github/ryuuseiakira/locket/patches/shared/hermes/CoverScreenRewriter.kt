@@ -61,7 +61,7 @@ import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_STORE_T
  *    on wrapper), `HistoryCell` (left-aligned photo + compact captions), `HistoryCellBottomData`
  *    (compact `30 dp` regular & group metadata strips), `ReactionSelectorWithEmojiPicker` (vertical
  *    5-icon column with `22 sp` emojis, zero double-scaling), `ActivitySharedStyles`, `ActivityPill`
- *    (incl. vertical `loadingContent`), `StackedAvatars` (horizontal `0.62x` crescent-cutout overlap),
+ *    (incl. vertical `loadingContent`), `StackedAvatars` (vertical `1.0x` crescent-cutout overlap),
  *    and `HomeTabHeader` (`54 dp` height + `14 dp` cover horizontal padding when revealed), plus live
  *    fold/unfold remount keys on `History` `reactionBar` & `HistoryCell` `HistoryCellBottomData` and
  *    `SendReaction`'s `hideTextReply: !(layoutState?.active)` prop — `44` relocated sites total,
@@ -587,7 +587,7 @@ internal object CoverScreenRewriter {
                         asm.putNewOwnById(rObj, rTmp1, minHeightId)
                         asm.loadConstInt(rTmp1, 10)
                         asm.putNewOwnById(rObj, rTmp1, paddingVerticalId)
-                        asm.loadConstInt(rTmp1, 2)
+                        asm.loadConstInt(rTmp1, 6)
                         asm.putNewOwnById(rObj, rTmp1, paddingHorizontalId)
                         asm.loadConstInt(rTmp1, 4)
                         asm.putNewOwnById(rObj, rTmp1, gapId)
@@ -663,11 +663,12 @@ internal object CoverScreenRewriter {
             ).sites,
         )
 
-        // Site 20: StackedAvatars horizontal crescent-cutout row scaled to 0.62x inside the 56dp
-        // ActivityPill (keeps Locket's native MaskedView + StackedAvatarMask crescent cutout intact;
-        // 3 overlapping avatars = 80 * 0.62 = 49.6dp cleanly inside the 52dp inner pill width).
-        val rowId = stringIds.getValue("row")
+        // Site 20: StackedAvatars vertical 1.0x (32dp) crescent-cutout column inside the 56dp
+        // ActivityPill (90-degree rotated maskField: left=-35, top=-11 punches the exact 3dp crescent
+        // cutout out of the bottom of each overlapped avatar including avatar #3 above +N; masked
+        // keeps full 32x32 bitmap bounds while marginBottom=-8 pulls the next item to a 24dp stride).
         val hiddenId = stringIds.getValue("hidden")
+        val marginBottomId = stringIds.getValue("marginBottom")
         sites.addAll(
             patchModuleStyleGetters(
                 doc = doc,
@@ -676,6 +677,7 @@ internal object CoverScreenRewriter {
                     "StyleSheet",
                     "StackedAvatars",
                     "stacked",
+                    "masked",
                     "maskField",
                     "row",
                 ),
@@ -684,22 +686,42 @@ internal object CoverScreenRewriter {
                 overrides = listOf(
                     StylePropOverride(
                         propName = "row",
-                        emitCoverProps = { asm, rObj, rTmp1, rTmp2, rTmp3 ->
-                            asm.loadConstString(rTmp1, rowId)
+                        emitCoverProps = { asm, rObj, rTmp1, _, _ ->
+                            asm.loadConstString(rTmp1, columnId)
                             asm.putNewOwnById(rObj, rTmp1, flexDirectionId)
-                            asm.loadConstString(rTmp1, centerId)
+                            asm.loadConstString(rTmp1, flexStartId)
                             asm.putNewOwnById(rObj, rTmp1, alignItemsId)
+                            asm.loadConstString(rTmp1, centerId)
                             asm.putNewOwnById(rObj, rTmp1, justifyContentId)
+                            asm.loadConstInt(rTmp1, 32)
+                            asm.putNewOwnById(rObj, rTmp1, widthId)
                             asm.loadConstString(rTmp1, visibleId)
                             asm.putNewOwnById(rObj, rTmp1, overflowId)
-                            emitTransformScale(asm, rObj, 0.62, transformId, scaleId, rTmp1, rTmp2, rTmp3)
                         },
-                        emitInactiveProps = { asm, rObj, rTmp1, rTmp2, rTmp3 ->
+                        emitInactiveProps = { asm, rObj, rTmp1, _, _ ->
+                            asm.loadConstString(rTmp1, autoId)
+                            asm.putNewOwnById(rObj, rTmp1, widthId)
                             asm.loadConstString(rTmp1, hiddenId)
                             asm.putNewOwnById(rObj, rTmp1, overflowId)
-                            emitTransformScale(asm, rObj, 1.0, transformId, scaleId, rTmp1, rTmp2, rTmp3)
                         },
                     ),
+                    StylePropOverride(
+                        propName = "masked",
+                        emitCoverProps = { asm, rObj, rTmp1, _, _ ->
+                            asm.loadConstInt(rTmp1, -8)
+                            asm.putNewOwnById(rObj, rTmp1, marginBottomId)
+                        },
+                        emitInactiveProps = { asm, rObj, rTmp1, _, _ ->
+                            asm.loadConstInt(rTmp1, 0)
+                            asm.putNewOwnById(rObj, rTmp1, marginBottomId)
+                        },
+                    ),
+                    StylePropOverride("maskField") { asm, rObj, rTmp1, _, _ ->
+                        asm.loadConstInt(rTmp1, -35)
+                        asm.putNewOwnById(rObj, rTmp1, leftId)
+                        asm.loadConstInt(rTmp1, -11)
+                        asm.putNewOwnById(rObj, rTmp1, topId)
+                    },
                 ),
             ).sites,
         )
