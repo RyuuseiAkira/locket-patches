@@ -6,7 +6,7 @@ package io.github.ryuuseiakira.locket.patches.locket
 import io.github.ryuuseiakira.locket.patches.locket.camera.cameraExposureAndFocusPatch
 import io.github.ryuuseiakira.locket.patches.locket.camera.musicCaptionSpooferPatch
 import io.github.ryuuseiakira.locket.patches.locket.camera.pollStreakZodiacCaptionsPatch
-import io.github.ryuuseiakira.locket.patches.locket.camera.videoSpeedAndMutePatch
+import io.github.ryuuseiakira.locket.patches.locket.camera.videoToolkitPatch
 import io.github.ryuuseiakira.locket.patches.locket.camera.zoomTapStopsPatch
 import io.github.ryuuseiakira.locket.patches.locket.history.historySpeedBoostPatch
 import io.github.ryuuseiakira.locket.patches.locket.misc.showEmailLoginPatch
@@ -67,9 +67,12 @@ class Wave6Tier12PatchesTest {
         assertTrue(historySpeedBoostPatch.default)
         assertEquals(setOf("journalCachedMonths"), historySpeedBoostPatch.options.keys)
 
-        assertEquals(Constants.CATEGORY_CAMERA_MEDIA, videoSpeedAndMutePatch.category)
-        assertTrue(videoSpeedAndMutePatch.default)
-        assertEquals(setOf("defaultVideoSpeed", "muteExportAudio"), videoSpeedAndMutePatch.options.keys)
+        assertEquals(Constants.CATEGORY_CAMERA_MEDIA, videoToolkitPatch.category)
+        assertTrue(videoToolkitPatch.default)
+        assertEquals(
+            setOf("maxVideoSizeMiB", "defaultVideoSpeed", "muteExportAudio"),
+            videoToolkitPatch.options.keys,
+        )
 
         assertEquals(Constants.CATEGORY_WIDGETS_SYSTEM, quickSettingsTileAndShortcutsPatch.category)
         assertTrue(quickSettingsTileAndShortcutsPatch.default)

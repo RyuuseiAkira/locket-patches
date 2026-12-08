@@ -1,10 +1,11 @@
-// patches/src/test/kotlin/io/github/ryuuseiakira/locket/patches/locket/camera/VideoUploadPatchTest.kt
-// Kotlin / kotlin.test + JUnit (JVM 11) / Unit tests for VideoUploadPatch and EnableCameraRollVideoUpload
+// patches/src/test/kotlin/io/github/ryuuseiakira/locket/patches/locket/camera/VideoToolkitPatchTest.kt
+// Kotlin / kotlin.test + JUnit (JVM 11) / Unit tests for consolidated VideoToolkitPatch and EnableCameraRollVideoUpload
 
 package io.github.ryuuseiakira.locket.patches.locket.camera
 
+import app.morphe.patcher.patch.Option
 import app.morphe.patches.all.misc.fix.spoofsignature.spoofSignaturePatch
-import io.github.ryuuseiakira.locket.patches.locket.gold.unlockGoldPatch
+import io.github.ryuuseiakira.locket.patches.locket.gold.locketGoldPatch
 import io.github.ryuuseiakira.locket.patches.locket.settings.locketSettingsMenuPatch
 import io.github.ryuuseiakira.locket.patches.shared.Constants
 import io.github.ryuuseiakira.locket.patches.shared.HbcTestFixtures
@@ -18,24 +19,51 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
-class VideoUploadPatchTest {
+class VideoToolkitPatchTest {
+
     @Test
-    fun `patch declares metadata compatibility category option and gold plus spoof dependencies`() {
-        assertEquals("Upload videos from camera roll", videoUploadPatch.name)
-        assertTrue(videoUploadPatch.default)
-        assertEquals(Constants.CATEGORY_CAMERA_MEDIA, videoUploadPatch.category)
-        assertEquals(1, videoUploadPatch.compatibility?.size)
-        assertEquals("com.locket.Locket", videoUploadPatch.compatibility?.single()?.packageName)
-        assertEquals(3, videoUploadPatch.dependencies.size)
-        assertTrue(spoofSignaturePatch in videoUploadPatch.dependencies)
-        assertTrue(locketSettingsMenuPatch in videoUploadPatch.dependencies)
-        assertTrue(unlockGoldPatch in videoUploadPatch.dependencies)
-        val sizeOption = videoUploadPatch.options["maxVideoSizeMiB"]
+    fun `patch declares metadata compatibility category options and gold plus spoof dependencies`() {
+        assertEquals("Video upload & export toolkit", videoToolkitPatch.name)
+        assertTrue(videoToolkitPatch.default)
+        assertEquals(Constants.CATEGORY_CAMERA_MEDIA, videoToolkitPatch.category)
+        assertEquals(1, videoToolkitPatch.compatibility?.size)
+        assertEquals("com.locket.Locket", videoToolkitPatch.compatibility?.single()?.packageName)
+        assertEquals(3, videoToolkitPatch.dependencies.size)
+        assertTrue(spoofSignaturePatch in videoToolkitPatch.dependencies)
+        assertTrue(locketSettingsMenuPatch in videoToolkitPatch.dependencies)
+        assertTrue(locketGoldPatch in videoToolkitPatch.dependencies)
+
+        assertEquals(
+            setOf("maxVideoSizeMiB", "defaultVideoSpeed", "muteExportAudio"),
+            videoToolkitPatch.options.keys,
+        )
+        val sizeOption = checkNotNull(videoToolkitPatch.options["maxVideoSizeMiB"])
         assertEquals(512, sizeOption.default)
         assertTrue(sizeOption.required)
+
+        @Suppress("UNCHECKED_CAST")
+        val speedOption = checkNotNull(videoToolkitPatch.options["defaultVideoSpeed"] as? Option<String?>)
+        assertEquals("1.0", speedOption.default)
+        assertFalse(speedOption.required)
+        assertEquals(VALID_VIDEO_SPEED_PRESETS, speedOption.values?.values?.toSet())
+        val prevSpeed = speedOption.value
+        try {
+            speedOption.value = null
+            assertEquals(null, speedOption.value)
+            speedOption.value = "2.0"
+            assertEquals("2.0", speedOption.value)
+            assertFailsWith<Exception> { speedOption.value = "3.0" }
+        } finally {
+            speedOption.value = prevSpeed
+        }
+
+        val muteOption = checkNotNull(videoToolkitPatch.options["muteExportAudio"])
+        assertEquals(false, muteOption.default)
+        assertFalse(muteOption.required)
     }
 
     @Test

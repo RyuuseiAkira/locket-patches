@@ -5,7 +5,7 @@ package io.github.ryuuseiakira.locket.patches.locket
 
 import app.morphe.patcher.patch.Option
 import io.github.ryuuseiakira.locket.patches.locket.camera.unlockOverlaysPatch
-import io.github.ryuuseiakira.locket.patches.locket.gold.goldColorPatch
+import io.github.ryuuseiakira.locket.patches.locket.gold.locketGoldPatch
 import io.github.ryuuseiakira.locket.patches.locket.privacy.antiUnsendPatch
 import io.github.ryuuseiakira.locket.patches.locket.ui.customFontPatch
 import io.github.ryuuseiakira.locket.patches.shared.Constants
@@ -40,15 +40,16 @@ class Community79eePatchesTest {
         assertEquals(true, unlockOverlaysPatch.options["keepHolidayCaptions"]?.default)
         assertEquals(true, unlockOverlaysPatch.options["unlockMusicCaption"]?.default)
 
-        assertEquals("Gold colour", goldColorPatch.name)
-        assertEquals(Constants.CATEGORY_APPEARANCE, goldColorPatch.category)
-        assertFalse(goldColorPatch.default)
+        assertEquals("Locket Gold & cosmetics", locketGoldPatch.name)
+        assertEquals(Constants.CATEGORY_APPEARANCE, locketGoldPatch.category)
+        assertTrue(locketGoldPatch.default)
+        assertEquals(HermesMutation.STOCK_GOLD_HEX, locketGoldPatch.options["goldColor"]?.default)
 
         assertEquals("Custom font", customFontPatch.name)
         assertEquals(Constants.CATEGORY_APPEARANCE, customFontPatch.category)
         assertTrue(customFontPatch.default)
 
-        for (patch in listOf(goldColorPatch, customFontPatch)) {
+        for (patch in listOf(locketGoldPatch, customFontPatch)) {
             for ((key, rawOpt) in patch.options) {
                 @Suppress("UNCHECKED_CAST")
                 val opt = rawOpt as Option<Any?>

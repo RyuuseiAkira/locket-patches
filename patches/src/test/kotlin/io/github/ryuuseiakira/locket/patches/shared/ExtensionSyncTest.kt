@@ -6,16 +6,11 @@ package io.github.ryuuseiakira.locket.patches.shared
 import io.github.ryuuseiakira.locket.patches.locket.ads.removeAdsPatch
 import io.github.ryuuseiakira.locket.patches.locket.camera.alwaysOnTorchPatch
 import io.github.ryuuseiakira.locket.patches.locket.camera.autoSaveSentMomentsPatch
+import io.github.ryuuseiakira.locket.patches.locket.camera.cameraCaptureStabilityPatch
 import io.github.ryuuseiakira.locket.patches.locket.camera.cameraExposureAndFocusPatch
 import io.github.ryuuseiakira.locket.patches.locket.camera.cameraGridOverlayPatch
-import io.github.ryuuseiakira.locket.patches.locket.camera.cameraOrientationRotationPatch
-import io.github.ryuuseiakira.locket.patches.locket.camera.cameraRollHomePreviewPatch
-import io.github.ryuuseiakira.locket.patches.locket.camera.capCameraPhotoResolutionPatch
-import io.github.ryuuseiakira.locket.patches.locket.camera.defaultBackCameraPatch
-import io.github.ryuuseiakira.locket.patches.locket.camera.fasterCameraShutterPatch
-import io.github.ryuuseiakira.locket.patches.locket.camera.fasterPhotoFallbackPatch
+import io.github.ryuuseiakira.locket.patches.locket.camera.cameraViewfinderDefaultsPatch
 import io.github.ryuuseiakira.locket.patches.locket.camera.fixWeatherLocationOverlaysPatch
-import io.github.ryuuseiakira.locket.patches.locket.camera.forceJpegUploadsPatch
 import io.github.ryuuseiakira.locket.patches.locket.camera.forceSilentShutterPatch
 import io.github.ryuuseiakira.locket.patches.locket.camera.highQualityMediaPatch
 import io.github.ryuuseiakira.locket.patches.locket.camera.microphoneTogglePatch
@@ -23,22 +18,15 @@ import io.github.ryuuseiakira.locket.patches.locket.camera.momentDraftsPatch
 import io.github.ryuuseiakira.locket.patches.locket.camera.musicCaptionSpooferPatch
 import io.github.ryuuseiakira.locket.patches.locket.camera.noCropGalleryFitPatch
 import io.github.ryuuseiakira.locket.patches.locket.camera.pollStreakZodiacCaptionsPatch
-import io.github.ryuuseiakira.locket.patches.locket.camera.preventDoubleShutterPatch
 import io.github.ryuuseiakira.locket.patches.locket.camera.selfieScreenFlashPatch
-import io.github.ryuuseiakira.locket.patches.locket.camera.smoothCameraRenderPatch
 import io.github.ryuuseiakira.locket.patches.locket.camera.unlimitedCaptionsPatch
 import io.github.ryuuseiakira.locket.patches.locket.camera.unlockOverlaysPatch
 import io.github.ryuuseiakira.locket.patches.locket.camera.unlockQrCodePatch
-import io.github.ryuuseiakira.locket.patches.locket.camera.unmirrorSelfiePatch
-import io.github.ryuuseiakira.locket.patches.locket.camera.videoPassthroughPatch
 import io.github.ryuuseiakira.locket.patches.locket.camera.videoPlaybackControlPatch
-import io.github.ryuuseiakira.locket.patches.locket.camera.videoSpeedAndMutePatch
-import io.github.ryuuseiakira.locket.patches.locket.camera.videoUploadPatch
+import io.github.ryuuseiakira.locket.patches.locket.camera.videoToolkitPatch
 import io.github.ryuuseiakira.locket.patches.locket.camera.volumeZoomAndTimerPatch
 import io.github.ryuuseiakira.locket.patches.locket.camera.zoomTapStopsPatch
-import io.github.ryuuseiakira.locket.patches.locket.gold.goldColorPatch
-import io.github.ryuuseiakira.locket.patches.locket.gold.locketGoldRingPatch
-import io.github.ryuuseiakira.locket.patches.locket.gold.unlockGoldPatch
+import io.github.ryuuseiakira.locket.patches.locket.gold.locketGoldPatch
 import io.github.ryuuseiakira.locket.patches.locket.history.customQuickReactionsPatch
 import io.github.ryuuseiakira.locket.patches.locket.history.exactTimestampsPatch
 import io.github.ryuuseiakira.locket.patches.locket.history.fixHistoryReactionsPatch
@@ -94,21 +82,17 @@ class ExtensionSyncTest {
     companion object {
         internal val ALL_PATCHES = listOf(
             locketSettingsMenuPatch,
-            unlockGoldPatch,
-            locketGoldRingPatch,
+            locketGoldPatch,
             backgroundBlurPatch,
             disableHapticsPatch,
             defaultStartTabPatch,
-            fasterCameraShutterPatch,
+            cameraCaptureStabilityPatch,
             removeShareWatermarksPatch,
-            videoUploadPatch,
-            defaultBackCameraPatch,
+            videoToolkitPatch,
+            cameraViewfinderDefaultsPatch,
             highQualityMediaPatch,
             unlockOverlaysPatch,
             unlockQrCodePatch,
-            videoPassthroughPatch,
-            smoothCameraRenderPatch,
-            preventDoubleShutterPatch,
             cameraGridOverlayPatch,
             zoomTapStopsPatch,
             volumeZoomAndTimerPatch,
@@ -118,7 +102,6 @@ class ExtensionSyncTest {
             microphoneTogglePatch,
             saveMomentsPatch,
             unlimitedCaptionsPatch,
-            unmirrorSelfiePatch,
             unlockCatchUpPatch,
             customQuickReactionsPatch,
             exactTimestampsPatch,
@@ -153,13 +136,7 @@ class ExtensionSyncTest {
             usernameInFriendListsPatch,
             amoledBackdropThemePatch,
             cameraExposureAndFocusPatch,
-            capCameraPhotoResolutionPatch,
-            fasterPhotoFallbackPatch,
-            forceJpegUploadsPatch,
-            cameraOrientationRotationPatch,
-            cameraRollHomePreviewPatch,
             noCropGalleryFitPatch,
-            goldColorPatch,
             customFontPatch,
             usernameLookupBypassPatch,
             showEmailLoginPatch,
@@ -168,7 +145,6 @@ class ExtensionSyncTest {
             musicCaptionSpooferPatch,
             pollStreakZodiacCaptionsPatch,
             historySpeedBoostPatch,
-            videoSpeedAndMutePatch,
             quickSettingsTileAndShortcutsPatch,
             momentDraftsPatch,
             coverScreenLayoutPatch,
@@ -188,8 +164,8 @@ class ExtensionSyncTest {
             Constants.CATEGORY_FEED_PRIVACY,
             Constants.CATEGORY_WIDGETS_SYSTEM,
         )
-        val optInPatchNames = setOf("Gold colour", "Disable Play Store auto-updates")
-        assertEquals(80, allPatches.size)
+        val optInPatchNames = setOf("Disable Play Store auto-updates")
+        assertEquals(68, allPatches.size)
         for (patch in allPatches) {
             assertFalse(patch.name.isNullOrBlank(), "Patch name must not be blank.")
             assertFalse(patch.description.isNullOrBlank(), "Patch ${patch.name} missing description.")
@@ -227,7 +203,7 @@ class ExtensionSyncTest {
             .filter { it.isFile && it.extension == "kt" }
             .map { it.name to it.readText() }
             .toList()
-        assertEquals(80, patchSources.size, "Expected 80 Kotlin patch files.")
+        assertEquals(68, patchSources.size, "Expected 68 Kotlin patch files.")
 
         // 1. Parse all enum feature IDs, runtimeConfigKeys, and Sections from LocketPatchFeature.java.
         val enumEntryRegex = Regex(
@@ -389,7 +365,7 @@ class ExtensionSyncTest {
             }
         }
         assertTrue(verifiedSettingsPatch, "Expected to verify LocketSettingsMenuPatch.kt category alignment.")
-        assertEquals(79, verifiedFeaturePatches, "Expected 79 feature patches to align 1:1 with Java LocketPatchFeature.Section.")
+        assertEquals(67, verifiedFeaturePatches, "Expected 67 feature patches to align 1:1 with Java LocketPatchFeature.Section.")
 
         // 4. Every configKey used in runtime-guarded Hermes mutations is declared in LocketPatchFeature or LocketPatchOption.
         val optionEntryRegex = Regex(

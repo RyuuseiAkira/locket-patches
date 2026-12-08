@@ -4,13 +4,11 @@
 package io.github.ryuuseiakira.locket.patches.locket
 
 import app.morphe.patches.all.misc.fix.spoofsignature.spoofSignaturePatch
+import io.github.ryuuseiakira.locket.patches.locket.camera.cameraCaptureStabilityPatch
 import io.github.ryuuseiakira.locket.patches.locket.camera.cameraExposureAndFocusPatch
-import io.github.ryuuseiakira.locket.patches.locket.camera.cameraOrientationRotationPatch
-import io.github.ryuuseiakira.locket.patches.locket.camera.cameraRollHomePreviewPatch
-import io.github.ryuuseiakira.locket.patches.locket.camera.capCameraPhotoResolutionPatch
-import io.github.ryuuseiakira.locket.patches.locket.camera.fasterPhotoFallbackPatch
+import io.github.ryuuseiakira.locket.patches.locket.camera.cameraViewfinderDefaultsPatch
 import io.github.ryuuseiakira.locket.patches.locket.camera.fixWeatherLocationOverlaysPatch
-import io.github.ryuuseiakira.locket.patches.locket.camera.forceJpegUploadsPatch
+import io.github.ryuuseiakira.locket.patches.locket.camera.highQualityMediaPatch
 import io.github.ryuuseiakira.locket.patches.locket.settings.locketSettingsMenuPatch
 import io.github.ryuuseiakira.locket.patches.locket.ui.amoledBackdropThemePatch
 import io.github.ryuuseiakira.locket.patches.locket.ui.hideUiClutterPatch
@@ -31,14 +29,12 @@ class Tier2PatchesTest {
             Triple(amoledBackdropThemePatch, "AMOLED black & custom backdrop theme", Constants.CATEGORY_APPEARANCE),
             Triple(cameraExposureAndFocusPatch, "Pro exposure (EV) & focus ring", Constants.CATEGORY_CAMERA_MEDIA),
             Triple(fixWeatherLocationOverlaysPatch, "Fix & spoof Weather & Location overlays", Constants.CATEGORY_CAPTIONS),
-            Triple(capCameraPhotoResolutionPatch, "Cap camera photo resolution", Constants.CATEGORY_CAMERA_MEDIA),
-            Triple(fasterPhotoFallbackPatch, "Faster photo fallback", Constants.CATEGORY_CAMERA_MEDIA),
-            Triple(forceJpegUploadsPatch, "Force crisp JPEG uploads", Constants.CATEGORY_CAMERA_MEDIA),
-            Triple(cameraOrientationRotationPatch, "Camera orientation rotation", Constants.CATEGORY_CAMERA_MEDIA),
-            Triple(cameraRollHomePreviewPatch, "Force camera roll home preview", Constants.CATEGORY_CAMERA_MEDIA),
+            Triple(cameraCaptureStabilityPatch, "Camera capture stability & speed", Constants.CATEGORY_CAMERA_MEDIA),
+            Triple(highQualityMediaPatch, "High-quality media & JPEG uploads", Constants.CATEGORY_CAMERA_MEDIA),
+            Triple(cameraViewfinderDefaultsPatch, "Camera viewfinder & orientation", Constants.CATEGORY_CAMERA_MEDIA),
             Triple(hideUiClutterPatch, "Hide UI clutter & prompts", Constants.CATEGORY_APPEARANCE),
         )
-        assertEquals(9, specs.size)
+        assertEquals(7, specs.size)
 
         for ((patch, expectedName, expectedCategory) in specs) {
             assertEquals(expectedName, patch.name)
@@ -95,11 +91,11 @@ class Tier2PatchesTest {
         assertEquals(false, fixWeatherLocationOverlaysPatch.options["spoofLocationEnabled"]?.default)
         assertEquals(5, fixWeatherLocationOverlaysPatch.options.size)
 
-        // 4. Faster photo fallback (1 option)
-        val jpegOpt = checkNotNull(fasterPhotoFallbackPatch.options["defaultCameraJpegQuality"])
+        // 4. Consolidated Camera capture stability & speed (1 option from Faster photo fallback)
+        val jpegOpt = checkNotNull(cameraCaptureStabilityPatch.options["defaultCameraJpegQuality"])
         assertEquals(85, jpegOpt.default)
         assertEquals(setOf(75, 85, 92, 100), jpegOpt.values?.values?.toSet())
-        assertEquals(1, fasterPhotoFallbackPatch.options.size)
+        assertEquals(1, cameraCaptureStabilityPatch.options.size)
 
         // 5. Consolidated Hide UI clutter & prompts (3 boolean options)
         assertEquals(true, hideUiClutterPatch.options["hideUpgradePrompts"]?.default)
@@ -107,11 +103,8 @@ class Tier2PatchesTest {
         assertEquals(true, hideUiClutterPatch.options["hideHistoryFriendCard"]?.default)
         assertEquals(3, hideUiClutterPatch.options.size)
 
-        // Option-less Tier 2 patches (4 patches)
-        assertTrue(capCameraPhotoResolutionPatch.options.isEmpty())
-        assertTrue(forceJpegUploadsPatch.options.isEmpty())
-        assertTrue(cameraOrientationRotationPatch.options.isEmpty())
-        assertTrue(cameraRollHomePreviewPatch.options.isEmpty())
+        // Option-less consolidated Camera viewfinder & orientation patch
+        assertTrue(cameraViewfinderDefaultsPatch.options.isEmpty())
     }
 
     @Test

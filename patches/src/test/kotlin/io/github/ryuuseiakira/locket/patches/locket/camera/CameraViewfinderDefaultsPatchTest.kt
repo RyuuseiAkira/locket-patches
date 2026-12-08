@@ -1,8 +1,11 @@
-// patches/src/test/kotlin/io/github/ryuuseiakira/locket/patches/locket/camera/DefaultBackCameraPatchTest.kt
-// Kotlin / kotlin.test + JUnit (JVM 11) / Unit tests for DefaultBackCameraPatch & ReplaceCallStringConst
+// patches/src/test/kotlin/io/github/ryuuseiakira/locket/patches/locket/camera/CameraViewfinderDefaultsPatchTest.kt
+// Kotlin / kotlin.test + JUnit (JVM 11) / Unit tests for CameraViewfinderDefaultsPatch, GuardInitialCameraFacing & ReplaceCallStringConst
 
 package io.github.ryuuseiakira.locket.patches.locket.camera
 
+import app.morphe.patches.all.misc.fix.spoofsignature.spoofSignaturePatch
+import io.github.ryuuseiakira.locket.patches.locket.settings.locketSettingsMenuPatch
+import io.github.ryuuseiakira.locket.patches.shared.Constants
 import io.github.ryuuseiakira.locket.patches.shared.HbcTestFixtures
 import io.github.ryuuseiakira.locket.patches.shared.SyntheticFunction
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcDocument
@@ -15,15 +18,20 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
-class DefaultBackCameraPatchTest {
+class CameraViewfinderDefaultsPatchTest {
+
     @Test
-    fun `patch metadata matches expected defaults`() {
-        assertEquals("Default back camera", defaultBackCameraPatch.name)
-        assertTrue(defaultBackCameraPatch.default)
-        assertEquals(1, defaultBackCameraPatch.compatibility?.size)
-        assertEquals("com.locket.Locket", defaultBackCameraPatch.compatibility?.single()?.packageName)
-        assertTrue(defaultBackCameraPatch.description?.contains("Restart") == true)
-        assertTrue(defaultBackCameraPatch.description?.contains("default OFF") == true)
+    fun `patch metadata, category, default enabled state, and dependencies match expected defaults`() {
+        assertEquals("Camera viewfinder & orientation", cameraViewfinderDefaultsPatch.name)
+        assertTrue(cameraViewfinderDefaultsPatch.default)
+        assertEquals(Constants.CATEGORY_CAMERA_MEDIA, cameraViewfinderDefaultsPatch.category)
+        assertTrue(cameraViewfinderDefaultsPatch.options.isEmpty())
+        assertEquals(1, cameraViewfinderDefaultsPatch.compatibility?.size)
+        assertEquals("com.locket.Locket", cameraViewfinderDefaultsPatch.compatibility?.single()?.packageName)
+        assertTrue(spoofSignaturePatch in cameraViewfinderDefaultsPatch.dependencies)
+        assertTrue(locketSettingsMenuPatch in cameraViewfinderDefaultsPatch.dependencies)
+        assertTrue(cameraViewfinderDefaultsPatch.description?.contains("Restart") == true)
+        assertTrue(cameraViewfinderDefaultsPatch.description?.contains("default OFF") == true)
     }
 
     @Test
