@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-08T06:58:22",
-  "description": "## [1.6.0-dev.10](https://github.com/RyuuseiAkira/locket-patches/compare/v1.6.0-dev.9...v1.6.0-dev.10) (2026-12-08)\n\n### 🐛 Bug Fixes\n\n* **widget:** use square monochrome heart icon for Quick Settings tiles ([5c8df47](https://github.com/RyuuseiAkira/locket-patches/commit/5c8df474aa2d9bcdbc4b5405698de318a1772bca))",
-  "download_url": "https://github.com/RyuuseiAkira/locket-patches/releases/download/v1.6.0-dev.10/patches-1.6.0-dev.10.mpp",
+  "created_at": "2026-12-08T07:16:35",
+  "description": "## [1.6.0-dev.11](https://github.com/RyuuseiAkira/locket-patches/compare/v1.6.0-dev.10...v1.6.0-dev.11) (2026-12-08)\n\n### 🐛 Bug Fixes\n\n* **camera:** match collapsed viewfinder drawer fill to native Flash/Zoom BLACK20 ([759fdb3](https://github.com/RyuuseiAkira/locket-patches/commit/759fdb38cbf31aa412c1701798696c679394692c))",
+  "download_url": "https://github.com/RyuuseiAkira/locket-patches/releases/download/v1.6.0-dev.11/patches-1.6.0-dev.11.mpp",
   "signature_download_url": "",
-  "version": "1.6.0-dev.10"
+  "version": "1.6.0-dev.11"
 }
