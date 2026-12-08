@@ -1,3 +1,9 @@
+## [1.6.0-dev.10](https://github.com/RyuuseiAkira/locket-patches/compare/v1.6.0-dev.9...v1.6.0-dev.10) (2026-12-08)
+
+### 🐛 Bug Fixes
+
+* **widget:** use square monochrome heart icon for Quick Settings tiles ([5c8df47](https://github.com/RyuuseiAkira/locket-patches/commit/5c8df474aa2d9bcdbc4b5405698de318a1772bca))
+
 ## [1.6.0-dev.9](https://github.com/RyuuseiAkira/locket-patches/compare/v1.6.0-dev.8...v1.6.0-dev.9) (2026-12-08)
 
 ### 🐛 Bug Fixes
