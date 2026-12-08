@@ -20,7 +20,7 @@ import io.github.ryuuseiakira.locket.patches.shared.markFeatureAppliedInMainAppl
 
 /**
  * Attachment: `AndroidManifest.xml` (`<service>` entry for `LocketQuickSnapTileService` using
- * `@drawable/ic_locket_logomark`), `MainActivity.onNewIntent(Intent)` (wired in base dependency
+ * `@drawable/media3_icon_heart_filled`), `MainActivity.onNewIntent(Intent)` (wired in base dependency
  * `locketSettingsMenuPatch` -> `LocketShortcutsManager.handleLaunchIntent`), and dynamic
  * `ShortcutManager` registration inside extension init.
  * Mechanism: Adds a non-root Quick Settings "Locket Snap" tile in Android's status shade and 4
@@ -48,7 +48,7 @@ val quickSettingsTileAndShortcutsPatch = patch(
             application.ensureQuickSettingsTileService(
                 serviceName = LOCKET_QUICK_SNAP_TILE_SERVICE_NAME,
                 label = "Locket Snap",
-                iconRes = "@drawable/ic_locket_logomark",
+                iconRes = "@drawable/media3_icon_heart_filled",
             )
         }
     }

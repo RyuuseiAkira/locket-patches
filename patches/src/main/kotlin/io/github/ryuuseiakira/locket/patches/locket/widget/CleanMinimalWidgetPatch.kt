@@ -180,7 +180,7 @@ val cleanMinimalWidgetPatch = patch(
             application.ensureQuickSettingsTileService(
                 serviceName = LOCKET_WIDGET_BLUR_TILE_SERVICE_NAME,
                 label = "Locket Blur",
-                iconRes = "@drawable/ic_locket_logomark",
+                iconRes = "@drawable/media3_icon_heart_filled",
             )
         }
 
