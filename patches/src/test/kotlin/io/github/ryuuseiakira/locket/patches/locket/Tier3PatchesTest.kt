@@ -4,8 +4,8 @@
 package io.github.ryuuseiakira.locket.patches.locket
 
 import app.morphe.patches.all.misc.fix.spoofsignature.spoofSignaturePatch
+import io.github.ryuuseiakira.locket.patches.locket.camera.captionOverlaysAndCopyPatch
 import io.github.ryuuseiakira.locket.patches.locket.camera.noCropGalleryFitPatch
-import io.github.ryuuseiakira.locket.patches.locket.camera.unlockOverlaysPatch
 import io.github.ryuuseiakira.locket.patches.locket.settings.locketSettingsMenuPatch
 import io.github.ryuuseiakira.locket.patches.shared.Constants
 import io.github.ryuuseiakira.locket.patches.shared.PatchFeatureId
@@ -22,7 +22,7 @@ class Tier3PatchesTest {
     fun `unified No-Crop photos and videos and Unlock all caption overlays declare expected metadata and dependencies`() {
         val specs = listOf(
             Triple(noCropGalleryFitPatch, "No-Crop photos & videos", Constants.CATEGORY_CAMERA_MEDIA),
-            Triple(unlockOverlaysPatch, "Unlock all caption overlays", Constants.CATEGORY_CAPTIONS),
+            Triple(captionOverlaysAndCopyPatch, "Caption overlays, polls & copy", Constants.CATEGORY_CAPTIONS),
         )
         for ((patch, expectedName, expectedCategory) in specs) {
             assertEquals(expectedName, patch.name)
@@ -53,12 +53,16 @@ class Tier3PatchesTest {
         assertEquals(true, noCropGalleryFitPatch.options["videoNoCropFit"]?.default)
         assertEquals(3, noCropGalleryFitPatch.options.size)
 
-        // 2. Unlock all caption overlays (4 options: unlockMusicCaption, keepHolidayCaptions, customCaptionPresets, customPresets)
-        assertEquals(true, unlockOverlaysPatch.options["unlockMusicCaption"]?.default)
-        assertEquals(true, unlockOverlaysPatch.options["keepHolidayCaptions"]?.default)
-        assertEquals(true, unlockOverlaysPatch.options["customCaptionPresets"]?.default)
-        assertEquals("", unlockOverlaysPatch.options["customPresets"]?.default)
-        assertEquals(4, unlockOverlaysPatch.options.size)
+        // 2. Caption overlays, polls & copy (8 options: 4 UnlockOverlays + 4 PollStreakZodiac)
+        assertEquals(true, captionOverlaysAndCopyPatch.options["unlockMusicCaption"]?.default)
+        assertEquals(true, captionOverlaysAndCopyPatch.options["keepHolidayCaptions"]?.default)
+        assertEquals(true, captionOverlaysAndCopyPatch.options["customCaptionPresets"]?.default)
+        assertEquals("", captionOverlaysAndCopyPatch.options["customPresets"]?.default)
+        assertEquals(true, captionOverlaysAndCopyPatch.options["includePollCaption"]?.default)
+        assertEquals(true, captionOverlaysAndCopyPatch.options["includeStreakCaption"]?.default)
+        assertEquals(true, captionOverlaysAndCopyPatch.options["includeStarSignCaption"]?.default)
+        assertEquals("auto", captionOverlaysAndCopyPatch.options["zodiacOverrideSign"]?.default)
+        assertEquals(8, captionOverlaysAndCopyPatch.options.size)
     }
 
     @Test
@@ -132,17 +136,17 @@ class Tier3PatchesTest {
             "LocketCaptionPresets must expose applyCustomCaptionsToRNFBValuesMap(Map) for live UniversalFirebaseConfigModule.getAllValuesForApp merging.",
         )
 
-        val unlockOverlaysPatchSrc = File(
+        val captionOverlaysPatchSrc = File(
             repoRoot,
-            "patches/src/main/kotlin/io/github/ryuuseiakira/locket/patches/locket/camera/UnlockOverlaysPatch.kt",
+            "patches/src/main/kotlin/io/github/ryuuseiakira/locket/patches/locket/camera/CaptionOverlaysAndCopyPatch.kt",
         ).readText()
         assertTrue(
-            unlockOverlaysPatchSrc.contains("hookRNFBGetAllValuesForCustomCaptions()"),
-            "UnlockOverlaysPatch must wire live RNFB values-map merging via hookRNFBGetAllValuesForCustomCaptions().",
+            captionOverlaysPatchSrc.contains("hookRNFBGetAllValuesForCustomCaptions()"),
+            "CaptionOverlaysAndCopyPatch must wire live RNFB values-map merging via hookRNFBGetAllValuesForCustomCaptions().",
         )
         assertFalse(
-            unlockOverlaysPatchSrc.contains("InjectCustomCaptionPresets"),
-            "UnlockOverlaysPatch must not reference removed HermesMutation.InjectCustomCaptionPresets.",
+            captionOverlaysPatchSrc.contains("InjectCustomCaptionPresets"),
+            "CaptionOverlaysAndCopyPatch must not reference removed HermesMutation.InjectCustomCaptionPresets.",
         )
 
         val noCropPatchSrc = File(

@@ -1,5 +1,5 @@
-// patches/src/main/kotlin/io/github/ryuuseiakira/locket/patches/locket/ui/HighRefreshRatePatch.kt
-// Kotlin / Morphe Patcher (JVM 11, Android API 26) / Locket Widget High Refresh Rate (120Hz) & FlashList Fast Gallery patch
+// patches/src/main/kotlin/io/github/ryuuseiakira/locket/patches/locket/ui/DisplayAndFeedbackPatch.kt
+// Kotlin / Morphe Patcher (JVM 11, Android API 26) / Consolidated Display, blur & haptics patch
 //
 // Upstream inspiration & attribution (GPL-3.0):
 // - k4z3x0r/kazexor-patches (Display.Mode preferredDisplayModeId / refresh rate unlock & androidGalleryFlashListEnabled Remote Config guard concepts)
@@ -24,22 +24,26 @@ import io.github.ryuuseiakira.locket.patches.shared.queueBundleMutations
 internal val ALLOWED_HIGH_REFRESH_RATE_MODES = setOf("max", "120", "90", "system")
 
 /**
+ * Consolidated display refresh rate, FlashList gallery recycler, frosted background blur, and
+ * haptic feedback control patch.
+ *
  * Attachment:
  * - `LocketLifecycle.onActivityResumed` -> `LocketDisplayRefresh.applyTo(Activity)`.
- * - `androidGalleryFlashListEnabled` inside `assets/index.android.bundle` (HBC v96).
- * Mechanism: Selects the matching physical-resolution `Display.Mode` (`preferredDisplayModeId` +
- * `preferredRefreshRate`) so Android OEM skins (HyperOS, MIUI, OneUI) keep Locket rendering at
- * the requested refresh rate (max available, 120 Hz, 90 Hz, or system default) instead of
- * throttling React Native surfaces to 60 Hz, and forces `androidGalleryFlashListEnabled()` to
- * return `true` behind `RNFBConfigModule` flag `"android_gallery_flash_list_enabled"` so History
- * gallery grids use FlashList view recycling for smoother high-refresh-rate scrolling.
- * Constraint: Display refresh rate is live toggleable/switchable in Akira Patches Settings
- * (default ON, `"max"`); FlashList gallery toggle applies on restart (default ON).
+ * - `androidBackgroundBlurEnabled`, `androidHapticsEnabled`, and `androidGalleryFlashListEnabled`
+ *   inside `assets/index.android.bundle` (HBC v96).
+ * Mechanism:
+ * 1. Frosted background blur (`PatchFeatureId.BACKGROUND_BLUR`): enables frosted glass blur across
+ *    navigation bars, reply bars, and sheets.
+ * 2. Disable haptic feedback (`PatchFeatureId.DISABLE_HAPTICS`): disables vibration and haptic
+ *    feedback across camera, tabs, and buttons (defaults OFF in Settings).
+ * 3. High refresh rate & fast gallery (`PatchFeatureId.HIGH_REFRESH_RATE`): locks Locket's window
+ *    to the selected `Display.Mode` (`max`, `120`, `90`, `system`) to prevent OEM 60Hz throttling
+ *    and forces `androidGalleryFlashListEnabled()` to return `true` for smoother History scrolling.
  */
 @Suppress("unused")
-val highRefreshRatePatch = patch(
-    name = "High refresh rate & fast gallery",
-    description = "Locks Locket's display window to your screen's highest supported refresh rate (Max available, 120 Hz, 90 Hz, or System default) to prevent OEM 60Hz throttling, and enables Locket's FlashList gallery grid recycler for smoother History scrolling. [Toggle in Settings: Live / Restart for FlashList]",
+val displayAndFeedbackPatch = patch(
+    name = "Display, blur & haptics",
+    description = "Locks Locket to your display's highest refresh rate (Max, 120 Hz, 90 Hz, or System) with FlashList fast gallery scrolling, enables frosted glass background blur across bars and sheets, and lets you disable camera/UI haptic feedback (defaults OFF). [Toggle in Settings: Live for refresh rate / Restart for blur, haptics & FlashList]",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_LOCKET)
@@ -70,7 +74,10 @@ val highRefreshRatePatch = patch(
     ) { value -> value == null || value == true || value == false }
 
     execute {
+        markFeatureAppliedInMainApplication(PatchFeatureId.BACKGROUND_BLUR)
+        markFeatureAppliedInMainApplication(PatchFeatureId.DISABLE_HAPTICS)
         markFeatureAppliedInMainApplication(PatchFeatureId.HIGH_REFRESH_RATE)
+
         val resolvedMode = (refreshMode ?: "max")
             .takeIf { it in ALLOWED_HIGH_REFRESH_RATE_MODES } ?: "max"
         applyPatchDefaultInMainApplication(PatchOptionId.HIGH_REFRESH_RATE_MODE, resolvedMode)
@@ -80,7 +87,17 @@ val highRefreshRatePatch = patch(
         )
 
         queueBundleMutations(
-            "High refresh rate & fast gallery",
+            "Display, blur & haptics",
+            HermesMutation.GuardWithRNFBConfig(
+                functionName = "androidBackgroundBlurEnabled",
+                configKey = "android_background_blur_enabled",
+                stubReturnOpcode = HbcOpcodes.OP_LOAD_CONST_TRUE,
+            ),
+            HermesMutation.GuardWithRNFBConfig(
+                functionName = "androidHapticsEnabled",
+                configKey = "android_haptics_enabled",
+                stubReturnOpcode = HbcOpcodes.OP_LOAD_CONST_FALSE,
+            ),
             HermesMutation.GuardWithRNFBConfig(
                 functionName = "androidGalleryFlashListEnabled",
                 configKey = "android_gallery_flash_list_enabled",

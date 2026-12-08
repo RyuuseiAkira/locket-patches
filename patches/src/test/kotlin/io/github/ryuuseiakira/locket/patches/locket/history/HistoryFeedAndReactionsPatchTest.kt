@@ -1,5 +1,5 @@
-// patches/src/test/kotlin/io/github/ryuuseiakira/locket/patches/locket/history/FixHistoryReactionsPatchTest.kt
-// Kotlin / kotlin.test + JUnit (JVM 11) / Unit, synthetic & real-bundle tests for FixHistoryReactionsPatch + KeepReactionAnimations
+// patches/src/test/kotlin/io/github/ryuuseiakira/locket/patches/locket/history/HistoryFeedAndReactionsPatchTest.kt
+// Kotlin / kotlin.test + JUnit (JVM 11) / Unit, synthetic & real-bundle tests for consolidated HistoryFeedAndReactionsPatch
 
 package io.github.ryuuseiakira.locket.patches.locket.history
 
@@ -24,26 +24,34 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-class FixHistoryReactionsPatchTest {
+class HistoryFeedAndReactionsPatchTest {
 
     @Test
     @Suppress("UNCHECKED_CAST")
     fun `patch metadata, compatibility, category, options, and dependencies are configured properly`() {
-        assertEquals("Fix reactions in History", fixHistoryReactionsPatch.name)
-        assertTrue(fixHistoryReactionsPatch.default)
-        assertEquals(Constants.CATEGORY_FEED_PRIVACY, fixHistoryReactionsPatch.category)
-        assertEquals(1, fixHistoryReactionsPatch.compatibility?.size)
-        assertEquals("com.locket.Locket", fixHistoryReactionsPatch.compatibility?.single()?.packageName)
-        assertTrue(spoofSignaturePatch in fixHistoryReactionsPatch.dependencies)
-        assertTrue(locketSettingsMenuPatch in fixHistoryReactionsPatch.dependencies)
+        assertEquals("History feed, timestamps & reactions", historyFeedAndReactionsPatch.name)
+        assertTrue(historyFeedAndReactionsPatch.default)
+        assertEquals(Constants.CATEGORY_FEED_PRIVACY, historyFeedAndReactionsPatch.category)
+        assertEquals(1, historyFeedAndReactionsPatch.compatibility?.size)
+        assertEquals("com.locket.Locket", historyFeedAndReactionsPatch.compatibility?.single()?.packageName)
+        assertTrue(spoofSignaturePatch in historyFeedAndReactionsPatch.dependencies)
+        assertTrue(locketSettingsMenuPatch in historyFeedAndReactionsPatch.dependencies)
+        assertTrue(historyFeedAndReactionsPatch.description?.contains("defaults OFF") == true)
 
-        assertEquals(setOf("keepReactionAnimations"), fixHistoryReactionsPatch.options.keys)
-        val keepAnimOpt = checkNotNull(fixHistoryReactionsPatch.options["keepReactionAnimations"]) as Option<Boolean?>
+        assertEquals(
+            setOf("keepReactionAnimations", "use24Hour", "alwaysShowInChat", "alwaysOpenFromWidget"),
+            historyFeedAndReactionsPatch.options.keys,
+        )
+        val keepAnimOpt = checkNotNull(historyFeedAndReactionsPatch.options["keepReactionAnimations"]) as Option<Boolean?>
         assertFalse(keepAnimOpt.required)
         assertEquals(true, keepAnimOpt.default)
         assertTrue(keepAnimOpt.validator(keepAnimOpt, null))
         assertTrue(keepAnimOpt.validator(keepAnimOpt, true))
         assertTrue(keepAnimOpt.validator(keepAnimOpt, false))
+
+        assertEquals(false, historyFeedAndReactionsPatch.options["use24Hour"]?.default)
+        assertEquals(false, historyFeedAndReactionsPatch.options["alwaysShowInChat"]?.default)
+        assertEquals(false, historyFeedAndReactionsPatch.options["alwaysOpenFromWidget"]?.default)
     }
 
     @Test
@@ -55,23 +63,20 @@ class FixHistoryReactionsPatchTest {
         )
         fun sid(s: String): Int = strings.indexOf(s).also { require(it >= 0) { "Missing $s" } }
 
-        // Helper building an AnimatedEmojiV2 reaction timing body matching Easing.in(Easing.quad) -> PutNewOwnById("easing").
-        // When reusePath=true, the next instruction unconditionally overwrites rRes (OP_NEW_OBJECT r4) -> 0-growth reuse!
-        // When reusePath=false, the next instruction reads rRes (OP_RET r4) -> triggers safe frameSize growth fallback!
         fun buildReactionBody(reusePath: Boolean): ByteArray {
             val prefix = byteArrayOf(
                 HbcOpcodes.OP_LOAD_PARAM, 0, 1,
-                HbcOpcodes.OP_NEW_OBJECT, 1,                                         // r1 = cfgObj
-                HbcOpcodes.OP_GET_BY_ID_SHORT, 2, 0, 1, sid("Easing").toByte(),      // r2 = mod.Easing
-                HbcOpcodes.OP_GET_BY_ID_SHORT, 3, 2, 2, sid("in").toByte(),          // r3 = r2.in
-                HbcOpcodes.OP_GET_BY_ID_SHORT, 5, 0, 3, sid("Easing").toByte(),      // r5 = mod.Easing
-                HbcOpcodes.OP_GET_BY_ID_SHORT, 6, 5, 4, sid("quad").toByte(),        // r6 = r5.quad
-                HbcOpcodes.OP_CALL2, 4, 3, 2, 6,                                     // r4 = r3.call(r2, r6)
-                HbcOpcodes.OP_PUT_NEW_OWN_BY_ID_SHORT, 1, 4, sid("easing").toByte(), // cfgObj.easing = r4
+                HbcOpcodes.OP_NEW_OBJECT, 1,
+                HbcOpcodes.OP_GET_BY_ID_SHORT, 2, 0, 1, sid("Easing").toByte(),
+                HbcOpcodes.OP_GET_BY_ID_SHORT, 3, 2, 2, sid("in").toByte(),
+                HbcOpcodes.OP_GET_BY_ID_SHORT, 5, 0, 3, sid("Easing").toByte(),
+                HbcOpcodes.OP_GET_BY_ID_SHORT, 6, 5, 4, sid("quad").toByte(),
+                HbcOpcodes.OP_CALL2, 4, 3, 2, 6,
+                HbcOpcodes.OP_PUT_NEW_OWN_BY_ID_SHORT, 1, 4, sid("easing").toByte(),
             )
             val tail = if (reusePath) {
                 byteArrayOf(
-                    HbcOpcodes.OP_NEW_OBJECT, 4,                                     // unconditionally overwrites r4!
+                    HbcOpcodes.OP_NEW_OBJECT, 4,
                     HbcOpcodes.OP_GET_BY_ID_SHORT, 2, 0, 5, sid("withDelay").toByte(),
                     HbcOpcodes.OP_GET_BY_ID_SHORT, 3, 0, 6, sid("intensity").toByte(),
                     HbcOpcodes.OP_GET_BY_ID_SHORT, 5, 0, 7, sid("onFinished").toByte(),
@@ -82,7 +87,7 @@ class FixHistoryReactionsPatchTest {
                     HbcOpcodes.OP_GET_BY_ID_SHORT, 2, 0, 5, sid("withDelay").toByte(),
                     HbcOpcodes.OP_GET_BY_ID_SHORT, 3, 0, 6, sid("intensity").toByte(),
                     HbcOpcodes.OP_GET_BY_ID_SHORT, 5, 0, 7, sid("onFinished").toByte(),
-                    HbcOpcodes.OP_RET, 4,                                            // reads r4 -> cannot reuse r4!
+                    HbcOpcodes.OP_RET, 4,
                 )
             }
             return prefix + tail
@@ -141,7 +146,7 @@ class FixHistoryReactionsPatchTest {
     }
 
     @Test
-    fun `FixHistoryReactionPayload and KeepReactionAnimations validate cleanly in SOLO, FWD, and REV on real bundle`() {
+    fun `FixHistoryReactionPayload, KeepReactionAnimations, ExactTimestamps, MonthlyRewind247, and CatchUp validate cleanly in SOLO, FWD, and REV on real bundle`() {
         val rawBundle = HbcTestFixtures.requireRealBundle()
         val stockDoc = HbcDocument.parse(rawBundle)
 
@@ -167,11 +172,24 @@ class FixHistoryReactionsPatchTest {
         val batch = listOf(
             HermesMutation.FixHistoryReactionPayload(),
             HermesMutation.KeepReactionAnimations,
+            HermesMutation.ExactTimestamps(
+                configKey = "createdAtString",
+                use24Hour = false,
+                alwaysShowInChat = false,
+                hour12ValueKey = "hour12",
+                alwaysShowInChatValueKey = "showsTimestamp",
+            ),
+            HermesMutation.UnlockMonthlyRewind247(
+                configKey = "widget_rewind_monthly_schedule",
+            ),
+            HermesMutation.UnlockCatchUpPreview(
+                configKey = "android_catch_up_enabled",
+            ),
         )
         for (ordered in listOf(batch, batch.reversed())) {
             val res = HermesPatcher.patch(rawBundle, ordered)
             assertValidSha1Footer(res.bytes)
-            assertEquals(2, res.appliedSites.size)
+            assertTrue(res.appliedSites.size >= 8, "Expected all consolidated History sites applied (got ${res.appliedSites.size}).")
             val doc = HbcDocument.parse(res.bytes)
             for (fnIdx in res.appliedSites.map { it.functionIndex }.distinct()) {
                 val meta = doc.readFunctionMeta(fnIdx)

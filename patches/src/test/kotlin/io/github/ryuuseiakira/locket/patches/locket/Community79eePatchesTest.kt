@@ -4,7 +4,7 @@
 package io.github.ryuuseiakira.locket.patches.locket
 
 import app.morphe.patcher.patch.Option
-import io.github.ryuuseiakira.locket.patches.locket.camera.unlockOverlaysPatch
+import io.github.ryuuseiakira.locket.patches.locket.camera.captionOverlaysAndCopyPatch
 import io.github.ryuuseiakira.locket.patches.locket.gold.locketGoldPatch
 import io.github.ryuuseiakira.locket.patches.locket.privacy.antiUnsendPatch
 import io.github.ryuuseiakira.locket.patches.locket.ui.customFontPatch
@@ -34,11 +34,11 @@ class Community79eePatchesTest {
         assertEquals(true, antiUnsendPatch.options["keepDeletedLockets"]?.default)
         assertEquals(true, antiUnsendPatch.options["showDeletedLocketBadge"]?.default)
 
-        assertEquals("Unlock all caption overlays", unlockOverlaysPatch.name)
-        assertEquals(Constants.CATEGORY_CAPTIONS, unlockOverlaysPatch.category)
-        assertTrue(unlockOverlaysPatch.default)
-        assertEquals(true, unlockOverlaysPatch.options["keepHolidayCaptions"]?.default)
-        assertEquals(true, unlockOverlaysPatch.options["unlockMusicCaption"]?.default)
+        assertEquals("Caption overlays, polls & copy", captionOverlaysAndCopyPatch.name)
+        assertEquals(Constants.CATEGORY_CAPTIONS, captionOverlaysAndCopyPatch.category)
+        assertTrue(captionOverlaysAndCopyPatch.default)
+        assertEquals(true, captionOverlaysAndCopyPatch.options["keepHolidayCaptions"]?.default)
+        assertEquals(true, captionOverlaysAndCopyPatch.options["unlockMusicCaption"]?.default)
 
         assertEquals("Locket Gold & cosmetics", locketGoldPatch.name)
         assertEquals(Constants.CATEGORY_APPEARANCE, locketGoldPatch.category)

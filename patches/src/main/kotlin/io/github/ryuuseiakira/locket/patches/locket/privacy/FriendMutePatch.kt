@@ -1,5 +1,5 @@
-// patches/src/main/kotlin/io/github/ryuuseiakira/locket/patches/locket/privacy/FriendNotificationMutePatch.kt
-// Kotlin / Morphe Patcher (JVM 11, Android API 26) / Locket Widget Per-friend notification mute patch
+// patches/src/main/kotlin/io/github/ryuuseiakira/locket/patches/locket/privacy/FriendMutePatch.kt
+// Kotlin / Morphe Patcher (JVM 11, Android API 26) / Consolidated Friend muting (feed & notifications) patch
 
 package io.github.ryuuseiakira.locket.patches.locket.privacy
 
@@ -33,23 +33,35 @@ private const val MAP_TYPE = "Ljava/util/Map;"
 private const val STRING_TYPE = "Ljava/lang/String;"
 
 /**
+ * Consolidated per-friend feed and notification muting patch.
+ *
  * Attachment:
+ * - HBC (`isVisibleInHistory` `fn#43659`, `resolveCatchUpStack` -> `isEligible` `fn#38919`,
+ *   `FriendsProvider` sync `fn#43104`, and `MainNavigator` `CommandChannel` `fn#36102` inside
+ *   `assets/index.android.bundle`, HBC v96).
  * - DEX (LIVE): `Lcom/locket/Locket/NotificationHandler;->onMessageReceived(RemoteMessage)V`
  *   (`classes2.dex`, priority-0 `MESSAGING_EVENT` service), dynamically resolving `getData()`,
  *   `getNotification()`, and `Notification.getTitle()` without hardcoded R8 member names.
- * - HBC: `FriendsProvider` sync (`fn#43104`) + `CommandChannel` (`fn#36102`) so the native friend
- *   directory stays synced alongside `SharedPreferences("DATA")`.
- * Mechanism: Evaluates `LocketFriendMuteStore.shouldSuppressRemoteMessage(Context, Map, String)` at
- * index `0` using only scratch locals `v0, v1` and disjoint `:cond_fcm_friend_*` labels (order-
- * independent coexistence with `StreakNudgeSilencerPatch`), suppressing moments, Group Chats,
- * reactions, and Rollcalls from muted friends while optionally allowing 1-on-1 DMs through.
- * Constraint: Requires `>= 2` local registers in `NotificationHandler.onMessageReceived` (`7` in
- * stock `1.247.1` / `1.247.3`); toggle and `allowDirectMessages` option take effect live.
+ * - Extension (`LocketFriendMuteStore` + `LocketFriendMuteDialog`): persists per-friend feed and
+ *   notification mute flags in `files/locket_patches_friend_mutes.json`, publishes the startup UID
+ *   array on `RNFBConfigModule["friendsMinusHidden"]`, and pushes live updates over
+ *   `CommandChannel` (`"friends"`).
+ * Mechanism:
+ * 1. Local friend feed mute: Filters moments whose `moment.user` is in `globalThis.hiddenFriendUids`
+ *    (never filtering `authUserId`) out of History and Catch Up while leaving recipient pickers and
+ *    raw `HistoryProvider` storage untouched.
+ * 2. Per-friend notification mute: Evaluates `LocketFriendMuteStore.shouldSuppressRemoteMessage(Context, Map, String)`
+ *    at index `0` using only scratch locals `v0, v1` and disjoint `:cond_fcm_friend_*` labels
+ *    (order-independent coexistence with `StreakNudgeSilencerPatch`), suppressing moments, Group
+ *    Chats, reactions, and Rollcalls from muted friends while optionally allowing 1-on-1 DMs through.
+ * Constraint: Queues `HermesMutation.FriendDirectorySync` once alongside `LocalFriendMute`; feed
+ * mute master toggle reads startup `RNFBConfigModule["toggleFriendHidden"]` (`Restart`), while
+ * notification mute and `allowDirectMessages` take effect live.
  */
 @Suppress("unused")
-val friendNotificationMutePatch = patch(
-    name = "Per-friend notification mute",
-    description = "Silences push notifications (moments, Group Chats, reactions, and Rollcalls) from chosen friends live while optionally still delivering their 1-on-1 direct messages. [Toggle in Settings: Live]",
+val friendMutePatch = patch(
+    name = "Friend muting (feed & notifications)",
+    description = "Hides chosen friends' moments from your History feed and Catch Up deck locally without unadding or notifying them, and silences push notifications (moments, Group Chats, reactions, and Rollcalls) from muted friends live while optionally delivering their 1-on-1 DMs. [Toggle in Settings: Restart for feed / Live for notifications]",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_LOCKET)
@@ -68,12 +80,17 @@ val friendNotificationMutePatch = patch(
     execute {
         val resolvedAllowDms = allowDirectMessages ?: false
 
+        markFeatureAppliedInMainApplication(PatchFeatureId.LOCAL_FRIEND_MUTE)
         markFeatureAppliedInMainApplication(PatchFeatureId.FRIEND_NOTIF_MUTE)
         applyPatchDefaultInMainApplication(PatchOptionId.FRIEND_MUTE_ALLOW_DMS, resolvedAllowDms.toString())
 
         queueBundleMutations(
-            "Per-friend notification mute",
+            "Friend muting (feed & notifications)",
             HermesMutation.FriendDirectorySync,
+            HermesMutation.LocalFriendMute(
+                configKey = "toggleFriendHidden",
+                mutedUidsValueKey = "friendsMinusHidden",
+            ),
         )
 
         val notificationHandler = mutableClassDefBy(NOTIFICATION_HANDLER_CLASS)

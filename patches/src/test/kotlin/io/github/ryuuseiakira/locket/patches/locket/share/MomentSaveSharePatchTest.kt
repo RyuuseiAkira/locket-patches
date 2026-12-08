@@ -1,5 +1,5 @@
-// patches/src/test/kotlin/io/github/ryuuseiakira/locket/patches/locket/share/BulkSaveMomentsPatchTest.kt
-// Kotlin / kotlin.test + JUnit (JVM 11) / Unit tests for BulkSaveMomentsPatch
+// patches/src/test/kotlin/io/github/ryuuseiakira/locket/patches/locket/share/MomentSaveSharePatchTest.kt
+// Kotlin / kotlin.test + JUnit (JVM 11) / Unit & real-bundle tests for consolidated MomentSaveSharePatch
 
 package io.github.ryuuseiakira.locket.patches.locket.share
 
@@ -19,23 +19,26 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-class BulkSaveMomentsPatchTest {
+class MomentSaveSharePatchTest {
 
     @Test
-    fun `patch metadata, category, dependencies, and defaults are configured properly`() {
-        assertEquals("Bulk save moments", bulkSaveMomentsPatch.name)
-        assertEquals(Constants.CATEGORY_CAMERA_MEDIA, bulkSaveMomentsPatch.category)
-        assertTrue(bulkSaveMomentsPatch.default)
-        assertEquals("com.locket.Locket", bulkSaveMomentsPatch.compatibility?.single()?.packageName)
-        assertTrue(spoofSignaturePatch in bulkSaveMomentsPatch.dependencies)
-        assertTrue(locketSettingsMenuPatch in bulkSaveMomentsPatch.dependencies)
-        assertEquals(setOf("vipAutoSave", "vipSubfolder"), bulkSaveMomentsPatch.options.keys)
-        assertEquals(false, bulkSaveMomentsPatch.options["vipAutoSave"]?.default)
-        assertEquals(true, bulkSaveMomentsPatch.options["vipSubfolder"]?.default)
+    fun `patch metadata, category, dependencies, options, and defaults are configured properly`() {
+        assertEquals("Moment saving, sharing & watermarks", momentSaveSharePatch.name)
+        assertEquals(Constants.CATEGORY_CAMERA_MEDIA, momentSaveSharePatch.category)
+        assertTrue(momentSaveSharePatch.default)
+        assertEquals(1, momentSaveSharePatch.compatibility?.size)
+        assertEquals("com.locket.Locket", momentSaveSharePatch.compatibility?.single()?.packageName)
+        assertTrue(spoofSignaturePatch in momentSaveSharePatch.dependencies)
+        assertTrue(locketSettingsMenuPatch in momentSaveSharePatch.dependencies)
+        assertTrue(momentSaveSharePatch.description?.contains("Toggle in Settings:") == true)
+        assertTrue(momentSaveSharePatch.description?.contains("MP4") == true)
+        assertEquals(setOf("vipAutoSave", "vipSubfolder"), momentSaveSharePatch.options.keys)
+        assertEquals(false, momentSaveSharePatch.options["vipAutoSave"]?.default)
+        assertEquals(true, momentSaveSharePatch.options["vipSubfolder"]?.default)
     }
 
     @Test
-    fun `Kotlin shared IDs stay in parity with Java LocketPatchFeature registry`() {
+    fun `Kotlin shared IDs stay in parity with Java LocketPatchFeature and LocketPatchOption registry`() {
         val repoRoot = checkNotNull(locateRepoRoot()) {
             "Could not locate repository root from user.dir=${System.getProperty("user.dir")}"
         }
@@ -43,9 +46,18 @@ class BulkSaveMomentsPatchTest {
         val featureJava = File(extRoot, "LocketPatchFeature.java").readText()
         val optionJava = File(extRoot, "LocketPatchOption.java").readText()
 
+        assertEquals("save_moments", PatchFeatureId.SAVE_MOMENTS)
+        assertEquals("remove_watermarks", PatchFeatureId.REMOVE_WATERMARKS)
         assertEquals("bulk_save_moments", PatchFeatureId.BULK_SAVE_MOMENTS)
         assertEquals("vip_auto_save_enabled", PatchOptionId.VIP_AUTO_SAVE_ENABLED)
         assertEquals("vip_auto_save_subfolder", PatchOptionId.VIP_AUTO_SAVE_SUBFOLDER)
+
+        assertTrue(featureJava.contains("SAVE_MOMENTS("))
+        assertTrue(featureJava.contains("\"save_moments\""))
+        assertTrue(featureJava.contains("\"lp_save_moments\""))
+        assertTrue(featureJava.contains("REMOVE_WATERMARKS("))
+        assertTrue(featureJava.contains("\"remove_watermarks\""))
+        assertTrue(featureJava.contains("\"lp_remove_watermarks\""))
         assertTrue(featureJava.contains("BULK_SAVE_MOMENTS("))
         assertTrue(featureJava.contains("\"bulk_save_moments\""))
         assertTrue(featureJava.contains("\"lp_bulk_save_moments\""))
@@ -55,21 +67,24 @@ class BulkSaveMomentsPatchTest {
     }
 
     @Test
-    fun `BulkSaveMoments relocates HistoryProvider moment snapshot and CommandChannel cleanly on real bundle`() {
+    fun `UnlockMomentSavingAndSharing, FriendDirectorySync, BulkSaveMoments, and CommandChannel relocate cleanly on real bundle`() {
         val rawBundle = HbcTestFixtures.requireRealBundle()
 
         val result = HermesPatcher.patch(
             rawBundle,
             listOf(
                 HermesMutation.CommandChannel,
+                HermesMutation.UnlockMomentSavingAndSharing(
+                    configKey = "android_history_share_config",
+                ),
                 HermesMutation.FriendDirectorySync,
                 HermesMutation.BulkSaveMoments,
             ),
         )
         assertValidSha1Footer(result.bytes)
         assertTrue(
-            result.appliedSites.size >= 4,
-            "Expected CommandChannel + FriendDirectorySync + BulkSaveMoments Hermes sites (got ${result.appliedSites.size}).",
+            result.appliedSites.size >= 7,
+            "Expected CommandChannel + UnlockMomentSavingAndSharing + FriendDirectorySync + BulkSaveMoments sites (got ${result.appliedSites.size}).",
         )
 
         val patchedDoc = HbcDocument.parse(result.bytes)
