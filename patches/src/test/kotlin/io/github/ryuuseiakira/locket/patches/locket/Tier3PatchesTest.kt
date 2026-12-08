@@ -19,7 +19,7 @@ import kotlin.test.assertTrue
 class Tier3PatchesTest {
 
     @Test
-    fun `unified No-Crop photos and videos and Unlock all caption overlays declare expected metadata and dependencies`() {
+    fun `unified No-Crop photos and videos and Caption overlays, polls & copy declare expected metadata and dependencies`() {
         val specs = listOf(
             Triple(noCropGalleryFitPatch, "No-Crop photos & videos", Constants.CATEGORY_CAMERA_MEDIA),
             Triple(captionOverlaysAndCopyPatch, "Caption overlays, polls & copy", Constants.CATEGORY_CAPTIONS),
@@ -41,7 +41,7 @@ class Tier3PatchesTest {
     }
 
     @Test
-    fun `unified No-Crop photos and videos and Unlock all caption overlays declare exact option keys, defaults, and allowed sets`() {
+    fun `unified No-Crop photos and videos and Caption overlays, polls & copy declare exact option keys, defaults, and allowed sets`() {
         // 1. Unified No-Crop photos & videos (3 options: photoNoCrop, frameStyle, videoNoCropFit)
         assertEquals(true, noCropGalleryFitPatch.options["photoNoCrop"]?.default)
         val fitOpt = checkNotNull(noCropGalleryFitPatch.options["frameStyle"])

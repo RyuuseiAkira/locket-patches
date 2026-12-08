@@ -3621,7 +3621,7 @@ class HermesHbc96Test {
             ),
         )
 
-        // Queue TWICE via patchTagged (mirroring UnlockOverlaysPatch + WeatherLocationSpooferPatch) with NO SettingsMenu patch!
+        // Queue TWICE via patchTagged (mirroring CaptionOverlaysAndCopyPatch + FixWeatherLocationOverlaysPatch) with NO SettingsMenu patch!
         val res = HermesPatcher.patchTagged(
             bundle,
             listOf(

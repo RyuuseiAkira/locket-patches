@@ -36,6 +36,8 @@ import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_FR
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_FROM_ENVIRONMENT_L
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_MOV
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_NOT
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_PUT_BY_ID
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_PUT_BY_ID_LONG
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_PUT_NEW_OWN_BY_ID
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_PUT_NEW_OWN_BY_ID_LONG
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_PUT_NEW_OWN_BY_ID_SHORT
@@ -288,6 +290,10 @@ class HbcRewriterUtilsTest {
         assertEquals(listOf(48, 66049, 64), HbcRewriterUtils.collectClosures(code, generatorsOnly = true))
         assertEquals(listOf(16, 65792, 32, 48, 66049, 64), HbcRewriterUtils.collectClosures(code, generatorsOnly = null))
         assertEquals(listOf(16, 65792), HbcRewriterUtils.collectPlainCreateClosureTargets(code))
+        assertEquals(listOf(16, 65792, 48, 66049, 64), HbcRewriterUtils.collectCreateClosureTargets(code))
+        // Truncated trailing closure opcodes must not throw IndexOutOfBoundsException
+        assertEquals(emptyList(), HbcRewriterUtils.collectCreateClosureTargets(byteArrayOf(OP_CREATE_CLOSURE, 0x00, 0x01)))
+        assertEquals(emptyList(), HbcRewriterUtils.collectCreateClosureTargets(byteArrayOf(OP_CREATE_CLOSURE_LONG_INDEX, 0x00, 0x01, 0x02)))
     }
 
     @Test
@@ -322,10 +328,15 @@ class HbcRewriterUtilsTest {
             OP_PUT_NEW_OWN_BY_ID_SHORT, 0x01, 0x02, 0x33, // pc 29 -> 0x33
             OP_PUT_NEW_OWN_BY_ID, 0x01, 0x02, 0x44, 0x04, // pc 33 -> 0x0444
             OP_PUT_NEW_OWN_BY_ID_LONG, 0x01, 0x02, 0x0a, 0x0b, 0x01, 0x00, // pc 38 -> 0x010b0a
+            OP_PUT_BY_ID, 0x01, 0x02, 0x00, 0x21, 0x03, // pc 45 -> 0x0321
+            OP_PUT_BY_ID_LONG, 0x01, 0x02, 0x00, 0x04, 0x05, 0x02, 0x00, // pc 51 -> 0x020504
         )
         assertEquals(0x1234, HbcRewriterUtils.readLoadConstStringId(code, 0))
         assertEquals(0x10005, HbcRewriterUtils.readLoadConstStringId(code, 4))
         assertNull(HbcRewriterUtils.readLoadConstStringId(code, 10))
+        assertNull(HbcRewriterUtils.readLoadConstStringId(code, 0, codeEnd = 0))
+        assertNull(HbcRewriterUtils.readLoadConstStringId(code, -1))
+        assertNull(HbcRewriterUtils.readLoadConstStringId(code, code.size))
         assertEquals(0x55, HbcRewriterUtils.readGetByIdStringId(code, 10))
         assertEquals(0x0578, HbcRewriterUtils.readGetByIdStringId(code, 15))
         assertEquals(0x030201, HbcRewriterUtils.readGetByIdStringId(code, 21))
@@ -334,5 +345,12 @@ class HbcRewriterUtilsTest {
         assertEquals(0x0444, HbcRewriterUtils.readPutNewOwnByIdStringId(code, 33))
         assertEquals(0x010b0a, HbcRewriterUtils.readPutNewOwnByIdStringId(code, 38))
         assertNull(HbcRewriterUtils.readPutNewOwnByIdStringId(code, 0))
+        assertEquals(0x0321, HbcRewriterUtils.readPutByIdStringId(code, 45))
+        assertEquals(0x020504, HbcRewriterUtils.readPutByIdStringId(code, 51))
+        assertNull(HbcRewriterUtils.readPutByIdStringId(code, 0))
+        assertNull(HbcRewriterUtils.readPutByIdStringId(code, -1))
+        assertNull(HbcRewriterUtils.readPutByIdStringId(code, code.size))
+        assertNull(HbcRewriterUtils.readPutByIdStringId(byteArrayOf(OP_PUT_BY_ID, 0x01, 0x02, 0x00), 0))
+        assertNull(HbcRewriterUtils.readPutByIdStringId(byteArrayOf(OP_PUT_BY_ID_LONG, 0x01, 0x02, 0x00, 0x01), 0))
     }
 }

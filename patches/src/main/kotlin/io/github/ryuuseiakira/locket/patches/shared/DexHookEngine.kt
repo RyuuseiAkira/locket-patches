@@ -675,7 +675,7 @@ internal fun ensureStoragePutFileHooked() {
  * Idempotently hooks `UniversalFirebaseConfigModule.getAllValuesForApp(String)Map` to invoke
  * `LocketRemoteConfigStore.applyOverridesToRNFBValuesMap(Map)V` before every `return-object`.
  *
- * When `UnlockOverlaysPatch` has already injected `applyCustomCaptionsToRNFBValuesMap(Map)V`
+ * When `CaptionOverlaysAndCopyPatch` has already injected `applyCustomCaptionsToRNFBValuesMap(Map)V`
  * immediately before `return-object`, inserts right BEFORE it so runtime execution order is
  * always `applyOverridesToRNFBValuesMap` -> `applyCustomCaptionsToRNFBValuesMap` -> `return-object`.
  */

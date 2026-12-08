@@ -177,7 +177,7 @@ internal object ChatGhostRewriter {
      * `MODE_MOMENT_VIEWED`) with `{ id: moment.canonical_uid }` to mark it as viewed.
      *
      * When `reactUnseenConfigKey` is ON (default) or `ghostMomentsConfigKey` is OFF, both hooks are
-     * no-ops so reacting keeps the moment unviewed. Leaves `fn#50216` (`FixHistoryReactionsPatch`),
+     * no-ops so reacting keeps the moment unviewed. Leaves `fn#50216` (`HistoryFeedAndReactionsPatch`),
      * Poll votes (`fn#51738`), and own-moment `markReactionAsViewed` (`fn#51717`) completely untouched.
      */
     fun applyGhostReactWithoutViewing(

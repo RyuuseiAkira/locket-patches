@@ -1,5 +1,5 @@
 // patches/src/test/kotlin/io/github/ryuuseiakira/locket/patches/locket/Tier2PatchesTest.kt
-// Kotlin / kotlin.test + JUnit (JVM 11) / Unit tests for all 10 surviving Wave C Tier 2 patches & Studio Dialogs
+// Kotlin / kotlin.test + JUnit (JVM 11) / Unit tests for all 7 surviving Wave C Tier 2 patches & Studio Dialogs
 
 package io.github.ryuuseiakira.locket.patches.locket
 
@@ -24,7 +24,7 @@ import kotlin.test.assertTrue
 class Tier2PatchesTest {
 
     @Test
-    fun `all 8 surviving and consolidated Wave C Tier 2 patches declare expected names, categories, defaults, compatibility, and dependencies`() {
+    fun `all 7 surviving and consolidated Wave C Tier 2 patches declare expected names, categories, defaults, compatibility, and dependencies`() {
         val specs = listOf(
             Triple(amoledBackdropThemePatch, "AMOLED black & custom backdrop theme", Constants.CATEGORY_APPEARANCE),
             Triple(cameraExposureAndFocusPatch, "Pro exposure (EV) & focus ring", Constants.CATEGORY_CAMERA_MEDIA),

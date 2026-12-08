@@ -87,12 +87,12 @@ abstract class GeneratePatchRegistryIdsTask : DefaultTask() {
         val features = parseEnumIds(
             source = featureEnumFile.get().asFile.readText(Charsets.UTF_8),
             enumName = "LocketPatchFeature",
-            entryRegex = Regex("""(?m)^\s*([A-Z][A-Z0-9_]*)\(\s*"([^"]+)"\s*,"""),
+            entryRegex = Regex("""(?m)^\s*([A-Z][A-Z0-9_]*)\(\s*"([^"]*)"\s*,"""),
         )
         val options = parseEnumIds(
             source = optionEnumFile.get().asFile.readText(Charsets.UTF_8),
             enumName = "LocketPatchOption",
-            entryRegex = Regex("""(?m)^\s*([A-Z][A-Z0-9_]*)\(\s*"([^"]+)"\s*,\s*LocketPatchFeature\.[A-Z0-9_]+\s*,"""),
+            entryRegex = Regex("""(?m)^\s*([A-Z][A-Z0-9_]*)\(\s*"([^"]*)"\s*,\s*LocketPatchFeature\.[A-Z0-9_]+\s*,"""),
         )
 
         val outFile = outputDir.get().file(
@@ -132,8 +132,7 @@ abstract class GeneratePatchRegistryIdsTask : DefaultTask() {
         val headerMatch = Regex("""public\s+enum\s+$enumName\s*\{""").find(stripped)
             ?: throw GradleException("Could not find `public enum $enumName` declaration.")
         val afterHeader = stripped.substring(headerMatch.range.last + 1)
-        val endMatch = Regex("""(?m)^\s*;\s*$""").find(afterHeader)
-            ?: Regex("""(?m)\)\s*;\s*$""").find(afterHeader)
+        val endMatch = Regex("""(?m)(?:^\s*|\)\s*);\s*$""").find(afterHeader)
             ?: throw GradleException("Could not locate constant list terminator in `$enumName`.")
         val constantsSection = afterHeader.substring(0, endMatch.range.last + 1)
 
@@ -196,10 +195,15 @@ abstract class GeneratePatchRegistryIdsTask : DefaultTask() {
                 }
                 c == '/' && next == '*' -> {
                     i += 2
+                    var sawNewline = false
                     while (i + 1 < source.length && !(source[i] == '*' && source[i + 1] == '/')) {
-                        if (source[i] == '\n') out.append('\n')
+                        if (source[i] == '\n') {
+                            out.append('\n')
+                            sawNewline = true
+                        }
                         i++
                     }
+                    if (!sawNewline) out.append(' ')
                     i += 2
                     continue
                 }
@@ -219,8 +223,8 @@ abstract class GeneratePatchRegistryIdsTask : DefaultTask() {
     }
 }
 
-val extensionJavaDir = rootProject.layout.projectDirectory.dir(
-    "extensions/extension/src/main/java/io/github/ryuuseiakira/locket/extension",
+val extensionJavaDir = layout.projectDirectory.dir(
+    "../extensions/extension/src/main/java/io/github/ryuuseiakira/locket/extension",
 )
 
 val generatePatchRegistryIds = tasks.register<GeneratePatchRegistryIdsTask>("generatePatchRegistryIds") {

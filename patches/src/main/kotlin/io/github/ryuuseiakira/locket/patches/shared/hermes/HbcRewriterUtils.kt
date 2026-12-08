@@ -106,9 +106,13 @@ internal object HbcRewriterUtils {
             val len = HbcOpcodes.stepInstruction(code, pos, code.size)
             when (op) {
                 OP_CREATE_CLOSURE, OP_CREATE_GENERATOR_CLOSURE, OP_CREATE_GENERATOR ->
-                    result.add(HbcOpcodes.readU16Le(code, pos + 3))
+                    if (pos + 5 <= code.size) {
+                        result.add(HbcOpcodes.readU16Le(code, pos + 3))
+                    }
                 OP_CREATE_CLOSURE_LONG_INDEX, OP_CREATE_GENERATOR_CLOSURE_LONG_INDEX, OP_CREATE_GENERATOR_LONG_INDEX ->
-                    result.add(HbcOpcodes.readI32Le(code, pos + 3))
+                    if (pos + 7 <= code.size) {
+                        result.add(HbcOpcodes.readI32Le(code, pos + 3))
+                    }
             }
             pos += len
         }
@@ -258,10 +262,14 @@ internal object HbcRewriterUtils {
     }
 
     /** Reads the string table ID from `LoadConstString[LongIndex]` at [pos], or `null` otherwise. */
-    fun readLoadConstStringId(code: ByteArray, pos: Int, codeEnd: Int = code.size): Int? = when (code[pos]) {
-        OP_LOAD_CONST_STRING -> if (pos + 4 <= codeEnd) HbcOpcodes.readU16Le(code, pos + 2) else null
-        OP_LOAD_CONST_STRING_LONG_INDEX -> if (pos + 6 <= codeEnd) HbcOpcodes.readI32Le(code, pos + 2) else null
-        else -> null
+    fun readLoadConstStringId(code: ByteArray, pos: Int, codeEnd: Int = code.size): Int? {
+        val end = minOf(codeEnd, code.size)
+        if (pos < 0 || pos >= end) return null
+        return when (code[pos]) {
+            OP_LOAD_CONST_STRING -> if (pos + 4 <= end) HbcOpcodes.readU16Le(code, pos + 2) else null
+            OP_LOAD_CONST_STRING_LONG_INDEX -> if (pos + 6 <= end) HbcOpcodes.readI32Le(code, pos + 2) else null
+            else -> null
+        }
     }
 
     /** Reads the string table ID from `GetById[Short|Long]` at [pos], or `null` otherwise. */
@@ -281,10 +289,13 @@ internal object HbcRewriterUtils {
     }
 
     /** Reads the string table ID from `PutById[Long]` at [pos], or `null` otherwise. */
-    fun readPutByIdStringId(code: ByteArray, pos: Int): Int? = when (code[pos]) {
-        OP_PUT_BY_ID -> HbcOpcodes.readU16Le(code, pos + 4)
-        OP_PUT_BY_ID_LONG -> HbcOpcodes.readI32Le(code, pos + 4)
-        else -> null
+    fun readPutByIdStringId(code: ByteArray, pos: Int): Int? {
+        if (pos < 0 || pos >= code.size) return null
+        return when (code[pos]) {
+            OP_PUT_BY_ID -> if (pos + 6 <= code.size) HbcOpcodes.readU16Le(code, pos + 4) else null
+            OP_PUT_BY_ID_LONG -> if (pos + 8 <= code.size) HbcOpcodes.readI32Le(code, pos + 4) else null
+            else -> null
+        }
     }
 
     /**
