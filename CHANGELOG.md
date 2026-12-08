@@ -1,3 +1,9 @@
+## [1.6.0-dev.11](https://github.com/RyuuseiAkira/locket-patches/compare/v1.6.0-dev.10...v1.6.0-dev.11) (2026-12-08)
+
+### 🐛 Bug Fixes
+
+* **camera:** match collapsed viewfinder drawer fill to native Flash/Zoom BLACK20 ([759fdb3](https://github.com/RyuuseiAkira/locket-patches/commit/759fdb38cbf31aa412c1701798696c679394692c))
+
 ## [1.6.0-dev.10](https://github.com/RyuuseiAkira/locket-patches/compare/v1.6.0-dev.9...v1.6.0-dev.10) (2026-12-08)
 
 ### 🐛 Bug Fixes
