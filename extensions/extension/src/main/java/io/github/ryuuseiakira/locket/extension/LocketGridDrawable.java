@@ -110,7 +110,8 @@ public final class LocketGridDrawable extends Drawable {
     private static final long LONG_PRESS_MS = 450L;
     private static final long DRAWER_ANIM_MS = 200L;
 
-    private static final int COLOR_DRAWER_BG_COLLAPSED = 0x8A000000;
+    // Collapsed fill matches Locket's native CameraOverlayButton (Flash & Zoom: BLACK20 = rgba(0,0,0,0.20)).
+    private static final int COLOR_DRAWER_BG_COLLAPSED = 0x33000000;
     private static final int COLOR_DRAWER_BG_EXPANDED = 0xB3000000;
     private static final int COLOR_DRAWER_STROKE = 0x3DFFFFFF;
     private static final int COLOR_DRAWER_DIVIDER = 0x2EFFFFFF;
@@ -120,7 +121,7 @@ public final class LocketGridDrawable extends Drawable {
     private static final int COLOR_BTN_BG_ON = 0x45FFB800;
     private static final int COLOR_BTN_STROKE_ON = 0xFFFFB800;
     private static final int COLOR_BTN_ICON_ON = 0xFFFFB800;
-    private static final int COLOR_CHEVRON = 0xEBFFFFFF;
+    private static final int COLOR_CHEVRON = 0xFFFFFFFF;
 
     private static final Object LOCK = new Object();
     private static final WeakHashMap<View, Attachment> ATTACHED = new WeakHashMap<>();
@@ -1757,24 +1758,30 @@ public final class LocketGridDrawable extends Drawable {
             canvas.scale(0.90f, 0.90f, handleCx, handleCy);
         }
 
-        // Capsule background + hairline border
+        // Capsule background + hairline border (collapsed inactive matches native Flash/Zoom BLACK20 with no ring)
         scratchRectF.set(capsule[0], capsule[1], capsule[2], capsule[3]);
-        int bgAlpha = Math.round(0x8A + (0xB3 - 0x8A) * progress);
-        capsuleFillPaint.setColor((bgAlpha << 24));
+        int collapsedAlpha = COLOR_DRAWER_BG_COLLAPSED >>> 24;
+        int expandedAlpha = COLOR_DRAWER_BG_EXPANDED >>> 24;
+        int bgAlpha = Math.round(collapsedAlpha + (expandedAlpha - collapsedAlpha) * progress);
+        capsuleFillPaint.setColor(bgAlpha << 24);
         canvas.drawRoundRect(scratchRectF, radius, radius, capsuleFillPaint);
 
         boolean goldRimCollapsed = anyActive && progress < 0.5f;
-        float strokeW = (goldRimCollapsed ? 1.15f : 1.0f) * density;
-        capsuleStrokePaint.setStrokeWidth(strokeW);
-        capsuleStrokePaint.setColor(goldRimCollapsed ? COLOR_BTN_STROKE_ON : COLOR_DRAWER_STROKE);
-        float halfStroke = strokeW * 0.5f;
-        scratchRectF.set(
-                capsule[0] + halfStroke,
-                capsule[1] + halfStroke,
-                capsule[2] - halfStroke,
-                capsule[3] - halfStroke
-        );
-        canvas.drawRoundRect(scratchRectF, radius - halfStroke, radius - halfStroke, capsuleStrokePaint);
+        if (goldRimCollapsed || progress > 0.01f) {
+            float strokeW = (goldRimCollapsed ? 1.15f : 1.0f) * density;
+            capsuleStrokePaint.setStrokeWidth(strokeW);
+            capsuleStrokePaint.setColor(goldRimCollapsed
+                    ? COLOR_BTN_STROKE_ON
+                    : withAlpha(COLOR_DRAWER_STROKE, progress));
+            float halfStroke = strokeW * 0.5f;
+            scratchRectF.set(
+                    capsule[0] + halfStroke,
+                    capsule[1] + halfStroke,
+                    capsule[2] - halfStroke,
+                    capsule[3] - halfStroke
+            );
+            canvas.drawRoundRect(scratchRectF, radius - halfStroke, radius - halfStroke, capsuleStrokePaint);
+        }
 
         // Clip interior icons smoothly inside the expanding capsule
         if (progress > 0.05f) {
