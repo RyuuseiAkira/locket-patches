@@ -4,6 +4,8 @@
 package io.github.ryuuseiakira.locket.patches.locket.ui
 
 import app.morphe.patcher.patch.PatchException
+import app.morphe.patcher.patch.booleanOption
+import app.morphe.patcher.patch.mutableClassDefBy
 import app.morphe.patcher.patch.patch
 import app.morphe.patcher.patch.resourceXml
 import app.morphe.patcher.patch.stringOption
@@ -11,9 +13,13 @@ import app.morphe.patches.all.misc.fix.spoofsignature.spoofSignaturePatch
 import io.github.ryuuseiakira.locket.patches.locket.settings.locketSettingsMenuPatch
 import io.github.ryuuseiakira.locket.patches.shared.Constants.CATEGORY_APPEARANCE
 import io.github.ryuuseiakira.locket.patches.shared.Constants.COMPATIBILITY_LOCKET
+import io.github.ryuuseiakira.locket.patches.shared.MAIN_ACTIVITY_CLASS
+import io.github.ryuuseiakira.locket.patches.shared.PREVIEW_VIEW_MANAGER_CLASS
 import io.github.ryuuseiakira.locket.patches.shared.PatchFeatureId
 import io.github.ryuuseiakira.locket.patches.shared.PatchOptionId
 import io.github.ryuuseiakira.locket.patches.shared.applyPatchDefaultInMainApplication
+import io.github.ryuuseiakira.locket.patches.shared.ensureMainActivityTouchHooked
+import io.github.ryuuseiakira.locket.patches.shared.ensurePreviewGridDrawableHooked
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HermesMutation
 import io.github.ryuuseiakira.locket.patches.shared.markFeatureAppliedInMainApplication
 import io.github.ryuuseiakira.locket.patches.shared.queueBundleMutations
@@ -108,6 +114,14 @@ val coverScreenLayoutPatch = patch(
         required = false,
     ) { value -> value == null || value in VALID_COVER_SCREEN_NAV_BARS }
 
+    val coverScreenSwipeDownHeader by booleanOption(
+        key = "coverScreenSwipeDownHeader",
+        default = true,
+        title = "Swipe down for top bar",
+        description = "Swipe down on the cover viewfinder to reveal the hidden Friends, Profile/Settings, and Polls top bar (swipe up still opens History).",
+        required = false,
+    ) { value -> value == null || value == true || value == false }
+
     execute {
         val resolvedMode = coverScreenMode ?: "auto"
         if (resolvedMode !in VALID_COVER_SCREEN_MODES) {
@@ -121,11 +135,17 @@ val coverScreenLayoutPatch = patch(
         if (resolvedNavBar !in VALID_COVER_SCREEN_NAV_BARS) {
             throw PatchException("coverScreenNavBar must be one of $VALID_COVER_SCREEN_NAV_BARS (got '$resolvedNavBar').")
         }
+        val resolvedSwipeDown = coverScreenSwipeDownHeader ?: true
 
         markFeatureAppliedInMainApplication(PatchFeatureId.COVER_SCREEN_LAYOUT)
         applyPatchDefaultInMainApplication(PatchOptionId.COVER_SCREEN_MODE, resolvedMode)
         applyPatchDefaultInMainApplication(PatchOptionId.COVER_SCREEN_LAYOUT, resolvedLayout)
         applyPatchDefaultInMainApplication(PatchOptionId.COVER_SCREEN_NAV_BAR, resolvedNavBar)
+        applyPatchDefaultInMainApplication(PatchOptionId.COVER_SCREEN_SWIPE_DOWN_HEADER, resolvedSwipeDown.toString())
+
+        // Idempotent hooks so cover viewfinder swipe-down works even if CameraGridOverlayPatch is unchecked.
+        ensurePreviewGridDrawableHooked(mutableClassDefBy(PREVIEW_VIEW_MANAGER_CLASS))
+        ensureMainActivityTouchHooked(mutableClassDefBy(MAIN_ACTIVITY_CLASS))
 
         // Prevent MainActivity destruction/recreation on Z Flip fold/unfold DPI & fontScale changes so
         // CameraX preview surfaces and RN useWindowDimensions() remain seamlessly synchronized live.
@@ -153,6 +173,8 @@ val coverScreenLayoutPatch = patch(
 
         queueBundleMutations(
             "Cover screen & Z Flip layout",
+            HermesMutation.ViewfinderDrawerStageSync,
+            HermesMutation.CommandChannel,
             HermesMutation.CoverScreenLayout(
                 configKey = "screenLayout",
                 modeValueKey = "displayMode",

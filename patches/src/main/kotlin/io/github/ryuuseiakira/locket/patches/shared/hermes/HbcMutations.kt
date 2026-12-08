@@ -879,6 +879,7 @@ object HermesPatcher {
                     is HermesMutation.MomentDrafts -> {
                         add(stringIds.getValue("Home"))
                         add(stringIds.getValue("HomeHeader"))
+                        add(stringIds.getValue("CaptureOverlaysSection"))
                         add(stringIds.getValue(""))
                     }
                     is HermesMutation.CoverScreenLayout -> {
@@ -889,6 +890,7 @@ object HermesPatcher {
                         add(stringIds.getValue("HomeBottomSection"))
                         add(stringIds.getValue("QrCodeDiscoveryTooltip"))
                         add(stringIds.getValue("FloatingHeader"))
+                        add(stringIds.getValue("HomeTabHeader"))
                         add(stringIds.getValue("HomeHeader"))
                         add(stringIds.getValue("SendReaction"))
                     }
@@ -1102,8 +1104,8 @@ object HermesPatcher {
     /** Strings resolved opportunistically by the RNFBConfigModule guard (absent on some RN architectures). */
     private val OPTIONAL_STRINGS = setOf("__turboModuleProxy", "nativeModuleProxy", "getConstants")
 
-    /** Native strings used by CommandChannel's optional live-overlay hot-reload branch. */
-    private val OPTIONAL_COMMAND_CHANNEL_STRINGS = setOf("overlays", "overlay_items", "overlayItems")
+    /** Native strings used by CommandChannel's optional live-overlay hot-reload & cover header branches. */
+    private val OPTIONAL_COMMAND_CHANNEL_STRINGS = setOf("overlays", "overlay_items", "overlayItems", "header", "layoutState")
 
     private fun deduplicateSingletonEntries(entries: List<TaggedMutation>): List<TaggedMutation> {
         val seenSingletons = HashMap<KClass<out HermesMutation>, TaggedMutation>()
@@ -1510,6 +1512,7 @@ object HermesPatcher {
                     add("draftId"); add("id"); add("setTextCaption"); add("setMediaToUpload")
                     add("goToCaptureStage"); add("reset")
                     add("overlays"); add("overlay_items"); add("overlayItems")
+                    add("header"); add("layoutState")
                 }
                 is HermesMutation.AppChatLock -> {
                     add("HomeTabs"); add("HomeTabsProvider"); add("ConversationStack")
@@ -1772,6 +1775,9 @@ object HermesPatcher {
                     add("color"); add("fontSize"); add("fontWeight"); add("bold")
                     add("enableDownload"); add("DownloadButton"); add("friendSelectionTitle")
                     add("collapsable"); add("ref")
+                    add("CaptureOverlaysSection"); add("OverlayFlatList"); add("useCaptureStage")
+                    add("captureOverlaysOpacity"); add("containerCapture"); add("default")
+                    add("auto"); add("layoutState"); add("active"); add("zIndex")
                 }
                 is HermesMutation.CoverScreenLayout -> {
                     add(""); add(":"); add("Home"); add("FloatingNavBar")
@@ -1806,6 +1812,9 @@ object HermesPatcher {
                     add("HomeBottomSection"); add("HistoryButton"); add("historyButtonWrapper")
                     add("QrCodeDiscoveryTooltip"); add("qr_code_discovery_tooltip_home"); add("ic_qr_code")
                     add("FloatingHeader"); add("avatarLayer"); add("tabHeaderLayer"); add("HomeTabHeader"); add("innerCircleExactSize")
+                    add("header"); add("headerRow"); add("useState"); add("useEffect")
+                    add("backgroundColor"); add("rgba(0, 0, 0, 0.7)"); add("borderBottomLeftRadius"); add("borderBottomRightRadius")
+                    add("zIndex"); add("elevation")
                     add("HomeHeader"); add("enableDownload"); add("DownloadButton"); add("send_to")
                     add("fontSize"); add("lineHeight"); add("minHeight"); add("gap"); add("paddingLeft"); add("paddingRight")
                     add("auto"); add("textAlign"); add("overflow"); add("visible"); add("display"); add("none")

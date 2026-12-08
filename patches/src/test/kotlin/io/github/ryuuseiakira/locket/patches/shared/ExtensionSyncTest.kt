@@ -401,10 +401,10 @@ class ExtensionSyncTest {
         val javaOptionPrefKeys = javaOptionEntries.map { it.groupValues[2] }.toSet()
         val javaOptionValueKeysList = javaOptionEntries.mapNotNull { it.groupValues[3].takeIf(String::isNotEmpty) }
         val javaOptionValueKeys = javaOptionValueKeysList.toSet()
-        assertEquals(101, javaOptionIds.size, "Expected 101 option entries in LocketPatchOption.java.")
-        assertEquals(101, javaOptionPrefKeys.size, "Option SharedPreferences keys must be unique.")
+        assertEquals(102, javaOptionIds.size, "Expected 102 option entries in LocketPatchOption.java.")
+        assertEquals(102, javaOptionPrefKeys.size, "Option SharedPreferences keys must be unique.")
         assertEquals(javaOptionValueKeysList.size, javaOptionValueKeys.size, "Option RNFBConfigModule valueKeys must be unique.")
-        assertEquals(44, javaOptionValueKeys.size, "Expected 44 Hermes-wired option valueKeys (57 native-only options have null valueKey).")
+        assertEquals(44, javaOptionValueKeys.size, "Expected 44 Hermes-wired option valueKeys (58 native-only options have null valueKey).")
         assertTrue(
             (javaConfigKeys intersect javaOptionValueKeys).isEmpty(),
             "Option valueKeys must not collide with LocketPatchFeature runtimeConfigKeys: ${javaConfigKeys intersect javaOptionValueKeys}",
@@ -506,6 +506,7 @@ class ExtensionSyncTest {
             PatchOptionId.COVER_SCREEN_MODE,
             PatchOptionId.COVER_SCREEN_LAYOUT,
             PatchOptionId.COVER_SCREEN_NAV_BAR,
+            PatchOptionId.COVER_SCREEN_SWIPE_DOWN_HEADER,
             PatchOptionId.MUSIC_AUTO_SYNC_LIVE,
             PatchOptionId.WIDGET_PRIVACY_BLUR,
             PatchOptionId.WIDGET_BLUR_STRENGTH,
@@ -519,7 +520,7 @@ class ExtensionSyncTest {
             .findAll(patchSources.joinToString("\n") { it.second })
             .map { it.groupValues[1] }
             .toSet()
-        assertEquals(101, appliedDefaultConsts.size, "All 101 PatchOptionId constants must register defaults in patches.")
+        assertEquals(102, appliedDefaultConsts.size, "All 102 PatchOptionId constants must register defaults in patches.")
 
         val guardKeyRegex = Regex(
             """(?:GuardWithRNFBConfig|GuardIntWithRNFBConfig|GuardDoubleWithRNFBConfig|UpgradeCameraQualityAndVideoConfig|UnlockAllCaptionOverlays|UnlockQrCode|UnlockMomentSavingAndSharing|CustomQuickReactions|GuardChatReadReceipts|GhostMomentManualView|UnlockUnsendAndDelete|UnlockUnlimitedCaptions|UnmirrorFrontCameraSelfie|ForceGoldAvatarRing|ForceSelfGoldBadge|BypassCaptureMethodTakePhoto|GuardInitialCameraFacing|FilterSnapshotFallbackCatch|UnlockCatchUpPreview|ZoomTapStops|ExactTimestamps|AntiUnsend|CopyText|StreakNudgeSilencer|DefaultStartTab|SelfieScreenFlash|AlwaysOnTorch|LocalFriendMute|VideoPlaybackControl|UnlockMonthlyRewind247|FasterPhotoFallback|KeepDeletedLockets|KeepHolidayCaptions|ShowEmailLogin|AlwaysShowZoomButton|SpoofMusicCaption|SpoofZodiacSeason|MomentDrafts|CoverScreenLayout|UnlockGroupsAndRollcall)\([^)]*configKey\s*=\s*"([^"]+)"""",
@@ -650,6 +651,11 @@ class ExtensionSyncTest {
             "Could not extract about.source from patches/build.gradle.kts"
         }
         assertEquals("https://github.com/RyuuseiAkira/locket-patches", expectedRepoUrl)
+        assertTrue(
+            dialogJava.contains("""AUTHOR_NAME = "RyuuseiAkira"""") &&
+                dialogJava.contains("ui.addAuthorSpotlightCard("),
+            "LocketPatchesDialog CREDITS card must highlight main author RyuuseiAkira via addAuthorSpotlightCard.",
+        )
         assertTrue(
             dialogJava.contains("""GITHUB_REPO_URL = "$expectedRepoUrl""""),
             "LocketPatchesDialog.GITHUB_REPO_URL must match patches/build.gradle.kts about.source.",

@@ -47,7 +47,21 @@ class CoverScreenLayoutPatchTest {
             "coverScreenLayout" to ("split" to setOf("split", "vertical")),
             "coverScreenNavBar" to ("hidden" to setOf("hidden", "compact", "stock")),
         )
-        assertEquals(expectedSpecs.keys, coverScreenLayoutPatch.options.keys)
+        assertEquals(expectedSpecs.keys + "coverScreenSwipeDownHeader", coverScreenLayoutPatch.options.keys)
+
+        val swipeOpt = checkNotNull(coverScreenLayoutPatch.options["coverScreenSwipeDownHeader"]) as Option<Boolean?>
+        assertFalse(swipeOpt.required, "Option coverScreenSwipeDownHeader must be optional.")
+        assertEquals(true, swipeOpt.default, "Option coverScreenSwipeDownHeader must default to true.")
+        assertTrue(swipeOpt.validator(swipeOpt, null))
+        assertTrue(swipeOpt.validator(swipeOpt, true))
+        assertTrue(swipeOpt.validator(swipeOpt, false))
+        val prevSwipe = swipeOpt.value
+        try {
+            swipeOpt.value = null
+            assertEquals(null, swipeOpt.value)
+        } finally {
+            swipeOpt.value = prevSwipe
+        }
 
         for ((key, spec) in expectedSpecs) {
             val (expectedDefault, validValues) = spec
@@ -80,6 +94,7 @@ class CoverScreenLayoutPatchTest {
         assertEquals("cover_screen_mode", PatchOptionId.COVER_SCREEN_MODE)
         assertEquals("cover_screen_layout", PatchOptionId.COVER_SCREEN_LAYOUT)
         assertEquals("cover_screen_nav_bar", PatchOptionId.COVER_SCREEN_NAV_BAR)
+        assertEquals("cover_screen_swipe_down_header", PatchOptionId.COVER_SCREEN_SWIPE_DOWN_HEADER)
     }
 
     @Test
@@ -141,9 +156,9 @@ class CoverScreenLayoutPatchTest {
                 return doc
             }
 
-            // 1. Solo CoverScreenLayout verification: 41 sites valid and Home 100% untouched (0 bytes changed, frameSize == 125).
+            // 1. Solo CoverScreenLayout verification: 44 sites valid and Home 100% untouched (0 bytes changed, frameSize == 125).
             val solo = HermesPatcher.patch(rawBundle, coverMutation)
-            assertEquals(41, solo.appliedSites.size, "$bundleLabel: CoverScreenLayout must patch all 41 target sites.")
+            assertEquals(44, solo.appliedSites.size, "$bundleLabel: CoverScreenLayout must patch all 44 target sites.")
             val soloDoc = validatePatchedBundle(
                 solo.bytes,
                 solo.appliedSites.map { it.functionIndex },
@@ -191,7 +206,7 @@ class CoverScreenLayoutPatchTest {
 
             val fwd = HermesPatcher.patch(rawBundle, forwardBatch)
             val fwdCoverSites = fwd.appliedSites.filter { it.label.startsWith("CoverScreenLayout") }
-            assertEquals(41, fwdCoverSites.size, "$bundleLabel FWD: must apply all 41 CoverScreenLayout sites.")
+            assertEquals(44, fwdCoverSites.size, "$bundleLabel FWD: must apply all 44 CoverScreenLayout sites.")
             val fwdDoc = validatePatchedBundle(
                 fwd.bytes,
                 fwd.appliedSites.map { it.functionIndex },
@@ -204,7 +219,7 @@ class CoverScreenLayoutPatchTest {
 
             val rev = HermesPatcher.patch(rawBundle, reverseBatch)
             val revCoverSites = rev.appliedSites.filter { it.label.startsWith("CoverScreenLayout") }
-            assertEquals(41, revCoverSites.size, "$bundleLabel REV: must apply all 41 CoverScreenLayout sites.")
+            assertEquals(44, revCoverSites.size, "$bundleLabel REV: must apply all 44 CoverScreenLayout sites.")
             val revDoc = validatePatchedBundle(
                 rev.bytes,
                 rev.appliedSites.map { it.functionIndex },
@@ -218,7 +233,7 @@ class CoverScreenLayoutPatchTest {
             assertEquals(
                 fwdCoverSites.map { it.functionIndex }.toSet(),
                 revCoverSites.map { it.functionIndex }.toSet(),
-                "$bundleLabel: FWD and REV orders must patch the exact same 41 CoverScreenLayout functions.",
+                "$bundleLabel: FWD and REV orders must patch the exact same 44 CoverScreenLayout functions.",
             )
         }
     }

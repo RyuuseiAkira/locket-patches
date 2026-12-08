@@ -254,6 +254,7 @@ public final class LocketPatchesSettings {
             LocketBridgeDispatcher.cancelTimerCountdown();
             LocketBridgeDispatcher.clearFrontBrightnessBoost();
             LocketScreenFlash.restoreImmediate();
+            LocketGridDrawable.dismissCoverHeaderIfRevealed();
         }
         syncAllLiveSubsystems(context);
     }
@@ -507,6 +508,8 @@ public final class LocketPatchesSettings {
             if (LocketRemoteConfigStore.getOverrideCount() > 0) {
                 markPendingRestart();
             }
+        } else if (feature == LocketPatchFeature.COVER_SCREEN_LAYOUT && !enabled) {
+            LocketGridDrawable.dismissCoverHeaderIfRevealed();
         }
         if (feature.mode == LocketPatchFeature.ToggleMode.LIVE && feature.runtimeConfigKey != null) {
             LocketPatchesRuntime.pushLiveConfigFlag(feature.runtimeConfigKey, isActive(feature));
@@ -857,6 +860,12 @@ public final class LocketPatchesSettings {
             if (appContext != null) {
                 LocketCleanWidget.requestWidgetRefresh(appContext);
             }
+        } else if (option == LocketPatchOption.COVER_SCREEN_SWIPE_DOWN_HEADER) {
+            if (!getOptionBoolean(option)) {
+                LocketGridDrawable.dismissCoverHeaderIfRevealed();
+            }
+        } else if (option == LocketPatchOption.COVER_SCREEN_MODE) {
+            LocketGridDrawable.dismissCoverHeaderIfRevealed();
         }
     }
 
@@ -1148,6 +1157,8 @@ public final class LocketPatchesSettings {
                 }
                 return "Hide nav";
             }
+            case COVER_SCREEN_SWIPE_DOWN_HEADER:
+                return getOptionBoolean(option) ? "Swipe-down ON" : "Swipe-down OFF";
             case INCLUDE_POLL_CAPTION:
                 return getOptionBoolean(option) ? "Poll ON" : "Poll OFF";
             case INCLUDE_STREAK_CAPTION:

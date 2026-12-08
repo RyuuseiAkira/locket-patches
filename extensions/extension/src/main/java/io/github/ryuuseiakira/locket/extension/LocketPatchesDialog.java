@@ -50,6 +50,7 @@ import java.util.concurrent.Executors;
  */
 final class LocketPatchesDialog extends Dialog {
 
+    static final String AUTHOR_NAME = "RyuuseiAkira";
     static final String GITHUB_REPO_URL = "https://github.com/RyuuseiAkira/locket-patches";
     static final String GITHUB_REPO_LABEL = "RyuuseiAkira/locket-patches";
     static final String DISCORD_USERNAME = "_4k1ra1310";
@@ -1225,35 +1226,21 @@ final class LocketPatchesDialog extends Dialog {
         );
         registerSearchSection(ui.addSection(content, "ACTIONS", actionsCard), actionsCard);
 
-        // 6. Credits
+        // 6. Credits — Featured main-author spotlight + quieter community GPL-3.0 attributions
         LinearLayout creditsCard = ui.buildCard();
-        View githubRow = ui.addCreditRow(
+        View authorSpotlight = ui.addAuthorSpotlightCard(
                 creditsCard,
+                "A",
+                AUTHOR_NAME,
+                "AUTHOR",
+                "Creator & Lead Maintainer · Akira Patches",
+                GITHUB_REPO_LABEL + " · GPL-3.0",
                 LocketBrandIcons.buildGitHubDrawable(LocketTheme.COLOR_GOLD),
-                LocketTheme.COLOR_GOLD_TINT,
                 "GitHub",
-                GITHUB_REPO_LABEL + " — source code, releases & issues",
-                "ic_chevron_right",
                 () -> openExternalUrl(GITHUB_REPO_URL, "GitHub URL"),
-                () -> copyTextWithToast("Akira Patches GitHub", GITHUB_REPO_URL, "Copied GitHub URL")
-        );
-        registerSearchEntry(
-                githubRow,
-                null,
-                "credits about author github repo repository source code releases issues ryuuseiakira locket-patches",
-                "",
-                null,
-                null,
-                null,
-                null
-        );
-        View discordRow = ui.addCreditRow(
-                creditsCard,
+                () -> copyTextWithToast("Akira Patches GitHub", GITHUB_REPO_URL, "Copied GitHub URL"),
                 LocketBrandIcons.buildDiscordDrawable(LocketTheme.COLOR_WHITE),
-                LocketTheme.COLOR_WHITE_08,
-                "Discord",
-                "@" + DISCORD_USERNAME + " — tap to copy username",
-                "ic_copy",
+                "@" + DISCORD_USERNAME,
                 this::copyAndOpenDiscord,
                 () -> copyTextWithToast(
                         "Discord username",
@@ -1262,39 +1249,41 @@ final class LocketPatchesDialog extends Dialog {
                 )
         );
         registerSearchEntry(
-                discordRow,
+                authorSpotlight,
                 null,
-                "credits about author contact discord username " + DISCORD_USERNAME + " 4k1ra1310 akira",
+                "credits about author lead developer maintainer ryuuseiakira akira github repo repository source code releases issues contact discord username " + DISCORD_USERNAME + " 4k1ra1310 locket-patches",
                 "",
                 null,
                 null,
                 null,
                 null
         );
-        View kazexorRow = ui.addCreditRow(
+
+        View communityHeader = ui.addSubGroupHeader(creditsCard, "COMMUNITY & ATTRIBUTIONS");
+        List<View> communityRows = new ArrayList<>();
+        View kazexorRow = ui.addCompactCreditRow(
                 creditsCard,
-                LocketBrandIcons.buildGitHubDrawable(LocketTheme.COLOR_WHITE),
-                LocketTheme.COLOR_WHITE_08,
+                LocketBrandIcons.buildGitHubDrawable(LocketTheme.COLOR_WHITE_60),
                 KAZEXOR_REPO_LABEL,
                 "Community Locket patches, hardening & research (GPL-3.0)",
                 "ic_chevron_right",
                 () -> openExternalUrl(KAZEXOR_REPO_URL, KAZEXOR_REPO_LABEL),
                 () -> copyTextWithToast(KAZEXOR_REPO_LABEL, KAZEXOR_REPO_URL, "Copied " + KAZEXOR_REPO_LABEL + " URL")
         );
+        communityRows.add(kazexorRow);
         registerSearchEntry(
                 kazexorRow,
                 null,
-                "credits kazexor k4z3x0r toidicakhia morphe-app-patches github gpl hardening",
+                "credits community attributions kazexor k4z3x0r toidicakhia morphe-app-patches github gpl hardening",
                 "",
                 null,
                 null,
                 null,
                 null
         );
-        View toidicakhiaRow = ui.addCreditRow(
+        View toidicakhiaRow = ui.addCompactCreditRow(
                 creditsCard,
-                LocketBrandIcons.buildGitHubDrawable(LocketTheme.COLOR_WHITE),
-                LocketTheme.COLOR_WHITE_08,
+                LocketBrandIcons.buildGitHubDrawable(LocketTheme.COLOR_WHITE_60),
                 TOIDICAKHIA_REPO_LABEL,
                 "Keep Deleted Lockets, Music & Holiday Captions, Gold Colour, Custom Font, Mic, 10 MiB video & @username research (GPL-3.0)",
                 "ic_chevron_right",
@@ -1305,16 +1294,18 @@ final class LocketPatchesDialog extends Dialog {
                         "Copied " + TOIDICAKHIA_REPO_LABEL + " URL"
                 )
         );
+        communityRows.add(toidicakhiaRow);
         registerSearchEntry(
                 toidicakhiaRow,
                 null,
-                "credits kazexor k4z3x0r toidicakhia morphe-app-patches github gpl mic video 10mib username fhd zsl deleted lockets holiday music caption gold color custom font",
+                "credits community attributions kazexor k4z3x0r toidicakhia morphe-app-patches github gpl mic video 10mib username fhd zsl deleted lockets holiday music caption gold color custom font",
                 "",
                 null,
                 null,
                 null,
                 null
         );
+        subGroups.add(new SubGroup(communityHeader, communityRows));
         registerSearchSection(ui.addSection(content, "CREDITS", creditsCard), creditsCard);
 
         applyPausedVisualState(LocketPatchesSettings.isPaused());

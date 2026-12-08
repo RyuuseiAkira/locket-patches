@@ -1690,6 +1690,21 @@ public enum LocketPatchOption {
             },
             false
     ),
+    COVER_SCREEN_SWIPE_DOWN_HEADER(
+            "cover_screen_swipe_down_header",
+            LocketPatchFeature.COVER_SCREEN_LAYOUT,
+            "lp_opt_cover_screen_swipe_down_header",
+            null,
+            Type.BOOL,
+            0,
+            1,
+            "true",
+            "",
+            "Swipe down for top bar",
+            "Swipe down on the cover viewfinder to reveal the hidden Friends, Profile/Settings, and Polls top bar (swipe up still opens History)",
+            new Preset[0],
+            true
+    ),
     WIDGET_PRIVACY_BLUR(
             "widget_privacy_blur",
             LocketPatchFeature.CLEAN_MINIMAL_WIDGET,

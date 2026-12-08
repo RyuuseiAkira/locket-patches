@@ -79,7 +79,7 @@ internal object CoverScreenRewriter {
         mutation: HermesMutation.CoverScreenLayout,
         label: String = mutation.label,
     ): RelocationResult {
-        val sites = ArrayList<AppliedSite>(41)
+        val sites = ArrayList<AppliedSite>(44)
 
         // Site 1 & 2: useDimensions module init + useDimensions hook
         val dimCtx = extractDimensionsContext(doc, stringIds)
@@ -210,17 +210,12 @@ internal object CoverScreenRewriter {
             ).sites,
         )
 
-        // Site 11 & 12: Hide FloatingHeader (Polls, Friends, Avatar) & HomeHeader (Post-Capture header)
-        // post-hook on cover screens so headerHeight = 0 maximizes viewfinder size without overflow.
-        sites.addAll(
-            patchPostHookNullWhenCoverActive(
-                doc = doc,
-                stringIds = stringIds,
-                functionName = "FloatingHeader",
-                requiredStrings = listOf("avatarLayer", "tabHeaderLayer", "HomeTabHeader", "innerCircleExactSize"),
-                siteLabel = "$label:FloatingHeader",
-            ).sites,
-        )
+        // Site 11: FloatingHeader (Polls, Friends, Avatar) — hidden by default on cover screens
+        // (headerHeight = 0), revealable on demand via cover swipe-down gesture (54dp frosted top bar)
+        // while keeping 100% stock rendering on unfold.
+        sites.addAll(patchFloatingHeader(doc, stringIds, label).sites)
+        // Site 12: Hide HomeHeader (Post-Capture header) post-hook on cover screens so headerHeight = 0
+        // maximizes viewfinder size without overflow (MomentDrafts renders an interactive cover DRAFT pill).
         sites.addAll(
             patchPostHookNullWhenCoverActive(
                 doc = doc,
@@ -590,7 +585,7 @@ internal object CoverScreenRewriter {
                         asm.putNewOwnById(rObj, rTmp1, minHeightId)
                         asm.loadConstInt(rTmp1, 10)
                         asm.putNewOwnById(rObj, rTmp1, paddingVerticalId)
-                        asm.loadConstInt(rTmp1, 6)
+                        asm.loadConstInt(rTmp1, 2)
                         asm.putNewOwnById(rObj, rTmp1, paddingHorizontalId)
                         asm.loadConstInt(rTmp1, 4)
                         asm.putNewOwnById(rObj, rTmp1, gapId)
@@ -666,9 +661,11 @@ internal object CoverScreenRewriter {
             ).sites,
         )
 
-        // Site 20: StackedAvatars vertical 0.78x column inside the 56dp ActivityPill (width: 32 +
-        // alignItems: 'flex-start' + overflow: 'visible' keeps 32dp circles centered inside 24dp wrappers
-        // with zero wall clipping; solid maskField removes the horizontal right-side crescent cutout).
+        // Site 20: StackedAvatars horizontal crescent-cutout row scaled to 0.62x inside the 56dp
+        // ActivityPill (keeps Locket's native MaskedView + StackedAvatarMask crescent cutout intact;
+        // 3 overlapping avatars = 80 * 0.62 = 49.6dp cleanly inside the 52dp inner pill width).
+        val rowId = stringIds.getValue("row")
+        val hiddenId = stringIds.getValue("hidden")
         sites.addAll(
             patchModuleStyleGetters(
                 doc = doc,
@@ -686,37 +683,21 @@ internal object CoverScreenRewriter {
                     StylePropOverride(
                         propName = "row",
                         emitCoverProps = { asm, rObj, rTmp1, rTmp2, rTmp3 ->
-                            asm.loadConstString(rTmp1, columnId)
+                            asm.loadConstString(rTmp1, rowId)
                             asm.putNewOwnById(rObj, rTmp1, flexDirectionId)
-                            asm.loadConstString(rTmp1, flexStartId)
-                            asm.putNewOwnById(rObj, rTmp1, alignItemsId)
                             asm.loadConstString(rTmp1, centerId)
+                            asm.putNewOwnById(rObj, rTmp1, alignItemsId)
                             asm.putNewOwnById(rObj, rTmp1, justifyContentId)
-                            asm.loadConstInt(rTmp1, 32)
-                            asm.putNewOwnById(rObj, rTmp1, widthId)
                             asm.loadConstString(rTmp1, visibleId)
                             asm.putNewOwnById(rObj, rTmp1, overflowId)
-                            asm.loadConstInt(rTmp1, 2)
-                            asm.putNewOwnById(rObj, rTmp1, gapId)
-                            emitTransformScale(asm, rObj, 0.78, transformId, scaleId, rTmp1, rTmp2, rTmp3)
+                            emitTransformScale(asm, rObj, 0.62, transformId, scaleId, rTmp1, rTmp2, rTmp3)
                         },
                         emitInactiveProps = { asm, rObj, rTmp1, rTmp2, rTmp3 ->
-                            asm.loadConstString(rTmp1, autoId)
-                            asm.putNewOwnById(rObj, rTmp1, widthId)
-                            asm.loadConstInt(rTmp1, 0)
-                            asm.putNewOwnById(rObj, rTmp1, gapId)
+                            asm.loadConstString(rTmp1, hiddenId)
+                            asm.putNewOwnById(rObj, rTmp1, overflowId)
                             emitTransformScale(asm, rObj, 1.0, transformId, scaleId, rTmp1, rTmp2, rTmp3)
                         },
                     ),
-                    StylePropOverride("maskField") { asm, rObj, rTmp1, _, _ ->
-                        asm.loadConstInt(rTmp1, -11)
-                        asm.putNewOwnById(rObj, rTmp1, leftId)
-                        asm.putNewOwnById(rObj, rTmp1, topId)
-                        asm.loadConstInt(rTmp1, 54)
-                        asm.putNewOwnById(rObj, rTmp1, widthId)
-                        asm.putNewOwnById(rObj, rTmp1, heightId)
-                        asm.putNewOwnById(rObj, rTmp1, borderWidthId)
-                    },
                 ),
             ).sites,
         )
@@ -731,6 +712,29 @@ internal object CoverScreenRewriter {
         // Site 23: SendReaction hideTextReply = !(globalThis.layoutState?.active) so cover screens
         // render Locket's built-in 26x26 chat bubble SVG icon above the 3 quick emojis + picker.
         sites.addAll(patchSendReactionHideTextReply(doc, stringIds, label).sites)
+
+        // Site 24: HomeTabHeader — restore 54dp height & compact 14dp horizontal padding when the
+        // cover swipe-down top bar is revealed (100% stock on unfolded screens).
+        sites.addAll(patchHomeTabHeader(doc, stringIds, label).sites)
+        sites.addAll(
+            patchModuleStyleGetters(
+                doc = doc,
+                stringIds = stringIds,
+                moduleRequiredStrings = listOf(
+                    "StyleSheet",
+                    "HomeTabHeader",
+                    "headerRow",
+                ),
+                exportName = "HomeTabHeader",
+                siteLabelPrefix = "$label:HomeTabHeaderStyles",
+                overrides = listOf(
+                    StylePropOverride("headerRow") { asm, rObj, rTmp1, _, _ ->
+                        asm.loadConstInt(rTmp1, 14)
+                        asm.putNewOwnById(rObj, rTmp1, paddingHorizontalId)
+                    },
+                ),
+            ).sites,
+        )
 
         return RelocationResult(sites)
     }
@@ -934,6 +938,7 @@ internal object CoverScreenRewriter {
         val roundId = stringIds.getValue("round")
         val floorId = stringIds.getValue("floor")
         val layoutStateId = stringIds.getValue("layoutState")
+        val headerId = stringIds.getValue("header")
         val activeId = stringIds.getValue("active")
         val barStyleId = stringIds.getValue("barStyle")
         val cameraWidthId = stringIds.getValue("cameraWidth")
@@ -1331,7 +1336,15 @@ internal object CoverScreenRewriter {
         emitClamp(asm, rT0, 150, 340, rT1)
         asm.putNewOwnById(rT2, rT0, topId)
 
+        val lblNoPrevCoverHdr = asm.createLabel("dimNoPrevCoverHdr")
         asm.getGlobalObject(rT0)
+        asm.loadConstString(rT1, layoutStateId)
+        asm.getByVal(rT3, rT0, rT1)
+        asm.jmpFalse(rT3, lblNoPrevCoverHdr)
+        asm.getProp(rT3, rT3, rT1, headerId)
+        asm.jmpFalse(rT3, lblNoPrevCoverHdr)
+        asm.putNewOwnById(rT2, rT3, headerId)
+        asm.bind(lblNoPrevCoverHdr)
         asm.loadConstString(rT1, layoutStateId)
         asm.putByVal(rT0, rT1, rT2)
 
@@ -1343,10 +1356,18 @@ internal object CoverScreenRewriter {
 
         // --- 100% Stock Unfolded / Disabled Math ---
         asm.bind(lblStockCompute)
+        val lblNoPrevStockHdr = asm.createLabel("dimNoPrevStockHdr")
         asm.newObject(rT2)
         asm.loadConstOp(OP_LOAD_CONST_FALSE, rT0)
         asm.putNewOwnById(rT2, rT0, activeId)
         asm.getGlobalObject(rT0)
+        asm.loadConstString(rT1, layoutStateId)
+        asm.getByVal(rT3, rT0, rT1)
+        asm.jmpFalse(rT3, lblNoPrevStockHdr)
+        asm.getProp(rT3, rT3, rT1, headerId)
+        asm.jmpFalse(rT3, lblNoPrevStockHdr)
+        asm.putNewOwnById(rT2, rT3, headerId)
+        asm.bind(lblNoPrevStockHdr)
         asm.loadConstString(rT1, layoutStateId)
         asm.putByVal(rT0, rT1, rT2)
 
@@ -2932,6 +2953,376 @@ internal object CoverScreenRewriter {
             newFrameSize = newFrameSize,
             newHighestReadCacheIndex = maxOf(targetFn.highestReadCacheIndex, insAsm.highestReadCacheIndex),
             siteLabel = siteLabel,
+            exceptionHandlerMap = outcome.origToNewPc,
+            exceptionHandlerEndMap = outcome.origEndToNewPc,
+        )
+    }
+
+    // =========================================================================
+    // SITE 11: FloatingHeader — COVER SWIPE-DOWN REVEALABLE TOP BAR
+    // =========================================================================
+
+    private fun patchFloatingHeader(
+        doc: HbcDocument,
+        stringIds: Map<String, Int>,
+        label: String,
+    ): RelocationResult {
+        val targetFn = RNFBConfigGuardRewriter.findUniqueTarget(
+            doc = doc,
+            stringIds = stringIds,
+            functionName = "FloatingHeader",
+            requiredStrings = listOf("avatarLayer", "tabHeaderLayer", "HomeTabHeader", "innerCircleExactSize"),
+        )
+        require(!targetFn.overflowed && (targetFn.flags and FLAG_HAS_DEBUG_INFO) == 0) {
+            "FloatingHeader fn#${targetFn.index} uses unsupported header/debug flags."
+        }
+        val origCode = doc.copySlice(targetFn.codeOffset, targetFn.codeSize)
+        require(!HbcDecoder.containsStackTopCallOp(origCode)) {
+            "FloatingHeader fn#${targetFn.index} unexpectedly contains stack-top call opcode."
+        }
+        val pcs = collectInsnPcs(origCode)
+
+        val useDimensionsId = stringIds.getValue("useDimensions")
+        val insetsId = stringIds.getValue("insets")
+        val headerHeightId = stringIds.getValue("headerHeight")
+        val useStateId = stringIds.getValue("useState")
+        val useEffectId = stringIds.getValue("useEffect")
+        val viewId = stringIds.getValue("View")
+        val jsxId = stringIds.getValue("jsx")
+        val jsxsId = stringIds.getValue("jsxs")
+        val layoutStateId = stringIds.getValue("layoutState")
+        val activeId = stringIds.getValue("active")
+        val headerId = stringIds.getValue("header")
+        val styleId = stringIds.getValue("style")
+        val pointerEventsId = stringIds.getValue("pointerEvents")
+        val childrenId = stringIds.getValue("children")
+        val boxNoneId = stringIds.getValue("box-none")
+        val noneId = stringIds.getValue("none")
+        val positionId = stringIds.getValue("position")
+        val absoluteId = stringIds.getValue("absolute")
+        val topId = stringIds.getValue("top")
+        val leftId = stringIds.getValue("left")
+        val rightId = stringIds.getValue("right")
+        val bottomId = stringIds.getValue("bottom")
+        val heightId = stringIds.getValue("height")
+        val backgroundColorId = stringIds.getValue("backgroundColor")
+        val backdropColorId = stringIds.getValue("rgba(0, 0, 0, 0.7)")
+        val borderBottomLeftRadiusId = stringIds.getValue("borderBottomLeftRadius")
+        val borderBottomRightRadiusId = stringIds.getValue("borderBottomRightRadius")
+        val zIndexId = stringIds.getValue("zIndex")
+        val elevationId = stringIds.getValue("elevation")
+
+        var modEnvReg = -1
+        var reactModSlot = -1
+        var rnModSlot = -1
+        var jsxModSlot = -1
+        var sawUseDimensions = false
+        var insetsReg = -1
+        var headerHeightReg = -1
+        var afterHeaderHeightPc = -1
+
+        for (i in pcs.indices) {
+            val pc = pcs[i]
+            if (origCode[pc] == OP_GET_ENVIRONMENT && modEnvReg < 0 && (origCode[pc + 2].toInt() and 0xff) == 0) {
+                modEnvReg = origCode[pc + 1].toInt() and 0xff
+            }
+            val load = HbcDecoder.decodeLoadFromEnvironment(origCode, pc)
+            if (load != null && load.envReg == modEnvReg && i + 1 < pcs.size) {
+                val nextGet = HbcDecoder.decodeGetById(origCode, pcs[i + 1])
+                if (nextGet != null && nextGet.objReg == load.dstReg) {
+                    if ((nextGet.stringId == useEffectId || nextGet.stringId == useStateId) && reactModSlot < 0) {
+                        reactModSlot = load.slot
+                    } else if (nextGet.stringId == viewId && rnModSlot < 0) {
+                        rnModSlot = load.slot
+                    } else if ((nextGet.stringId == jsxId || nextGet.stringId == jsxsId) && jsxModSlot < 0) {
+                        jsxModSlot = load.slot
+                    }
+                }
+            }
+            val g = HbcDecoder.decodeGetById(origCode, pc)
+            if (g != null) {
+                if (g.stringId == useDimensionsId) {
+                    sawUseDimensions = true
+                } else if (sawUseDimensions) {
+                    if (g.stringId == insetsId && insetsReg < 0) {
+                        insetsReg = g.dstReg
+                    } else if (g.stringId == headerHeightId && headerHeightReg < 0) {
+                        headerHeightReg = g.dstReg
+                        afterHeaderHeightPc = pc + HbcOpcodes.stepInstruction(origCode, pc, origCode.size)
+                    }
+                }
+            }
+        }
+
+        val (retPc, retReg) = findUniqueRet(origCode, "$label:FloatingHeader")
+        require(
+            modEnvReg >= 0 && reactModSlot >= 0 && rnModSlot >= 0 && jsxModSlot >= 0 &&
+                insetsReg >= 0 && headerHeightReg >= 0 && afterHeaderHeightPc in 1 until retPc,
+        ) {
+            "Could not resolve FloatingHeader fn#${targetFn.index} sites " +
+                "(modEnv=$modEnvReg, react=$reactModSlot, rn=$rnModSlot, jsx=$jsxModSlot, " +
+                "insets=r$insetsReg, hdrH=r$headerHeightReg, afterHdr=$afterHeaderHeightPc, ret=$retPc)."
+        }
+
+        val baseReg = maxReferencedReg(origCode, targetFn.frameSize) + 1
+        val sOpen = baseReg
+        val sInsetsTop = baseReg + 1
+        val (s0, s1, s2, s3) = listOf(baseReg + 2, baseReg + 3, baseReg + 4, baseReg + 5)
+        val (s4, s5, s6) = listOf(baseReg + 6, baseReg + 7, baseReg + 8)
+        val newFrameSize = maxOf(targetFn.frameSize, baseReg + 9 + CALL3_OUTGOING_SLOTS)
+        require(newFrameSize <= MAX_SMALL_FRAME_SIZE) {
+            "FloatingHeader fn#${targetFn.index} frameSize=$newFrameSize exceeds small header."
+        }
+
+        val hookStub = byteArrayOf(OP_JMP_LONG, 0, 0, 0, 0)
+        val retStub = byteArrayOf(OP_JMP_LONG, 0, 0, 0, 0)
+        val outcome = insertMultipleAndAdjustJumps(
+            origCode = origCode,
+            insertions = listOf(
+                InsertionSite(afterHeaderHeightPc, hookStub, redirectTargetsAtInsertOff = false),
+                InsertionSite(retPc, retStub, redirectTargetsAtInsertOff = true),
+            ),
+            label = "$label:FloatingHeader",
+        )
+        val body = outcome.code
+        val hookStubPc = outcome.insertedAtPc.getValue(afterHeaderHeightPc)
+        val retStubPc = outcome.insertedAtPc.getValue(retPc)
+        val resumeHookPc = outcome.origToNewPc.getValue(afterHeaderHeightPc)
+        val resumeRetPc = outcome.origToNewPc.getValue(retPc)
+
+        val baseCache = maxOf(targetFn.highestReadCacheIndex, HbcDecoder.maxUsedReadCacheIndex(body)) + 1
+        val asm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = body.size + 420)
+        asm.emitRaw(body)
+
+        // Trampoline A (right after useDimensions()):
+        //   const insetsTop = (insets && insets.top) ? insets.top : 0;
+        //   const [coverHeaderOpen, setCoverHeaderOpen] = react.useState(false); // unconditional hook!
+        //   if (globalThis.layoutState) {
+        //     globalThis.layoutState.header = setCoverHeaderOpen;
+        //     if (globalThis.layoutState.active) {
+        //       if (coverHeaderOpen) headerHeight = 54;
+        //     } else if (coverHeaderOpen) {
+        //       setCoverHeaderOpen(false); // reset cover reveal state on unfold so refolding starts clean
+        //     }
+        //   }
+        val trampHookPc = asm.pc
+        val lblAfterInsets = asm.createLabel("fhAfterInsets")
+        val lblNotActive = asm.createLabel("fhNotActive")
+        val lblHookResume = asm.createLabel("fhHookResume")
+
+        asm.loadConstInt(sInsetsTop, 0)
+        asm.jmpFalse(insetsReg, lblAfterInsets)
+        asm.getProp(s0, insetsReg, s1, topId)
+        asm.jmpFalse(s0, lblAfterInsets)
+        asm.mov(sInsetsTop, s0)
+        asm.bind(lblAfterInsets)
+
+        asm.getEnvironment(s0, 0)
+        asm.loadFromEnv(s1, s0, reactModSlot)
+        asm.getProp(s2, s1, s3, useStateId)
+        asm.loadConstOp(OP_LOAD_CONST_FALSE, s3)
+        asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, s4)
+        asm.call2(s0, s2, s4, s3)
+        asm.loadConstInt(s1, 0)
+        asm.getByVal(sOpen, s0, s1)
+        asm.loadConstInt(s1, 1)
+        asm.getByVal(s2, s0, s1)
+
+        asm.getGlobalObject(s0)
+        asm.getProp(s1, s0, s3, layoutStateId)
+        asm.jmpFalse(s1, lblHookResume)
+        asm.loadConstString(s3, headerId)
+        asm.putByVal(s1, s3, s2)
+        asm.getProp(s3, s1, s4, activeId)
+        asm.jmpFalse(s3, lblNotActive)
+        asm.jmpFalse(sOpen, lblHookResume)
+        asm.loadConstInt(headerHeightReg, 54)
+        asm.jmp(lblHookResume)
+
+        asm.bind(lblNotActive)
+        asm.jmpFalse(sOpen, lblHookResume)
+        asm.loadConstOp(OP_LOAD_CONST_FALSE, s3)
+        asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, s4)
+        asm.call2(s0, s2, s4, s3)
+
+        asm.bind(lblHookResume)
+        run {
+            val jmpPc = asm.pc
+            asm.emitByte(OP_JMP_LONG)
+            asm.emitI32Le(resumeHookPc - jmpPc)
+        }
+
+        // Trampoline B (at final Ret AFTER all hooks!):
+        //   if (!layoutState?.active) return retReg; // 100% stock unfolded
+        //   if (!coverHeaderOpen) return null;       // hidden by default on cover screen
+        //   return (
+        //     <View pointerEvents="box-none" style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 20, elevation: 12 }}>
+        //       <View pointerEvents="none" style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 54 + insetsTop, backgroundColor: 'rgba(0, 0, 0, 0.7)', borderBottomLeftRadius: 18, borderBottomRightRadius: 18 }} />
+        //       {retReg}
+        //     </View>
+        //   );
+        val trampRetPc = asm.pc
+        val lblRetReveal = asm.createLabel("fhRetReveal")
+        val lblRetStock = asm.createLabel("fhRetStock")
+
+        emitGuardLayoutStateActive(asm, layoutStateId, activeId, rState = s1, rTmp1 = s0, rTmp2 = s2, lblSkip = lblRetStock)
+        asm.jmpTrue(sOpen, lblRetReveal)
+        asm.loadConstOp(OP_LOAD_CONST_NULL, retReg)
+        asm.jmp(lblRetStock)
+
+        asm.bind(lblRetReveal)
+        asm.getEnvironment(s0, 0)
+        asm.loadFromEnv(s1, s0, jsxModSlot)
+        asm.getProp(s2, s1, s3, jsxId)  // s2 = jsx
+        asm.getProp(s1, s1, s3, jsxsId) // s1 = jsxs
+        asm.loadFromEnv(s3, s0, rnModSlot)
+        asm.getProp(s3, s3, s4, viewId) // s3 = View
+
+        // Backdrop bar: height = 54 + sInsetsTop
+        asm.newObject(s5)
+        asm.loadConstString(s6, absoluteId)
+        asm.putNewOwnById(s5, s6, positionId)
+        asm.loadConstInt(s6, 0)
+        asm.putNewOwnById(s5, s6, topId)
+        asm.putNewOwnById(s5, s6, leftId)
+        asm.putNewOwnById(s5, s6, rightId)
+        asm.loadConstInt(s6, 54)
+        asm.add(s6, s6, sInsetsTop)
+        asm.putNewOwnById(s5, s6, heightId)
+        asm.loadConstString(s6, backdropColorId)
+        asm.putNewOwnById(s5, s6, backgroundColorId)
+        asm.loadConstInt(s6, 18)
+        asm.putNewOwnById(s5, s6, borderBottomLeftRadiusId)
+        asm.putNewOwnById(s5, s6, borderBottomRightRadiusId)
+
+        asm.newObject(s6)
+        asm.loadConstString(s4, noneId)
+        asm.putNewOwnById(s6, s4, pointerEventsId)
+        asm.putNewOwnById(s6, s5, styleId)
+        asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, s0)
+        asm.call3(s4, s2, s0, s3, s6) // s4 = backdropView
+
+        // Outer overlay container: preserves full screen bottom for retReg touch hit-testing while floating above viewfinder
+        asm.newObject(s5)
+        asm.loadConstString(s6, absoluteId)
+        asm.putNewOwnById(s5, s6, positionId)
+        asm.loadConstInt(s6, 0)
+        asm.putNewOwnById(s5, s6, topId)
+        asm.putNewOwnById(s5, s6, leftId)
+        asm.putNewOwnById(s5, s6, rightId)
+        asm.putNewOwnById(s5, s6, bottomId)
+        asm.loadConstInt(s6, 20)
+        asm.putNewOwnById(s5, s6, zIndexId)
+        asm.loadConstInt(s6, 12)
+        asm.putNewOwnById(s5, s6, elevationId)
+
+        asm.newArray(s6, 2)
+        asm.putOwnByIndex(s6, s4, 0)
+        asm.putOwnByIndex(s6, retReg, 1)
+
+        asm.newObject(s4)
+        asm.loadConstString(s0, boxNoneId)
+        asm.putNewOwnById(s4, s0, pointerEventsId)
+        asm.putNewOwnById(s4, s5, styleId)
+        asm.putNewOwnById(s4, s6, childrenId)
+        asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, s0)
+        asm.call3(retReg, s1, s0, s3, s4)
+
+        asm.bind(lblRetStock)
+        run {
+            val jmpPc = asm.pc
+            asm.emitByte(OP_JMP_LONG)
+            asm.emitI32Le(resumeRetPc - jmpPc)
+        }
+
+        val finalCode = asm.finish()
+        writeI32Le(finalCode, hookStubPc + 1, trampHookPc - hookStubPc)
+        writeI32Le(finalCode, retStubPc + 1, trampRetPc - retStubPc)
+
+        return HbcRelocator.relocateSmallFunction(
+            doc = doc,
+            orig = targetFn,
+            newCode = finalCode,
+            newFrameSize = newFrameSize,
+            newHighestReadCacheIndex = maxOf(targetFn.highestReadCacheIndex, asm.highestReadCacheIndex),
+            siteLabel = "$label:FloatingHeader",
+            exceptionHandlerMap = outcome.origToNewPc,
+            exceptionHandlerEndMap = outcome.origEndToNewPc,
+        )
+    }
+
+    // =========================================================================
+    // SITE 24: HomeTabHeader — RESTORE 54dp HEADER HEIGHT ON COVER REVEAL
+    // =========================================================================
+
+    private fun patchHomeTabHeader(
+        doc: HbcDocument,
+        stringIds: Map<String, Int>,
+        label: String,
+    ): RelocationResult {
+        val targetFn = RNFBConfigGuardRewriter.findUniqueTarget(
+            doc = doc,
+            stringIds = stringIds,
+            functionName = "HomeTabHeader",
+            requiredStrings = listOf("headerHeight", "headerRow", "useDimensions"),
+        )
+        require(!targetFn.overflowed && (targetFn.flags and FLAG_HAS_DEBUG_INFO) == 0) {
+            "HomeTabHeader fn#${targetFn.index} uses unsupported header/debug flags."
+        }
+        val origCode = doc.copySlice(targetFn.codeOffset, targetFn.codeSize)
+        require(!HbcDecoder.containsStackTopCallOp(origCode)) {
+            "HomeTabHeader fn#${targetFn.index} unexpectedly contains stack-top call opcode."
+        }
+        val pcs = collectInsnPcs(origCode)
+
+        val headerHeightId = stringIds.getValue("headerHeight")
+        val layoutStateId = stringIds.getValue("layoutState")
+        val activeId = stringIds.getValue("active")
+
+        var headerHeightReg = -1
+        var insertPc = -1
+        for (pc in pcs) {
+            val g = HbcDecoder.decodeGetById(origCode, pc)
+            if (g != null && g.stringId == headerHeightId) {
+                headerHeightReg = g.dstReg
+                insertPc = pc + HbcOpcodes.stepInstruction(origCode, pc, origCode.size)
+                break
+            }
+        }
+        require(headerHeightReg >= 0 && insertPc > 0) {
+            "Could not locate headerHeight lookup in HomeTabHeader fn#${targetFn.index}."
+        }
+
+        val baseReg = maxReferencedReg(origCode, targetFn.frameSize) + 1
+        val (s0, s1, s2) = listOf(baseReg, baseReg + 1, baseReg + 2)
+        val newFrameSize = maxOf(targetFn.frameSize, baseReg + 3)
+        require(newFrameSize <= MAX_SMALL_FRAME_SIZE) {
+            "HomeTabHeader fn#${targetFn.index} frameSize=$newFrameSize exceeds small header."
+        }
+
+        val baseCache = maxOf(targetFn.highestReadCacheIndex, HbcDecoder.maxUsedReadCacheIndex(origCode)) + 1
+        val insAsm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = 64)
+        val lblKeep = insAsm.createLabel("hthKeep")
+
+        emitGuardLayoutStateActive(insAsm, layoutStateId, activeId, rState = s1, rTmp1 = s0, rTmp2 = s2, lblSkip = lblKeep)
+        insAsm.loadConstInt(headerHeightReg, 54)
+        insAsm.bind(lblKeep)
+
+        val outcome = HbcRelocator.insertAndAdjustJumpsWithMap(
+            origCode = origCode,
+            insertOff = insertPc,
+            insertedBlock = insAsm.finish(),
+            label = "$label:HomeTabHeader",
+            redirectTargetsAtInsertOff = false,
+        )
+
+        return HbcRelocator.relocateSmallFunction(
+            doc = doc,
+            orig = targetFn,
+            newCode = outcome.code,
+            newFrameSize = newFrameSize,
+            newHighestReadCacheIndex = maxOf(targetFn.highestReadCacheIndex, insAsm.highestReadCacheIndex),
+            siteLabel = "$label:HomeTabHeader",
             exceptionHandlerMap = outcome.origToNewPc,
             exceptionHandlerEndMap = outcome.origEndToNewPc,
         )

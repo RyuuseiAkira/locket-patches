@@ -277,6 +277,80 @@ class LocketExtensionCoreTest {
     }
 
     // -------------------------------------------------------------------------
+    // LocketGridDrawable — Cover screen swipe-down top bar gesture math
+    // -------------------------------------------------------------------------
+
+    @Test
+    void coverWindowMetricsClassifiesAutoAlwaysAndOffAccurately() {
+        // Z Flip 5 cover: 720x748 @ 320dpi -> 360x374 dp (ratio 1.04 < 1.35)
+        assertTrue(LocketGridDrawable.isCoverWindowMetrics("auto", 360f, 374f));
+        // Unfolded tall phone: 1080x2160 @ 420dpi -> 411x823 dp (ratio 2.0 >= 1.35 && height >= 560)
+        assertFalse(LocketGridDrawable.isCoverWindowMetrics("auto", 411f, 823f));
+        // Short window (< 560dp) activates in auto
+        assertTrue(LocketGridDrawable.isCoverWindowMetrics("auto", 360f, 520f));
+        // Always & Off overrides
+        assertTrue(LocketGridDrawable.isCoverWindowMetrics("always", 411f, 823f));
+        assertFalse(LocketGridDrawable.isCoverWindowMetrics("off", 360f, 374f));
+        // Degenerate zero bounds
+        assertFalse(LocketGridDrawable.isCoverWindowMetrics("auto", 0f, 374f));
+    }
+
+    @Test
+    void coverHeaderSwipeMathRevealsOnDownwardOnlyAndDismissesCleanly() {
+        // Downward > 44dp with vertical ratio > 1.4x -> REVEAL
+        assertEquals(LocketGridDrawable.COVER_SWIPE_ACTION_REVEAL,
+                LocketGridDrawable.evaluateCoverHeaderSwipe(10f, 50f, false));
+        // Exact boundary 44dp is NOT > 44dp
+        assertEquals(LocketGridDrawable.COVER_SWIPE_ACTION_NONE,
+                LocketGridDrawable.evaluateCoverHeaderSwipe(0f, 44f, false));
+        // Upward swipe when hidden NEVER reveals (preserves swipe-up to History)
+        assertEquals(LocketGridDrawable.COVER_SWIPE_ACTION_NONE,
+                LocketGridDrawable.evaluateCoverHeaderSwipe(0f, -80f, false));
+        // Horizontal / diagonal swipe ignored (50dp down, 40dp sideways -> 50 <= 40 * 1.4 = 56)
+        assertEquals(LocketGridDrawable.COVER_SWIPE_ACTION_NONE,
+                LocketGridDrawable.evaluateCoverHeaderSwipe(40f, 50f, false));
+        // Already revealed: downward drag does nothing
+        assertEquals(LocketGridDrawable.COVER_SWIPE_ACTION_NONE,
+                LocketGridDrawable.evaluateCoverHeaderSwipe(0f, 60f, true));
+        // Already revealed: upward drag < -36dp -> HIDE
+        assertEquals(LocketGridDrawable.COVER_SWIPE_ACTION_HIDE,
+                LocketGridDrawable.evaluateCoverHeaderSwipe(8f, -40f, true));
+        // Already revealed: small upward jitter (-20dp) ignored
+        assertEquals(LocketGridDrawable.COVER_SWIPE_ACTION_NONE,
+                LocketGridDrawable.evaluateCoverHeaderSwipe(0f, -20f, true));
+
+        // Outside tap below top bar (density=2.0, statusBar=48px, barBottom=48+128=176px)
+        assertTrue(LocketGridDrawable.shouldDismissCoverHeaderOnOutsideTap(
+                true, 260f, 265f, 180f, 184f, 48f, 2f));
+        // Tap inside top bar (y=100 <= 176) must NOT dismiss (lets Avatar/Friends/Polls taps fire!)
+        assertFalse(LocketGridDrawable.shouldDismissCoverHeaderOnOutsideTap(
+                true, 100f, 102f, 180f, 181f, 48f, 2f));
+        // Drag > 12dp slop is NOT an outside tap
+        assertFalse(LocketGridDrawable.shouldDismissCoverHeaderOnOutsideTap(
+                true, 260f, 300f, 180f, 180f, 48f, 2f));
+        // When hidden, outside tap never triggers
+        assertFalse(LocketGridDrawable.shouldDismissCoverHeaderOnOutsideTap(
+                false, 260f, 260f, 180f, 180f, 48f, 2f));
+
+        // Touch tracking gate: hidden requires unobstructed PreviewView hit; revealed tracks anywhere
+        // so tapping History button, right rail, or outside area always dismisses cleanly.
+        assertFalse(LocketGridDrawable.shouldTrackCoverHeaderTouch(false, false));
+        assertTrue(LocketGridDrawable.shouldTrackCoverHeaderTouch(false, true));
+        assertTrue(LocketGridDrawable.shouldTrackCoverHeaderTouch(true, false));
+        assertTrue(LocketGridDrawable.shouldTrackCoverHeaderTouch(true, true));
+
+        // Edge-to-edge API 35 top inset resolution: picks system/cutout inset even when frameTop == 0
+        assertEquals(48f, LocketGridDrawable.computeCoverStatusBarTopPx(0, 48, 0, 2f));
+        assertEquals(72f, LocketGridDrawable.computeCoverStatusBarTopPx(0, 48, 72, 2f));
+        // Bogus oversized frame top (>= 96dp) is ignored
+        assertEquals(48f, LocketGridDrawable.computeCoverStatusBarTopPx(300, 48, 0, 2f));
+        // With resolved 48px status inset @ 2.0x, bottom of 54dp top bar (156px) stays inside 176px bar zone
+        assertFalse(LocketGridDrawable.shouldDismissCoverHeaderOnOutsideTap(
+                true, 152f, 152f, 350f, 350f,
+                LocketGridDrawable.computeCoverStatusBarTopPx(0, 48, 0, 2f), 2f));
+    }
+
+    // -------------------------------------------------------------------------
     // Binary fixture helpers
     // -------------------------------------------------------------------------
 

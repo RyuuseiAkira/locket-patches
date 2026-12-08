@@ -115,18 +115,19 @@ class MomentDraftsPatchTest {
             return doc
         }
 
-        // 1. Solo MomentDrafts verification (5 relocated sites, zero Home bloat).
+        // 1. Solo MomentDrafts verification (6 relocated sites, zero Home bloat).
         val momentDrafts = HermesMutation.MomentDrafts(
             configKey = "createDraft",
             returnToCameraValueKey = "finishDraft",
         )
         val solo = HermesPatcher.patch(rawBundle, momentDrafts)
-        assertEquals(5, solo.appliedSites.size, "MomentDrafts must patch all 5 target functions.")
+        assertEquals(6, solo.appliedSites.size, "MomentDrafts must patch all 6 target functions.")
         validatePatchedBundle(solo.bytes, solo.appliedSites.map { it.functionIndex }, "Solo MomentDrafts")
 
-        // 2. FWD and REV commutation alongside CommandChannel, ViewfinderDrawerStageSync, AlwaysOnTorch, and UnmirrorFrontCameraSelfie.
+        // 2. FWD and REV commutation alongside CoverScreenLayout, CommandChannel, ViewfinderDrawerStageSync, AlwaysOnTorch, and UnmirrorFrontCameraSelfie.
         val forwardBatch = listOf(
             momentDrafts,
+            HermesMutation.CoverScreenLayout(),
             HermesMutation.CommandChannel,
             HermesMutation.ViewfinderDrawerStageSync,
             HermesMutation.AlwaysOnTorch(),
@@ -136,18 +137,18 @@ class MomentDraftsPatchTest {
 
         val fwd = HermesPatcher.patch(rawBundle, forwardBatch)
         val fwdDraftSites = fwd.appliedSites.filter { it.label.startsWith("MomentDrafts") }
-        assertEquals(5, fwdDraftSites.size, "FWD batch must apply all 5 MomentDrafts sites.")
+        assertEquals(6, fwdDraftSites.size, "FWD batch must apply all 6 MomentDrafts sites.")
         validatePatchedBundle(fwd.bytes, fwd.appliedSites.map { it.functionIndex }, "FWD")
 
         val rev = HermesPatcher.patch(rawBundle, reverseBatch)
         val revDraftSites = rev.appliedSites.filter { it.label.startsWith("MomentDrafts") }
-        assertEquals(5, revDraftSites.size, "REV batch must apply all 5 MomentDrafts sites.")
+        assertEquals(6, revDraftSites.size, "REV batch must apply all 6 MomentDrafts sites.")
         validatePatchedBundle(rev.bytes, rev.appliedSites.map { it.functionIndex }, "REV")
 
         assertEquals(
             fwdDraftSites.map { it.functionIndex }.toSet(),
             revDraftSites.map { it.functionIndex }.toSet(),
-            "FWD and REV orders must patch the exact same 5 MomentDrafts functions.",
+            "FWD and REV orders must patch the exact same 6 MomentDrafts functions.",
         )
     }
 }

@@ -295,6 +295,7 @@ internal object PatchOptionId {
     const val COVER_SCREEN_MODE = "cover_screen_mode"
     const val COVER_SCREEN_LAYOUT = "cover_screen_layout"
     const val COVER_SCREEN_NAV_BAR = "cover_screen_nav_bar"
+    const val COVER_SCREEN_SWIPE_DOWN_HEADER = "cover_screen_swipe_down_header"
     const val MUSIC_AUTO_SYNC_LIVE = "music_auto_sync_live"
     const val WIDGET_PRIVACY_BLUR = "widget_privacy_blur"
     const val WIDGET_BLUR_STRENGTH = "widget_blur_strength"

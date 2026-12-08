@@ -304,6 +304,9 @@ internal object Wave5Stage1Rewriter {
         val overlayItemsKeyId = stringIds["overlay_items"]
         val overlayItemsFnId = stringIds["overlayItems"]
         val hasLiveOverlaysBranch = overlaysId != null && overlayItemsKeyId != null && overlayItemsFnId != null
+        val headerId = stringIds["header"]
+        val layoutStateId = stringIds["layoutState"]
+        val hasHeaderBranch = headerId != null && layoutStateId != null
 
         // Uses r0..r15 (16 locals) + Call3 (9 outgoing slots) = 25 <= 127.
         val newFrameSize = maxOf(
@@ -331,6 +334,7 @@ internal object Wave5Stage1Rewriter {
         val lblAfterCaption = asm.createLabel("cmdDraftAfterCap")
         val lblAfterMedia = asm.createLabel("cmdDraftAfterMedia")
         val lblCheckOverlays = if (hasLiveOverlaysBranch) asm.createLabel("cmdCheckOverlays") else null
+        val lblCheckHeader = if (hasHeaderBranch) asm.createLabel("cmdCheckHeader") else null
         val lblFallbackCmds = asm.createLabel("cmdFallback")
         val lblRet = asm.createLabel("cmdHandlerRet")
 
@@ -534,7 +538,7 @@ internal object Wave5Stage1Rewriter {
         // 5b. { type: "draft", key: "<json>", value: 0|2 } -> reload saved draft into POSTCAPTURE or reset camera.
         asm.bind(lblCheckDraft)
         asm.loadConstString(2, draftStrId)
-        asm.jStrictNotEqual(1, 2, lblCheckOverlays ?: lblFallbackCmds)
+        asm.jStrictNotEqual(1, 2, lblCheckOverlays ?: lblCheckHeader ?: lblFallbackCmds)
         asm.getGlobalObject(2)
         asm.getProp(3, 2, 4, draftsStrId) // r3 = ctx = globalThis.drafts
         asm.jmpFalse(3, lblRet)
@@ -595,7 +599,7 @@ internal object Wave5Stage1Rewriter {
         if (lblCheckOverlays != null) {
             asm.bind(lblCheckOverlays)
             asm.loadConstString(2, overlaysId!!)
-            asm.jStrictNotEqual(1, 2, lblFallbackCmds)
+            asm.jStrictNotEqual(1, 2, lblCheckHeader ?: lblFallbackCmds)
             asm.getProp(3, 0, 4, keyId)
             asm.typeOf(4, 3)
             asm.loadConstString(5, stringWordId)
@@ -609,6 +613,26 @@ internal object Wave5Stage1Rewriter {
             asm.jStrictNotEqual(4, 5, lblRet)
             asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, 4)
             asm.call1(3, 3, 4)
+            asm.jmp(lblRet)
+        }
+
+        // 5d. { type: "header", value: 0|1 } -> globalThis.layoutState?.header?.(Boolean(event.value))
+        if (lblCheckHeader != null) {
+            asm.bind(lblCheckHeader)
+            asm.loadConstString(2, headerId!!)
+            asm.jStrictNotEqual(1, 2, lblFallbackCmds)
+            asm.getGlobalObject(2)
+            asm.getProp(3, 2, 4, layoutStateId!!)
+            asm.jmpFalse(3, lblRet)
+            asm.getProp(3, 3, 4, headerId)
+            asm.typeOf(4, 3)
+            asm.loadConstString(5, functionWordId)
+            asm.jStrictNotEqual(4, 5, lblRet)
+            asm.getProp(4, 0, 5, valueId)
+            asm.emitByte(OP_NOT); asm.emitByte(4); asm.emitByte(4)
+            asm.emitByte(OP_NOT); asm.emitByte(4); asm.emitByte(4)
+            asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, 5)
+            asm.call2(3, 3, 5, 4)
             asm.jmp(lblRet)
         }
 

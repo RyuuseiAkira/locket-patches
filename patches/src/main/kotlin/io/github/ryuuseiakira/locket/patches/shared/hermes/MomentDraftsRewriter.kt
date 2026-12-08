@@ -54,7 +54,7 @@ internal object MomentDraftsRewriter {
         label: String = mutation.label,
     ): RelocationResult {
         val homeCtx = extractHomeDraftsContext(doc, stringIds)
-        val sites = ArrayList<AppliedSite>(5)
+        val sites = ArrayList<AppliedSite>(6)
 
         // Site 1: Home captureStage useEffect (fn#52263)
         sites.addAll(patchCaptureStageEffect(doc, stringIds, homeCtx, mutation, label).sites)
@@ -67,8 +67,11 @@ internal object MomentDraftsRewriter {
         sites.addAll(patchHomeHeader(doc, stringIds, headerCtx, mutation, label).sites)
         sites.addAll(patchOnDownloadPress(doc, stringIds, headerCtx, mutation, label).sites)
 
-        // Site 5: HomeMediaPreview (fn#53938)
+        // Site 5: HomeMediaPreview (fn#53938) — unfolded non-interactive DRAFT badge
         sites.addAll(patchHomeMediaPreview(doc, stringIds, mutation, label).sites)
+
+        // Site 6: CaptureOverlaysSection (fn#53104) — interactive cover-screen top-left DRAFT pill above OverlayFlatList
+        sites.addAll(patchCaptureOverlaysSection(doc, stringIds, mutation, label).sites)
 
         return RelocationResult(sites)
     }
@@ -726,6 +729,7 @@ internal object MomentDraftsRewriter {
 
         val configKeyId = stringIds.getValue(mutation.configKey)
         val draftsId = stringIds.getValue("drafts")
+        val saveId = stringIds.getValue("save")
         val draftLabelId = stringIds.getValue("DRAFT")
         val bindId = stringIds.getValue("bind")
         val jsxId = stringIds.getValue("jsx")
@@ -842,11 +846,28 @@ internal object MomentDraftsRewriter {
         asm.jmpFalse(s2, lblResumeChildren)
         asm.call2(s1, s2, ctx.onPressReg, s0)
 
+        // Publish save callback & disabled flag onto globalThis.drafts so CaptureOverlaysSection can
+        // render an interactive cover-screen DRAFT pill even when CoverScreenLayout hides HomeHeader.
+        asm.loadConstString(s2, saveId)
+        asm.putByVal(s0, s2, s1)
+        asm.loadConstString(s2, disabledId)
+        asm.putByVal(s0, s2, ctx.disabledReg)
+
         // Load module env via GetEnvironment(0) (stock r14 was overwritten with styles before insertChildrenPc!).
         asm.getEnvironment(s0, 0)
         asm.loadFromEnv(s2, s0, ctx.jsxModSlot)
         asm.getProp(dst = s2, obj = s2, keyScratchReg = s3, stringId = jsxId) // s2 = jsx
         asm.loadFromEnv(s3, s0, ctx.rnModSlot) // s3 = react-native
+
+        // Also mirror RN TouchableOpacity & Text onto globalThis.drafts for CaptureOverlaysSection.
+        asm.getGlobalObject(s4)
+        asm.getProp(dst = s4, obj = s4, keyScratchReg = s5, stringId = draftsId)
+        asm.getProp(dst = s5, obj = s3, keyScratchReg = s6, stringId = touchableOpacityId)
+        asm.loadConstString(s6, touchableOpacityId)
+        asm.putByVal(s4, s6, s5)
+        asm.getProp(dst = s5, obj = s3, keyScratchReg = s6, stringId = textCompId)
+        asm.loadConstString(s6, textCompId)
+        asm.putByVal(s4, s6, s5)
 
         // Build <Text style={{ color: '#FFB800', fontSize: 12, fontWeight: 'bold' }}>DRAFT</Text> into s4.
         asm.getProp(dst = s5, obj = s3, keyScratchReg = s6, stringId = textCompId)
@@ -1104,6 +1125,8 @@ internal object MomentDraftsRewriter {
         val insnPcs = collectInsnPcs(origCode)
 
         val configKeyId = stringIds.getValue(mutation.configKey)
+        val layoutStateId = stringIds.getValue("layoutState")
+        val activeId = stringIds.getValue("active")
         val mediaToUploadId = stringIds.getValue("mediaToUpload")
         val draftIdStrId = stringIds.getValue("draftId")
         val draftLabelId = stringIds.getValue("DRAFT")
@@ -1276,10 +1299,18 @@ internal object MomentDraftsRewriter {
             asm.emitI32Le(resumeCacheHitPc - jmpPc)
         }
 
-        // Trampoline B (from rebuildPc or cache bypass): if mediaToUpload?.draftId && configKey -> wrap [origChild, draftBadge].
+        // Trampoline B (from rebuildPc or cache bypass): on unfolded screens, if mediaToUpload?.draftId && configKey -> wrap [origChild, draftBadge].
+        // On cover screens (layoutState?.active), CaptureOverlaysSection renders the interactive DRAFT pill above OverlayFlatList.
         asm.bind(lblBadgeTramp)
         val trampRebuildPc = asm.pc
+        val lblCheckDraftId = asm.createLabel("prevCheckDraftId")
         asm.jmpFalse(mediaReg, lblStockRebuild)
+        asm.getGlobalObject(s0)
+        asm.getProp(dst = s0, obj = s0, keyScratchReg = s1, stringId = layoutStateId)
+        asm.jmpFalse(s0, lblCheckDraftId)
+        asm.getProp(dst = s0, obj = s0, keyScratchReg = s1, stringId = activeId)
+        asm.jmpTrue(s0, lblStockRebuild)
+        asm.bind(lblCheckDraftId)
         asm.getProp(dst = s0, obj = mediaReg, keyScratchReg = s1, stringId = draftIdStrId)
         asm.jmpFalse(s0, lblStockRebuild)
 
@@ -1385,6 +1416,335 @@ internal object MomentDraftsRewriter {
             newFrameSize = newFrameSize,
             newHighestReadCacheIndex = maxOf(orig.highestReadCacheIndex, asm.highestReadCacheIndex),
             siteLabel = "$label:HomeMediaPreview",
+            exceptionHandlerMap = outcome.origToNewPc,
+            exceptionHandlerEndMap = outcome.origEndToNewPc,
+        )
+    }
+
+    // =========================================================================
+    // SITE 6: CaptureOverlaysSection (fn#53104) — Cover Interactive DRAFT Pill
+    // =========================================================================
+
+    private fun patchCaptureOverlaysSection(
+        doc: HbcDocument,
+        stringIds: Map<String, Int>,
+        mutation: HermesMutation.MomentDrafts,
+        label: String,
+    ): RelocationResult {
+        val orig = RNFBConfigGuardRewriter.findUniqueTarget(
+            doc = doc,
+            stringIds = stringIds,
+            functionName = "CaptureOverlaysSection",
+            requiredStrings = listOf("OverlayFlatList", "useCaptureStage", "captureOverlaysOpacity", "containerCapture"),
+        )
+        require(!orig.overflowed && (orig.flags and FLAG_HAS_DEBUG_INFO) == 0) {
+            "CaptureOverlaysSection fn#${orig.index} uses unsupported header/debug flags."
+        }
+        val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
+        require(!HbcDecoder.containsStackTopCallOp(origCode)) {
+            "CaptureOverlaysSection fn#${orig.index} unexpectedly contains stack-top call opcode."
+        }
+        val insnPcs = collectInsnPcs(origCode)
+
+        val configKeyId = stringIds.getValue(mutation.configKey)
+        val layoutStateId = stringIds.getValue("layoutState")
+        val activeId = stringIds.getValue("active")
+        val draftsId = stringIds.getValue("drafts")
+        val saveId = stringIds.getValue("save")
+        val disabledId = stringIds.getValue("disabled")
+        val onPressId = stringIds.getValue("onPress")
+        val draftLabelId = stringIds.getValue("DRAFT")
+        val autoId = stringIds.getValue("auto")
+        val pointerEventsId = stringIds.getValue("pointerEvents")
+        val styleId = stringIds.getValue("style")
+        val childrenId = stringIds.getValue("children")
+        val jsxId = stringIds.getValue("jsx")
+        val jsxsId = stringIds.getValue("jsxs")
+        val defaultId = stringIds.getValue("default")
+        val viewId = stringIds.getValue("View")
+        val touchableOpacityId = stringIds.getValue("TouchableOpacity")
+        val textCompId = stringIds.getValue("Text")
+        val positionId = stringIds.getValue("position")
+        val absoluteId = stringIds.getValue("absolute")
+        val topId = stringIds.getValue("top")
+        val leftId = stringIds.getValue("left")
+        val zIndexId = stringIds.getValue("zIndex")
+        val backgroundColorId = stringIds.getValue("backgroundColor")
+        val bgRgbaId = stringIds.getValue("rgba(0, 0, 0, 0.5)")
+        val borderWidthId = stringIds.getValue("borderWidth")
+        val borderColorId = stringIds.getValue("borderColor")
+        val goldHexId = stringIds.getValue("#FFB800")
+        val borderRadiusId = stringIds.getValue("borderRadius")
+        val paddingHorizontalId = stringIds.getValue("paddingHorizontal")
+        val paddingVerticalId = stringIds.getValue("paddingVertical")
+        val colorId = stringIds.getValue("color")
+        val fontSizeId = stringIds.getValue("fontSize")
+        val fontWeightId = stringIds.getValue("fontWeight")
+        val boldId = stringIds.getValue("bold")
+
+        var modEnvReg = -1
+        var peIdx = -1
+        var pointerEventsReg = -1
+        for (i in insnPcs.indices) {
+            val pc = insnPcs[i]
+            if (origCode[pc] == OP_GET_ENVIRONMENT && modEnvReg < 0 && (origCode[pc + 2].toInt() and 0xff) == 0) {
+                modEnvReg = origCode[pc + 1].toInt() and 0xff
+            }
+            val put = HbcDecoder.decodePutNewOwnById(origCode, pc)
+            if (put != null && put.stringId == pointerEventsId) {
+                require(peIdx < 0) { "Ambiguous PutNewOwnById('pointerEvents') in CaptureOverlaysSection fn#${orig.index}." }
+                peIdx = i
+                pointerEventsReg = put.valReg
+            }
+        }
+        require(modEnvReg >= 0 && peIdx > 4 && pointerEventsReg >= 0) {
+            "Could not locate outer Animated.View pointerEvents site in CaptureOverlaysSection fn#${orig.index}."
+        }
+
+        var jsxModSlot = -1
+        var reanimatedModSlot = -1
+        var rebuildPc = -1
+        for (j in peIdx - 1 downTo maxOf(0, peIdx - 10)) {
+            val p = insnPcs[j]
+            val load = HbcDecoder.decodeLoadFromEnvironment(origCode, p)
+            if (load != null && load.envReg == modEnvReg && j + 1 < insnPcs.size) {
+                val nextGet = HbcDecoder.decodeGetById(origCode, insnPcs[j + 1])
+                if (nextGet != null && nextGet.objReg == load.dstReg) {
+                    if (nextGet.stringId == defaultId && reanimatedModSlot < 0) {
+                        reanimatedModSlot = load.slot
+                    } else if (nextGet.stringId == jsxId && jsxModSlot < 0) {
+                        jsxModSlot = load.slot
+                        rebuildPc = p
+                    }
+                }
+            }
+        }
+
+        var styleReg = -1
+        var childReg = -1
+        var outerElReg = -1
+        var undefReg = -1
+        var afterCallPc = -1
+        for (j in peIdx + 1 until minOf(insnPcs.size, peIdx + 6)) {
+            val p = insnPcs[j]
+            val put = HbcDecoder.decodePutNewOwnById(origCode, p)
+            if (put != null) {
+                when (put.stringId) {
+                    styleId -> if (styleReg < 0) styleReg = put.valReg
+                    childrenId -> if (childReg < 0) childReg = put.valReg
+                }
+            }
+            if (origCode[p] == OP_CALL3 && afterCallPc < 0) {
+                outerElReg = origCode[p + 1].toInt() and 0xff
+                undefReg = origCode[p + 3].toInt() and 0xff
+                afterCallPc = p + HbcOpcodes.stepInstruction(origCode, p, origCode.size)
+                break
+            }
+        }
+
+        var cacheHitPc = -1
+        for (i in insnPcs.indices) {
+            val pc = insnPcs[i]
+            if (pc >= rebuildPc) break
+            val jmp = HbcDecoder.decodeJump(origCode, pc) ?: continue
+            if ((origCode[pc] == OP_JSTRICT_NOT_EQUAL || origCode[pc] == OP_JSTRICT_NOT_EQUAL_LONG) &&
+                jmp.targetRelPc == rebuildPc
+            ) {
+                cacheHitPc = pc + jmp.len
+            }
+        }
+
+        require(
+            jsxModSlot >= 0 && reanimatedModSlot >= 0 && rebuildPc > 0 &&
+                styleReg >= 0 && childReg >= 0 && outerElReg >= 0 && undefReg >= 0 &&
+                afterCallPc > rebuildPc && cacheHitPc in 1 until rebuildPc,
+        ) {
+            "Could not resolve outer Animated.View site in CaptureOverlaysSection fn#${orig.index} " +
+                "(jsx=$jsxModSlot, reanim=$reanimatedModSlot, rebuild=$rebuildPc, style=r$styleReg, " +
+                "child=r$childReg, outer=r$outerElReg, undef=r$undefReg, afterCall=$afterCallPc, cacheHit=$cacheHitPc)."
+        }
+
+        val baseReg = maxReferencedReg(origCode, orig.frameSize) + 1
+        val (s0, s1, s2, s3) = listOf(baseReg, baseReg + 1, baseReg + 2, baseReg + 3)
+        val (s4, s5, s6, s7) = listOf(baseReg + 4, baseReg + 5, baseReg + 6, baseReg + 7)
+        val newFrameSize = maxOf(orig.frameSize, baseReg + 8 + CALL3_OUTGOING_SLOTS)
+        require(newFrameSize <= MAX_SMALL_FRAME_SIZE) {
+            "CaptureOverlaysSection fn#${orig.index} frameSize=$newFrameSize exceeds small header."
+        }
+
+        val cacheBypassStub = byteArrayOf(OP_JMP_LONG, 0, 0, 0, 0)
+        val rebuildStub = byteArrayOf(OP_JMP_LONG, 0, 0, 0, 0)
+        val outcome = insertMultipleAndAdjustJumps(
+            origCode = origCode,
+            insertions = listOf(
+                InsertionSite(cacheHitPc, cacheBypassStub, redirectTargetsAtInsertOff = false),
+                InsertionSite(rebuildPc, rebuildStub, redirectTargetsAtInsertOff = true),
+            ),
+            label = "$label:CaptureOverlaysSection",
+        )
+        val body = outcome.code
+        val cacheBypassStubPc = outcome.insertedAtPc.getValue(cacheHitPc)
+        val rebuildStubPc = outcome.insertedAtPc.getValue(rebuildPc)
+        val resumeCacheHitPc = outcome.origToNewPc.getValue(cacheHitPc)
+        val stockRebuildPc = outcome.origToNewPc.getValue(rebuildPc)
+        val afterCallNewPc = outcome.origToNewPc.getValue(afterCallPc)
+
+        val baseCache = maxOf(orig.highestReadCacheIndex, HbcDecoder.maxUsedReadCacheIndex(body)) + 1
+        val asm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = body.size + 520)
+        asm.emitRaw(body)
+
+        val lblCoverTramp = asm.createLabel("cosCoverTramp")
+        val lblStockHit = asm.createLabel("cosStockHit")
+        val lblBuildBtn = asm.createLabel("cosBuildBtn")
+        val lblStockRebuild = asm.createLabel("cosStockRebuild")
+
+        // Trampoline A: bypass outer Animated.View cache hit when RNFBConfigModule[configKey] is truthy
+        // so live cover <-> unfolded transitions and drafts.save updates always render immediately.
+        val trampCacheBypassPc = asm.pc
+        RNFBConfigGuardRewriter.emitCachedConfigCheck(
+            asm = asm,
+            doc = doc,
+            stringIds = stringIds,
+            r0 = s0,
+            r1 = s1,
+            r2 = s2,
+            configKeyId = configKeyId,
+            onTrue = lblCoverTramp,
+            onFalse = lblStockHit,
+        )
+        asm.bind(lblStockHit)
+        run {
+            val jmpPc = asm.pc
+            asm.emitByte(OP_JMP_LONG)
+            asm.emitI32Le(resumeCacheHitPc - jmpPc)
+        }
+
+        // Trampoline B: when pointerEvents === 'auto' (POSTCAPTURE) && layoutState?.active && configKey
+        // && globalThis.drafts?.save -> render interactive top-left gold DRAFT pill above OverlayFlatList.
+        asm.bind(lblCoverTramp)
+        val trampRebuildPc = asm.pc
+        asm.loadConstString(s0, autoId)
+        asm.jStrictNotEqual(pointerEventsReg, s0, lblStockRebuild)
+        asm.getGlobalObject(s0)
+        asm.getProp(dst = s1, obj = s0, keyScratchReg = s2, stringId = layoutStateId)
+        asm.jmpFalse(s1, lblStockRebuild)
+        asm.getProp(dst = s1, obj = s1, keyScratchReg = s2, stringId = activeId)
+        asm.jmpFalse(s1, lblStockRebuild)
+
+        RNFBConfigGuardRewriter.emitCachedConfigCheck(
+            asm = asm,
+            doc = doc,
+            stringIds = stringIds,
+            r0 = s0,
+            r1 = s1,
+            r2 = s2,
+            configKeyId = configKeyId,
+            onTrue = lblBuildBtn,
+            onFalse = lblStockRebuild,
+        )
+
+        asm.bind(lblBuildBtn)
+        asm.getGlobalObject(s0)
+        asm.getProp(dst = s0, obj = s0, keyScratchReg = s1, stringId = draftsId) // s0 = globalThis.drafts
+        asm.jmpFalse(s0, lblStockRebuild)
+        asm.getProp(dst = s4, obj = s0, keyScratchReg = s1, stringId = saveId) // s4 = drafts.save
+        asm.jmpFalse(s4, lblStockRebuild)
+        asm.getProp(dst = s5, obj = s0, keyScratchReg = s1, stringId = touchableOpacityId) // s5 = TouchableOpacity
+        asm.jmpFalse(s5, lblStockRebuild)
+        asm.getProp(dst = s6, obj = s0, keyScratchReg = s1, stringId = textCompId) // s6 = Text
+        asm.jmpFalse(s6, lblStockRebuild)
+
+        // Load jsx (s1) & jsxs (s2) from module env[0][jsxModSlot].
+        asm.getEnvironment(s3, 0)
+        asm.loadFromEnv(s2, s3, jsxModSlot)
+        asm.getProp(dst = s1, obj = s2, keyScratchReg = s7, stringId = jsxId)
+        asm.getProp(dst = s2, obj = s2, keyScratchReg = s7, stringId = jsxsId)
+
+        // Build <Text style={{ color: '#FFB800', fontSize: 11, fontWeight: 'bold' }}>DRAFT</Text> into s6.
+        asm.newObject(s3)
+        asm.loadConstString(s7, goldHexId)
+        asm.putNewOwnById(s3, s7, colorId)
+        asm.loadConstInt(s7, 11)
+        asm.putNewOwnById(s3, s7, fontSizeId)
+        asm.loadConstString(s7, boldId)
+        asm.putNewOwnById(s3, s7, fontWeightId)
+
+        asm.newObject(s7)
+        asm.putNewOwnById(s7, s3, styleId)
+        asm.loadConstString(s3, draftLabelId)
+        asm.putNewOwnById(s7, s3, childrenId)
+        asm.call3(s6, s1, undefReg, s6, s7) // s6 = textEl
+
+        // Build <TouchableOpacity disabled={drafts.disabled} onPress={drafts.save} style={{...}}>{textEl}</TouchableOpacity> into s4.
+        asm.getProp(dst = s0, obj = s0, keyScratchReg = s7, stringId = disabledId) // s0 = drafts.disabled
+        asm.newObject(s3)
+        asm.loadConstString(s7, absoluteId)
+        asm.putNewOwnById(s3, s7, positionId)
+        asm.loadConstInt(s7, 10)
+        asm.putNewOwnById(s3, s7, topId)
+        asm.putNewOwnById(s3, s7, leftId)
+        asm.loadConstInt(s7, 20)
+        asm.putNewOwnById(s3, s7, zIndexId)
+        asm.loadConstString(s7, bgRgbaId)
+        asm.putNewOwnById(s3, s7, backgroundColorId)
+        asm.loadConstInt(s7, 1)
+        asm.putNewOwnById(s3, s7, borderWidthId)
+        asm.loadConstString(s7, goldHexId)
+        asm.putNewOwnById(s3, s7, borderColorId)
+        asm.loadConstInt(s7, 14)
+        asm.putNewOwnById(s3, s7, borderRadiusId)
+        asm.loadConstInt(s7, 10)
+        asm.putNewOwnById(s3, s7, paddingHorizontalId)
+        asm.loadConstInt(s7, 5)
+        asm.putNewOwnById(s3, s7, paddingVerticalId)
+
+        asm.newObject(s7)
+        asm.putNewOwnById(s7, s0, disabledId)
+        asm.putNewOwnById(s7, s4, onPressId)
+        asm.putNewOwnById(s7, s3, styleId)
+        asm.putNewOwnById(s7, s6, childrenId)
+        asm.call3(s4, s1, undefReg, s5, s7) // s4 = coverDraftBtn
+
+        // Load Reanimated Animated.View into s5 and build jsxs(Animated.View, { pointerEvents, style, children: [childReg, coverDraftBtn] }).
+        asm.getEnvironment(s0, 0)
+        asm.loadFromEnv(s5, s0, reanimatedModSlot)
+        asm.getProp(dst = s5, obj = s5, keyScratchReg = s7, stringId = defaultId)
+        asm.getProp(dst = s5, obj = s5, keyScratchReg = s7, stringId = viewId)
+
+        asm.newArray(s6, 2)
+        asm.putOwnByIndex(s6, childReg, 0)
+        asm.putOwnByIndex(s6, s4, 1)
+
+        asm.newObject(s7)
+        asm.putNewOwnById(s7, pointerEventsReg, pointerEventsId)
+        asm.putNewOwnById(s7, styleReg, styleId)
+        asm.putNewOwnById(s7, s6, childrenId)
+        asm.call3(outerElReg, s2, undefReg, s5, s7)
+
+        run {
+            val jmpPc = asm.pc
+            asm.emitByte(OP_JMP_LONG)
+            asm.emitI32Le(afterCallNewPc - jmpPc)
+        }
+
+        asm.bind(lblStockRebuild)
+        run {
+            val jmpPc = asm.pc
+            asm.emitByte(OP_JMP_LONG)
+            asm.emitI32Le(stockRebuildPc - jmpPc)
+        }
+
+        val finalCode = asm.finish()
+        HbcOpcodes.writeU32Le(finalCode, cacheBypassStubPc + 1, (trampCacheBypassPc - cacheBypassStubPc).toLong() and 0xffffffffL)
+        HbcOpcodes.writeU32Le(finalCode, rebuildStubPc + 1, (trampRebuildPc - rebuildStubPc).toLong() and 0xffffffffL)
+
+        return HbcRelocator.relocateSmallFunction(
+            doc = doc,
+            orig = orig,
+            newCode = finalCode,
+            newFrameSize = newFrameSize,
+            newHighestReadCacheIndex = maxOf(orig.highestReadCacheIndex, asm.highestReadCacheIndex),
+            siteLabel = "$label:CaptureOverlaysSection",
             exceptionHandlerMap = outcome.origToNewPc,
             exceptionHandlerEndMap = outcome.origEndToNewPc,
         )

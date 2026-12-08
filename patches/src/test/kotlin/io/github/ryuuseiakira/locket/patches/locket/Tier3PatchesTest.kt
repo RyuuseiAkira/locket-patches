@@ -160,7 +160,7 @@ class Tier3PatchesTest {
             "LocketOptionPickerDialog must allow signed integer entry (TYPE_NUMBER_FLAG_SIGNED) for negative minValue options.",
         )
 
-        // Verify LocketPatchFeature has 5 aligned sections & 88 entries and LocketPatchOption has 101 entries.
+        // Verify LocketPatchFeature has 5 aligned sections & 88 entries and LocketPatchOption has 102 entries.
         val featureJava = File(extRoot, "LocketPatchFeature.java").readText()
         val optionJava = File(extRoot, "LocketPatchOption.java").readText()
         val featureConsts = Regex(
@@ -173,7 +173,7 @@ class Tier3PatchesTest {
             """([A-Z0-9_]+)\(\s*"[^"]+",\s*LocketPatchFeature\.[A-Z0-9_]+,\s*"[^"]+",\s*(?:"[^"]+"|null)""",
             RegexOption.DOT_MATCHES_ALL,
         ).findAll(optionJava).map { it.groupValues[1] }.toList()
-        assertEquals(101, optionConsts.size, "Expected 101 enum constants in LocketPatchOption.java.")
+        assertEquals(102, optionConsts.size, "Expected 102 enum constants in LocketPatchOption.java.")
     }
 
     private fun locateRepoRoot(): File? {

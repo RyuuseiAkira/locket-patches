@@ -1373,6 +1373,286 @@ final class LocketSheetComponents {
     }
 
     /**
+     * Adds a featured main-author spotlight hero nested inside {@code card}, pairing a gold-ringed
+     * monogram emblem, author name + role pill, repository metadata, and two equal-weight action
+     * pills (primary gold CTA + secondary recessed CTA).
+     */
+    View addAuthorSpotlightCard(
+            LinearLayout card,
+            String monogram,
+            String authorName,
+            String roleBadgeText,
+            String roleSubtitle,
+            String metaLine,
+            Drawable primaryIcon,
+            String primaryLabel,
+            Runnable primaryClick,
+            Runnable primaryLongClick,
+            Drawable secondaryIcon,
+            String secondaryLabel,
+            Runnable secondaryClick,
+            Runnable secondaryLongClick
+    ) {
+        LinearLayout hero = new LinearLayout(theme.context);
+        hero.setOrientation(LinearLayout.VERTICAL);
+        hero.setBackground(theme.buildAuthorHeroBackground());
+        hero.setPadding(theme.dp(14), theme.dp(14), theme.dp(14), theme.dp(12));
+        LinearLayout.LayoutParams heroLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        heroLp.setMargins(theme.dp(10), theme.dp(10), theme.dp(10), theme.dp(4));
+        hero.setLayoutParams(heroLp);
+
+        // Top row: 48dp gold-ringed monogram emblem + identity column
+        LinearLayout headerRow = new LinearLayout(theme.context);
+        headerRow.setOrientation(LinearLayout.HORIZONTAL);
+        headerRow.setGravity(Gravity.CENTER_VERTICAL);
+        headerRow.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        FrameLayout emblem = new FrameLayout(theme.context);
+        emblem.setBackground(theme.buildAuthorRingBackground());
+        emblem.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        LinearLayout.LayoutParams emblemLp = new LinearLayout.LayoutParams(theme.dp(48), theme.dp(48));
+        emblemLp.rightMargin = theme.dp(12);
+        emblem.setLayoutParams(emblemLp);
+
+        TextView monoView = new TextView(theme.context);
+        monoView.setText(monogram);
+        monoView.setTextColor(LocketTheme.COLOR_GOLD_LIGHT);
+        monoView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 21);
+        monoView.setTypeface(theme.fontBold);
+        monoView.setGravity(Gravity.CENTER);
+        FrameLayout.LayoutParams monoLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        monoView.setLayoutParams(monoLp);
+        emblem.addView(monoView);
+        headerRow.addView(emblem);
+
+        LinearLayout idCol = new LinearLayout(theme.context);
+        idCol.setOrientation(LinearLayout.VERTICAL);
+        idCol.setLayoutParams(new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        LinearLayout nameRow = new LinearLayout(theme.context);
+        nameRow.setOrientation(LinearLayout.HORIZONTAL);
+        nameRow.setGravity(Gravity.CENTER_VERTICAL);
+        nameRow.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        TextView nameTv = new TextView(theme.context);
+        nameTv.setText(authorName);
+        nameTv.setTextColor(LocketTheme.COLOR_WHITE);
+        nameTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        nameTv.setTypeface(theme.fontBold);
+        nameTv.setSingleLine(true);
+        nameTv.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams nameLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        nameLp.rightMargin = theme.dp(8);
+        nameTv.setLayoutParams(nameLp);
+        nameRow.addView(nameTv);
+
+        if (roleBadgeText != null && !roleBadgeText.isEmpty()) {
+            TextView rolePill = new TextView(theme.context);
+            rolePill.setText(roleBadgeText);
+            rolePill.setTextColor(LocketTheme.COLOR_GOLD);
+            rolePill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
+            rolePill.setTypeface(theme.fontBold);
+            rolePill.setLetterSpacing(0.06f);
+            rolePill.setPadding(theme.dp(7), theme.dp(2), theme.dp(7), theme.dp(2));
+            GradientDrawable pillBg = new GradientDrawable();
+            pillBg.setColor(LocketTheme.COLOR_GOLD_TINT);
+            pillBg.setCornerRadius(theme.dp(8));
+            pillBg.setStroke(theme.dp(1), LocketTheme.COLOR_GOLD_STROKE);
+            rolePill.setBackground(pillBg);
+            nameRow.addView(rolePill);
+        }
+        idCol.addView(nameRow);
+
+        TextView roleTv = new TextView(theme.context);
+        roleTv.setText(roleSubtitle);
+        roleTv.setTextColor(LocketTheme.COLOR_GOLD_LIGHT);
+        roleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        roleTv.setTypeface(theme.fontSemibold);
+        roleTv.setPadding(0, theme.dp(2), 0, 0);
+        idCol.addView(roleTv);
+
+        TextView metaTv = new TextView(theme.context);
+        metaTv.setText(metaLine);
+        metaTv.setTextColor(LocketTheme.COLOR_WHITE_50);
+        metaTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        metaTv.setTypeface(theme.fontMedium);
+        metaTv.setPadding(0, theme.dp(2), 0, 0);
+        metaTv.setSingleLine(true);
+        metaTv.setEllipsize(TextUtils.TruncateAt.END);
+        idCol.addView(metaTv);
+
+        headerRow.addView(idCol);
+        hero.addView(headerRow);
+
+        // Bottom row: two equal-weight interactive CTA pills (GitHub + Discord)
+        LinearLayout actionsRow = new LinearLayout(theme.context);
+        actionsRow.setOrientation(LinearLayout.HORIZONTAL);
+        actionsRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams actionsLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        actionsLp.topMargin = theme.dp(12);
+        actionsRow.setLayoutParams(actionsLp);
+
+        View primaryBtn = buildAuthorActionPill(
+                primaryIcon,
+                primaryLabel,
+                true,
+                primaryClick,
+                primaryLongClick
+        );
+        LinearLayout.LayoutParams pLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        pLp.rightMargin = theme.dp(8);
+        primaryBtn.setLayoutParams(pLp);
+        actionsRow.addView(primaryBtn);
+
+        View secondaryBtn = buildAuthorActionPill(
+                secondaryIcon,
+                secondaryLabel,
+                false,
+                secondaryClick,
+                secondaryLongClick
+        );
+        LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        secondaryBtn.setLayoutParams(sLp);
+        actionsRow.addView(secondaryBtn);
+
+        hero.addView(actionsRow);
+        card.addView(hero);
+        return hero;
+    }
+
+    private View buildAuthorActionPill(
+            Drawable iconDrawable,
+            String labelText,
+            boolean primaryGold,
+            Runnable onClick,
+            Runnable onLongClick
+    ) {
+        LinearLayout pill = new LinearLayout(theme.context);
+        pill.setOrientation(LinearLayout.HORIZONTAL);
+        pill.setGravity(Gravity.CENTER);
+        pill.setMinimumHeight(theme.dp(44));
+        pill.setPadding(theme.dp(10), theme.dp(10), theme.dp(10), theme.dp(10));
+        pill.setBackground(theme.buildCreditPillBackground(primaryGold));
+        pill.setClickable(true);
+        pill.setFocusable(true);
+        pill.setContentDescription(labelText);
+        if (onClick != null) {
+            pill.setOnClickListener(v -> onClick.run());
+        }
+        if (onLongClick != null) {
+            pill.setOnLongClickListener(v -> {
+                v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                onLongClick.run();
+                return true;
+            });
+        }
+
+        if (iconDrawable != null) {
+            ImageView iv = new ImageView(theme.context);
+            iv.setImageDrawable(iconDrawable);
+            iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            iv.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            LinearLayout.LayoutParams ivLp = new LinearLayout.LayoutParams(theme.dp(16), theme.dp(16));
+            ivLp.rightMargin = theme.dp(7);
+            iv.setLayoutParams(ivLp);
+            pill.addView(iv);
+        }
+
+        TextView tv = new TextView(theme.context);
+        tv.setText(labelText);
+        tv.setTextColor(primaryGold ? LocketTheme.COLOR_GOLD_LIGHT : LocketTheme.COLOR_WHITE);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, primaryGold ? 13f : 12.5f);
+        tv.setTypeface(theme.fontSemibold);
+        tv.setSingleLine(true);
+        tv.setEllipsize(TextUtils.TruncateAt.END);
+        pill.addView(tv);
+
+        return pill;
+    }
+
+    /**
+     * Adds a quieter, compact secondary attribution row visually subordinated beneath the
+     * {@link #addAuthorSpotlightCard} hero while keeping a full 48 dp touch target.
+     */
+    View addCompactCreditRow(
+            LinearLayout card,
+            Drawable badgeDrawable,
+            String titleText,
+            String subtitleText,
+            String trailingIconName,
+            Runnable onClick,
+            Runnable onLongClick
+    ) {
+        addDivider(card);
+
+        LinearLayout row = new LinearLayout(theme.context);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(theme.dp(48));
+        row.setPadding(theme.dp(14), theme.dp(10), theme.dp(14), theme.dp(10));
+        row.setBackground(theme.buildRowRipple());
+        if (onClick != null) {
+            row.setOnClickListener(v -> onClick.run());
+        }
+        if (onLongClick != null) {
+            row.setOnLongClickListener(v -> {
+                v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                onLongClick.run();
+                return true;
+            });
+        }
+
+        View badge = buildCustomIconBadge(badgeDrawable, LocketTheme.COLOR_WHITE_06, theme.dp(32), theme.dp(15));
+        badge.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(theme.dp(32), theme.dp(32));
+        badgeLp.rightMargin = theme.dp(12);
+        badge.setLayoutParams(badgeLp);
+        row.addView(badge);
+
+        LinearLayout textCol = new LinearLayout(theme.context);
+        textCol.setOrientation(LinearLayout.VERTICAL);
+        textCol.setLayoutParams(new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        textCol.setPadding(0, 0, theme.dp(8), 0);
+
+        TextView title = new TextView(theme.context);
+        title.setText(titleText);
+        title.setTextColor(LocketTheme.COLOR_WHITE_88);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        title.setTypeface(theme.fontSemibold);
+        textCol.addView(title);
+
+        TextView subtitle = new TextView(theme.context);
+        subtitle.setText(subtitleText);
+        subtitle.setTextColor(LocketTheme.COLOR_WHITE_50);
+        subtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        subtitle.setTypeface(theme.fontMedium);
+        subtitle.setPadding(0, theme.dp(2), 0, 0);
+        textCol.addView(subtitle);
+
+        row.addView(textCol);
+
+        if (trailingIconName != null && !trailingIconName.isEmpty()) {
+            ImageView trailing = buildTintedIcon(trailingIconName, LocketTheme.COLOR_WHITE_50, theme.dp(14));
+            if (trailing != null) {
+                row.addView(trailing);
+            }
+        }
+
+        card.addView(row);
+        return row;
+    }
+
+    /**
      * Adds a top-level mode-choice row (icon badge + title + mode pill + subtitle + gold value chip),
      * returning the value chip so callers can update its text in place when the picker closes.
      */

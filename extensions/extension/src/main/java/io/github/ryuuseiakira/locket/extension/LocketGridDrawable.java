@@ -16,11 +16,13 @@ import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.util.DisplayMetrics;
 import android.util.TypedValue;
+import android.view.DisplayCutout;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.SurfaceView;
@@ -28,6 +30,7 @@ import android.view.TextureView;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
+import android.view.WindowInsets;
 import android.widget.ImageView;
 import android.widget.Toast;
 
@@ -110,6 +113,16 @@ public final class LocketGridDrawable extends Drawable {
     private static final long LONG_PRESS_MS = 450L;
     private static final long DRAWER_ANIM_MS = 200L;
 
+    // Cover screen viewfinder swipe-down top bar gesture constants.
+    static final float COVER_SWIPE_REVEAL_DP = 44f;
+    static final float COVER_SWIPE_HIDE_DP = 36f;
+    static final float COVER_SWIPE_DIRECTION_RATIO = 1.4f;
+    static final float COVER_HEADER_BAR_HEIGHT_DP = 64f;
+    static final float COVER_TAP_SLOP_DP = 12f;
+    static final int COVER_SWIPE_ACTION_NONE = 0;
+    static final int COVER_SWIPE_ACTION_REVEAL = 1;
+    static final int COVER_SWIPE_ACTION_HIDE = -1;
+
     // Collapsed fill matches Locket's native CameraOverlayButton (Flash & Zoom: BLACK20 = rgba(0,0,0,0.20)).
     private static final int COLOR_DRAWER_BG_COLLAPSED = 0x33000000;
     private static final int COLOR_DRAWER_BG_EXPANDED = 0xB3000000;
@@ -142,6 +155,17 @@ public final class LocketGridDrawable extends Drawable {
     private static volatile long drawerAnimStartMs;
     private static volatile int captureStage = STAGE_PRECAPTURE;
     private static volatile long lastAttachedPreviewUptimeMs;
+
+    // Cover screen swipe-down revealable top bar gesture state (UI-thread touch + volatile reveal flag).
+    private static volatile boolean coverHeaderRevealed;
+    private static boolean coverSwipeTracking;
+    private static boolean coverSwipeCanReveal;
+    private static boolean coverSwipeConsumed;
+    private static float coverSwipeDownX;
+    private static float coverSwipeDownY;
+    private static float coverSwipeDensity = 1f;
+    private static float coverSwipeStatusTopPx;
+    private static WeakReference<View> coverSwipeViewRef = new WeakReference<>(null);
 
     // Self-timer countdown HUD state (monotonic uptimeMillis; 0 = inactive).
     private static volatile long timerStartMs;
@@ -333,6 +357,9 @@ public final class LocketGridDrawable extends Drawable {
                 drawable.resolveLiveDensity(v);
                 drawable.setBounds(0, 0, Math.max(0, r - l), Math.max(0, b - t));
                 drawable.invalidateSelf();
+                if (coverHeaderRevealed && !isActivityInCoverMode(LocketLifecycle.getResumedActivity(), v)) {
+                    dismissCoverHeaderIfRevealed();
+                }
             };
             previewView.addOnLayoutChangeListener(listener);
             View.OnAttachStateChangeListener attachListener = new View.OnAttachStateChangeListener() {
@@ -382,6 +409,7 @@ public final class LocketGridDrawable extends Drawable {
             }
         }
         if (becameEmpty) {
+            dismissCoverHeaderIfRevealed();
             LocketBridgeDispatcher.cancelTimerCountdown();
             LocketScreenFlash.restoreImmediate();
             LocketLifecycle.syncBrightnessForResumedActivity();
@@ -455,6 +483,7 @@ public final class LocketGridDrawable extends Drawable {
         int prev = captureStage;
         captureStage = clamped;
         if (clamped != STAGE_PRECAPTURE) {
+            dismissCoverHeaderIfRevealed();
             cancelTrackingOnMainThread();
             resetDrawerImmediate();
         }
@@ -533,8 +562,20 @@ public final class LocketGridDrawable extends Drawable {
         }
     }
 
+    /** Immediately hides the cover swipe-down top bar if currently revealed. */
+    public static void dismissCoverHeaderIfRevealed() {
+        if (coverHeaderRevealed) {
+            coverHeaderRevealed = false;
+            LocketJsChannel.emit("header", "0", 0.0d);
+        }
+    }
+
     /** Clears touch tracking references on Activity pause/destroy to avoid View pinning. */
     public static void clearTouchTracking() {
+        coverSwipeTracking = false;
+        coverSwipeCanReveal = false;
+        coverSwipeConsumed = false;
+        coverSwipeViewRef.clear();
         cancelTrackingOnMainThread();
     }
 
@@ -847,6 +888,10 @@ public final class LocketGridDrawable extends Drawable {
         if (event == null) {
             return false;
         }
+        // Run cover swipe-down top bar recognizer BEFORE the visibleIcons.length == 0 early return
+        // so it works even when every viewfinder drawer icon is hidden. Never consumes touches.
+        handleCoverHeaderSwipeTouch(activity, event);
+
         int action = event.getActionMasked();
         int[] visibleIcons = resolveVisibleIcons();
         if (visibleIcons.length == 0) {
@@ -1097,6 +1142,254 @@ public final class LocketGridDrawable extends Drawable {
         trackingDrawableRef.clear();
         trackingButton = BTN_NONE;
         longPressTriggered = false;
+    }
+
+    private static boolean isCoverSwipeHeaderEnabled() {
+        return LocketPatchesSettings.isApplied(LocketPatchFeature.COVER_SCREEN_LAYOUT)
+                && LocketPatchesSettings.isActive(LocketPatchFeature.COVER_SCREEN_LAYOUT)
+                && LocketPatchesSettings.getOptionBoolean(LocketPatchOption.COVER_SCREEN_SWIPE_DOWN_HEADER);
+    }
+
+    private static boolean isActivityInCoverMode(Activity activity, View fallbackView) {
+        Context ctx = activity != null ? activity : (fallbackView != null ? fallbackView.getContext() : null);
+        if (ctx == null || ctx.getResources() == null) {
+            return false;
+        }
+        DisplayMetrics dm = ctx.getResources().getDisplayMetrics();
+        float d = dm.density > 0f ? dm.density : 1f;
+        float wPx = dm.widthPixels;
+        float hPx = dm.heightPixels;
+        if (activity != null && activity.getWindow() != null) {
+            View decor = activity.getWindow().getDecorView();
+            if (decor != null && decor.getWidth() > 0 && decor.getHeight() > 0) {
+                wPx = decor.getWidth();
+                hPx = decor.getHeight();
+            }
+        }
+        String mode = LocketPatchesSettings.getOptionString(LocketPatchOption.COVER_SCREEN_MODE);
+        return isCoverWindowMetrics(mode, wPx / d, hPx / d);
+    }
+
+    @SuppressWarnings("deprecation")
+    private static float resolveStatusBarTopPx(Activity activity, float density) {
+        if (activity == null || activity.getWindow() == null) {
+            return 0f;
+        }
+        View decor = activity.getWindow().getDecorView();
+        if (decor == null) {
+            return 0f;
+        }
+        Rect frame = new Rect();
+        decor.getWindowVisibleDisplayFrame(frame);
+        int sysTop = 0;
+        int cutoutTop = 0;
+        WindowInsets rootInsets = decor.getRootWindowInsets();
+        if (rootInsets != null) {
+            sysTop = rootInsets.getSystemWindowInsetTop();
+            if (Build.VERSION.SDK_INT >= 28) {
+                DisplayCutout cutout = rootInsets.getDisplayCutout();
+                if (cutout != null) {
+                    cutoutTop = cutout.getSafeInsetTop();
+                }
+            }
+        }
+        return computeCoverStatusBarTopPx(frame.top, sysTop, cutoutTop, density);
+    }
+
+    /** Pure top-inset resolver combining visible frame, system window insets, and display cutout. */
+    static float computeCoverStatusBarTopPx(int frameTop, int sysInsetTop, int cutoutTop, float density) {
+        float d = density > 0f ? density : 1f;
+        int cap = Math.round(96f * d);
+        int best = 0;
+        if (frameTop > best && frameTop < cap) {
+            best = frameTop;
+        }
+        if (sysInsetTop > best && sysInsetTop < cap) {
+            best = sysInsetTop;
+        }
+        if (cutoutTop > best && cutoutTop < cap) {
+            best = cutoutTop;
+        }
+        return best;
+    }
+
+    /**
+     * Pure gate deciding whether to track a touch for the cover swipe-down top bar:
+     * revealing requires an unobstructed live PreviewView hit, while dismissal tracks anywhere on
+     * screen so tapping History / right rail / outside area never leaves the header stuck open.
+     */
+    static boolean shouldTrackCoverHeaderTouch(boolean currentlyRevealed, boolean hitUnobstructedPreview) {
+        return currentlyRevealed || hitUnobstructedPreview;
+    }
+
+    private static void handleCoverHeaderSwipeTouch(Activity activity, MotionEvent event) {
+        int action = event.getActionMasked();
+        float rawX = event.getRawX();
+        float rawY = event.getRawY();
+
+        if (action == MotionEvent.ACTION_DOWN) {
+            coverSwipeTracking = false;
+            coverSwipeCanReveal = false;
+            coverSwipeConsumed = false;
+            coverSwipeViewRef.clear();
+
+            if (!isCoverSwipeHeaderEnabled() || captureStage != STAGE_PRECAPTURE) {
+                dismissCoverHeaderIfRevealed();
+                return;
+            }
+
+            View hitPreview = null;
+            float liveDensity = 0f;
+            synchronized (LOCK) {
+                for (WeakHashMap.Entry<View, Attachment> entry : ATTACHED.entrySet()) {
+                    View v = entry.getKey();
+                    Attachment att = entry.getValue();
+                    if (v == null || att == null || !isViewLive(v)) {
+                        continue;
+                    }
+                    Rect vis = new Rect();
+                    if (!v.getGlobalVisibleRect(vis) || !vis.contains(Math.round(rawX), Math.round(rawY))) {
+                        continue;
+                    }
+                    if (isCoveredByHigherSibling(v, rawX, rawY)) {
+                        continue;
+                    }
+                    hitPreview = v;
+                    liveDensity = att.drawable.resolveLiveDensity(v);
+                    break;
+                }
+            }
+
+            if (!shouldTrackCoverHeaderTouch(coverHeaderRevealed, hitPreview != null)) {
+                return;
+            }
+            if (!isActivityInCoverMode(activity, hitPreview)) {
+                dismissCoverHeaderIfRevealed();
+                return;
+            }
+
+            if (liveDensity <= 0f && activity != null && activity.getResources() != null) {
+                liveDensity = activity.getResources().getDisplayMetrics().density;
+            }
+
+            coverSwipeTracking = true;
+            coverSwipeCanReveal = (hitPreview != null);
+            coverSwipeConsumed = false;
+            coverSwipeDownX = rawX;
+            coverSwipeDownY = rawY;
+            coverSwipeDensity = liveDensity > 0f ? liveDensity : 1f;
+            coverSwipeStatusTopPx = resolveStatusBarTopPx(activity, coverSwipeDensity);
+            coverSwipeViewRef = new WeakReference<>(hitPreview);
+            return;
+        }
+
+        if (!coverSwipeTracking) {
+            return;
+        }
+
+        if (action == MotionEvent.ACTION_POINTER_DOWN || action == MotionEvent.ACTION_CANCEL) {
+            coverSwipeTracking = false;
+            coverSwipeCanReveal = false;
+            coverSwipeConsumed = false;
+            coverSwipeViewRef.clear();
+            return;
+        }
+
+        if (action == MotionEvent.ACTION_MOVE && !coverSwipeConsumed) {
+            float dxDp = (rawX - coverSwipeDownX) / coverSwipeDensity;
+            float dyDp = (rawY - coverSwipeDownY) / coverSwipeDensity;
+            int swipeAction = evaluateCoverHeaderSwipe(dxDp, dyDp, coverHeaderRevealed);
+            if (swipeAction == COVER_SWIPE_ACTION_REVEAL && coverSwipeCanReveal) {
+                coverSwipeConsumed = true;
+                coverHeaderRevealed = true;
+                LocketJsChannel.emit("header", "1", 1.0d);
+                View target = coverSwipeViewRef.get();
+                if (target != null) {
+                    performSafeHaptic(target, HapticFeedbackConstants.KEYBOARD_TAP);
+                }
+                LocketPatchesLogger.debug("CoverHeader", "Swipe-down revealed cover top bar");
+            } else if (swipeAction == COVER_SWIPE_ACTION_HIDE) {
+                coverSwipeConsumed = true;
+                coverHeaderRevealed = false;
+                LocketJsChannel.emit("header", "0", 0.0d);
+                LocketPatchesLogger.debug("CoverHeader", "Swipe-up dismissed cover top bar");
+            }
+            return;
+        }
+
+        if (action == MotionEvent.ACTION_UP) {
+            if (!coverSwipeConsumed && shouldDismissCoverHeaderOnOutsideTap(
+                    coverHeaderRevealed,
+                    coverSwipeDownY,
+                    rawY,
+                    coverSwipeDownX,
+                    rawX,
+                    coverSwipeStatusTopPx,
+                    coverSwipeDensity
+            )) {
+                coverHeaderRevealed = false;
+                LocketJsChannel.emit("header", "0", 0.0d);
+                LocketPatchesLogger.debug("CoverHeader", "Outside tap dismissed cover top bar");
+            }
+            coverSwipeTracking = false;
+            coverSwipeCanReveal = false;
+            coverSwipeConsumed = false;
+            coverSwipeViewRef.clear();
+        }
+    }
+
+    /** Pure cover-screen window classifier mirroring CoverScreenRewriter's useDimensions threshold. */
+    static boolean isCoverWindowMetrics(String mode, float widthDp, float heightDp) {
+        if ("off".equals(mode)) {
+            return false;
+        }
+        if ("always".equals(mode)) {
+            return true;
+        }
+        return widthDp > 0f && heightDp > 0f && ((heightDp / widthDp) < 1.35f || heightDp < 560f);
+    }
+
+    /**
+     * Pure directional swipe classifier for the cover viewfinder top-bar reveal/dismiss gesture.
+     * Downward drag > 44dp (vertical ratio > 1.4x) reveals; upward drag > 36dp while revealed hides;
+     * upward swipe when hidden never triggers so History opens natively.
+     */
+    static int evaluateCoverHeaderSwipe(float dxDp, float dyDp, boolean currentlyRevealed) {
+        float absDx = Math.abs(dxDp);
+        if (!currentlyRevealed) {
+            if (dyDp > COVER_SWIPE_REVEAL_DP && dyDp > absDx * COVER_SWIPE_DIRECTION_RATIO) {
+                return COVER_SWIPE_ACTION_REVEAL;
+            }
+            return COVER_SWIPE_ACTION_NONE;
+        }
+        if (dyDp < -COVER_SWIPE_HIDE_DP && Math.abs(dyDp) > absDx * COVER_SWIPE_DIRECTION_RATIO) {
+            return COVER_SWIPE_ACTION_HIDE;
+        }
+        return COVER_SWIPE_ACTION_NONE;
+    }
+
+    /** Pure outside-tap classifier: tapping below the revealed 64dp top bar dismisses it cleanly. */
+    static boolean shouldDismissCoverHeaderOnOutsideTap(
+            boolean currentlyRevealed,
+            float downRawY,
+            float upRawY,
+            float downRawX,
+            float upRawX,
+            float statusBarTopPx,
+            float density
+    ) {
+        if (!currentlyRevealed) {
+            return false;
+        }
+        float d = density > 0f ? density : 1f;
+        float barBottom = statusBarTopPx + COVER_HEADER_BAR_HEIGHT_DP * d;
+        if (downRawY <= barBottom) {
+            return false;
+        }
+        float dx = upRawX - downRawX;
+        float dy = upRawY - downRawY;
+        float slop = COVER_TAP_SLOP_DP * d;
+        return (dx * dx + dy * dy) <= (slop * slop);
     }
 
     private static boolean isViewLive(View v) {
