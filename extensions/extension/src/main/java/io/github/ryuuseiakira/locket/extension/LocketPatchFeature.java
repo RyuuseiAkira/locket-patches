@@ -854,7 +854,7 @@ public enum LocketPatchFeature {
             "ic_heart",
             false,
             "Fix reactions in History",
-            "Adds from_memory: true to History reactions — baked at patch time"
+            "Adds from_memory: true to History reactions and keeps emoji rain visible when Android animations are off — baked at patch time"
     ),
     USERNAME_IN_FRIEND_LISTS(
             "username_in_friend_lists",
@@ -1104,7 +1104,7 @@ public enum LocketPatchFeature {
             "ic_sparkle",
             true,
             "History speed & cache boost",
-            "24x OkHttp concurrency, 768 MiB Glide cache, 90d History cache & App Check stall fix"
+            "128/24 OkHttp concurrency, 768 MiB Glide cache, 5,000-moment archive & zero-stall App Check fast-fail"
     ),
     VIDEO_SPEED_AND_MUTE(
             "video_speed_and_mute",
@@ -1157,6 +1157,19 @@ public enum LocketPatchFeature {
             true,
             "Cover screen & Z Flip layout",
             "Adapts Home camera, Post-Capture, and History for Z Flip / Razr cover screens with Split Studio & Compact Vertical layouts and live fold/unfold"
+    ),
+    UNLOCK_GROUPS_ROLLCALL(
+            "unlock_groups_rollcall",
+            "unlock_groups_rollcall",
+            "lp_unlock_groups_rollcall",
+            "android_rollcall_enabled",
+            true,
+            Section.FEED_PRIVACY,
+            ToggleMode.RESTART,
+            "ic_sparkle",
+            true,
+            "Unlock Groups, Rollcall & Birthday",
+            "Unlocks Groups chat & creation, Rollcall, Birthday profile frame & higher group/friend caps"
     );
 
     public enum Section {

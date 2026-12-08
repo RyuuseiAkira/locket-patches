@@ -8,23 +8,24 @@ package io.github.ryuuseiakira.locket.extension;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 
 /**
  * Runtime hooks for {@link LocketPatchFeature#HISTORY_SPEED_BOOST}:
  * <ol>
- *   <li>Raises OkHttp {@code Dispatcher} parallelism ({@code maxRequests=64},
+ *   <li>Raises OkHttp {@code Dispatcher} parallelism ({@code maxRequests=128},
  *       {@code maxRequestsPerHost=24}) via structural reflection so History grids download
- *       thumbnails concurrently without blocking on OkHttp's default 5-per-host cap.</li>
+ *       thumbnails concurrently without blocking on OkHttp's default 64 / 5-per-host caps.</li>
  *   <li>Expands Glide's internal disk cache from 250 MiB to 768 MiB so 100+ friend Histories stay
  *       warm locally across restarts.</li>
- *   <li>Suppresses Firebase App Check background token auto-refresh loops that stall History
- *       requests on non-root re-signed APKs.</li>
+ *   <li>Suppresses Firebase App Check token refresh &amp; Play Integrity stalls that delay History
+ *       and Cloud Functions RPCs on non-root re-signed APKs.</li>
  * </ol>
  */
 @SuppressWarnings("unused")
 public final class LocketPerformanceBoost {
 
-    public static final int BOOST_MAX_REQUESTS = 64;
+    public static final int BOOST_MAX_REQUESTS = 128;
     public static final int BOOST_MAX_REQUESTS_PER_HOST = 24;
     public static final long BOOST_GLIDE_DISK_CACHE_BYTES = 768L * 1024L * 1024L;
 
@@ -48,32 +49,51 @@ public final class LocketPerformanceBoost {
         }
         try {
             Class<?> cls = dispatcher.getClass();
-            boolean applied = false;
+            boolean updatedMax = false;
+            boolean updatedPerHost = false;
             // Try public setters first if preserved.
             try {
                 Method setMax = cls.getMethod("setMaxRequests", int.class);
                 Method setHost = cls.getMethod("setMaxRequestsPerHost", int.class);
                 setMax.invoke(dispatcher, Integer.valueOf(BOOST_MAX_REQUESTS));
                 setHost.invoke(dispatcher, Integer.valueOf(BOOST_MAX_REQUESTS_PER_HOST));
-                applied = true;
+                updatedMax = true;
+                updatedPerHost = true;
             } catch (NoSuchMethodException ignored) {
             }
             // Fallback for R8-obfuscated OkHttp: locate the int fields initialized to 64 and 5.
-            if (!applied) {
+            if (!updatedMax && !updatedPerHost) {
                 for (Field f : cls.getDeclaredFields()) {
                     if (f.getType() != int.class) {
                         continue;
                     }
+                    int mods = f.getModifiers();
+                    if (Modifier.isStatic(mods) || Modifier.isFinal(mods)) {
+                        continue;
+                    }
                     f.setAccessible(true);
                     int cur = f.getInt(dispatcher);
-                    if (cur == 5) {
+                    if (!updatedMax && cur == 64) {
+                        f.setInt(dispatcher, BOOST_MAX_REQUESTS);
+                        updatedMax = true;
+                    } else if (!updatedPerHost && cur == 5) {
                         f.setInt(dispatcher, BOOST_MAX_REQUESTS_PER_HOST);
-                        applied = true;
+                        updatedPerHost = true;
+                    }
+                    if (updatedMax && updatedPerHost) {
+                        break;
                     }
                 }
             }
-            if (applied) {
-                LocketPatchesLogger.debug("PerfBoost", "Raised OkHttp Dispatcher concurrency (perHost=" + BOOST_MAX_REQUESTS_PER_HOST + ")");
+            if (updatedMax || updatedPerHost) {
+                LocketPatchesLogger.debug(
+                        "PerfBoost",
+                        "Raised OkHttp Dispatcher concurrency (max="
+                                + (updatedMax ? BOOST_MAX_REQUESTS : 64)
+                                + ", perHost="
+                                + (updatedPerHost ? BOOST_MAX_REQUESTS_PER_HOST : 5)
+                                + ")"
+                );
             }
         } catch (Throwable t) {
             LocketPatchesLogger.debug("PerfBoost", "OkHttp Dispatcher tune skipped: " + t.getMessage());

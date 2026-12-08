@@ -11,11 +11,14 @@ import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.extensions.InstructionExtensions.instructions
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.intOption
+import app.morphe.patcher.patch.mutableClassDefBy
 import app.morphe.patcher.patch.patch
 import app.morphe.patches.all.misc.fix.spoofsignature.spoofSignaturePatch
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
+import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.WideLiteralInstruction
+import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 import io.github.ryuuseiakira.locket.patches.locket.settings.locketSettingsMenuPatch
 import io.github.ryuuseiakira.locket.patches.shared.Constants.CATEGORY_FEED_PRIVACY
 import io.github.ryuuseiakira.locket.patches.shared.Constants.COMPATIBILITY_LOCKET
@@ -24,6 +27,7 @@ import io.github.ryuuseiakira.locket.patches.shared.PatchFeatureId
 import io.github.ryuuseiakira.locket.patches.shared.PatchOptionId
 import io.github.ryuuseiakira.locket.patches.shared.applyPatchDefaultInMainApplication
 import io.github.ryuuseiakira.locket.patches.shared.containsCallToMethod
+import io.github.ryuuseiakira.locket.patches.shared.delegateOriginalBodyToSyntheticHelper
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HermesMutation
 import io.github.ryuuseiakira.locket.patches.shared.hookBeforeAllReturns
@@ -31,6 +35,10 @@ import io.github.ryuuseiakira.locket.patches.shared.localRegisterCount
 import io.github.ryuuseiakira.locket.patches.shared.markFeatureAppliedInMainApplication
 import io.github.ryuuseiakira.locket.patches.shared.queueBundleMutations
 import io.github.ryuuseiakira.locket.patches.shared.smaliRegisterName
+
+private const val GMS_TASK_TYPE = "Lcom/google/android/gms/tasks/Task;"
+private const val GMS_TASKS_CLASS = "Lcom/google/android/gms/tasks/Tasks;"
+private const val ATOMIC_REFERENCE_CLASS = "Ljava/util/concurrent/atomic/AtomicReference;"
 
 private val okHttpDispatcherInitFingerprint = Fingerprint(
     definingClass = "Lokhttp3/Dispatcher;",
@@ -64,21 +72,40 @@ private val appCheckSetAutoRefreshFingerprint = Fingerprint(
     returnType = "V",
 )
 
+private val rnfbAppCheckProviderGetTokenFingerprint = Fingerprint(
+    parameters = emptyList(),
+    returnType = GMS_TASK_TYPE,
+    strings = listOf("RNFBAppCheck", "Provider::getToken - delegating to native provider"),
+)
+
+private val firebaseContextProviderInitFingerprint = Fingerprint(
+    name = "<init>",
+    strings = listOf("FirebaseContextProvider"),
+)
+
+private val firebaseContextProviderErrorFallbackFingerprint = Fingerprint(
+    strings = listOf("Error getting App Check token. Error: "),
+)
+
 /**
  * Attachment:
  * - DEX: `okhttp3.Dispatcher.<init>()V`, dynamically matched Glide `InternalCacheDiskCacheFactory`
- *   (`"image_manager_disk_cache"`), and `ReactNativeFirebaseAppCheckModule` auto-refresh methods.
- * - HBC v96: `androidHistoryManagerV4PageSize`, `androidHistoryCacheMaxWindowAgeMs`,
- *   `androidHistoryCacheIgnoreReachedEnd`, `androidFriendsCacheThresholdMs`, and
- *   `androidJournalingCachedMonths`.
- * Mechanism: Raises OkHttp parallel CDN downloads, expands Glide's disk cache to 768 MiB,
- * suppresses App Check refresh stalls on non-root builds, and widens History/Friend/Journal caches.
+ *   (`"image_manager_disk_cache"`), `ReactNativeFirebaseAppCheckModule` auto-refresh methods,
+ *   `RNFBAppCheck` `Provider::getToken()`, and `FirebaseContextProvider.getAppCheckToken(Z)`.
+ * - HBC v96: `androidHistoryManagerV4PageSize`, `androidHistoryManagerMaxWindowSize`,
+ *   `androidHistoryManagerV3SnapshotSize`, `androidHistoryManagerV4MinResults`,
+ *   `androidGalleryInitialNum`, `androidGalleryWindowSize`, `androidFetchUsersBatchSize`,
+ *   `androidHistoryCacheMaxWindowAgeMs`, `androidHistoryCacheIgnoreReachedEnd`,
+ *   `androidFriendsCacheThresholdMs`, and `androidJournalingCachedMonths`.
+ * Mechanism: Raises OkHttp parallel CDN downloads (`128` max requests / `24` per host), expands
+ * Glide's disk cache to 768 MiB, fast-fails Play Integrity App Check token requests on non-root
+ * builds to eliminate 600–900 ms per-RPC stalls and logcat spam, and widens History/Gallery/Friend/Journal caches.
  * Constraint: Restart required after toggling in Akira Patches Settings.
  */
 @Suppress("unused")
 val historySpeedBoostPatch = patch(
     name = "History speed & cache boost",
-    description = "Speeds up History scrolling with 24x parallel CDN downloads (OkHttp), 768 MiB Glide photo disk cache, 90-day History cache, faster pagination, 7-day friend cache, deeper offline journal archive, and App Check refresh stall suppression. [Toggle in Settings: Restart]",
+    description = "Speeds up History & Gallery loading with 128/24 parallel CDN downloads (OkHttp), 768 MiB Glide photo disk cache, 5000-moment / 90-day History archive, larger gallery & friend batch sizes, deeper offline journal archive, and zero-stall App Check fast-fail on re-signed builds. [Toggle in Settings: Restart]",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_LOCKET)
@@ -177,14 +204,120 @@ val historySpeedBoostPatch = patch(
             )
         }
 
-        // 4. HBC v96 Remote Config guards for History pagination, cache age, friend cache & journal depth.
+        // 3b. Fast-fail RNFBAppCheck Provider::getToken() when App Check suppression is active.
+        val rawProviderGetToken = rnfbAppCheckProviderGetTokenFingerprint.method
+        if (!rawProviderGetToken.containsCallToMethod(LOCKET_PERFORMANCE_BOOST_CLASS, "shouldSuppressAppCheckRefresh")) {
+            val providerGetToken = if (rawProviderGetToken.localRegisterCount() < 2) {
+                rawProviderGetToken.delegateOriginalBodyToSyntheticHelper(2)
+            } else {
+                rawProviderGetToken
+            }
+            providerGetToken.addInstructions(
+                0,
+                """
+                    invoke-static {}, $LOCKET_PERFORMANCE_BOOST_CLASS->shouldSuppressAppCheckRefresh()Z
+                    move-result v0
+                    if-eqz v0, :lp_appcheck_provider_stock
+                    new-instance v0, Ljava/lang/IllegalStateException;
+                    const-string v1, "App Check bypassed on patched build"
+                    invoke-direct {v0, v1}, Ljava/lang/IllegalStateException;-><init>(Ljava/lang/String;)V
+                    invoke-static {v0}, $GMS_TASKS_CLASS->forException(Ljava/lang/Exception;)$GMS_TASK_TYPE
+                    move-result-object v0
+                    return-object v0
+                    :lp_appcheck_provider_stock
+                    nop
+                """.trimIndent(),
+            )
+        }
+
+        // 3c. Zero-alloc fast-path on FirebaseContextProvider.getAppCheckToken(Z) -> Tasks.forResult(null).
+        val providerClassDef = firebaseContextProviderInitFingerprint.classDefOrNull
+            ?: firebaseContextProviderErrorFallbackFingerprint.classDefOrNull
+            ?: throw PatchException(
+                "Could not locate FirebaseContextProvider class via '<init>' or App Check error string.",
+            )
+        val contextProviderClass = mutableClassDefBy(providerClassDef.type)
+        val appCheckTokenCandidates = contextProviderClass.methods.filter { method ->
+            method.implementation != null &&
+                method.parameterTypes.size == 1 &&
+                method.parameterTypes[0].toString() == "Z" &&
+                method.returnType == GMS_TASK_TYPE &&
+                method.callsMethod(ATOMIC_REFERENCE_CLASS, "get", emptyList(), "Ljava/lang/Object;") &&
+                method.callsMethod(GMS_TASKS_CLASS, "forResult", listOf("Ljava/lang/Object;"), GMS_TASK_TYPE)
+        }
+        if (appCheckTokenCandidates.size != 1) {
+            throw PatchException(
+                "Expected 1 getAppCheckToken(Z)Task method calling AtomicReference.get() and Tasks.forResult(Object) on " +
+                    "${contextProviderClass.type}, found ${appCheckTokenCandidates.size}.",
+            )
+        }
+        val rawGetAppCheckToken = appCheckTokenCandidates.single()
+        if (!rawGetAppCheckToken.containsCallToMethod(LOCKET_PERFORMANCE_BOOST_CLASS, "shouldSuppressAppCheckRefresh")) {
+            val getAppCheckToken = if (rawGetAppCheckToken.localRegisterCount() < 1) {
+                rawGetAppCheckToken.delegateOriginalBodyToSyntheticHelper(1)
+            } else {
+                rawGetAppCheckToken
+            }
+            getAppCheckToken.addInstructions(
+                0,
+                """
+                    invoke-static {}, $LOCKET_PERFORMANCE_BOOST_CLASS->shouldSuppressAppCheckRefresh()Z
+                    move-result v0
+                    if-eqz v0, :lp_ctx_appcheck_stock
+                    const/4 v0, 0x0
+                    invoke-static {v0}, $GMS_TASKS_CLASS->forResult(Ljava/lang/Object;)$GMS_TASK_TYPE
+                    move-result-object v0
+                    return-object v0
+                    :lp_ctx_appcheck_stock
+                    nop
+                """.trimIndent(),
+            )
+        }
+
+        // 4. HBC v96 Remote Config guards for History pagination, archive window, gallery, friends & journal depth.
         queueBundleMutations(
             "History speed & cache boost",
             HermesMutation.GuardIntWithRNFBConfig(
                 functionName = "androidHistoryManagerV4PageSize",
                 configKey = "android_history_manager_v4_page_size",
-                intValue = 60,
+                intValue = 72,
                 requiredStrings = listOf("android_history_manager_v4_page_size"),
+            ),
+            HermesMutation.GuardIntWithRNFBConfig(
+                functionName = "androidHistoryManagerMaxWindowSize",
+                configKey = "android_history_manager_v4_page_size",
+                intValue = 5000,
+                requiredStrings = listOf("android_history_manager_max_window_size"),
+            ),
+            HermesMutation.GuardIntWithRNFBConfig(
+                functionName = "androidHistoryManagerV3SnapshotSize",
+                configKey = "android_history_manager_v4_page_size",
+                intValue = 150,
+                requiredStrings = listOf("android_history_manager_v3_snapshot_size"),
+            ),
+            HermesMutation.GuardIntWithRNFBConfig(
+                functionName = "androidHistoryManagerV4MinResults",
+                configKey = "android_history_manager_v4_page_size",
+                intValue = 120,
+                requiredStrings = listOf("android_history_manager_v4_min_results"),
+            ),
+            HermesMutation.GuardIntWithRNFBConfig(
+                functionName = "androidGalleryInitialNum",
+                configKey = "android_history_manager_v4_page_size",
+                intValue = 30,
+                requiredStrings = listOf("android_gallery_initial_num"),
+            ),
+            HermesMutation.GuardIntWithRNFBConfig(
+                functionName = "androidGalleryWindowSize",
+                configKey = "android_history_manager_v4_page_size",
+                intValue = 15,
+                requiredStrings = listOf("android_gallery_window_size"),
+            ),
+            HermesMutation.GuardIntWithRNFBConfig(
+                functionName = "androidFetchUsersBatchSize",
+                configKey = "android_history_manager_v4_page_size",
+                intValue = 100,
+                requiredStrings = listOf("android_fetch_users_batch_size"),
             ),
             HermesMutation.GuardDoubleWithRNFBConfig(
                 functionName = "androidHistoryCacheMaxWindowAgeMs",
@@ -213,4 +346,19 @@ val historySpeedBoostPatch = patch(
             ),
         )
     }
+}
+
+private fun app.morphe.patcher.util.proxy.mutableTypes.MutableMethod.callsMethod(
+    definingClass: String,
+    methodName: String,
+    paramTypes: List<String>,
+    returnType: String,
+): Boolean = instructions.any { insn ->
+    val ref = (insn as? ReferenceInstruction)?.reference as? MethodReference
+    ref != null &&
+        ref.definingClass == definingClass &&
+        ref.name == methodName &&
+        ref.returnType == returnType &&
+        ref.parameterTypes.size == paramTypes.size &&
+        ref.parameterTypes.map { it.toString() } == paramTypes
 }

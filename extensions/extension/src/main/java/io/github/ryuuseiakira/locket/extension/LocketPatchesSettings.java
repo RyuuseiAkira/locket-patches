@@ -1159,6 +1159,8 @@ public final class LocketPatchesSettings {
                 return getOptionBoolean(option) ? "Strip model ON" : "GPS only";
             case MIC_QUICK_TOGGLE:
                 return getOptionBoolean(option) ? "Mic btn ON" : "Mic btn OFF";
+            case UNLOCK_BIRTHDAY_CONFIG:
+                return getOptionBoolean(option) ? "Birthday ON" : "Birthday OFF";
             default:
                 return stripDefaultAnnotations(formatOptionValue(option));
         }

@@ -25,7 +25,7 @@ class ReviewFixesRegressionTest {
     @Test
     fun `optional patch options accept null reset without failing validation`() {
         val allPatches = ExtensionSyncTest.ALL_PATCHES
-        assertEquals(79, allPatches.size, "Expected all 79 Locket patches for runtime null-option validation.")
+        assertEquals(80, allPatches.size, "Expected all 80 Locket patches for runtime null-option validation.")
 
         var validatedOptionalOptions = 0
         for (patch in allPatches) {
@@ -44,7 +44,7 @@ class ReviewFixesRegressionTest {
                 }
             }
         }
-        assertTrue(validatedOptionalOptions >= 55, "Expected at least 55 optional patch-time options validated across all 79 patches, got $validatedOptionalOptions.")
+        assertTrue(validatedOptionalOptions >= 55, "Expected at least 55 optional patch-time options validated across all 80 patches, got $validatedOptionalOptions.")
 
         val repoRoot = checkNotNull(locateRepoRoot()) {
             "Could not locate repository root from user.dir=${System.getProperty("user.dir")}"
@@ -402,6 +402,13 @@ class ReviewFixesRegressionTest {
             perfBoost.contains("resolveAppCheckAutoRefreshEnabled(boolean"),
             "LocketPerformanceBoost must expose resolveAppCheckAutoRefreshEnabled(boolean).",
         )
+        assertTrue(
+            perfBoost.contains("BOOST_MAX_REQUESTS = 128") &&
+                perfBoost.contains("BOOST_MAX_REQUESTS_PER_HOST = 24") &&
+                perfBoost.contains("cur == 64") &&
+                perfBoost.contains("cur == 5"),
+            "LocketPerformanceBoost must raise BOOST_MAX_REQUESTS to 128 and rewrite both 64->128 and 5->24 in R8 fallback (Wave A).",
+        )
         val historySpeedPatchSrc = File(
             repoRoot,
             "patches/src/main/kotlin/io/github/ryuuseiakira/locket/patches/locket/history/HistorySpeedBoostPatch.kt",
@@ -410,6 +417,12 @@ class ReviewFixesRegressionTest {
             historySpeedPatchSrc.contains("->resolveAppCheckAutoRefreshEnabled(Z)Z") &&
                 !historySpeedPatchSrc.contains("setTokenAutoRefreshEnabled requires >= 1 local register"),
             "HistorySpeedBoostPatch must rewrite p2 via resolveAppCheckAutoRefreshEnabled(Z)Z with zero local registers.",
+        )
+        assertTrue(
+            historySpeedPatchSrc.contains("Provider::getToken - delegating to native provider") &&
+                historySpeedPatchSrc.contains("FirebaseContextProvider") &&
+                historySpeedPatchSrc.contains("androidHistoryManagerMaxWindowSize"),
+            "HistorySpeedBoostPatch must wire RNFBAppCheck Provider::getToken, FirebaseContextProvider.getAppCheckToken(Z), and V2 archive knobs.",
         )
 
         // LocketFriendMuteDialog: vertical toggle columns must set WRAP_CONTENT LayoutParams on LocketToggleView

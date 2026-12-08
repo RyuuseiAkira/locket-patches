@@ -195,6 +195,7 @@ internal object PatchFeatureId {
     const val QUICK_TILE_SHORTCUTS = "quick_tile_shortcuts"
     const val MOMENT_DRAFTS = "moment_drafts"
     const val COVER_SCREEN_LAYOUT = "cover_screen_layout"
+    const val UNLOCK_GROUPS_ROLLCALL = "unlock_groups_rollcall"
 }
 
 /** Option IDs matching `LocketPatchOption.id` in the Java extension (verified 1:1 by `ExtensionSyncTest`). */
@@ -297,6 +298,9 @@ internal object PatchOptionId {
     const val MUSIC_AUTO_SYNC_LIVE = "music_auto_sync_live"
     const val WIDGET_PRIVACY_BLUR = "widget_privacy_blur"
     const val WIDGET_BLUR_STRENGTH = "widget_blur_strength"
+    const val GROUPS_USER_LIMIT_CAP = "groups_user_limit_cap"
+    const val CLIENT_MAX_FRIENDS_CAP = "client_max_friends_cap"
+    const val UNLOCK_BIRTHDAY_CONFIG = "unlock_birthday_config"
 }
 
 internal val mainApplicationOnCreateFingerprint = Fingerprint(

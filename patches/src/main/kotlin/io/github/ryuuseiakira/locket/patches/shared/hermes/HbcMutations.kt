@@ -515,6 +515,23 @@ sealed interface HermesMutation {
             get() = "CoverScreenLayout($configKey,$modeValueKey,$layoutValueKey,$navBarValueKey)"
     }
 
+    data object KeepReactionAnimations : HermesMutation {
+        override val label: String
+            get() = "KeepReactionAnimations"
+    }
+
+    data class UnlockGroupsAndRollcall(
+        val configKey: String = "android_rollcall_enabled",
+        val groupsLimitValueKey: String = "groups_user_limit",
+        val defaultGroupsUserLimit: Int = 30,
+        val maxFriendsValueKey: String = "max_friends_count",
+        val defaultMaxFriendsCap: Int = 50,
+        val birthdayConfigValueKey: String = "birthday_feature_config",
+    ) : HermesMutation {
+        override val label: String
+            get() = "UnlockGroupsAndRollcall($configKey,groups=$defaultGroupsUserLimit,friends=$defaultMaxFriendsCap)"
+    }
+
     companion object {
         const val DEFAULT_VIDEO_PICKER_MAX_FILE_BYTES: Int = 536_870_912 // 512 MiB
         const val STOCK_GOLD_HEX: String = "#FFD871"
@@ -845,6 +862,19 @@ object HermesPatcher {
                         add(stringIds.getValue("FloatingHeader"))
                         add(stringIds.getValue("HomeHeader"))
                     }
+                    is HermesMutation.KeepReactionAnimations -> {
+                        add(stringIds.getValue(""))
+                    }
+                    is HermesMutation.UnlockGroupsAndRollcall -> {
+                        add(stringIds.getValue("groupsFeatureMode"))
+                        add(stringIds.getValue("groupsUserLimit"))
+                        add(stringIds.getValue("androidRollcallEnabled"))
+                        add(stringIds.getValue("androidRollcallNotificationsV2Enabled"))
+                        add(stringIds.getValue("androidPrivacyChoicesSettingEnabled"))
+                        add(stringIds.getValue("androidUploadFailureNotificationEnabled"))
+                        add(stringIds.getValue("maxFriendsCount"))
+                        add(stringIds.getValue("getBirthdayFeatureConfig"))
+                    }
                 }
             }
         }
@@ -1007,6 +1037,14 @@ object HermesPatcher {
                     is HermesMutation.CoverScreenLayout ->
                         appliedSites.addAll(
                             CoverScreenRewriter.applyCoverScreenLayout(doc, stringIds, m, m.label).sites,
+                        )
+                    is HermesMutation.KeepReactionAnimations ->
+                        appliedSites.addAll(
+                            HistoryReactionRewriter.applyKeepReactionAnimations(doc, stringIds, m).sites,
+                        )
+                    is HermesMutation.UnlockGroupsAndRollcall ->
+                        appliedSites.addAll(
+                            GroupsAndRollcallRewriter.applyUnlockGroupsAndRollcall(doc, stringIds, m).sites,
                         )
                 }
             } catch (ex: RuntimeException) {
@@ -1744,6 +1782,25 @@ object HermesPatcher {
                     add("imageContainer"); add("metadataContainer"); add("paddingTop")
                     add("View"); add("jsx"); add("jsxs"); add("style"); add("pointerEvents"); add("box-none"); add("children")
                     add("transform")
+                    add("__turboModuleProxy"); add("nativeModuleProxy"); add("RNFBConfigModule"); add("getConstants")
+                }
+                is HermesMutation.KeepReactionAnimations -> {
+                    add("")
+                    add("Easing"); add("in"); add("quad"); add("easing")
+                    add("withDelay"); add("intensity"); add("onFinished")
+                    add("reduceMotion"); add("never")
+                }
+                is HermesMutation.UnlockGroupsAndRollcall -> {
+                    add("groupsFeatureMode"); add("groups_feature_mode"); add("enabled")
+                    add("groupsUserLimit"); add("groups_user_limit")
+                    add("androidRollcallEnabled"); add("android_rollcall_enabled")
+                    add("androidRollcallNotificationsV2Enabled"); add("android_rollcall_notifications_v2_enabled")
+                    add("androidPrivacyChoicesSettingEnabled"); add("android_privacy_choices_setting_enabled")
+                    add("androidUploadFailureNotificationEnabled"); add("android_upload_failure_notification_enabled")
+                    add("maxFriendsCount"); add("max_friends_count")
+                    add("getBirthdayFeatureConfig"); add("birthday_feature_config")
+                    add("profile_menu"); add("prompt_interval"); add("show_frame")
+                    add(m.configKey); add(m.groupsLimitValueKey); add(m.maxFriendsValueKey); add(m.birthdayConfigValueKey)
                     add("__turboModuleProxy"); add("nativeModuleProxy"); add("RNFBConfigModule"); add("getConstants")
                 }
             }

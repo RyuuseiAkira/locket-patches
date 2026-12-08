@@ -1723,6 +1723,61 @@ public enum LocketPatchOption {
                     new Preset("Maximum Frost (100%)", "100"),
             },
             true
+    ),
+    GROUPS_USER_LIMIT_CAP(
+            "groups_user_limit_cap",
+            LocketPatchFeature.UNLOCK_GROUPS_ROLLCALL,
+            "lp_opt_groups_user_limit_cap",
+            "groups_user_limit",
+            Type.INT_CHOICE,
+            10,
+            100,
+            "30",
+            "members",
+            "Group member cap",
+            "Client-side max members allowed per Group (10–100)",
+            new Preset[]{
+                    new Preset("15 members", "15"),
+                    new Preset("30 members (Default)", "30"),
+                    new Preset("50 members", "50"),
+                    new Preset("100 members", "100"),
+            },
+            false
+    ),
+    CLIENT_MAX_FRIENDS_CAP(
+            "client_max_friends_cap",
+            LocketPatchFeature.UNLOCK_GROUPS_ROLLCALL,
+            "lp_opt_client_max_friends_cap",
+            "max_friends_count",
+            Type.INT_CHOICE,
+            20,
+            100,
+            "50",
+            "friends",
+            "Client friend cap",
+            "Client-side friend limit returned by maxFriendsCount (20–100)",
+            new Preset[]{
+                    new Preset("20 friends (Stock)", "20"),
+                    new Preset("50 friends (Default)", "50"),
+                    new Preset("75 friends", "75"),
+                    new Preset("100 friends", "100"),
+            },
+            false
+    ),
+    UNLOCK_BIRTHDAY_CONFIG(
+            "unlock_birthday_config",
+            LocketPatchFeature.UNLOCK_GROUPS_ROLLCALL,
+            "lp_opt_unlock_birthday_config",
+            "birthday_feature_config",
+            Type.BOOL,
+            0,
+            1,
+            "true",
+            "",
+            "Unlock Birthday config",
+            "Enables Birthday profile menu entry and birthday photo frame",
+            new Preset[0],
+            false
     );
 
     public enum Type {
