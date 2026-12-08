@@ -10,6 +10,8 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.Date;
@@ -486,7 +488,7 @@ public final class LocketBackupManager {
                 prefsObj.put("spoofMusicArtist", clampLength(spoofMusicArtist.trim(), MAX_SPOOF_MUSIC_TEXT_LEN));
             }
             if (spoofMusicArtUrl != null) {
-                prefsObj.put("spoofMusicArtUrl", clampLength(spoofMusicArtUrl.trim(), MAX_SPOOF_MUSIC_URL_LEN));
+                prefsObj.put("spoofMusicArtUrl", sanitizeSpoofMusicArtUrl(spoofMusicArtUrl));
             }
             prefsObj.put("viewfinderIconsVisible", viewfinderIconsVisible);
             if (lastCustomTimerSec > 0 && lastCustomTimerSec <= 60) {
@@ -706,7 +708,7 @@ public final class LocketBackupManager {
                 spoofMusicArtist = clampLength(optCleanString(prefsObj, "spoofMusicArtist"), MAX_SPOOF_MUSIC_TEXT_LEN);
             }
             if (prefsObj.has("spoofMusicArtUrl") && prefsObj.opt("spoofMusicArtUrl") instanceof String) {
-                spoofMusicArtUrl = clampLength(optCleanString(prefsObj, "spoofMusicArtUrl"), MAX_SPOOF_MUSIC_URL_LEN);
+                spoofMusicArtUrl = sanitizeSpoofMusicArtUrl(optCleanString(prefsObj, "spoofMusicArtUrl"));
             }
             if (prefsObj.has("viewfinderIconsVisible") && prefsObj.opt("viewfinderIconsVisible") instanceof Boolean) {
                 viewfinderIconsVisible = Boolean.valueOf(prefsObj.optBoolean("viewfinderIconsVisible"));
@@ -925,11 +927,10 @@ public final class LocketBackupManager {
             if (effectiveMusicArtist != null && !effectiveMusicArtist.isEmpty()) {
                 editor.putString(LocketMusicSpooferDialog.PREF_MUSIC_ARTIST, effectiveMusicArtist);
             }
-            String effectiveMusicArtUrl = clampLength(
-                    plan.spoofMusicArtUrl != null ? plan.spoofMusicArtUrl : preservedMusicArtUrl,
-                    MAX_SPOOF_MUSIC_URL_LEN
+            String effectiveMusicArtUrl = sanitizeSpoofMusicArtUrl(
+                    plan.spoofMusicArtUrl != null ? plan.spoofMusicArtUrl : preservedMusicArtUrl
             );
-            if (effectiveMusicArtUrl != null && !effectiveMusicArtUrl.isEmpty()) {
+            if (!effectiveMusicArtUrl.isEmpty()) {
                 editor.putString(LocketMusicSpooferDialog.PREF_MUSIC_ART_URL, effectiveMusicArtUrl);
             }
 
@@ -991,6 +992,118 @@ public final class LocketBackupManager {
         LocketPatchesSettings.syncAllLiveSubsystems(appCtx);
         LocketPatchesSettings.markPendingRestart();
         LocketPatchesLogger.info("Backup", "Restored backup (" + plan.summaryLine() + ")");
+    }
+
+    /**
+     * Validates a custom music album art URL for backup export/import without touching Android APIs:
+     * requires {@code https://}, port {@code -1} or {@code 443}, no embedded userinfo, and rejects
+     * localhost, single-label hosts, and private/loopback/link-local/reserved IP literals.
+     */
+    static String sanitizeSpoofMusicArtUrl(String rawUrl) {
+        if (rawUrl == null) {
+            return "";
+        }
+        String trimmed = rawUrl.trim();
+        if (trimmed.isEmpty() || trimmed.length() > MAX_SPOOF_MUSIC_URL_LEN) {
+            return "";
+        }
+        try {
+            URI uri = new URI(trimmed);
+            String scheme = uri.getScheme();
+            if (scheme == null || !"https".equalsIgnoreCase(scheme)) {
+                return "";
+            }
+            if (uri.getRawUserInfo() != null) {
+                return "";
+            }
+            int port = uri.getPort();
+            if (port != -1 && port != 443) {
+                return "";
+            }
+            String host = uri.getHost();
+            if (host == null || host.isEmpty() || isPrivateOrLocalHost(host)) {
+                return "";
+            }
+            return trimmed;
+        } catch (URISyntaxException | IllegalArgumentException ignored) {
+            return "";
+        }
+    }
+
+    private static boolean isPrivateOrLocalHost(String rawHost) {
+        String host = rawHost.trim().toLowerCase(Locale.US);
+        if (host.startsWith("[") && host.endsWith("]") && host.length() >= 2) {
+            host = host.substring(1, host.length() - 1);
+        }
+        while (host.endsWith(".")) {
+            host = host.substring(0, host.length() - 1);
+        }
+        if (host.isEmpty()
+                || "localhost".equals(host)
+                || host.endsWith(".localhost")
+                || host.endsWith(".local")
+                || host.endsWith(".internal")) {
+            return true;
+        }
+        if (host.indexOf(':') >= 0) {
+            if ("::1".equals(host) || "::".equals(host) || "0:0:0:0:0:0:0:1".equals(host)
+                    || host.startsWith("fe8") || host.startsWith("fe9")
+                    || host.startsWith("fea") || host.startsWith("feb")
+                    || host.startsWith("fc") || host.startsWith("fd")
+                    || host.startsWith("ff")
+                    || host.startsWith("::ffff:")) {
+                return true;
+            }
+            return false;
+        }
+        if (host.indexOf('.') < 0) {
+            return true;
+        }
+        String[] parts = host.split("\\.");
+        if (parts.length == 4) {
+            int[] octets = new int[4];
+            boolean allNumeric = true;
+            for (int i = 0; i < 4; i++) {
+                if (parts[i].isEmpty() || parts[i].length() > 3) {
+                    allNumeric = false;
+                    break;
+                }
+                int val = 0;
+                for (int j = 0; j < parts[i].length(); j++) {
+                    char ch = parts[i].charAt(j);
+                    if (ch < '0' || ch > '9') {
+                        allNumeric = false;
+                        break;
+                    }
+                    val = val * 10 + (ch - '0');
+                }
+                if (!allNumeric || val > 255) {
+                    allNumeric = false;
+                    break;
+                }
+                octets[i] = val;
+            }
+            if (allNumeric) {
+                int a = octets[0];
+                int b = octets[1];
+                if (a == 0 || a == 10 || a == 127 || a >= 224) {
+                    return true;
+                }
+                if (a == 169 && b == 254) {
+                    return true;
+                }
+                if (a == 172 && b >= 16 && b <= 31) {
+                    return true;
+                }
+                if (a == 192 && b == 168) {
+                    return true;
+                }
+                if (a == 100 && b >= 64 && b <= 127) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private static String clampLength(String value, int maxLen) {

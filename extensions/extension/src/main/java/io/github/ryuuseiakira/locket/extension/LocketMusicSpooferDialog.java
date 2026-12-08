@@ -58,6 +58,7 @@ public final class LocketMusicSpooferDialog extends Dialog {
 
     private final Activity hostActivity;
     private final LocketTheme theme;
+    private final LocketSheetComponents ui;
     private final Runnable onChanged;
 
     private View rootView;
@@ -109,8 +110,118 @@ public final class LocketMusicSpooferDialog extends Dialog {
     }
 
     public static String getArtUrl() {
-        String artUrl = readPref(PREF_MUSIC_ART_URL, "").trim();
-        return (artUrl.startsWith("https://") || artUrl.startsWith("http://")) ? artUrl : "";
+        return sanitizeArtUrl(readPref(PREF_MUSIC_ART_URL, ""));
+    }
+
+    /**
+     * Validates a custom album art URL: requires {@code https://}, rejects embedded userinfo,
+     * and rejects loopback, link-local, RFC1918, ULA, or raw non-public IP literals.
+     */
+    public static String sanitizeArtUrl(String rawUrl) {
+        if (rawUrl == null) {
+            return "";
+        }
+        String trimmed = rawUrl.trim();
+        if (trimmed.isEmpty() || trimmed.length() > MAX_URL_LEN) {
+            return "";
+        }
+        try {
+            java.net.URI uri = new java.net.URI(trimmed);
+            String scheme = uri.getScheme();
+            if (scheme == null || !"https".equalsIgnoreCase(scheme)) {
+                return "";
+            }
+            if (uri.getRawUserInfo() != null) {
+                return "";
+            }
+            String host = uri.getHost();
+            if (host == null || host.isEmpty()) {
+                return "";
+            }
+            if (isPrivateOrLocalHost(host)) {
+                return "";
+            }
+            return trimmed;
+        } catch (java.net.URISyntaxException | IllegalArgumentException ignored) {
+            return "";
+        }
+    }
+
+    private static boolean isPrivateOrLocalHost(String rawHost) {
+        String host = rawHost.trim().toLowerCase(Locale.US);
+        if (host.startsWith("[") && host.endsWith("]") && host.length() >= 2) {
+            host = host.substring(1, host.length() - 1);
+        }
+        while (host.endsWith(".")) {
+            host = host.substring(0, host.length() - 1);
+        }
+        if (host.isEmpty()
+                || "localhost".equals(host)
+                || host.endsWith(".localhost")
+                || host.endsWith(".local")
+                || host.endsWith(".internal")) {
+            return true;
+        }
+        // IPv6 literal checks (loopback ::1, unspecified ::, link-local fe80::/10, ULA fc00::/7, IPv4-mapped ::ffff:)
+        if (host.indexOf(':') >= 0) {
+            if ("::1".equals(host) || "::".equals(host) || "0:0:0:0:0:0:0:1".equals(host)
+                    || host.startsWith("fe8") || host.startsWith("fe9")
+                    || host.startsWith("fea") || host.startsWith("feb")
+                    || host.startsWith("fc") || host.startsWith("fd")
+                    || host.startsWith("::ffff:")) {
+                return true;
+            }
+            return false;
+        }
+        // Reject integer/hex IP encodings or single-label hostnames without dots.
+        if (host.indexOf('.') < 0) {
+            return true;
+        }
+        String[] parts = host.split("\\.");
+        if (parts.length == 4) {
+            int[] octets = new int[4];
+            boolean allNumeric = true;
+            for (int i = 0; i < 4; i++) {
+                if (parts[i].isEmpty() || parts[i].length() > 3) {
+                    allNumeric = false;
+                    break;
+                }
+                int val = 0;
+                for (int j = 0; j < parts[i].length(); j++) {
+                    char ch = parts[i].charAt(j);
+                    if (ch < '0' || ch > '9') {
+                        allNumeric = false;
+                        break;
+                    }
+                    val = val * 10 + (ch - '0');
+                }
+                if (!allNumeric || val > 255) {
+                    allNumeric = false;
+                    break;
+                }
+                octets[i] = val;
+            }
+            if (allNumeric) {
+                int a = octets[0];
+                int b = octets[1];
+                if (a == 0 || a == 10 || a == 127) {
+                    return true;
+                }
+                if (a == 169 && b == 254) {
+                    return true;
+                }
+                if (a == 172 && b >= 16 && b <= 31) {
+                    return true;
+                }
+                if (a == 192 && b == 168) {
+                    return true;
+                }
+                if (a == 100 && b >= 64 && b <= 127) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     public static String getProvider() {
@@ -172,6 +283,7 @@ public final class LocketMusicSpooferDialog extends Dialog {
         super(activity, android.R.style.Theme_Translucent_NoTitleBar);
         this.hostActivity = activity;
         this.theme = new LocketTheme(activity);
+        this.ui = new LocketSheetComponents(this.theme);
         this.onChanged = onChanged;
         this.selectedProvider = getProvider();
         requestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -185,6 +297,7 @@ public final class LocketMusicSpooferDialog extends Dialog {
         super.onStart();
         LocketSheetComponents.applyBottomSheetWindowInsets(
                 getWindow(), rootView, sheetView, theme.dp(48), theme.dp(24), true);
+        LocketSheetComponents.animateSheetEntrance(sheetView, theme.dp(48), 190L);
     }
 
     @Override
@@ -268,13 +381,21 @@ public final class LocketMusicSpooferDialog extends Dialog {
         );
         root.addView(sheet, lp);
 
+        sheet.addView(ui.buildGrabber());
+
+        LinearLayout headerRow = new LinearLayout(hostActivity);
+        headerRow.setOrientation(LinearLayout.HORIZONTAL);
+        headerRow.setGravity(Gravity.CENTER_VERTICAL);
+
         TextView header = new TextView(hostActivity);
         header.setText("Now Playing Music & Auto-Sync");
         header.setTextColor(LocketTheme.COLOR_WHITE);
         header.setTypeface(theme.fontBold);
         header.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f);
-        header.setPadding(0, theme.dp(4), 0, theme.dp(4));
-        sheet.addView(header);
+        header.setPadding(0, theme.dp(4), theme.dp(8), theme.dp(4));
+        headerRow.addView(header, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        headerRow.addView(ui.buildCloseButton("Close music spoofer", this::dismiss));
+        sheet.addView(headerRow);
 
         TextView sub = new TextView(hostActivity);
         sub.setText("Live zero-restart sync: auto-detects YouTube Music, ReVanced, Spotify & SoundCloud, or falls back to your custom song below.");
@@ -311,6 +432,7 @@ public final class LocketMusicSpooferDialog extends Dialog {
         LinearLayout toggleRow = new LinearLayout(hostActivity);
         toggleRow.setOrientation(LinearLayout.HORIZONTAL);
         toggleRow.setGravity(Gravity.CENTER_VERTICAL);
+        toggleRow.setMinimumHeight(theme.dp(48));
         TextView toggleLabel = new TextView(hostActivity);
         toggleLabel.setText("Auto-sync live playing music");
         toggleLabel.setTextColor(LocketTheme.COLOR_WHITE);
@@ -329,13 +451,16 @@ public final class LocketMusicSpooferDialog extends Dialog {
                 onChanged.run();
             }
         });
+        toggleRow.setOnClickListener(v -> liveToggle.toggle());
         toggleRow.addView(liveToggle);
+        LocketSheetComponents.bindSwitchAccessibility(toggleRow, liveToggle, null);
         syncCard.addView(toggleRow);
 
         TextView accessStatus = new TextView(hostActivity);
         accessStatus.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
         accessStatus.setTypeface(theme.fontMedium);
         accessStatus.setPadding(0, theme.dp(6), 0, 0);
+        accessStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         this.accessStatusView = accessStatus;
         refreshAccessStatusUi();
         syncCard.addView(accessStatus);
@@ -367,6 +492,8 @@ public final class LocketMusicSpooferDialog extends Dialog {
         for (final String[] preset : TRACK_PRESETS) {
             TextView pill = new TextView(hostActivity);
             pill.setText(preset[0] + " \u2014 " + preset[1]);
+            pill.setGravity(Gravity.CENTER_VERTICAL);
+            pill.setMinimumHeight(theme.dp(44));
             pill.setTextColor(LocketTheme.COLOR_WHITE);
             pill.setTypeface(theme.fontMedium);
             pill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
@@ -416,7 +543,16 @@ public final class LocketMusicSpooferDialog extends Dialog {
             public void onClick(View v) {
                 String title = titleInput.getText().toString().trim();
                 String artist = artistInput.getText().toString().trim();
-                String artUrl = artUrlInput.getText().toString().trim();
+                String rawArtUrl = artUrlInput.getText().toString().trim();
+                String artUrl = sanitizeArtUrl(rawArtUrl);
+                if (!rawArtUrl.isEmpty() && artUrl.isEmpty()) {
+                    Toast.makeText(
+                            hostActivity,
+                            "Album art URL must be a public https:// URL",
+                            Toast.LENGTH_SHORT
+                    ).show();
+                    return;
+                }
                 savePref(PREF_MUSIC_TITLE, title);
                 savePref(PREF_MUSIC_ARTIST, artist);
                 savePref(PREF_MUSIC_ART_URL, artUrl);
@@ -480,6 +616,8 @@ public final class LocketMusicSpooferDialog extends Dialog {
     private EditText createField(String hint, String value, int maxLen) {
         EditText edit = new EditText(hostActivity);
         edit.setHint(hint);
+        edit.setContentDescription(hint);
+        edit.setMinimumHeight(theme.dp(44));
         edit.setText(value);
         edit.setSingleLine(true);
         edit.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
@@ -505,11 +643,12 @@ public final class LocketMusicSpooferDialog extends Dialog {
     private TextView createActionButton(String label, int bgColor, int fgColor) {
         TextView btn = new TextView(hostActivity);
         btn.setText(label);
+        btn.setMinimumHeight(theme.dp(48));
         btn.setTextColor(fgColor);
         btn.setTypeface(theme.fontSemibold);
         btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
         btn.setGravity(Gravity.CENTER);
-        btn.setPadding(theme.dp(12), theme.dp(11), theme.dp(12), theme.dp(11));
+        btn.setPadding(theme.dp(12), theme.dp(12), theme.dp(12), theme.dp(12));
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(bgColor);
         bg.setCornerRadius(theme.dp(12));

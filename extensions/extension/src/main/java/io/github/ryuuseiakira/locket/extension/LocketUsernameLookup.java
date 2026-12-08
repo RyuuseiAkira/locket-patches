@@ -26,6 +26,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.Callable;
 import java.util.concurrent.Executor;
@@ -54,6 +55,8 @@ public final class LocketUsernameLookup {
     private static final Pattern HANDLE_PATTERN = Pattern.compile("[A-Za-z0-9_.]{1,40}");
     private static final int TIMEOUT_MS = 12_000;
     private static final int MAX_RESPONSE_CHARS = 1_000_000;
+    private static final int MAX_REDIRECTS = 5;
+    private static final int MAX_JSON_DEPTH = 32;
 
     private static final ExecutorService EXECUTOR = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "LocketUsernameLookup");
@@ -89,6 +92,10 @@ public final class LocketUsernameLookup {
             return null;
         }
         if (url == null || TextUtils.isEmpty(authToken)) {
+            return null;
+        }
+        if (!"https".equalsIgnoreCase(url.getProtocol())) {
+            LocketPatchesLogger.warn("UsernameLookup", "Rejected non-HTTPS callable URL");
             return null;
         }
         String path = url.getPath();
@@ -185,30 +192,78 @@ public final class LocketUsernameLookup {
         return out;
     }
 
+    static boolean isAllowedPublicProfileUrl(URL url) {
+        if (url == null || !"https".equalsIgnoreCase(url.getProtocol())) {
+            return false;
+        }
+        if (url.getUserInfo() != null) {
+            return false;
+        }
+        int port = url.getPort();
+        if (port != -1 && port != 443) {
+            return false;
+        }
+        String host = url.getHost();
+        if (host == null || host.isEmpty()) {
+            return false;
+        }
+        String lower = host.toLowerCase(Locale.US);
+        while (lower.endsWith(".")) {
+            lower = lower.substring(0, lower.length() - 1);
+        }
+        return "locket.cam".equals(lower) || lower.endsWith(".locket.cam");
+    }
+
     private static String resolveUidFromPublicProfile(String username) throws Exception {
         String encoded = URLEncoder.encode(username, "UTF-8").replace("+", "%20");
-        URL url = new URL(PUBLIC_PROFILE_BASE + encoded);
-        HttpURLConnection conn = (HttpURLConnection) url.openConnection();
-        conn.setConnectTimeout(TIMEOUT_MS);
-        conn.setReadTimeout(TIMEOUT_MS);
-        conn.setInstanceFollowRedirects(true);
-        conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36");
-        conn.setRequestProperty("Accept", "text/html,application/xhtml+xml");
-        try {
-            int code = conn.getResponseCode();
-            if (code < 200 || code >= 300) {
-                LocketPatchesLogger.debug("UsernameLookup", "locket.cam/@" + username + " HTTP " + code);
+        URL currentUrl = new URL(PUBLIC_PROFILE_BASE + encoded);
+        for (int hop = 0; hop <= MAX_REDIRECTS; hop++) {
+            if (!isAllowedPublicProfileUrl(currentUrl)) {
+                LocketPatchesLogger.warn("UsernameLookup", "Rejected disallowed public profile host");
                 return null;
             }
-            String body = readStream(conn.getInputStream());
-            Matcher matcher = PUBLIC_UID_PATTERN.matcher(body);
-            return matcher.find() ? matcher.group(1) : null;
-        } finally {
-            conn.disconnect();
+            HttpURLConnection conn = (HttpURLConnection) currentUrl.openConnection();
+            conn.setConnectTimeout(TIMEOUT_MS);
+            conn.setReadTimeout(TIMEOUT_MS);
+            conn.setInstanceFollowRedirects(false);
+            conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36");
+            conn.setRequestProperty("Accept", "text/html,application/xhtml+xml");
+            try {
+                int code = conn.getResponseCode();
+                if (code == HttpURLConnection.HTTP_MOVED_PERM
+                        || code == HttpURLConnection.HTTP_MOVED_TEMP
+                        || code == HttpURLConnection.HTTP_SEE_OTHER
+                        || code == 307
+                        || code == 308) {
+                    if (hop >= MAX_REDIRECTS) {
+                        LocketPatchesLogger.warn("UsernameLookup", "Too many redirects on locket.cam/@" + username);
+                        return null;
+                    }
+                    String location = conn.getHeaderField("Location");
+                    if (location == null || location.trim().isEmpty()) {
+                        return null;
+                    }
+                    currentUrl = new URL(currentUrl, location.trim());
+                    continue;
+                }
+                if (code < 200 || code >= 300) {
+                    LocketPatchesLogger.debug("UsernameLookup", "locket.cam/@" + username + " HTTP " + code);
+                    return null;
+                }
+                String body = readStream(conn.getInputStream());
+                Matcher matcher = PUBLIC_UID_PATTERN.matcher(body);
+                return matcher.find() ? matcher.group(1) : null;
+            } finally {
+                conn.disconnect();
+            }
         }
+        return null;
     }
 
     private static JSONObject postJson(URL url, String authToken, String body) throws Exception {
+        if (url == null || !"https".equalsIgnoreCase(url.getProtocol())) {
+            throw new IllegalArgumentException("Refusing to send Bearer token over non-HTTPS URL");
+        }
         byte[] payload = body.getBytes(StandardCharsets.UTF_8);
         HttpURLConnection conn = (HttpURLConnection) url.openConnection();
         conn.setConnectTimeout(TIMEOUT_MS);
@@ -301,7 +356,14 @@ public final class LocketUsernameLookup {
         return TextUtils.isEmpty(msg) ? error.getClass().getSimpleName() : msg;
     }
 
-    private static Map<String, Object> jsonToMap(JSONObject json) throws Exception {
+    static Map<String, Object> jsonToMap(JSONObject json) throws Exception {
+        return jsonToMap(json, 0);
+    }
+
+    private static Map<String, Object> jsonToMap(JSONObject json, int depth) throws Exception {
+        if (depth > MAX_JSON_DEPTH) {
+            throw new IllegalArgumentException("JSON nesting depth exceeded (" + MAX_JSON_DEPTH + ")");
+        }
         Map<String, Object> map = new HashMap<>();
         Iterator<String> keys = json.keys();
         while (keys.hasNext()) {
@@ -310,25 +372,28 @@ public final class LocketUsernameLookup {
             if (value == JSONObject.NULL) {
                 value = null;
             } else if (value instanceof JSONObject) {
-                value = jsonToMap((JSONObject) value);
+                value = jsonToMap((JSONObject) value, depth + 1);
             } else if (value instanceof JSONArray) {
-                value = jsonToList((JSONArray) value);
+                value = jsonToList((JSONArray) value, depth + 1);
             }
             map.put(key, value);
         }
         return map;
     }
 
-    private static List<Object> jsonToList(JSONArray array) throws Exception {
+    private static List<Object> jsonToList(JSONArray array, int depth) throws Exception {
+        if (depth > MAX_JSON_DEPTH) {
+            throw new IllegalArgumentException("JSON nesting depth exceeded (" + MAX_JSON_DEPTH + ")");
+        }
         List<Object> list = new ArrayList<>();
         for (int i = 0; i < array.length(); i++) {
             Object value = array.get(i);
             if (value == JSONObject.NULL) {
                 value = null;
             } else if (value instanceof JSONObject) {
-                value = jsonToMap((JSONObject) value);
+                value = jsonToMap((JSONObject) value, depth + 1);
             } else if (value instanceof JSONArray) {
-                value = jsonToList((JSONArray) value);
+                value = jsonToList((JSONArray) value, depth + 1);
             }
             list.add(value);
         }

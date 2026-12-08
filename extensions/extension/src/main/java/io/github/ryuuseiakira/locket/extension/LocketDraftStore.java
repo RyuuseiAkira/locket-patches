@@ -64,6 +64,7 @@ public final class LocketDraftStore {
     private static final List<DraftRecord> DRAFTS = new ArrayList<>();
     private static volatile File draftsDir;
     private static boolean loaded;
+    private static volatile int cachedDraftCount;
 
     /** Immutable snapshot describing one locally saved Moment draft. */
     public static final class DraftRecord {
@@ -133,6 +134,7 @@ public final class LocketDraftStore {
                 draftsDir = dir;
                 loaded = false;
                 DRAFTS.clear();
+                cachedDraftCount = 0;
                 shouldLoadAsync = true;
             } else if (!loaded) {
                 shouldLoadAsync = true;
@@ -153,6 +155,7 @@ public final class LocketDraftStore {
             draftsDir = dir;
             loaded = false;
             DRAFTS.clear();
+            cachedDraftCount = 0;
         }
     }
 
@@ -167,12 +170,17 @@ public final class LocketDraftStore {
         }
     }
 
-    /** Returns the number of saved drafts currently stored. */
+    /** Returns the number of saved drafts currently stored (blocking load if not yet loaded). */
     public static int getDraftCount() {
         synchronized (LOCK) {
             ensureLoadedLocked();
             return DRAFTS.size();
         }
+    }
+
+    /** Lock-free cached draft count safe to read inside UI draw passes (e.g. viewfinder overlay). */
+    static int getDraftCountFast() {
+        return cachedDraftCount;
     }
 
     /** Resolves the persistent media file on disk for {@code record}, or {@code null} if invalid. */
@@ -332,6 +340,7 @@ public final class LocketDraftStore {
                     evictedFiles.add(new File(dir, evicted.fileName));
                 }
             }
+            cachedDraftCount = DRAFTS.size();
             gen = PERSIST_GEN.incrementAndGet();
             indexSnapshot = serializeIndexLocked();
         }
@@ -376,6 +385,7 @@ public final class LocketDraftStore {
             if (dir != null && isSafeFileName(removed.fileName)) {
                 mediaToDelete = new File(dir, removed.fileName);
             }
+            cachedDraftCount = DRAFTS.size();
             gen = PERSIST_GEN.incrementAndGet();
             empty = DRAFTS.isEmpty();
             indexSnapshot = empty ? null : serializeIndexLocked();
@@ -403,6 +413,7 @@ public final class LocketDraftStore {
         synchronized (LOCK) {
             gen = PERSIST_GEN.incrementAndGet();
             DRAFTS.clear();
+            cachedDraftCount = 0;
             loaded = dir != null;
         }
         if (dir != null) {
@@ -644,6 +655,7 @@ public final class LocketDraftStore {
         loaded = true;
         File indexFile = new File(dir, INDEX_FILE_NAME);
         if (!indexFile.isFile()) {
+            cachedDraftCount = DRAFTS.size();
             return;
         }
         String text;
@@ -651,6 +663,7 @@ public final class LocketDraftStore {
             text = readFileUtf8(indexFile);
         }
         if (text == null || text.trim().isEmpty()) {
+            cachedDraftCount = DRAFTS.size();
             return;
         }
         DRAFTS.clear();
@@ -700,6 +713,7 @@ public final class LocketDraftStore {
             logWarn("Corrupt drafts.json; resetting index: " + ex.getMessage());
             DRAFTS.clear();
         }
+        cachedDraftCount = DRAFTS.size();
     }
 
     private static String serializeIndexLocked() {

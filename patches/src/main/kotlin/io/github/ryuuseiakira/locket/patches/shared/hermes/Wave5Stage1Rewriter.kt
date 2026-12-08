@@ -116,17 +116,15 @@ internal object Wave5Stage1Rewriter {
         while (pos < code.size) {
             val op = code[pos]
             val len = HbcOpcodes.stepInstruction(code, pos, code.size)
+            val se = HbcDecoder.decodeStoreEnv(code, pos)
             val getSid = readGetByIdStringId(code, pos)
             if (getSid == useNavRefId) {
                 sawUseNavRef = true
             } else if (sawUseNavRef && navRefReg < 0 && op == OP_CALL1) {
                 navRefReg = code[pos + 1].toInt() and 0xff
-            } else if (navRefReg >= 0 && navRefEnvSlot < 0 &&
-                (op == OP_STORE_TO_ENVIRONMENT || op == OP_STORE_TO_ENVIRONMENT_L)
-            ) {
-                val valReg = readStoreEnvValueReg(code, pos)
-                if (valReg == navRefReg) {
-                    navRefEnvSlot = readStoreEnvSlot(code, pos)
+            } else if (navRefReg >= 0 && navRefEnvSlot < 0 && se != null) {
+                if (se.valReg == navRefReg) {
+                    navRefEnvSlot = se.slot
                 }
             }
 
@@ -148,13 +146,11 @@ internal object Wave5Stage1Rewriter {
                 ) {
                     effectFn = meta
                 }
-            } else if (handlerReg >= 0 && handlerEnvSlot < 0 &&
-                (op == OP_STORE_TO_ENVIRONMENT || op == OP_STORE_TO_ENVIRONMENT_L)
-            ) {
+            } else if (handlerReg >= 0 && handlerEnvSlot < 0 && se != null) {
                 // MainNavigator caches handlerReg in memo slot then moves to r12 before StoreToEnvironment;
                 // accept the first StoreToEnvironment between handlerFn creation and effectFn creation.
                 if (effectFn == null) {
-                    handlerEnvSlot = readStoreEnvSlot(code, pos)
+                    handlerEnvSlot = se.slot
                 }
             }
             pos += len
@@ -238,6 +234,9 @@ internal object Wave5Stage1Rewriter {
         asm.putByVal(0, 1, 2) // globalThis["VolumeKeyEvent"] = sub
 
         asm.bind(lblOrig)
+        for (r in 0 until minOf(6, orig.frameSize)) {
+            asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, r)
+        }
         val prefixLen = asm.pc
         asm.emitRaw(origCode)
 
@@ -778,6 +777,7 @@ internal object Wave5Stage1Rewriter {
             newHighestReadCacheIndex = maxOf(orig.highestReadCacheIndex, asm.highestReadCacheIndex),
             siteLabel = "${mutation.label}:focusTab",
             exceptionHandlerMap = inserted.origToNewPc,
+            exceptionHandlerEndMap = inserted.origEndToNewPc,
         )
     }
 
@@ -897,6 +897,7 @@ internal object Wave5Stage1Rewriter {
             newHighestReadCacheIndex = maxOf(orig.highestReadCacheIndex, asm.highestReadCacheIndex),
             siteLabel = "${mutation.label}:chatRoute",
             exceptionHandlerMap = inserted.origToNewPc,
+            exceptionHandlerEndMap = inserted.origEndToNewPc,
         )
     }
 
@@ -1035,6 +1036,7 @@ internal object Wave5Stage1Rewriter {
             newHighestReadCacheIndex = maxOf(orig.highestReadCacheIndex, asm.highestReadCacheIndex),
             siteLabel = "${mutation.label}:chatInitialRoute",
             exceptionHandlerMap = inserted.origToNewPc,
+            exceptionHandlerEndMap = inserted.origEndToNewPc,
         )
     }
 
@@ -1067,14 +1069,13 @@ internal object Wave5Stage1Rewriter {
         while (pos < homeCode.size) {
             val op = homeCode[pos]
             val len = HbcOpcodes.stepInstruction(homeCode, pos, homeCode.size)
+            val se = HbcDecoder.decodeStoreEnv(homeCode, pos)
             val getSid = readGetByIdStringId(homeCode, pos)
             if (getSid == scrollToHistoryId && scrollReg < 0) {
                 scrollReg = homeCode[pos + 1].toInt() and 0xff
-            } else if (scrollReg >= 0 && scrollEnvSlot < 0 &&
-                (op == OP_STORE_TO_ENVIRONMENT || op == OP_STORE_TO_ENVIRONMENT_L)
-            ) {
-                if (readStoreEnvValueReg(homeCode, pos) == scrollReg) {
-                    scrollEnvSlot = readStoreEnvSlot(homeCode, pos)
+            } else if (scrollReg >= 0 && scrollEnvSlot < 0 && se != null) {
+                if (se.valReg == scrollReg) {
+                    scrollEnvSlot = se.slot
                 }
             }
 
@@ -1166,6 +1167,9 @@ internal object Wave5Stage1Rewriter {
         asm.call3(0, 1, 2, 3, 4)
 
         asm.bind(lblOrig)
+        for (r in 0 until minOf(5, orig.frameSize)) {
+            asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, r)
+        }
         val prefixLen = asm.pc
         asm.emitRaw(origCode)
 
@@ -1303,6 +1307,7 @@ internal object Wave5Stage1Rewriter {
             newHighestReadCacheIndex = maxOf(orig.highestReadCacheIndex, asm.highestReadCacheIndex),
             siteLabel = "${mutation.label}:tone",
             exceptionHandlerMap = inserted.origToNewPc,
+            exceptionHandlerEndMap = inserted.origEndToNewPc,
         )
     }
 
@@ -1413,6 +1418,7 @@ internal object Wave5Stage1Rewriter {
             newHighestReadCacheIndex = maxOf(orig.highestReadCacheIndex, asm.highestReadCacheIndex),
             siteLabel = "${mutation.label}:skipExpoBrightness",
             exceptionHandlerMap = inserted.origToNewPc,
+            exceptionHandlerEndMap = inserted.origEndToNewPc,
         )
     }
 
@@ -1716,54 +1722,26 @@ internal object Wave5Stage1Rewriter {
         val (s0, s1, s2, s3, newFrameSize) = allocateFreshScratchRegs(orig, origCode, count = 4, callSlots = CALL2_OUTGOING_SLOTS)
 
         val placeholderJmp = byteArrayOf(OP_JMP_LONG, 0, 0, 0, 0)
-        // Insert bottom-to-top: errorExitPc (redirectTargetsAtInsertOff=true), normalOff, delay, duration.
-        val insErr = HbcRelocator.insertAndAdjustJumpsWithMap(
+        val multi = HbcRelocator.insertMultipleAndAdjustJumps(
             origCode = origCode,
-            insertOff = errorExitPc,
-            insertedBlock = placeholderJmp,
-            label = "${mutation.label}:flashOffErr",
-            redirectTargetsAtInsertOff = true,
-        )
-        val insOff = HbcRelocator.insertAndAdjustJumpsWithMap(
-            origCode = insErr.code,
-            insertOff = insErr.origToNewPc.getValue(normalOffInsertPc),
-            insertedBlock = placeholderJmp,
+            insertions = listOf(
+                InsertionSite(durationInsertPc, placeholderJmp),
+                InsertionSite(delayInsertPc, placeholderJmp),
+                InsertionSite(normalOffInsertPc, placeholderJmp),
+                InsertionSite(errorExitPc, placeholderJmp, redirectTargetsAtInsertOff = true),
+            ),
             label = "${mutation.label}:flashOff",
         )
-        val insDelay = HbcRelocator.insertAndAdjustJumpsWithMap(
-            origCode = insOff.code,
-            insertOff = insOff.origToNewPc.getValue(insErr.origToNewPc.getValue(delayInsertPc)),
-            insertedBlock = placeholderJmp,
-            label = "${mutation.label}:fadeDelay",
-        )
-        val insDur = HbcRelocator.insertAndAdjustJumpsWithMap(
-            origCode = insDelay.code,
-            insertOff = insDelay.origToNewPc.getValue(insOff.origToNewPc.getValue(insErr.origToNewPc.getValue(durationInsertPc))),
-            insertedBlock = placeholderJmp,
-            label = "${mutation.label}:fadeDur",
-        )
 
-        fun mapOrig(pc: Int): Int {
-            val p1 = insErr.origToNewPc.getValue(pc)
-            val p2 = insOff.origToNewPc.getValue(p1)
-            val p3 = insDelay.origToNewPc.getValue(p2)
-            return insDur.origToNewPc.getValue(p3)
-        }
-
-        val composedMap = HashMap<Int, Int>(origCode.size)
-        for (k in insErr.origToNewPc.keys) {
-            composedMap[k] = mapOrig(k)
-        }
-
-        val newBody = insDur.code
-        val jmpDurPc = insDur.insertedAtPc
-        val resumeDurPc = mapOrig(durationInsertPc)
-        val jmpDelayPc = insDur.origToNewPc.getValue(insDelay.insertedAtPc)
-        val resumeDelayPc = mapOrig(delayInsertPc)
-        val jmpOffPc = insDur.origToNewPc.getValue(insDelay.origToNewPc.getValue(insOff.insertedAtPc))
-        val resumeOffPc = mapOrig(normalOffInsertPc)
-        val jmpErrPc = insDur.origToNewPc.getValue(insDelay.origToNewPc.getValue(insOff.origToNewPc.getValue(insErr.insertedAtPc)))
-        val resumeErrPc = mapOrig(errorExitPc)
+        val newBody = multi.code
+        val jmpDurPc = multi.insertedAtPc.getValue(durationInsertPc)
+        val resumeDurPc = multi.origToNewPc.getValue(durationInsertPc)
+        val jmpDelayPc = multi.insertedAtPc.getValue(delayInsertPc)
+        val resumeDelayPc = multi.origToNewPc.getValue(delayInsertPc)
+        val jmpOffPc = multi.insertedAtPc.getValue(normalOffInsertPc)
+        val resumeOffPc = multi.origToNewPc.getValue(normalOffInsertPc)
+        val jmpErrPc = multi.insertedAtPc.getValue(errorExitPc)
+        val resumeErrPc = multi.origToNewPc.getValue(errorExitPc)
 
         val baseCache = maxOf(orig.highestReadCacheIndex, HbcDecoder.maxUsedReadCacheIndex(newBody)) + 1
         val asm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = newBody.size + 420)
@@ -1836,7 +1814,8 @@ internal object Wave5Stage1Rewriter {
             newFrameSize = newFrameSize,
             newHighestReadCacheIndex = maxOf(orig.highestReadCacheIndex, asm.highestReadCacheIndex),
             siteLabel = "${mutation.label}:flashOff",
-            exceptionHandlerMap = composedMap,
+            exceptionHandlerMap = multi.origToNewPc,
+            exceptionHandlerEndMap = multi.origEndToNewPc,
         )
     }
 

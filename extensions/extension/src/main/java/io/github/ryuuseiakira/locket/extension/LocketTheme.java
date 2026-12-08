@@ -105,6 +105,13 @@ final class LocketTheme {
         return new RippleDrawable(ColorStateList.valueOf(COLOR_WHITE_08), null, mask);
     }
 
+    Drawable buildCircularRipple() {
+        GradientDrawable mask = new GradientDrawable();
+        mask.setShape(GradientDrawable.OVAL);
+        mask.setColor(0xFFFFFFFF);
+        return new RippleDrawable(ColorStateList.valueOf(COLOR_WHITE_20), null, mask);
+    }
+
     Drawable loadLocketDrawable(String name) {
         try {
             int resId = context.getResources().getIdentifier(

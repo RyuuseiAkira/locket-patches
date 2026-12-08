@@ -198,6 +198,7 @@ internal object Wave6HermesRewriter {
             newHighestReadCacheIndex = maxOf(orig.highestReadCacheIndex, asm.highestReadCacheIndex),
             siteLabel = "${mutation.label}:Home",
             exceptionHandlerMap = insertion.origToNewPc,
+            exceptionHandlerEndMap = insertion.origEndToNewPc,
         )
     }
 
@@ -517,6 +518,9 @@ internal object Wave6HermesRewriter {
         asm.ret(0)
 
         asm.bind(lblStock)
+        for (r in 0 until minOf(5, orig.frameSize)) {
+            asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, r)
+        }
         val prefixLen = asm.pc
         asm.emitRaw(origCode)
 
@@ -618,6 +622,7 @@ internal object Wave6HermesRewriter {
         val lblAllow = asm.createLabel("musicUrlAllow")
         val lblResume = asm.createLabel("musicUrlResume")
 
+        val trampTryStart = asm.pc
         // s0 = "spotify.com".slice(-4) -> ".com"
         asm.loadConstString(s0, spotifyComId)
         asm.getProp(dst = s1, obj = s0, keyScratchReg = s2, stringId = sliceId)
@@ -638,6 +643,7 @@ internal object Wave6HermesRewriter {
             asm.call2(dst = s3, callee = s2, thisArg = hostnameReg, arg0 = s1)
             asm.jmpTrue(s3, lblAllow)
         }
+        val trampTryEnd = asm.pc
 
         asm.bind(lblResume)
         val backOff = asm.pc
@@ -648,6 +654,19 @@ internal object Wave6HermesRewriter {
         asm.loadConstOp(OP_LOAD_CONST_TRUE, s0)
         asm.ret(s0)
 
+        // Mirror stock isValidMusicUrl's try { ... } catch { return false; } semantics for the trampoline.
+        val trampCatchPc = asm.pc
+        asm.catchReg(s0)
+        asm.loadConstOp(HbcOpcodes.OP_LOAD_CONST_FALSE, s0)
+        asm.ret(s0)
+
+        val allHandlers = HbcRelocator.remapExceptionHandlers(
+            doc = doc,
+            orig = orig,
+            origToNewPc = insertion.origToNewPc,
+            origEndToNewPc = insertion.origEndToNewPc,
+        ) + listOf(Triple(trampTryStart, trampTryEnd, trampCatchPc))
+
         return HbcRelocator.relocateSmallFunction(
             doc = doc,
             orig = orig,
@@ -655,7 +674,7 @@ internal object Wave6HermesRewriter {
             newFrameSize = orig.frameSize,
             newHighestReadCacheIndex = maxOf(orig.highestReadCacheIndex, asm.highestReadCacheIndex),
             siteLabel = siteLabel,
-            exceptionHandlerMap = insertion.origToNewPc,
+            explicitExceptionHandlers = allHandlers,
         )
     }
 
@@ -772,6 +791,7 @@ internal object Wave6HermesRewriter {
             newHighestReadCacheIndex = maxOf(orig.highestReadCacheIndex, asm.highestReadCacheIndex),
             siteLabel = "${mutation.label}:getStarSignSeason",
             exceptionHandlerMap = insertion.origToNewPc,
+            exceptionHandlerEndMap = insertion.origEndToNewPc,
         )
     }
 

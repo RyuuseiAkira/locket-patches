@@ -19,7 +19,6 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
-import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -111,16 +110,7 @@ final class LocketBackupDialog extends Dialog {
         LocketSheetComponents.applyEdgeToEdgeDialogWindow(getWindow());
         LocketSheetComponents.applyBottomSheetWindowInsets(
                 backdropView, sheetContainer, theme.dp(32), 0);
-        if (sheetContainer != null) {
-            sheetContainer.setTranslationY(theme.dp(48));
-            sheetContainer.setAlpha(0f);
-            sheetContainer.animate()
-                    .translationY(0f)
-                    .alpha(1f)
-                    .setDuration(190L)
-                    .setInterpolator(new DecelerateInterpolator())
-                    .start();
-        }
+        LocketSheetComponents.animateSheetEntrance(sheetContainer, theme.dp(48), 190L);
     }
 
     private void buildUi() {
@@ -158,9 +148,7 @@ final class LocketBackupDialog extends Dialog {
         title.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         header.addView(title);
 
-        View closeBtn = ui.buildIconBadge(
-                "ic_close_v2", LocketTheme.COLOR_WHITE, LocketTheme.COLOR_WHITE_08, theme.dp(32), theme.dp(15));
-        closeBtn.setOnClickListener(v -> dismiss());
+        View closeBtn = ui.buildCloseButton("Close backup and restore", this::dismiss);
         header.addView(closeBtn);
         dragHandle.addView(header);
         attachSwipeToDismiss(dragHandle);
@@ -240,6 +228,7 @@ final class LocketBackupDialog extends Dialog {
         LinearLayout row = new LinearLayout(hostActivity);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(theme.dp(48));
         row.setPadding(theme.dp(14), theme.dp(12), theme.dp(14), theme.dp(12));
         row.setBackground(theme.buildRowRipple());
 
@@ -268,6 +257,7 @@ final class LocketBackupDialog extends Dialog {
         toggle.setOnToggleListener(checked -> includeUnsentVault = checked);
         row.setOnClickListener(v -> toggle.toggle());
         row.addView(toggle);
+        LocketSheetComponents.bindSwitchAccessibility(row, toggle, null);
 
         card.addView(row);
     }
@@ -639,17 +629,9 @@ final class LocketBackupDialog extends Dialog {
                     isDraggingSheet = false;
                     float dragged = sheetContainer.getTranslationY();
                     if (dragged >= dismissThreshold) {
-                        sheetContainer.animate()
-                                .translationY(sheetContainer.getHeight())
-                                .setDuration(160L)
-                                .withEndAction(this::dismiss)
-                                .start();
+                        LocketSheetComponents.animateSheetDismiss(sheetContainer, this::dismiss);
                     } else {
-                        sheetContainer.animate()
-                                .translationY(0f)
-                                .setDuration(180L)
-                                .setInterpolator(new DecelerateInterpolator())
-                                .start();
+                        LocketSheetComponents.animateSheetSnapBack(sheetContainer);
                     }
                     return true;
                 default:

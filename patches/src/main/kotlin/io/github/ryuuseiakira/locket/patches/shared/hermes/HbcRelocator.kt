@@ -85,8 +85,34 @@ internal object HbcRelocator {
     }
 
     /**
+     * Replaces the single instruction at [replaceOff] in [origCode] with [replacementBlock] (which
+     * may be wider, e.g. upgrading a 16-bit opcode to its 32-bit `*Long` form) and adjusts/widens
+     * all relative jumps and PC maps cleanly.
+     */
+    fun replaceInstructionAndAdjustJumps(
+        origCode: ByteArray,
+        replaceOff: Int,
+        replacementBlock: ByteArray,
+        label: String,
+    ): InsertionOutcome {
+        val multi = insertMultipleAndAdjustJumps(
+            origCode = origCode,
+            insertions = emptyList(),
+            label = label,
+            replacements = mapOf(replaceOff to replacementBlock),
+        )
+        return InsertionOutcome(
+            code = multi.code,
+            insertedAtPc = multi.origToNewPc.getValue(replaceOff),
+            origToNewPc = multi.origToNewPc,
+            origEndToNewPc = multi.origEndToNewPc,
+        )
+    }
+
+    /**
      * Inserts an optional [prologue] (before PC `0`, never targeted by jumps) and any number of
      * mid-body [insertions] inside [origCode] in a single unified jump-widening convergence pass.
+     * Optional [replacements] maps an original instruction PC to a drop-in replacement byte block.
      * Returns unified `origToNewPc` / `origEndToNewPc` maps relative to [origCode] PCs.
      */
     fun insertMultipleAndAdjustJumps(
@@ -94,6 +120,7 @@ internal object HbcRelocator {
         insertions: List<InsertionSite>,
         label: String,
         prologue: ByteArray? = null,
+        replacements: Map<Int, ByteArray> = emptyMap(),
     ): MultiInsertionOutcome {
         val sorted = insertions.sortedBy { it.origPc }
         for (site in sorted) {
@@ -112,6 +139,7 @@ internal object HbcRelocator {
         data class Insn(val origPc: Int, val raw: ByteArray, val jump: JumpMatch?)
 
         val insns = ArrayList<Insn>()
+        var matchedReplacements = 0
         var pos = 0
         while (pos < origCode.size) {
             val opId = origCode[pos].toInt() and 0xff
@@ -119,9 +147,18 @@ internal object HbcRelocator {
                 "Refusing to relocate function $label containing SwitchImm (0x85) at +$pos."
             }
             val len = HbcOpcodes.stepInstruction(origCode, pos, origCode.size)
-            val jmp = HbcDecoder.decodeJump(origCode, pos, origCode.size)
-            insns.add(Insn(pos, origCode.copyOfRange(pos, pos + len), jmp))
+            val rep = replacements[pos]
+            if (rep != null) {
+                matchedReplacements++
+                insns.add(Insn(pos, rep, null))
+            } else {
+                val jmp = HbcDecoder.decodeJump(origCode, pos, origCode.size)
+                insns.add(Insn(pos, origCode.copyOfRange(pos, pos + len), jmp))
+            }
             pos += len
+        }
+        require(matchedReplacements == replacements.size) {
+            "Not all replacement offsets in $label landed on instruction boundaries ($matchedReplacements/${replacements.size})."
         }
 
         val widened = BooleanArray(insns.size)
@@ -298,42 +335,31 @@ internal object HbcRelocator {
         newEnvSize: Int = orig.envSize,
         newParamCount: Int = orig.paramCount,
     ): RelocationResult {
-        require(!orig.overflowed) {
-            "Relocated fn#${orig.index} ($siteLabel) unexpectedly uses LargeFuncHeader."
-        }
-        require(newFrameSize <= MAX_SMALL_FRAME_SIZE) {
-            "Relocated fn#${orig.index} frameSize ($newFrameSize) exceeds SmallFuncHeader max ($MAX_SMALL_FRAME_SIZE)."
+        require(newFrameSize in 0..0xffff) {
+            "Relocated fn#${orig.index} frameSize ($newFrameSize) out of valid range [0, 65535]."
         }
         require(newHighestReadCacheIndex in 0..0xff) {
             "Relocated fn#${orig.index} ($siteLabel) highestReadCacheIndex ($newHighestReadCacheIndex) out of 8-bit range [0, 255]."
         }
-        require(newEnvSize in orig.envSize..0xff) {
-            "Relocated fn#${orig.index} ($siteLabel) envSize ($newEnvSize) out of range [${orig.envSize}, 255]."
+        require(newEnvSize >= orig.envSize) {
+            "Relocated fn#${orig.index} ($siteLabel) envSize ($newEnvSize) must be >= original (${orig.envSize})."
         }
-        require(newParamCount in 1..0x7f) {
-            "Relocated fn#${orig.index} ($siteLabel) paramCount ($newParamCount) out of SmallFuncHeader range [1, 127]."
+        require(newParamCount >= 1) {
+            "Relocated fn#${orig.index} ($siteLabel) paramCount ($newParamCount) must be >= 1."
         }
         if (newFrameSize != orig.frameSize) {
             require(!HbcDecoder.containsStackTopCallOp(newCode)) {
                 "Cannot change frameSize (${orig.frameSize} -> $newFrameSize) on fn#${orig.index} when relocated code contains stack-top Call/Construct/CallBuiltin opcodes."
             }
         }
-        require(newCode.size <= MAX_SMALL_BYTECODE_SIZE) {
-            "Relocated fn#${orig.index} code size (${newCode.size}) exceeds SmallFuncHeader max ($MAX_SMALL_BYTECODE_SIZE)."
-        }
 
         val hasOrigExc = (orig.flags and FLAG_HAS_EXCEPTION_HANDLER) != 0
+        val explicitCleared = explicitExceptionHandlers != null && explicitExceptionHandlers.isEmpty()
         val hasNewExc = explicitExceptionHandlers != null && explicitExceptionHandlers.isNotEmpty()
         var shiftedExcWords: IntArray? = null
         val shiftedExcTriples = ArrayList<Triple<Int, Int, Int>>()
-        if (hasOrigExc || hasNewExc) {
-            require((orig.flags and FLAG_HAS_DEBUG_INFO) == 0) {
-                "Relocated fn#${orig.index} cannot relocate exception handlers together with debug info."
-            }
+        if (!explicitCleared && (hasOrigExc || hasNewExc)) {
             val resolvedHandlers = if (explicitExceptionHandlers != null) {
-                require(explicitExceptionHandlers.isNotEmpty()) {
-                    "Explicit exception handlers for fn#${orig.index} must not be empty."
-                }
                 explicitExceptionHandlers
             } else {
                 val endMap = exceptionHandlerEndMap ?: exceptionHandlerMap
@@ -345,18 +371,25 @@ internal object HbcRelocator {
                     )
                 }
             }
-            val words = IntArray(1 + resolvedHandlers.size * 3)
-            words[0] = resolvedHandlers.size
-            for ((i, handler) in resolvedHandlers.withIndex()) {
-                val (newStart, newEnd, newTarget) = handler
-                words[1 + i * 3] = newStart
-                words[1 + i * 3 + 1] = newEnd
-                words[1 + i * 3 + 2] = newTarget
-                shiftedExcTriples.add(handler)
+            if (resolvedHandlers.isNotEmpty()) {
+                val words = IntArray(1 + resolvedHandlers.size * 3)
+                words[0] = resolvedHandlers.size
+                for ((i, handler) in resolvedHandlers.withIndex()) {
+                    val (newStart, newEnd, newTarget) = handler
+                    words[1 + i * 3] = newStart
+                    words[1 + i * 3 + 1] = newEnd
+                    words[1 + i * 3 + 2] = newTarget
+                    shiftedExcTriples.add(handler)
+                }
+                shiftedExcWords = words
             }
-            shiftedExcWords = words
         }
-        val newFlags = if (shiftedExcWords != null) (orig.flags or FLAG_HAS_EXCEPTION_HANDLER) else orig.flags
+
+        // Unconditionally clear FLAG_HAS_DEBUG_INFO on relocated functions (original debug info PCs
+        // no longer match relocated bytecode), and update FLAG_HAS_EXCEPTION_HANDLER strictly from
+        // whether an exception table is emitted.
+        val baseFlags = orig.flags and FLAG_HAS_DEBUG_INFO.inv() and FLAG_HAS_EXCEPTION_HANDLER.inv()
+        val newFlags = if (shiftedExcWords != null) (baseFlags or FLAG_HAS_EXCEPTION_HANDLER) else baseFlags
 
         HbcValidator.validateFunction(
             doc = doc,
@@ -368,32 +401,48 @@ internal object HbcRelocator {
         )
 
         val relocOff = doc.appendAligned4(newCode)
-        require(relocOff <= MAX_SMALL_OFFSET) {
-            "Relocated fn#${orig.index} offset ($relocOff) exceeds SmallFuncHeader max ($MAX_SMALL_OFFSET)."
-        }
-
         val newInfoOff = if (shiftedExcWords != null) {
-            val infoOff = doc.appendAligned4U32Array(shiftedExcWords)
-            require(infoOff <= MAX_SMALL_OFFSET) {
-                "Relocated fn#${orig.index} exception table offset ($infoOff) exceeds SmallFuncHeader max."
-            }
-            infoOff
+            doc.appendAligned4U32Array(shiftedExcWords)
         } else {
-            orig.infoOffset
+            0
         }
 
-        doc.writeSmallFuncRelocationHeader(
-            funcIdx = orig.index,
-            orig = orig,
-            newOffset = relocOff,
-            newSize = newCode.size,
-            newFrameSize = newFrameSize,
-            newHighestReadCacheIndex = newHighestReadCacheIndex,
-            newInfoOffset = newInfoOff,
-            newEnvSize = newEnvSize,
-            newParamCount = newParamCount,
-            newFlags = newFlags,
-        )
+        val needsLargeHeader = orig.overflowed ||
+            newFrameSize > MAX_SMALL_FRAME_SIZE ||
+            newCode.size > MAX_SMALL_BYTECODE_SIZE ||
+            relocOff > MAX_SMALL_OFFSET ||
+            newInfoOff > MAX_SMALL_OFFSET ||
+            newParamCount > 0x7f ||
+            orig.nameId > 0x1ffff ||
+            newEnvSize > 0xff
+
+        if (needsLargeHeader) {
+            doc.writeLargeFuncRelocationHeader(
+                funcIdx = orig.index,
+                orig = orig,
+                newOffset = relocOff,
+                newSize = newCode.size,
+                newFrameSize = newFrameSize,
+                newHighestReadCacheIndex = newHighestReadCacheIndex,
+                newInfoOffset = newInfoOff,
+                newEnvSize = newEnvSize,
+                newParamCount = newParamCount,
+                newFlags = newFlags,
+            )
+        } else {
+            doc.writeSmallFuncRelocationHeader(
+                funcIdx = orig.index,
+                orig = orig,
+                newOffset = relocOff,
+                newSize = newCode.size,
+                newFrameSize = newFrameSize,
+                newHighestReadCacheIndex = newHighestReadCacheIndex,
+                newInfoOffset = newInfoOff,
+                newEnvSize = newEnvSize,
+                newParamCount = newParamCount,
+                newFlags = newFlags,
+            )
+        }
 
         val updatedMeta = doc.readFunctionMeta(orig.index)
         doc.refreshFunction(updatedMeta)

@@ -481,7 +481,7 @@ internal object Wave2FeaturesRewriter {
 
         asm.bind(lblDone)
 
-        val newCode = HbcRelocator.insertAndAdjustJumps(
+        val inserted = HbcRelocator.insertAndAdjustJumpsWithMap(
             origCode = code,
             insertOff = insertOff,
             insertedBlock = asm.finish(),
@@ -491,10 +491,12 @@ internal object Wave2FeaturesRewriter {
         return HbcRelocator.relocateSmallFunction(
             doc = doc,
             orig = fn,
-            newCode = newCode,
+            newCode = inserted.code,
             newFrameSize = fn.frameSize,
             newHighestReadCacheIndex = maxOf(fn.highestReadCacheIndex, asm.highestReadCacheIndex),
             siteLabel = "${mutation.label}:AccountManagementSheet",
+            exceptionHandlerMap = inserted.origToNewPc,
+            exceptionHandlerEndMap = inserted.origEndToNewPc,
         )
     }
 
@@ -598,7 +600,7 @@ internal object Wave2FeaturesRewriter {
         asm.loadConstOp(OP_LOAD_CONST_TRUE, rIsBeta)
         asm.bind(lblDone)
 
-        val newCode = HbcRelocator.insertAndAdjustJumps(
+        val inserted = HbcRelocator.insertAndAdjustJumpsWithMap(
             origCode = code,
             insertOff = insertOff,
             insertedBlock = asm.finish(),
@@ -608,10 +610,12 @@ internal object Wave2FeaturesRewriter {
         return HbcRelocator.relocateSmallFunction(
             doc = doc,
             orig = fn,
-            newCode = newCode,
+            newCode = inserted.code,
             newFrameSize = fn.frameSize,
             newHighestReadCacheIndex = maxOf(fn.highestReadCacheIndex, asm.highestReadCacheIndex),
             siteLabel = "${mutation.label}:requestCatchUpDebugPreview",
+            exceptionHandlerMap = inserted.origToNewPc,
+            exceptionHandlerEndMap = inserted.origEndToNewPc,
         )
     }
 

@@ -638,6 +638,7 @@ internal object AlwaysOnTorchRewriter {
             newHighestReadCacheIndex = maxOf(fn.highestReadCacheIndex, asm.highestReadCacheIndex),
             siteLabel = "${mutation.label}:Home",
             exceptionHandlerMap = insertion.origToNewPc,
+            exceptionHandlerEndMap = insertion.origEndToNewPc,
         )
     }
 
@@ -752,6 +753,7 @@ internal object AlwaysOnTorchRewriter {
             newFrameSize = newFrameSize,
             newHighestReadCacheIndex = maxOf(orig.highestReadCacheIndex, asm.highestReadCacheIndex),
             siteLabel = "${mutation.label}:onToggleFlash",
+            explicitExceptionHandlers = emptyList(),
         )
     }
 
@@ -817,6 +819,7 @@ internal object AlwaysOnTorchRewriter {
             newFrameSize = newFrameSize,
             newHighestReadCacheIndex = maxOf(orig.highestReadCacheIndex, asm.highestReadCacheIndex),
             siteLabel = "${mutation.label}:flashReducer",
+            explicitExceptionHandlers = emptyList(),
         )
     }
 
@@ -908,6 +911,7 @@ internal object AlwaysOnTorchRewriter {
             newHighestReadCacheIndex = maxOf(orig.highestReadCacheIndex, asm.highestReadCacheIndex),
             siteLabel = "${mutation.label}:cameraFlip",
             exceptionHandlerMap = insertion.origToNewPc,
+            exceptionHandlerEndMap = insertion.origEndToNewPc,
         )
     }
 
@@ -986,6 +990,9 @@ internal object AlwaysOnTorchRewriter {
         asm.call2(3, 1, 2, 3)
 
         asm.bind(lblOrig)
+        for (r in 0 until minOf(4, orig.frameSize)) {
+            asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, r)
+        }
         val prefixLen = asm.pc
         asm.emitRaw(origCode)
 
@@ -1170,6 +1177,7 @@ internal object AlwaysOnTorchRewriter {
             newHighestReadCacheIndex = maxOf(orig.highestReadCacheIndex, asm.highestReadCacheIndex),
             siteLabel = "${mutation.label}:HomeCameraView",
             exceptionHandlerMap = outcome.origToNewPc,
+            exceptionHandlerEndMap = outcome.origEndToNewPc,
         )
     }
 
@@ -1404,6 +1412,7 @@ internal object AlwaysOnTorchRewriter {
             newHighestReadCacheIndex = maxOf(orig.highestReadCacheIndex, blockAAsm.highestReadCacheIndex),
             siteLabel = siteLabel,
             exceptionHandlerMap = outcome.origToNewPc,
+            exceptionHandlerEndMap = outcome.origEndToNewPc,
         )
     }
 
@@ -1626,6 +1635,7 @@ internal object AlwaysOnTorchRewriter {
             newHighestReadCacheIndex = maxOf(orig.highestReadCacheIndex, asm.highestReadCacheIndex),
             siteLabel = "${mutation.label}:CameraOverlayFlashButton",
             exceptionHandlerMap = outcome.origToNewPc,
+            exceptionHandlerEndMap = outcome.origEndToNewPc,
         )
     }
 
@@ -1891,6 +1901,7 @@ internal object AlwaysOnTorchRewriter {
             newHighestReadCacheIndex = maxOf(orig.highestReadCacheIndex, asm.highestReadCacheIndex),
             siteLabel = "${mutation.label}:FallbackFlashButton",
             exceptionHandlerMap = outcome.origToNewPc,
+            exceptionHandlerEndMap = outcome.origEndToNewPc,
         )
     }
 

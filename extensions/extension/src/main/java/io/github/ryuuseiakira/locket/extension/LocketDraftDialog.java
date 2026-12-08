@@ -22,7 +22,6 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
 import android.view.Window;
-import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -33,6 +32,7 @@ import android.widget.Toast;
 import java.io.File;
 import java.lang.ref.WeakReference;
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
@@ -127,9 +127,13 @@ final class LocketDraftDialog extends Dialog {
         }
     }
 
+    private final List<ImageView> activeThumbViews = new ArrayList<>();
+    private final List<Bitmap> activeThumbBitmaps = new ArrayList<>();
+
     @Override
     protected void onStop() {
         dismissed = true;
+        releaseActiveThumbnails();
         clearActiveRefIfSelf();
         LocketLifecycle.unregisterDialog(this);
         super.onStop();
@@ -138,6 +142,7 @@ final class LocketDraftDialog extends Dialog {
     @Override
     public void dismiss() {
         dismissed = true;
+        releaseActiveThumbnails();
         clearActiveRefIfSelf();
         LocketLifecycle.unregisterDialog(this);
         try {
@@ -151,19 +156,26 @@ final class LocketDraftDialog extends Dialog {
     @Override
     protected void onStart() {
         super.onStart();
+        dismissed = false;
         LocketSheetComponents.applyBottomSheetWindowInsets(
                 getWindow(), backdropView, sheetContainer, theme.dp(32), 0, false);
-        if (sheetContainer != null) {
-            sheetContainer.setTranslationY(theme.dp(48));
-            sheetContainer.setAlpha(0f);
-            sheetContainer.animate()
-                    .translationY(0f)
-                    .alpha(1f)
-                    .setDuration(190L)
-                    .setInterpolator(new DecelerateInterpolator())
-                    .start();
-        }
+        LocketSheetComponents.animateSheetEntrance(sheetContainer, theme.dp(48), 190L);
         refreshListAsync();
+    }
+
+    private void releaseActiveThumbnails() {
+        for (ImageView iv : activeThumbViews) {
+            if (iv != null) {
+                iv.setImageDrawable(null);
+            }
+        }
+        activeThumbViews.clear();
+        for (Bitmap bmp : activeThumbBitmaps) {
+            if (bmp != null && !bmp.isRecycled()) {
+                bmp.recycle();
+            }
+        }
+        activeThumbBitmaps.clear();
     }
 
     private void clearActiveRefIfSelf() {
@@ -218,9 +230,7 @@ final class LocketDraftDialog extends Dialog {
         spacer.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
         header.addView(spacer);
 
-        View closeBtn = ui.buildIconBadge(
-                "ic_close_v2", LocketTheme.COLOR_WHITE, LocketTheme.COLOR_WHITE_08, theme.dp(32), theme.dp(15));
-        closeBtn.setOnClickListener(v -> dismiss());
+        View closeBtn = ui.buildCloseButton("Close saved drafts", this::dismiss);
         header.addView(closeBtn);
         dragHandle.addView(header);
         attachSwipeToDismiss(dragHandle);
@@ -259,6 +269,7 @@ final class LocketDraftDialog extends Dialog {
         if (countPillView != null) {
             countPillView.setText(count + " / " + LocketDraftStore.MAX_DRAFTS);
         }
+        releaseActiveThumbnails();
         listContainer.removeAllViews();
 
         if (count == 0) {
@@ -274,6 +285,7 @@ final class LocketDraftDialog extends Dialog {
         // Clear all footer button
         TextView clearAllBtn = new TextView(hostActivity);
         clearAllBtn.setText("Clear all drafts");
+        clearAllBtn.setMinimumHeight(theme.dp(48));
         clearAllBtn.setTextColor(LocketTheme.COLOR_DANGER);
         clearAllBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         clearAllBtn.setTypeface(theme.fontBold);
@@ -369,6 +381,7 @@ final class LocketDraftDialog extends Dialog {
         thumbImage.setLayoutParams(new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         thumbImage.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        thumbImage.setContentDescription(draft.isVideo() ? "Video draft thumbnail" : "Photo draft thumbnail");
         thumbImage.setTag(draft.id);
         thumbBox.addView(thumbImage);
         card.addView(thumbBox);
@@ -432,11 +445,13 @@ final class LocketDraftDialog extends Dialog {
 
         TextView openBtn = new TextView(hostActivity);
         openBtn.setText("Open");
+        openBtn.setContentDescription("Open draft");
+        openBtn.setMinimumHeight(theme.dp(44));
         openBtn.setTextColor(LocketTheme.COLOR_SHEET_BG);
         openBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
         openBtn.setTypeface(theme.fontBold);
         openBtn.setGravity(Gravity.CENTER);
-        openBtn.setPadding(theme.dp(13), theme.dp(7), theme.dp(13), theme.dp(7));
+        openBtn.setPadding(theme.dp(14), theme.dp(9), theme.dp(14), theme.dp(9));
         GradientDrawable openBg = new GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT,
                 new int[]{LocketTheme.COLOR_GOLD_LIGHT, LocketTheme.COLOR_GOLD}
@@ -446,17 +461,15 @@ final class LocketDraftDialog extends Dialog {
         openBtn.setOnClickListener(v -> openDraft(draft));
         actionsRow.addView(openBtn);
 
-        View deleteBtn = ui.buildIconBadge(
+        View deleteBtn = ui.buildIconTouchButton(
                 "ic_delete",
                 LocketTheme.COLOR_DANGER,
                 LocketTheme.COLOR_DANGER_TINT,
                 theme.dp(34),
-                theme.dp(16)
+                theme.dp(16),
+                "Delete draft",
+                () -> deleteDraftAsync(draft)
         );
-        LinearLayout.LayoutParams delLp = new LinearLayout.LayoutParams(theme.dp(34), theme.dp(34));
-        delLp.leftMargin = theme.dp(8);
-        deleteBtn.setLayoutParams(delLp);
-        deleteBtn.setOnClickListener(v -> deleteDraftAsync(draft));
         actionsRow.addView(deleteBtn);
 
         card.addView(actionsRow);
@@ -577,6 +590,8 @@ final class LocketDraftDialog extends Dialog {
                     return;
                 }
                 targetView.setImageBitmap(bmp);
+                activeThumbViews.add(targetView);
+                activeThumbBitmaps.add(bmp);
                 if (placeholderView != null) {
                     placeholderView.setVisibility(View.GONE);
                 }
@@ -742,17 +757,9 @@ final class LocketDraftDialog extends Dialog {
                     isDraggingSheet = false;
                     float dragged = sheetContainer.getTranslationY();
                     if (dragged >= dismissThreshold) {
-                        sheetContainer.animate()
-                                .translationY(sheetContainer.getHeight())
-                                .setDuration(160L)
-                                .withEndAction(this::dismiss)
-                                .start();
+                        LocketSheetComponents.animateSheetDismiss(sheetContainer, this::dismiss);
                     } else {
-                        sheetContainer.animate()
-                                .translationY(0f)
-                                .setDuration(180L)
-                                .setInterpolator(new DecelerateInterpolator())
-                                .start();
+                        LocketSheetComponents.animateSheetSnapBack(sheetContainer);
                     }
                     return true;
                 default:

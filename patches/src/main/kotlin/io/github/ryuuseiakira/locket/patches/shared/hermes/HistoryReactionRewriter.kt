@@ -42,6 +42,7 @@ internal object HistoryReactionRewriter {
         var matchedFn: FunctionMeta? = null
         var matchedLoadParamRel = -1
         var matchedIntensityReg = -1
+        var matchedPutPos = -1
         var matchedPut: PutNewOwnMatch? = null
         var matchCount = 0
 
@@ -78,6 +79,7 @@ internal object HistoryReactionRewriter {
                             matchedFn = fn
                             matchedLoadParamRel = loadPos
                             matchedIntensityReg = p3.valReg
+                            matchedPutPos = pos
                             matchedPut = p3
                         }
                     }
@@ -86,29 +88,58 @@ internal object HistoryReactionRewriter {
             }
         }
 
-        require(matchCount == 1 && matchedFn != null && matchedPut != null) {
+        require(matchCount == 1 && matchedFn != null && matchedPut != null && matchedPutPos >= 0) {
             "Expected 1 History reactToMoment generator payload site, found $matchCount."
         }
 
-        val loadAbs = matchedFn.codeOffset + matchedLoadParamRel
-        doc.writeBytes(
-            loadAbs,
-            byteArrayOf(OP_LOAD_CONST_TRUE, matchedIntensityReg.toByte(), OP_ASYNC_BREAK_CHECK),
-        )
-        doc.writeStringIdOperand(
-            offset = matchedFn.codeOffset + matchedPut.idOffset,
-            width = matchedPut.idWidth,
-            stringId = fromMemoryId,
-            label = mutation.propertyName,
-        )
+        val loadPatch = byteArrayOf(OP_LOAD_CONST_TRUE, matchedIntensityReg.toByte(), OP_ASYNC_BREAK_CHECK)
+        val fitsInPlace = (matchedPut.idWidth == 1 && fromMemoryId <= 0xff) ||
+            (matchedPut.idWidth == 2 && fromMemoryId <= 0xffff) ||
+            matchedPut.idWidth == 4
+        if (fitsInPlace) {
+            val loadAbs = matchedFn.codeOffset + matchedLoadParamRel
+            doc.writeBytes(loadAbs, loadPatch)
+            doc.writeStringIdOperand(
+                offset = matchedFn.codeOffset + matchedPut.idOffset,
+                width = matchedPut.idWidth,
+                stringId = fromMemoryId,
+                label = mutation.propertyName,
+            )
 
-        return AppliedSite(
+            return AppliedSite(
+                label = mutation.label,
+                functionIndex = matchedFn.index,
+                patchOffset = loadAbs,
+                byteCount = 3 + matchedPut.len,
+                register = matchedIntensityReg,
+            )
+        }
+
+        val origCode = doc.copySlice(matchedFn.codeOffset, matchedFn.codeSize)
+        val longPut = ByteArray(7)
+        longPut[0] = HbcOpcodes.OP_PUT_NEW_OWN_BY_ID_LONG
+        longPut[1] = matchedPut.objReg.toByte()
+        longPut[2] = matchedPut.valReg.toByte()
+        HbcOpcodes.writeU32Le(longPut, 3, fromMemoryId.toLong() and 0xffffffffL)
+        val outcome = HbcRelocator.insertMultipleAndAdjustJumps(
+            origCode = origCode,
+            insertions = emptyList(),
             label = mutation.label,
-            functionIndex = matchedFn.index,
-            patchOffset = loadAbs,
-            byteCount = 3 + matchedPut.len,
-            register = matchedIntensityReg,
+            replacements = mapOf(
+                matchedLoadParamRel to loadPatch,
+                matchedPutPos to longPut,
+            ),
         )
+        return HbcRelocator.relocateSmallFunction(
+            doc = doc,
+            orig = matchedFn,
+            newCode = outcome.code,
+            newFrameSize = matchedFn.frameSize,
+            newHighestReadCacheIndex = matchedFn.highestReadCacheIndex,
+            siteLabel = mutation.label,
+            exceptionHandlerMap = outcome.origToNewPc,
+            exceptionHandlerEndMap = outcome.origEndToNewPc,
+        ).sites.single()
     }
 
     /**

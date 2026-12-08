@@ -318,7 +318,7 @@ public enum LocketPatchFeature {
             "ic_videocam",
             false,
             "Lossless square video passthrough",
-            "Skips Media3 re-encoding when a video already matches target square dimensions & size limit"
+            "Uploads already-compatible square videos without re-compressing them, keeping original quality and faster sends"
     ),
     VIDEO_PLAYBACK_CONTROL(
             "video_playback_control",
@@ -448,7 +448,7 @@ public enum LocketPatchFeature {
             "ic_photo_library",
             false,
             "Force crisp JPEG uploads",
-            "Disables Android WebP thumbnail down-conversion so Locket uploads pure crisp JPEG images matching iOS"
+            "Uploads sharper full-quality JPEG photos instead of down-converted WebP thumbnails, matching iOS"
     ),
     SMOOTH_CAMERA_RENDER(
             "smooth_camera_render",
@@ -461,7 +461,7 @@ public enum LocketPatchFeature {
             "ic_photo_camera",
             false,
             "Smooth camera UI render",
-            "Moves CameraConfig capture overrides off the synchronous JS render thread"
+            "Reduces camera viewfinder stutter by moving capture config updates off the main UI render path"
     ),
     PREVENT_DOUBLE_SHUTTER(
             "prevent_double_shutter",
@@ -737,7 +737,7 @@ public enum LocketPatchFeature {
             "ic_no_photography",
             false,
             "Screenshot & recording privacy",
-            "Blocks Android 14+ screenshot callbacks, FLAG_SECURE & Sentry UI bitmap capture"
+            "Stops Locket from detecting screenshots or blanking screen recordings and blocks automatic UI crash captures"
     ),
     LOCAL_FRIEND_MUTE(
             "local_friend_mute",
@@ -854,7 +854,7 @@ public enum LocketPatchFeature {
             "ic_heart",
             false,
             "Fix reactions in History",
-            "Adds from_memory: true to History reactions and keeps emoji rain visible when Android animations are off — baked at patch time"
+            "Fixes broken History reactions and keeps emoji rain visible even when Android animations are off — baked at patch time"
     ),
     USERNAME_IN_FRIEND_LISTS(
             "username_in_friend_lists",
@@ -974,7 +974,7 @@ public enum LocketPatchFeature {
             "ic_shield_verified",
             false,
             "Bypass remaining reCAPTCHA gates",
-            "Disables broken Android reCAPTCHA checks on friending, group joins, usernames, data export, and signup on patched APKs"
+            "Skips broken CAPTCHA verification popups when adding friends, joining groups, picking usernames, exporting data, or signing up"
     ),
     KEEP_SCREEN_AWAKE(
             "keep_screen_awake",
@@ -1013,7 +1013,7 @@ public enum LocketPatchFeature {
             "ic_search",
             true,
             "Bypass Play Integrity for username search",
-            "Resolves @username search via locket.cam & fetchUserV2 when App Check is unavailable"
+            "Restores @username friend search on patched builds when Google Play Integrity is unavailable"
     ),
     SHOW_EMAIL_LOGIN(
             "show_email_login",
@@ -1065,7 +1065,7 @@ public enum LocketPatchFeature {
             "ic_shield_verified",
             false,
             "Disable Play Store auto-updates",
-            "Manifest versionCode raised to Int.MAX_VALUE with genuine in-app versionCode spoofing"
+            "Prevents Play Store from overwriting this patched build while still reporting the real Locket version inside the app"
     ),
     MUSIC_CAPTION_SPOOFER(
             "music_caption_spoofer",
@@ -1104,7 +1104,7 @@ public enum LocketPatchFeature {
             "ic_sparkle",
             true,
             "History speed & cache boost",
-            "128/24 OkHttp concurrency, 768 MiB Glide cache, 5,000-moment archive & zero-stall App Check fast-fail"
+            "Speeds up History & thumbnail loading with faster parallel downloads, larger offline photo cache, and zero integrity stalls"
     ),
     VIDEO_SPEED_AND_MUTE(
             "video_speed_and_mute",
@@ -1117,7 +1117,7 @@ public enum LocketPatchFeature {
             "ic_videocam",
             true,
             "Video speed & mute export",
-            "Change recorded & gallery video speed (0.5x-2.0x) or strip audio cleanly via Media3"
+            "Adjust recorded or gallery video playback speed (0.5x–2.0x) or remove audio cleanly before sending"
     ),
     QUICK_TILE_SHORTCUTS(
             "quick_tile_shortcuts",
@@ -1189,7 +1189,7 @@ public enum LocketPatchFeature {
     public enum ToggleMode {
         LIVE("LIVE", LocketTheme.COLOR_LIVE_BG, LocketTheme.COLOR_LIVE_TEXT, false),
         RESTART("RESTART", LocketTheme.COLOR_GOLD_TINT, LocketTheme.COLOR_GOLD, true),
-        PATCH_TIME("PATCH-TIME", LocketTheme.COLOR_WHITE_08, LocketTheme.COLOR_WHITE_50, false);
+        PATCH_TIME("PATCH-TIME", LocketTheme.COLOR_WHITE_08, LocketTheme.COLOR_WHITE_60, false);
 
         public final String label;
         public final int bgColor;

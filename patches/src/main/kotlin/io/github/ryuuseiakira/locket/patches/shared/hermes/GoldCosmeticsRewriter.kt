@@ -140,6 +140,8 @@ internal object GoldCosmeticsRewriter {
             newFrameSize = fn.frameSize,
             newHighestReadCacheIndex = maxOf(fn.highestReadCacheIndex, asm.highestReadCacheIndex),
             siteLabel = mutation.label,
+            exceptionHandlerMap = insertion.origToNewPc,
+            exceptionHandlerEndMap = insertion.origEndToNewPc,
         )
     }
 

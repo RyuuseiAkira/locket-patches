@@ -370,6 +370,9 @@ public final class LocketNotificationPrivacy {
                     restoredCount++;
                     continue;
                 }
+                if (mapKey.startsWith("locked_")) {
+                    continue;
+                }
                 String key = restoreCacheKey(entry.tag, entry.id);
                 if (!activeMaskedKeys.contains(key)) {
                     continue;

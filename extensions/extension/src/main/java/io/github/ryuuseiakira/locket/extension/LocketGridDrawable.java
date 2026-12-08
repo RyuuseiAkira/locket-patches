@@ -3,6 +3,7 @@
 
 package io.github.ryuuseiakira.locket.extension;
 
+import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.content.Context;
 import android.graphics.Canvas;
@@ -18,6 +19,8 @@ import android.graphics.drawable.Drawable;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.util.DisplayMetrics;
+import android.util.TypedValue;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.SurfaceView;
@@ -188,6 +191,29 @@ public final class LocketGridDrawable extends Drawable {
             }
         }
         return this.density;
+    }
+
+    private float spToPx(float sp, float maxFontScale) {
+        View target = hostViewRef != null ? hostViewRef.get() : null;
+        if (target != null && target.getResources() != null) {
+            try {
+                DisplayMetrics dm = target.getResources().getDisplayMetrics();
+                float px = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, sp, dm);
+                float cap = sp * density * maxFontScale;
+                return Math.min(px, cap);
+            } catch (RuntimeException ignored) {
+                // Pure-JVM unit test without Android TypedValue.
+            }
+        }
+        return sp * density;
+    }
+
+    private static boolean areAnimatorsEnabledSafe() {
+        try {
+            return ValueAnimator.areAnimatorsEnabled();
+        } catch (RuntimeException ignored) {
+            return true;
+        }
     }
 
     private static final class Attachment {
@@ -539,6 +565,19 @@ public final class LocketGridDrawable extends Drawable {
         if (drawerExpanded == expanded && drawerAnimStartMs == 0L) {
             return;
         }
+        if (!areAnimatorsEnabledSafe()) {
+            drawerExpanded = expanded;
+            drawerAnimFrom = expanded ? 1f : 0f;
+            drawerAnimTo = expanded ? 1f : 0f;
+            drawerProgress = drawerAnimTo;
+            drawerAnimStartMs = 0L;
+            if (view != null && drawable != null) {
+                drawable.setBounds(0, 0, view.getWidth(), view.getHeight());
+                drawable.invalidateSelf();
+                view.invalidate();
+            }
+            return;
+        }
         float cur = computeCurrentDrawerProgress();
         drawerExpanded = expanded;
         drawerAnimFrom = cur;
@@ -777,7 +816,7 @@ public final class LocketGridDrawable extends Drawable {
             if (icon == BTN_MIC && LocketMicrophone.isEffectivelyEnabled(context)) {
                 return true;
             }
-            if (icon == BTN_DRAFTS && LocketDraftStore.getDraftCount() > 0) {
+            if (icon == BTN_DRAFTS && LocketDraftStore.getDraftCountFast() > 0) {
                 return true;
             }
         }
@@ -1748,7 +1787,7 @@ public final class LocketGridDrawable extends Drawable {
 
             int timerSec = LocketPatchesSettings.getOptionInt(LocketPatchOption.CAMERA_SELF_TIMER_SEC);
             boolean micEffectiveOn = LocketMicrophone.isEffectivelyEnabled(drawableContext);
-            int draftCount = LocketDraftStore.getDraftCount();
+            int draftCount = LocketDraftStore.getDraftCountFast();
             for (int i = 0; i < visibleIcons.length; i++) {
                 float[] slot = computeDrawerIconRect(width, height, density, i, visibleIcons.length, progress);
                 if (slot.length == 4) {
@@ -1912,7 +1951,7 @@ public final class LocketGridDrawable extends Drawable {
         if (active) {
             String label = timerSec + "s";
             btnTextPaint.setColor(withAlpha(COLOR_BTN_ICON_ON, alphaFactor));
-            btnTextPaint.setTextSize((label.length() >= 3 ? 10.0f : 11.0f) * density);
+            btnTextPaint.setTextSize(spToPx(label.length() >= 3 ? 10.0f : 11.0f, 1.15f));
             Paint.FontMetrics fm = btnTextPaint.getFontMetrics();
             float baseline = cy - (fm.ascent + fm.descent) * 0.5f;
             canvas.drawText(label, cx, baseline, btnTextPaint);
@@ -2041,7 +2080,7 @@ public final class LocketGridDrawable extends Drawable {
 
         String label = LocketCameraProController.formatEvCompact(evTenths);
         btnTextPaint.setColor(withAlpha(active ? COLOR_BTN_ICON_ON : COLOR_BTN_ICON_OFF, alphaFactor));
-        btnTextPaint.setTextSize((label.length() >= 4 ? 9.2f : 10.5f) * density);
+        btnTextPaint.setTextSize(spToPx(label.length() >= 4 ? 9.2f : 10.5f, 1.15f));
         Paint.FontMetrics fm = btnTextPaint.getFontMetrics();
         float baseline = cy - (fm.ascent + fm.descent) * 0.5f;
         canvas.drawText(label, cx, baseline, btnTextPaint);
@@ -2088,7 +2127,7 @@ public final class LocketGridDrawable extends Drawable {
         // Gold count pill badge when drafts are saved
         if (active) {
             String badgeLabel = draftCount > 99 ? "99+" : Integer.toString(draftCount);
-            btnTextPaint.setTextSize(7.6f * density);
+            btnTextPaint.setTextSize(spToPx(7.6f, 1.15f));
             float textW = btnTextPaint.measureText(badgeLabel);
             float badgeH = 10.8f * density;
             float badgeW = Math.max(badgeH, textW + 4.8f * density);
@@ -2156,7 +2195,7 @@ public final class LocketGridDrawable extends Drawable {
             return;
         }
         float alpha = remainingMs < 280L ? Math.max(0f, remainingMs / 280f) : 1f;
-        btnTextPaint.setTextSize(12.5f * density);
+        btnTextPaint.setTextSize(spToPx(12.5f, 1.35f));
         float textW = btnTextPaint.measureText(label);
         float padH = 14f * density;
         float pillW = textW + padH * 2f;
@@ -2217,7 +2256,8 @@ public final class LocketGridDrawable extends Drawable {
         canvas.drawArc(scratchRectF, -90f, 360f * fraction, false, timerRingPaint);
 
         String label = Integer.toString(Math.max(1, remainingSec));
-        float textSize = radius * 1.05f;
+        float timerSp = (radius * 1.05f) / Math.max(1f, density);
+        float textSize = spToPx(timerSp, 1.1f);
         timerTextPaint.setTextSize(textSize);
         timerTextShadowPaint.setTextSize(textSize);
         Paint.FontMetrics fm = timerTextPaint.getFontMetrics();

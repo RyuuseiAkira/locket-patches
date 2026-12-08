@@ -1189,25 +1189,28 @@ internal fun findRNFBGetAllValuesForAppMethod(): RNFBGetAllValuesMatch {
         }
         if (hasLastFetchTime) continue
 
-        // Find the `invoke-virtual {rc}, LFirebaseRC;->getAll()Map` call.
+        // Find the `invoke-virtual[/range] {rc}, LFirebaseRC;->getAll()Map` call.
         for (i in insns.indices) {
-            val ref = (insns[i] as? ReferenceInstruction)?.reference as? MethodReference ?: continue
-            if (insns[i].opcode == Opcode.INVOKE_VIRTUAL &&
-                ref.returnType == MAP_TYPE &&
+            val insn = insns[i]
+            val op = insn.opcode
+            if (op != Opcode.INVOKE_VIRTUAL && op != Opcode.INVOKE_VIRTUAL_RANGE) continue
+            val ref = (insn as? ReferenceInstruction)?.reference as? MethodReference ?: continue
+            if (ref.returnType == MAP_TYPE &&
                 ref.parameterTypes.isEmpty() &&
                 !ref.definingClass.startsWith("Ljava/") &&
                 !ref.definingClass.startsWith("Landroid/")
             ) {
+                val receiverReg = when (insn) {
+                    is FiveRegisterInstruction -> if (insn.registerCount >= 1) insn.registerC else -1
+                    is RegisterRangeInstruction -> if (insn.registerCount >= 1) insn.startRegister else -1
+                    else -> -1
+                }
                 valuesMapMethod = method
                 firebaseRcType = ref.definingClass
                 getAllMethodName = ref.name
-                // Preceding instruction is `move-result-object vX` producing the FirebaseRC instance.
-                if (i > 0 && insns[i - 1].opcode == Opcode.MOVE_RESULT_OBJECT) {
-                    val move = insns[i - 1] as? OneRegisterInstruction
-                    if (move != null) {
-                        captureInstIndex = i
-                        captureInstRawReg = move.registerA
-                    }
+                if (receiverReg >= 0) {
+                    captureInstIndex = i
+                    captureInstRawReg = receiverReg
                 }
                 break
             }

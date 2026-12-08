@@ -692,7 +692,21 @@ public final class LocketBulkSaveManager {
 
     /** Attaches or detaches a UI {@link ProgressListener} to an in-flight download job. */
     static void setActiveProgressListener(ProgressListener listener) {
-        activeProgressListener = listener;
+        synchronized (JOB_LOCK) {
+            activeProgressListener = listener;
+        }
+    }
+
+    /** Detaches {@code listener} only if it is still the active progress listener. */
+    static void clearProgressListenerIfMatches(ProgressListener listener) {
+        if (listener == null) {
+            return;
+        }
+        synchronized (JOB_LOCK) {
+            if (activeProgressListener == listener) {
+                activeProgressListener = null;
+            }
+        }
     }
 
     /** Cancels any active batch download, disconnecting open HTTP streams and deleting partial files. */
@@ -753,6 +767,7 @@ public final class LocketBulkSaveManager {
             initLedgerDir(context.getFilesDir());
         }
         synchronized (LEDGER_LOCK) {
+            LEDGER_COMPACT_GEN.incrementAndGet();
             SAVED_UIDS.clear();
             ledgerFileLineCount = 0;
             ledgerLoaded = true;
@@ -912,6 +927,7 @@ public final class LocketBulkSaveManager {
                 coordinatorThread = null;
                 jobRunning = false;
                 doneListener = activeProgressListener;
+                activeProgressListener = null;
             }
             LocketPatchesLogger.info("BulkSave", "Bulk download finished: downloaded=" + d
                     + ", skipped=" + s + ", failed=" + f + ", cancelled=" + wasCancelled);
@@ -1159,6 +1175,15 @@ public final class LocketBulkSaveManager {
         }
     }
 
+    private static final Object LEGACY_FILE_LOCK = new Object();
+    private static final AtomicInteger PART_FILE_SEQ = new AtomicInteger(0);
+    private static final AtomicInteger LEDGER_COMPACT_GEN = new AtomicInteger(0);
+    private static final ExecutorService LEDGER_IO_EXECUTOR = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "LocketBulkSave-LedgerIO");
+        t.setDaemon(true);
+        return t;
+    });
+
     @SuppressWarnings("deprecation")
     private static boolean saveViaLegacyDcimDir(
             Context context,
@@ -1173,8 +1198,10 @@ public final class LocketBulkSaveManager {
         if (!targetDir.exists() && !targetDir.mkdirs() && !targetDir.isDirectory()) {
             return false;
         }
-        File finalFile = resolveUniqueLegacyFile(targetDir, fileName);
-        File partFile = new File(targetDir, finalFile.getName() + ".part");
+        File partFile = new File(
+                targetDir,
+                fileName + ".part." + Thread.currentThread().getId() + "." + PART_FILE_SEQ.incrementAndGet()
+        );
         boolean committed = false;
         boolean copied = false;
         try (FileOutputStream fos = new FileOutputStream(partFile, false)) {
@@ -1197,13 +1224,17 @@ public final class LocketBulkSaveManager {
             }
             return false;
         }
+        File finalFile;
         try {
-            if (!partFile.renameTo(finalFile)) {
-                if (finalFile.exists() && !finalFile.delete()) {
-                    return false;
-                }
+            synchronized (LEGACY_FILE_LOCK) {
+                finalFile = resolveUniqueLegacyFile(targetDir, fileName);
                 if (!partFile.renameTo(finalFile)) {
-                    return false;
+                    if (finalFile.exists() && !finalFile.delete()) {
+                        return false;
+                    }
+                    if (!partFile.renameTo(finalFile)) {
+                        return false;
+                    }
                 }
             }
             committed = true;
@@ -1265,8 +1296,10 @@ public final class LocketBulkSaveManager {
         if (!targetDir.exists() && !targetDir.mkdirs() && !targetDir.isDirectory()) {
             throw new IOException("Could not create gallery directory");
         }
-        File finalFile = resolveUniqueLegacyFile(targetDir, safeFileName);
-        File partFile = new File(targetDir, finalFile.getName() + ".part");
+        File partFile = new File(
+                targetDir,
+                safeFileName + ".part." + Thread.currentThread().getId() + "." + PART_FILE_SEQ.incrementAndGet()
+        );
         boolean committed = false;
         try {
             try (FileOutputStream fos = new FileOutputStream(partFile, false)) {
@@ -1274,12 +1307,16 @@ public final class LocketBulkSaveManager {
                 fos.flush();
                 fos.getFD().sync();
             }
-            if (!partFile.renameTo(finalFile)) {
-                if (finalFile.exists() && !finalFile.delete()) {
-                    throw new IOException("Could not replace existing gallery file");
-                }
+            File finalFile;
+            synchronized (LEGACY_FILE_LOCK) {
+                finalFile = resolveUniqueLegacyFile(targetDir, safeFileName);
                 if (!partFile.renameTo(finalFile)) {
-                    throw new IOException("Could not finalize gallery file");
+                    if (finalFile.exists() && !finalFile.delete()) {
+                        throw new IOException("Could not replace existing gallery file");
+                    }
+                    if (!partFile.renameTo(finalFile)) {
+                        throw new IOException("Could not finalize gallery file");
+                    }
                 }
             }
             committed = true;
@@ -1463,8 +1500,25 @@ public final class LocketBulkSaveManager {
         }
         ledgerFileLineCount = lineCount;
         if (lineCount > MAX_INDEXED_MOMENTS) {
-            compactLedgerLocked();
+            scheduleLedgerCompactionLocked();
         }
+    }
+
+    private static void scheduleLedgerCompactionLocked() {
+        final File dir = ledgerFilesDir;
+        if (dir == null) {
+            return;
+        }
+        final int gen = LEDGER_COMPACT_GEN.incrementAndGet();
+        final List<String> snapshot = new ArrayList<>(SAVED_UIDS);
+        LEDGER_IO_EXECUTOR.execute(() -> {
+            synchronized (LEDGER_LOCK) {
+                if (gen != LEDGER_COMPACT_GEN.get() || !dir.equals(ledgerFilesDir)) {
+                    return;
+                }
+                compactLedgerWithSnapshotLocked(dir, snapshot);
+            }
+        });
     }
 
     private static boolean isMomentSavedInternal(String uid) {
@@ -1518,13 +1572,20 @@ public final class LocketBulkSaveManager {
         if (ledgerFilesDir == null) {
             return;
         }
-        if (!ledgerFilesDir.exists() && !ledgerFilesDir.mkdirs() && !ledgerFilesDir.isDirectory()) {
+        compactLedgerWithSnapshotLocked(ledgerFilesDir, new ArrayList<>(SAVED_UIDS));
+    }
+
+    private static void compactLedgerWithSnapshotLocked(File dir, List<String> ids) {
+        if (dir == null) {
             return;
         }
-        File target = new File(ledgerFilesDir, LEDGER_FILE_NAME);
-        File tmp = new File(ledgerFilesDir, LEDGER_FILE_NAME + ".tmp");
-        StringBuilder sb = new StringBuilder(SAVED_UIDS.size() * 24);
-        for (String id : SAVED_UIDS) {
+        if (!dir.exists() && !dir.mkdirs() && !dir.isDirectory()) {
+            return;
+        }
+        File target = new File(dir, LEDGER_FILE_NAME);
+        File tmp = new File(dir, LEDGER_FILE_NAME + ".tmp");
+        StringBuilder sb = new StringBuilder(ids.size() * 24);
+        for (String id : ids) {
             sb.append(id).append('\n');
         }
         byte[] data = sb.toString().getBytes(StandardCharsets.UTF_8);
@@ -1538,21 +1599,21 @@ public final class LocketBulkSaveManager {
         }
         if (!tmp.renameTo(target)) {
             if (target.exists() && target.delete() && tmp.renameTo(target)) {
-                ledgerFileLineCount = SAVED_UIDS.size();
+                ledgerFileLineCount = ids.size();
                 return;
             }
             try (FileOutputStream fos = new FileOutputStream(target, false)) {
                 fos.write(data);
                 fos.flush();
                 fos.getFD().sync();
-                ledgerFileLineCount = SAVED_UIDS.size();
+                ledgerFileLineCount = ids.size();
             } catch (IOException ex) {
                 LocketPatchesLogger.warn("BulkSave", "Failed replacing compacted ledger: " + ex.getMessage());
             }
             //noinspection ResultOfMethodCallIgnored
             tmp.delete();
         } else {
-            ledgerFileLineCount = SAVED_UIDS.size();
+            ledgerFileLineCount = ids.size();
         }
     }
 

@@ -12,9 +12,8 @@ import app.morphe.patcher.patch.patch
 import app.morphe.patches.all.misc.fix.spoofsignature.spoofSignaturePatch
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
-import com.android.tools.smali.dexlib2.iface.instruction.FiveRegisterInstruction
-import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
+import com.android.tools.smali.dexlib2.iface.reference.FieldReference
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 import com.android.tools.smali.dexlib2.iface.reference.StringReference
 import io.github.ryuuseiakira.locket.patches.locket.settings.locketSettingsMenuPatch
@@ -117,50 +116,66 @@ val friendNotificationMutePatch = patch(
         }.orEmpty()
         val getNotifMethod = notifGetters.singleOrNull()
 
-        val getTitleRef = if (getNotifMethod != null) {
+        val getTitleMethod = if (getNotifMethod != null) {
             val notifReturnType = getNotifMethod.returnType
-            val highPriorityHelper = notificationHandler.methods.firstOrNull { method ->
-                method.implementation != null &&
+            val notifClass = mutableClassDefBy(notifReturnType)
+            val titleInitMethods = notifClass.methods.filter { method ->
+                method.name == "<init>" &&
+                    method.implementation != null &&
                     method.instructions.any { insn ->
-                        val str = ((insn as? ReferenceInstruction)?.reference as? StringReference)?.string
-                        str == "High Priority" || str == "high-priority"
+                        ((insn as? ReferenceInstruction)?.reference as? StringReference)?.string == "gcm.n.title"
                     }
             }
-            val helperInsns = highPriorityHelper?.instructions.orEmpty()
-            val notifStringCalls = helperInsns.withIndex().mapNotNull { (idx, insn) ->
-                if (insn.opcode != Opcode.INVOKE_VIRTUAL) return@mapNotNull null
-                val ref = (insn as? ReferenceInstruction)?.reference as? MethodReference ?: return@mapNotNull null
-                if (ref.definingClass == notifReturnType &&
-                    ref.parameterTypes.isEmpty() &&
-                    ref.returnType == STRING_TYPE &&
-                    ref.name != "toString"
-                ) {
-                    idx to ref
-                } else {
-                    null
+            if (titleInitMethods.size != 1) {
+                throw PatchException(
+                    "Expected 1 <init> referencing 'gcm.n.title' on $notifReturnType, found ${titleInitMethods.size}.",
+                )
+            }
+            val initInsns = titleInitMethods.single().instructions
+            val titleKeyIdx = initInsns.indexOfFirst { insn ->
+                ((insn as? ReferenceInstruction)?.reference as? StringReference)?.string == "gcm.n.title"
+            }
+            var titleFieldName: String? = null
+            for (i in (titleKeyIdx + 1) until initInsns.size) {
+                val insn = initInsns[i]
+                if (insn.opcode == Opcode.CONST_STRING || insn.opcode == Opcode.CONST_STRING_JUMBO) {
+                    break
+                }
+                if (insn.opcode == Opcode.IPUT_OBJECT) {
+                    val fieldRef = (insn as? ReferenceInstruction)?.reference as? FieldReference
+                    if (fieldRef != null &&
+                        fieldRef.definingClass == notifReturnType &&
+                        fieldRef.type == STRING_TYPE
+                    ) {
+                        titleFieldName = fieldRef.name
+                        break
+                    }
                 }
             }
-            // Prefer the getter whose result feeds `setContentTitle(CharSequence)` if unobfuscated,
-            // otherwise require a unique non-toString ()String getter or fall back cleanly.
-            val titleViaBuilder = notifStringCalls.firstOrNull { (idx, _) ->
-                val moveReg = (helperInsns.getOrNull(idx + 1) as? OneRegisterInstruction)
-                    ?.takeIf { helperInsns[idx + 1].opcode == Opcode.MOVE_RESULT_OBJECT }
-                    ?.registerA ?: return@firstOrNull false
-                val scanEnd = (idx + 12).coerceAtMost(helperInsns.size - 1)
-                (idx + 2..scanEnd).any { j ->
-                    val call = helperInsns[j]
-                    val callRef = (call as? ReferenceInstruction)?.reference as? MethodReference
-                    callRef != null &&
-                        callRef.name == "setContentTitle" &&
-                        call is FiveRegisterInstruction &&
-                        call.registerCount >= 2 &&
-                        call.registerD == moveReg
-                }
-            }?.second
-            val distinctRefs = notifStringCalls.map { it.second }.distinctBy { it.name }
-            titleViaBuilder
-                ?: distinctRefs.singleOrNull()
-                ?: distinctRefs.firstOrNull()
+            val resolvedTitleField = titleFieldName ?: throw PatchException(
+                "Could not locate String title field stored after 'gcm.n.title' in $notifReturnType.<init>.",
+            )
+            val titleGetters = notifClass.methods.filter { method ->
+                !AccessFlags.STATIC.isSet(method.accessFlags) &&
+                    method.name != "toString" &&
+                    method.parameterTypes.isEmpty() &&
+                    method.returnType == STRING_TYPE &&
+                    method.implementation != null &&
+                    method.instructions.any { insn ->
+                        insn.opcode == Opcode.IGET_OBJECT &&
+                            ((insn as? ReferenceInstruction)?.reference as? FieldReference)?.let { ref ->
+                                ref.definingClass == notifReturnType &&
+                                    ref.name == resolvedTitleField &&
+                                    ref.type == STRING_TYPE
+                            } == true
+                    }
+            }
+            if (titleGetters.size != 1) {
+                throw PatchException(
+                    "Expected 1 ()String getter reading $notifReturnType->$resolvedTitleField, found ${titleGetters.size} (${titleGetters.map { it.name }}).",
+                )
+            }
+            titleGetters.single()
         } else {
             null
         }
@@ -174,7 +189,7 @@ val friendNotificationMutePatch = patch(
             "invoke-static {p0, v0, v1}, $LOCKET_FRIEND_MUTE_STORE_CLASS->shouldSuppressRemoteMessage(Landroid/content/Context;${MAP_TYPE}${STRING_TYPE})Z"
         }
 
-        if (getNotifMethod != null && getTitleRef != null) {
+        if (getNotifMethod != null && getTitleMethod != null) {
             onMessageReceived.addInstructions(
                 0,
                 """
@@ -186,7 +201,7 @@ val friendNotificationMutePatch = patch(
                     const/4 v1, 0x0
                     goto :cond_fcm_friend_check
                     :cond_fcm_friend_has_notif
-                    invoke-virtual {v1}, ${getTitleRef.definingClass}->${getTitleRef.name}()$STRING_TYPE
+                    invoke-virtual {v1}, ${getTitleMethod.definingClass}->${getTitleMethod.name}()$STRING_TYPE
                     move-result-object v1
                     :cond_fcm_friend_check
                     $suppressCallSmali

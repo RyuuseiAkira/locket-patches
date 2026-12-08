@@ -101,22 +101,37 @@ val usernameLookupBypassPatch = patch(
                         ref.parameterTypes[0].toString() == "Ljava/lang/Object;" &&
                         !ref.definingClass.startsWith("Ljava/") &&
                         !ref.definingClass.startsWith("Landroid/") &&
-                        !ref.definingClass.startsWith("Lcom/google/firebase/functions/")
+                        !ref.definingClass.endsWith("Exception;") &&
+                        !ref.definingClass.endsWith("Registrar;")
                     ) {
                         candidateResultTypes.add(ref.definingClass)
                     }
                 }
             }
         }
-        val resultWrapperType = candidateResultTypes.firstOrNull { type ->
-            val cls = runCatching { mutableClassDefBy(type) }.getOrNull() ?: return@firstOrNull false
-            val hasObjGetter = cls.methods.any { m ->
-                m.parameterTypes.isEmpty() && m.returnType == "Ljava/lang/Object;"
+        val matchingWrappers = candidateResultTypes.filter { type ->
+            val cls = runCatching { mutableClassDefBy(type) }.getOrNull() ?: return@filter false
+            if (AccessFlags.INTERFACE.isSet(cls.accessFlags) || AccessFlags.ABSTRACT.isSet(cls.accessFlags)) {
+                return@filter false
             }
-            val hasObjField = cls.fields.any { f -> f.type == "Ljava/lang/Object;" }
+            if (cls.superclass != "Ljava/lang/Object;") {
+                return@filter false
+            }
+            val hasObjGetter = cls.methods.any { m ->
+                !AccessFlags.STATIC.isSet(m.accessFlags) &&
+                    m.name != "toString" &&
+                    m.name != "clone" &&
+                    m.parameterTypes.isEmpty() &&
+                    m.returnType == "Ljava/lang/Object;"
+            }
+            val hasObjField = cls.fields.any { f ->
+                !AccessFlags.STATIC.isSet(f.accessFlags) && f.type == "Ljava/lang/Object;"
+            }
             hasObjGetter && hasObjField
-        } ?: throw PatchException(
-            "Could not locate Firebase HttpsCallableResult wrapper class (candidates=$candidateResultTypes).",
+        }
+        val resultWrapperType = matchingWrappers.singleOrNull() ?: throw PatchException(
+            "Expected 1 Firebase HttpsCallableResult wrapper class, found ${matchingWrappers.size} " +
+                "(matching=$matchingWrappers, candidates=$candidateResultTypes).",
         )
 
         val resultJavaClass = resultWrapperType.substring(1, resultWrapperType.length - 1).replace('/', '.')

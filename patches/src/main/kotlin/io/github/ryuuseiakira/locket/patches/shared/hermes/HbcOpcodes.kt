@@ -218,7 +218,8 @@ object HbcOpcodes {
             if (frameSize <= 0 || argc <= 0) return baseReads
             val topArgSlot = (frameSize - CALL_HEADER_SLOTS).coerceAtLeast(0)
             val argStart = (topArgSlot - argc).coerceAtLeast(0)
-            // Construct[Long] and CallBuiltin[Long] do not read the implicit `thisArg` slot (topArgSlot - 1).
+            // CallBuiltin[Long] does not read the implicit `thisArg` slot (topArgSlot - 1);
+            // Call[Long], Construct[Long], and CallDirect[LongIndex] DO read it.
             val argEnd = (topArgSlot - if (includesThisArg) 0 else 1).coerceAtLeast(argStart)
             val extraCount = (argEnd - argStart).coerceAtLeast(0)
             if (extraCount == 0) return baseReads
@@ -242,12 +243,10 @@ object HbcOpcodes {
             -> RegAccess(intArrayOf(r(1)), IntArray(0))
             // ReifyArguments: reads & writes lazy register r(1)
             0x83 -> RegAccess(intArrayOf(r(1)), intArrayOf(r(1)))
-            // Stack-top calls reading (frameSize - 6 - argc) until (frameSize - 6) [or -7 for Construct/CallBuiltin]
-            0x4f -> RegAccess(intArrayOf(r(1)), withStackTopArgs(intArrayOf(r(2)), r(3), includesThisArg = true))
-            0x50 -> RegAccess(intArrayOf(r(1)), withStackTopArgs(intArrayOf(r(2)), r(3), includesThisArg = false))
+            // Stack-top calls reading (frameSize - 6 - argc) until (frameSize - 6) [or -7 for CallBuiltin[Long]]
+            0x4f, 0x50 -> RegAccess(intArrayOf(r(1)), withStackTopArgs(intArrayOf(r(2)), r(3), includesThisArg = true))
             0x52, 0x58 -> RegAccess(intArrayOf(r(1)), withStackTopArgs(IntArray(0), r(2), includesThisArg = true))
-            0x56 -> RegAccess(intArrayOf(r(1)), withStackTopArgs(intArrayOf(r(2)), readU32Le(bytes, pos + 3).toInt(), includesThisArg = true))
-            0x57 -> RegAccess(intArrayOf(r(1)), withStackTopArgs(intArrayOf(r(2)), readU32Le(bytes, pos + 3).toInt(), includesThisArg = false))
+            0x56, 0x57 -> RegAccess(intArrayOf(r(1)), withStackTopArgs(intArrayOf(r(2)), readU32Le(bytes, pos + 3).toInt(), includesThisArg = true))
             0x59 -> RegAccess(intArrayOf(r(1)), withStackTopArgs(IntArray(0), r(3), includesThisArg = false))
             0x5a -> RegAccess(intArrayOf(r(1)), withStackTopArgs(IntArray(0), readU32Le(bytes, pos + 3).toInt(), includesThisArg = false))
             // Writes r(1), reads r(2)

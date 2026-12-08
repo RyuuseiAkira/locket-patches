@@ -185,9 +185,11 @@ public final class LocketExifScrubber {
                         keep = startsWith(payload, ADOBE_PREFIX);
                     } else if ((marker >= 0xE1 && marker <= 0xEF) || marker == 0xFE) {
                         keep = false;
-                        strippedAny = true;
                     } else {
                         keep = true;
+                    }
+                    if (!keep) {
+                        strippedAny = true;
                     }
 
                     if (keep) {
@@ -371,7 +373,7 @@ public final class LocketExifScrubber {
             } else if (size32 == 0L) {
                 boxSize = end - pos;
             }
-            if (boxSize < headerSize || pos + boxSize > end) {
+            if (boxSize < headerSize || boxSize > end - pos) {
                 break;
             }
             long payloadStart = pos + headerSize;
@@ -420,7 +422,7 @@ public final class LocketExifScrubber {
             } else if (size32 == 0L) {
                 boxSize = boxEnd - pos;
             }
-            if (boxSize < headerSize || pos + boxSize > boxEnd) {
+            if (boxSize < headerSize || boxSize > boxEnd - pos) {
                 break;
             }
             long subPayload = pos + headerSize;
@@ -467,7 +469,7 @@ public final class LocketExifScrubber {
             raf.seek(pos);
             long keySize = raf.readInt() & 0xFFFFFFFFL;
             raf.readInt(); // namespace e.g. 'mdta'
-            if (keySize < 8L || pos + keySize > boxEnd) {
+            if (keySize < 8L || keySize > boxEnd - pos) {
                 break;
             }
             int nameLen = (int) Math.min(256L, keySize - 8L);
@@ -494,7 +496,7 @@ public final class LocketExifScrubber {
             long size32 = raf.readInt() & 0xFFFFFFFFL;
             int type = raf.readInt();
             long boxSize = size32 == 0L ? (boxEnd - pos) : size32;
-            if (boxSize < 8L || pos + boxSize > boxEnd) {
+            if (boxSize < 8L || boxSize > boxEnd - pos) {
                 break;
             }
             long itemPayload = pos + 8L;
@@ -511,7 +513,7 @@ public final class LocketExifScrubber {
                     raf.seek(sub);
                     long subSize = raf.readInt() & 0xFFFFFFFFL;
                     int subType = raf.readInt();
-                    if (subSize < 8L || sub + subSize > itemEnd) {
+                    if (subSize < 8L || subSize > itemEnd - sub) {
                         break;
                     }
                     if (subType == BOX_DATA && subSize > 16L) {
@@ -533,7 +535,7 @@ public final class LocketExifScrubber {
         raf.seek(offset);
         long size = raf.readInt() & 0xFFFFFFFFL;
         int type = raf.readInt();
-        if (size < 8L || offset + size > end) {
+        if (size < 8L || size > end - offset) {
             return false;
         }
         return type == BOX_KEYS || type == BOX_ILST || type == BOX_UDTA
@@ -588,8 +590,10 @@ public final class LocketExifScrubber {
     private static void copyRemaining(InputStream in, OutputStream out) throws IOException {
         byte[] buf = new byte[32768];
         int n;
-        while ((n = in.read(buf)) > 0) {
-            out.write(buf, 0, n);
+        while ((n = in.read(buf)) != -1) {
+            if (n > 0) {
+                out.write(buf, 0, n);
+            }
         }
     }
 

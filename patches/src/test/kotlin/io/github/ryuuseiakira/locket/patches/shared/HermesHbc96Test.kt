@@ -474,10 +474,12 @@ class HermesHbc96Test {
         assertEquals(shiftedStart + 2, shiftedEnd)
 
         // Stack-top Construct preserves exact frameSize when orig.frameSize >= 11.
-        // Initialize stack-top arg slot r3 (frameSize - 8) before OP_CONSTRUCT (as real Hermes bytecode does)
-        // so the prologue's Call2 outgoing window [3, 11) does not clobber a live register.
+        // Initialize both stack-top arg slots r3 (frameSize - 8) and r4 (frameSize - 7 = implicit `this`)
+        // before OP_CONSTRUCT (as real Hermes bytecode does) so the prologue's Call2 outgoing window [3, 11)
+        // does not clobber a live register.
         val constructBody = byteArrayOf(
             HbcOpcodes.OP_LOAD_CONST_UNDEFINED, 0x03,
+            HbcOpcodes.OP_LOAD_CONST_UNDEFINED, 0x04,
             HbcOpcodes.OP_CONSTRUCT, 0x00, 0x00, 0x02,
             HbcOpcodes.OP_RET, 0x00,
         )
@@ -2581,6 +2583,7 @@ class HermesHbc96Test {
             HbcOpcodes.OP_GET_BY_ID_SHORT, 3, 1, 2, sid("thumbnail_url").toByte(),
             HbcOpcodes.OP_CALL2, 4, 2, 0, 3,
             HbcOpcodes.OP_LOAD_CONST_STRING, 5, sid("jpg").toByte(), 0,
+            HbcOpcodes.OP_MOV, 6, 5, // separates jpgSwapInsertOff from markBlockStartOff (matching real downloadFile call)
             // markImage block preceded by LoadFromEnvironment
             HbcOpcodes.OP_LOAD_FROM_ENVIRONMENT, 6, 0, 1,
             HbcOpcodes.OP_GET_BY_ID_SHORT, 7, 6, 3, sid("markImage").toByte(),
@@ -3332,7 +3335,7 @@ class HermesHbc96Test {
             "deletedMoments", "unsortedMoments", "filteredAndSorted", "momentsByFriend", "splice",
             "deleted_moment", "deletedMomentUids", "deleteMoment", "canonical_uid", "moments",
             "locket", ":", "VolumeKeyModule", "NativeModules", "__turboModuleProxy", "nativeModuleProxy", "addListener",
-            "RNFBConfigModule", "getConstants", "JSON", "parse", "Object", "keys", "length",
+            "RNFBConfigModule", "getConstants", "JSON", "parse", "Object", "keys", "length", "string", "object",
             "default", "View", "Text", "jsx", "jsxs", "children", "style", "pointerEvents", "none",
             "position", "absolute", "top", "left", "flexDirection", "row", "alignItems", "center",
             "backgroundColor", "#d32f2f", "opacity", "borderRadius", "paddingHorizontal", "paddingVertical",

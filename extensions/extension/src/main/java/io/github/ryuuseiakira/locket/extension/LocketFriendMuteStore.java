@@ -766,7 +766,10 @@ public final class LocketFriendMuteStore {
             rebuildSnapshotsLocked();
             return;
         }
-        String content = readFileUtf8(file);
+        String content;
+        synchronized (IO_LOCK) {
+            content = readFileUtf8(file);
+        }
         if (content == null || content.trim().isEmpty()) {
             rebuildSnapshotsLocked();
             return;

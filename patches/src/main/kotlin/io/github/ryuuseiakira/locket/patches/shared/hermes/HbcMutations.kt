@@ -204,6 +204,34 @@ sealed interface HermesMutation {
     ) : HermesMutation {
         override val label: String
             get() = "CustomQuickReactions($configKey,count=${emojiCodePoints.size},pinOrder=$pinOrder)"
+
+        override fun equals(other: Any?): Boolean {
+            if (this === other) return true
+            if (other !is CustomQuickReactions) return false
+            if (configKey != other.configKey ||
+                pinOrder != other.pinOrder ||
+                emojisValueKey != other.emojisValueKey ||
+                suggestionsValueKey != other.suggestionsValueKey ||
+                emojiCodePoints.size != other.emojiCodePoints.size
+            ) {
+                return false
+            }
+            for (i in emojiCodePoints.indices) {
+                if (!emojiCodePoints[i].contentEquals(other.emojiCodePoints[i])) return false
+            }
+            return true
+        }
+
+        override fun hashCode(): Int {
+            var result = configKey.hashCode()
+            for (arr in emojiCodePoints) {
+                result = 31 * result + arr.contentHashCode()
+            }
+            result = 31 * result + pinOrder.hashCode()
+            result = 31 * result + emojisValueKey.hashCode()
+            result = 31 * result + suggestionsValueKey.hashCode()
+            return result
+        }
     }
 
     data class UnlockCatchUpPreview(
@@ -598,6 +626,7 @@ object HermesPatcher {
                         candidates = HistoryReactionRewriter.FROM_MEMORY_CANDIDATES,
                         targetValue = m.propertyName,
                         requireIdentifier = true,
+                        maxStringId = 0xffff,
                     )
                     is HermesMutation.InjectSettingsRowInAccountManagementSheet -> {
                         doc.repurposeExclusiveStringInPlace(
@@ -1638,6 +1667,7 @@ object HermesPatcher {
                     add("momentsByFriend"); add("splice")
                     add("locket"); add(":"); add("VolumeKeyModule"); add("NativeModules"); add("addListener")
                     add("JSON"); add("parse"); add("Object"); add("keys"); add("length")
+                    add("string"); add("object")
                     add("canonical_uid"); add("moments"); add("default")
                     add("View"); add("Text"); add("jsx"); add("jsxs"); add("children"); add("style")
                     add("pointerEvents"); add("none"); add("position"); add("absolute"); add("top"); add("left")

@@ -553,7 +553,11 @@ public final class LocketAppLock {
         }
         Intent intent = km.createConfirmDeviceCredentialIntent(title, subtitle);
         if (intent == null) {
-            onSuccess.run();
+            synchronized (LOCK) {
+                actionPromptInFlight = false;
+                activeActionCancelSignal = null;
+            }
+            LocketPatchesLogger.warn("AppLock", "Action keyguard intent unavailable on secured device; failing closed");
             return;
         }
         LocketResultActivity.launchKeyguardConfirm(activity, intent, (resultCode, data) -> postMain(() -> {
@@ -879,7 +883,14 @@ public final class LocketAppLock {
         }
         Intent intent = km.createConfirmDeviceCredentialIntent(title, subtitle);
         if (intent == null) {
-            onUnlockSucceededOnUi(activity, chatOnly);
+            synchronized (LOCK) {
+                promptInFlight = false;
+                activeCancelSignal = null;
+            }
+            LocketPatchesLogger.warn("AppLock", "Unlock keyguard intent unavailable on secured device; failing closed");
+            if (chatOnly) {
+                onChatLockCancelledOnUi(activity);
+            }
             return;
         }
         LocketResultActivity.launchKeyguardConfirm(activity, intent, (resultCode, data) -> postMain(() -> {
@@ -1214,8 +1225,7 @@ public final class LocketAppLock {
                                     synchronized (LOCK) {
                                         activeActionCancelSignal = null;
                                     }
-                                    if (Build.VERSION.SDK_INT <= 30
-                                            && isDeviceSecure(activity)
+                                    if (isDeviceSecure(activity)
                                             && (errorCode == BiometricPrompt.BIOMETRIC_ERROR_NO_BIOMETRICS
                                             || errorCode == BiometricPrompt.BIOMETRIC_ERROR_HW_NOT_PRESENT
                                             || errorCode == BiometricPrompt.BIOMETRIC_ERROR_HW_UNAVAILABLE

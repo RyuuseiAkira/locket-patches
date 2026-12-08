@@ -175,6 +175,10 @@ public final class LocketPatchesLogger {
         return currentMode == LogMode.DETAILED;
     }
 
+    static boolean isInitialized() {
+        return initialized;
+    }
+
     public static void init(Context context) {
         if (context == null) {
             return;
@@ -185,15 +189,25 @@ public final class LocketPatchesLogger {
         LogMode mode = LocketPatchesSettings.getLogMode();
         currentMode = mode;
 
+        boolean shouldWipe = false;
         synchronized (RING_LOCK) {
+            boolean wasInitialized = initialized;
             if (!initialized) {
                 initialized = true;
             }
             if (mode == LogMode.OFF) {
                 // Do not create directories, files, or crash hooks when logging is disabled.
-                return;
+                // If already initialized earlier, tear down and wipe accumulated logs immediately.
+                shouldWipe = wasInitialized || logFile != null;
+            } else {
+                ensureFileAndCrashRecorderLocked();
             }
-            ensureFileAndCrashRecorderLocked();
+        }
+        if (mode == LogMode.OFF) {
+            if (shouldWipe) {
+                wipeLogsInternal(null, false);
+            }
+            return;
         }
 
         final File initFile = logFile;

@@ -13,7 +13,10 @@ import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.intOption
 import app.morphe.patcher.patch.mutableClassDefBy
 import app.morphe.patcher.patch.patch
+import app.morphe.patcher.util.proxy.mutableTypes.MutableClass
+import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
 import app.morphe.patches.all.misc.fix.spoofsignature.spoofSignaturePatch
+import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
@@ -170,10 +173,12 @@ val historySpeedBoostPatch = patch(
         }
 
         // 3. Suppress Firebase App Check background token auto-refresh stalls on re-signed APKs.
-        val refreshEnabled = appCheckRefreshEnabledFingerprint.method
-        if (!refreshEnabled.containsCallToMethod(LOCKET_PERFORMANCE_BOOST_CLASS, "shouldSuppressAppCheckRefresh")) {
-            if (refreshEnabled.localRegisterCount() < 1) {
-                throw PatchException("isAppCheckTokenRefreshEnabled requires >= 1 local register.")
+        val rawRefreshEnabled = appCheckRefreshEnabledFingerprint.method
+        if (!rawRefreshEnabled.containsCallToMethod(LOCKET_PERFORMANCE_BOOST_CLASS, "shouldSuppressAppCheckRefresh")) {
+            val refreshEnabled = if (rawRefreshEnabled.localRegisterCount() < 1) {
+                rawRefreshEnabled.delegateOriginalBodyToSyntheticHelper(1)
+            } else {
+                rawRefreshEnabled
             }
             refreshEnabled.addInstructions(
                 0,
@@ -231,27 +236,63 @@ val historySpeedBoostPatch = patch(
         }
 
         // 3c. Zero-alloc fast-path on FirebaseContextProvider.getAppCheckToken(Z) -> Tasks.forResult(null).
-        val providerClassDef = firebaseContextProviderInitFingerprint.classDefOrNull
-            ?: firebaseContextProviderErrorFallbackFingerprint.classDefOrNull
-            ?: throw PatchException(
-                "Could not locate FirebaseContextProvider class via '<init>' or App Check error string.",
+        fun findAppCheckTokenMethods(cls: MutableClass): List<MutableMethod> =
+            cls.methods.filter { method ->
+                method.implementation != null &&
+                    method.parameterTypes.size == 1 &&
+                    method.parameterTypes[0].toString() == "Z" &&
+                    method.returnType == GMS_TASK_TYPE &&
+                    method.callsMethod(ATOMIC_REFERENCE_CLASS, "get", emptyList(), "Ljava/lang/Object;") &&
+                    method.callsMethod(GMS_TASKS_CLASS, "forResult", listOf("Ljava/lang/Object;"), GMS_TASK_TYPE)
+            }
+
+        val resolvedProviderTarget: Pair<MutableClass, MutableMethod> = run {
+            val initClassDef = firebaseContextProviderInitFingerprint.classDefOrNull
+            if (initClassDef != null) {
+                val initClass = mutableClassDefBy(initClassDef.type)
+                val candidates = findAppCheckTokenMethods(initClass)
+                if (candidates.size == 1) {
+                    return@run initClass to candidates.single()
+                }
+            }
+            val fallbackClassDef = firebaseContextProviderErrorFallbackFingerprint.classDefOrNull
+                ?: throw PatchException(
+                    "Could not locate FirebaseContextProvider class via '<init>' or App Check error string.",
+                )
+            val fallbackClass = mutableClassDefBy(fallbackClassDef.type)
+            val directMatches = findAppCheckTokenMethods(fallbackClass)
+            if (directMatches.size == 1) {
+                return@run fallbackClass to directMatches.single()
+            }
+            // If R8 extracted the continuation lambda onto a separate class, inspect its instance
+            // field types (and enclosing outer class if inner) to locate FirebaseContextProvider.
+            val candidateTypes = LinkedHashSet<String>()
+            val dollarIdx = fallbackClass.type.indexOf('$')
+            if (dollarIdx > 0) {
+                candidateTypes.add(fallbackClass.type.substring(0, dollarIdx) + ";")
+            }
+            for (field in fallbackClass.fields) {
+                if (AccessFlags.STATIC.isSet(field.accessFlags)) continue
+                val ft = field.type
+                if (ft.startsWith("L") &&
+                    !ft.startsWith("Ljava/") &&
+                    !ft.startsWith("Landroid/") &&
+                    !ft.startsWith("Lcom/google/android/gms/")
+                ) {
+                    candidateTypes.add(ft)
+                }
+            }
+            val resolvedMatches = candidateTypes.mapNotNull { candType ->
+                val candClass = runCatching { mutableClassDefBy(candType) }.getOrNull() ?: return@mapNotNull null
+                val hits = findAppCheckTokenMethods(candClass)
+                if (hits.size == 1) candClass to hits.single() else null
+            }
+            resolvedMatches.singleOrNull() ?: throw PatchException(
+                "Expected 1 FirebaseContextProvider.getAppCheckToken(Z)Task candidate from ${fallbackClass.type} " +
+                    "(fieldTypes=$candidateTypes), found ${resolvedMatches.size}.",
             )
-        val contextProviderClass = mutableClassDefBy(providerClassDef.type)
-        val appCheckTokenCandidates = contextProviderClass.methods.filter { method ->
-            method.implementation != null &&
-                method.parameterTypes.size == 1 &&
-                method.parameterTypes[0].toString() == "Z" &&
-                method.returnType == GMS_TASK_TYPE &&
-                method.callsMethod(ATOMIC_REFERENCE_CLASS, "get", emptyList(), "Ljava/lang/Object;") &&
-                method.callsMethod(GMS_TASKS_CLASS, "forResult", listOf("Ljava/lang/Object;"), GMS_TASK_TYPE)
         }
-        if (appCheckTokenCandidates.size != 1) {
-            throw PatchException(
-                "Expected 1 getAppCheckToken(Z)Task method calling AtomicReference.get() and Tasks.forResult(Object) on " +
-                    "${contextProviderClass.type}, found ${appCheckTokenCandidates.size}.",
-            )
-        }
-        val rawGetAppCheckToken = appCheckTokenCandidates.single()
+        val rawGetAppCheckToken = resolvedProviderTarget.second
         if (!rawGetAppCheckToken.containsCallToMethod(LOCKET_PERFORMANCE_BOOST_CLASS, "shouldSuppressAppCheckRefresh")) {
             val getAppCheckToken = if (rawGetAppCheckToken.localRegisterCount() < 1) {
                 rawGetAppCheckToken.delegateOriginalBodyToSyntheticHelper(1)

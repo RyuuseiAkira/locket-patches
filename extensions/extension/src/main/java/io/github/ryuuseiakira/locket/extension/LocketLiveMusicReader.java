@@ -71,6 +71,7 @@ public final class LocketLiveMusicReader {
 
     private static final int ITUNES_TIMEOUT_MS = 2_500;
     private static final int MAX_ITUNES_BODY_BYTES = 128 * 1024;
+    private static final int MAX_BROADCAST_FIELD_LEN = 200;
     private static final int MAX_ENRICH_CACHE = 64;
     private static final long PASSIVE_TRACK_TTL_MS = 20L * 60L * 1000L;
     private static final long PAUSED_SESSION_TTL_MS = 5L * 60L * 1000L;
@@ -201,10 +202,10 @@ public final class LocketLiveMusicReader {
                 if (intent == null) {
                     return;
                 }
-                String title = firstNonEmpty(
+                String title = clampBroadcastField(firstNonEmpty(
                         intent.getStringExtra("track"),
                         intent.getStringExtra("title")
-                );
+                ));
                 boolean hasPlayingExtra = intent.hasExtra("playing");
                 boolean playing = intent.getBooleanExtra("playing", true);
                 if (title.isEmpty()) {
@@ -225,10 +226,10 @@ public final class LocketLiveMusicReader {
                     }
                     return;
                 }
-                String artist = firstNonEmpty(
+                String artist = clampBroadcastField(firstNonEmpty(
                         intent.getStringExtra("artist"),
                         intent.getStringExtra("albumArtist")
-                );
+                ));
                 String action = intent.getAction() != null ? intent.getAction() : "";
                 String pkg = action.contains("spotify")
                         ? "com.spotify.music"
@@ -236,8 +237,8 @@ public final class LocketLiveMusicReader {
                 synchronized (TRACK_LOCK) {
                     lastBroadcastSnapshot = new RawSnapshot(
                             pkg,
-                            title.trim(),
-                            artist.trim(),
+                            title,
+                            artist,
                             "",
                             playing,
                             System.currentTimeMillis()
@@ -613,7 +614,10 @@ public final class LocketLiveMusicReader {
             int total = 0;
             int n;
             try (InputStream in = stream) {
-                while ((n = in.read(buf)) > 0) {
+                while ((n = in.read(buf)) != -1) {
+                    if (n == 0) {
+                        continue;
+                    }
                     total += n;
                     if (total > MAX_ITUNES_BODY_BYTES) {
                         return null;
@@ -666,6 +670,17 @@ public final class LocketLiveMusicReader {
         } catch (RuntimeException ignored) {
         }
         return null;
+    }
+
+    static String clampBroadcastField(String raw) {
+        if (raw == null) {
+            return "";
+        }
+        String s = raw.trim();
+        if (s.length() > MAX_BROADCAST_FIELD_LEN) {
+            s = s.substring(0, MAX_BROADCAST_FIELD_LEN).trim();
+        }
+        return s;
     }
 
     private static String firstNonEmpty(String... values) {

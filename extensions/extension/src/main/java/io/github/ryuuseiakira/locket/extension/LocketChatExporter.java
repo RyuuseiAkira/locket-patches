@@ -23,6 +23,7 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.lang.ref.WeakReference;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.nio.charset.StandardCharsets;
@@ -42,6 +43,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * Exports Group Chats (directly from local {@code files/SQLite/groups.db} in read-only mode) and
@@ -233,6 +236,11 @@ public final class LocketChatExporter {
 
     private static volatile boolean fileProviderResolved;
     private static Method cachedGetUriForFileMethod;
+    private static final ExecutorService SHARE_IO_EXECUTOR = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "LocketChatExportIO");
+        t.setDaemon(true);
+        return t;
+    });
 
     private LocketChatExporter() {
     }
@@ -325,8 +333,11 @@ public final class LocketChatExporter {
             if (!uid.isEmpty()) {
                 cachedAuthUid = uid;
             }
-            if (index == 0 && STAGING_DMS.isEmpty() && total == 0) {
-                CACHED_DMS.clear();
+            if (index == 0) {
+                STAGING_DMS.clear();
+                if (total == 0) {
+                    CACHED_DMS.clear();
+                }
             }
             for (JsDmConversation conv : parsedBatch) {
                 STAGING_DMS.put(conv.convUid, conv);
@@ -538,12 +549,26 @@ public final class LocketChatExporter {
             share.putExtra(Intent.EXTRA_STREAM, contentUri);
             share.setClipData(ClipData.newRawUri(file.getName(), contentUri));
             share.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        } else {
-            String fallbackText = readUtf8Bounded(file, MAX_FALLBACK_SHARE_TEXT_BYTES);
-            if (fallbackText != null) {
-                share.putExtra(Intent.EXTRA_TEXT, fallbackText);
-            }
+            launchShareChooserOnUi(activity, share);
+            return;
         }
+        final WeakReference<Activity> hostRef = new WeakReference<>(activity);
+        SHARE_IO_EXECUTOR.execute(() -> {
+            String fallbackText = readUtf8Bounded(file, MAX_FALLBACK_SHARE_TEXT_BYTES);
+            postToMainOrRun(() -> {
+                Activity live = hostRef.get();
+                if (live == null || live.isFinishing() || live.isDestroyed()) {
+                    return;
+                }
+                if (fallbackText != null) {
+                    share.putExtra(Intent.EXTRA_TEXT, fallbackText);
+                }
+                launchShareChooserOnUi(live, share);
+            });
+        });
+    }
+
+    private static void launchShareChooserOnUi(Activity activity, Intent share) {
         try {
             activity.startActivity(Intent.createChooser(share, "Export Locket conversations"));
         } catch (RuntimeException ex) {

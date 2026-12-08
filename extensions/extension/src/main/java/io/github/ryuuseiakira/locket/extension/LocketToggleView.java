@@ -93,7 +93,7 @@ final class LocketToggleView extends View {
         if (animator != null) {
             animator.cancel();
         }
-        if (!animate) {
+        if (!animate || !ValueAnimator.areAnimatorsEnabled()) {
             progress = target;
             invalidate();
             return;

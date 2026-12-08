@@ -463,6 +463,7 @@ internal object ChatGhostRewriter {
             newFrameSize = 11 + CALL3_OUTGOING_SLOTS,
             newHighestReadCacheIndex = asm.highestReadCacheIndex,
             siteLabel = "$label:ghostActionDispatcher",
+            explicitExceptionHandlers = emptyList(),
             newParamCount = 3,
         ).sites
     }
@@ -521,6 +522,9 @@ internal object ChatGhostRewriter {
         asm.ret(0)
 
         asm.bind(lblRunStock)
+        for (r in 0 until minOf(3, dmEffectFn.frameSize)) {
+            asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, r)
+        }
         val prefixLen = asm.pc
         asm.emitRaw(origCode)
 
@@ -701,6 +705,7 @@ internal object ChatGhostRewriter {
             newHighestReadCacheIndex = maxOf(groupFn.highestReadCacheIndex, asm.highestReadCacheIndex),
             siteLabel = "$label:groupMarkAsRead",
             exceptionHandlerMap = insertion.origToNewPc,
+            exceptionHandlerEndMap = insertion.origEndToNewPc,
         ).sites
     }
 
@@ -943,6 +948,7 @@ internal object ChatGhostRewriter {
             newFrameSize = 11 + CALL4_OUTGOING_SLOTS,
             newHighestReadCacheIndex = asm.highestReadCacheIndex,
             siteLabel = "$label:chatHeaderRight",
+            explicitExceptionHandlers = emptyList(),
         ).sites
     }
 
@@ -1870,6 +1876,9 @@ internal object ChatGhostRewriter {
         asm.ret(0)
 
         asm.bind(lblStock)
+        for (r in 0 until minOf(3, fn.frameSize)) {
+            asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, r)
+        }
         val prefixLen = asm.pc
         asm.emitRaw(origCode)
 
@@ -1973,6 +1982,7 @@ internal object ChatGhostRewriter {
             newHighestReadCacheIndex = maxOf(providerFn.highestReadCacheIndex, asm.highestReadCacheIndex),
             siteLabel = "$label:historyProviderViewedSync",
             exceptionHandlerMap = inserted.origToNewPc,
+            exceptionHandlerEndMap = inserted.origEndToNewPc,
         ).sites
     }
 
@@ -2256,6 +2266,7 @@ internal object ChatGhostRewriter {
             newHighestReadCacheIndex = orig.highestReadCacheIndex,
             siteLabel = "$label:historyCellMetadataDeps",
             exceptionHandlerMap = inserted.origToNewPc,
+            exceptionHandlerEndMap = inserted.origEndToNewPc,
         ).sites
     }
 
@@ -2578,6 +2589,7 @@ internal object ChatGhostRewriter {
             newFrameSize = 15 + CALL4_OUTGOING_SLOTS,
             newHighestReadCacheIndex = asm.highestReadCacheIndex,
             siteLabel = "$label:historyCellMetadataView",
+            explicitExceptionHandlers = emptyList(),
         ).sites
     }
 
@@ -2773,6 +2785,7 @@ internal object ChatGhostRewriter {
             newHighestReadCacheIndex = maxOf(reactFn.highestReadCacheIndex, asm.highestReadCacheIndex),
             siteLabel = "$label:historyReactMarkViewed",
             exceptionHandlerMap = inserted.origToNewPc,
+            exceptionHandlerEndMap = inserted.origEndToNewPc,
         ).sites
     }
 
@@ -2959,6 +2972,7 @@ internal object ChatGhostRewriter {
             newHighestReadCacheIndex = maxOf(reactFn.highestReadCacheIndex, asm.highestReadCacheIndex),
             siteLabel = "$label:catchUpReactMarkViewed",
             exceptionHandlerMap = inserted.origToNewPc,
+            exceptionHandlerEndMap = inserted.origEndToNewPc,
         ).sites
     }
 

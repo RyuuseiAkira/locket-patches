@@ -77,10 +77,12 @@ public final class LocketCameraProController {
             return;
         }
         activeControllerRef = new WeakReference<>(controller);
+        // Always probe lens metadata (including currentLensIsFront & EV range) even when the Pro
+        // Camera feature is toggled off so mirror/live-enable toggles never read stale lens state.
+        inspectDeviceCapabilities(controller);
         if (!isProCameraActive()) {
             return;
         }
-        inspectDeviceCapabilities(controller);
 
         int evTenths = LocketPatchesSettings.getOptionInt(LocketPatchOption.CAMERA_EXPOSURE_EV_TENTHS);
         if (evTenths != 0) {
@@ -90,11 +92,50 @@ public final class LocketCameraProController {
         LocketGridDrawable.refreshAll();
     }
 
-    /** Re-applies VisionCamera 5 optical controls (Low-Light Boost, Smooth AF, Distortion Correction, Torch Strength) live. */
+    /** Re-applies VisionCamera 5 optical controls (Low-Light Boost, Smooth AF, Distortion Correction, Torch Strength) live, or resets them to stock defaults when disabled. */
     public static void applyOpticalControls() {
         Object controller = activeControllerRef.get();
-        if (controller != null && isProCameraActive()) {
+        if (controller == null) {
+            return;
+        }
+        if (isProCameraActive()) {
             applyOpticalControlsToController(controller);
+        } else {
+            resetOpticalControlsOnController(controller);
+        }
+    }
+
+    private static void resetOpticalControlsOnController(Object controller) {
+        if (controller == null) {
+            return;
+        }
+        try {
+            Method configureMethod = null;
+            for (Method m : controller.getClass().getMethods()) {
+                if ("configure".equals(m.getName()) && m.getParameterTypes().length == 1) {
+                    configureMethod = m;
+                    break;
+                }
+            }
+            if (configureMethod != null) {
+                Class<?> cfgCls = configureMethod.getParameterTypes()[0];
+                Object cfgObj = buildOpticalConfigObject(cfgCls, false, false, false);
+                if (cfgObj != null) {
+                    configureMethod.invoke(controller, cfgObj);
+                    LocketPatchesLogger.debug("CameraPro", "Reset optical config to stock defaults");
+                }
+            }
+        } catch (Throwable t) {
+            LocketPatchesLogger.debug("CameraPro", "Optical reset skipped: " + t.getMessage());
+        }
+        try {
+            Method getTorchMode = controller.getClass().getMethod("getTorchMode");
+            Object mode = getTorchMode.invoke(controller);
+            if (mode != null && "ON".equalsIgnoreCase(String.valueOf(mode))) {
+                Method setStrength = controller.getClass().getMethod("enableTorchWithStrength", double.class);
+                setStrength.invoke(controller, Double.valueOf(1.0d));
+            }
+        } catch (Throwable ignored) {
         }
     }
 

@@ -241,12 +241,24 @@ public final class LocketFonts {
                 tmp.delete();
                 return false;
             }
-            if (dest.exists() && !dest.delete()) {
-                LocketPatchesLogger.debug("Fonts", "Could not pre-delete previous font file");
-            }
+            // Attempt atomic same-filesystem overwrite first so an existing custom font is never
+            // lost if rename fails; fall back to a backup swap only when direct overwrite fails.
             if (!tmp.renameTo(dest)) {
-                tmp.delete();
-                return false;
+                File backup = new File(dest.getParentFile(), CUSTOM_FONT_FILENAME + ".bak");
+                if (backup.exists()) {
+                    backup.delete();
+                }
+                boolean backedUp = dest.exists() && dest.renameTo(backup);
+                if (!tmp.renameTo(dest)) {
+                    if (backedUp && !backup.renameTo(dest)) {
+                        LocketPatchesLogger.warn("Fonts", "Failed restoring previous font backup after rename failure");
+                    }
+                    tmp.delete();
+                    return false;
+                }
+                if (backedUp) {
+                    backup.delete();
+                }
             }
             cachedCustomBaseTypeface = parsed;
             cachedCustomFileMtime = dest.lastModified();

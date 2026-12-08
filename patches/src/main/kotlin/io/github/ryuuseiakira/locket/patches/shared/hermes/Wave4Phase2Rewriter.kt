@@ -170,6 +170,7 @@ internal object Wave4Phase2Rewriter {
             newHighestReadCacheIndex = maxOf(provider.highestReadCacheIndex, asm.highestReadCacheIndex),
             siteLabel = "${mutation.label}:authSync",
             exceptionHandlerMap = inserted.origToNewPc,
+            exceptionHandlerEndMap = inserted.origEndToNewPc,
         )
     }
 
@@ -1234,6 +1235,7 @@ internal object Wave4Phase2Rewriter {
             newFrameSize = maxOf(orig.frameSize, 4 + CALL2_OUTGOING_SLOTS),
             newHighestReadCacheIndex = orig.highestReadCacheIndex,
             siteLabel = "${mutation.label}:dmClosure#1",
+            explicitExceptionHandlers = emptyList(),
         )
     }
 
@@ -2445,6 +2447,9 @@ internal object Wave4Phase2Rewriter {
 
         // Stock path ("press" / "longPressStart" / "longPressEnd")
         asm.bind(lblStock)
+        for (r in 0 until minOf(4, listenerFn.frameSize)) {
+            asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, r)
+        }
         val prefixLen = asm.pc
         asm.emitRaw(origCode)
 
@@ -2814,6 +2819,9 @@ internal object Wave4Phase2Rewriter {
             secReg = null,
         )
 
+        for (r in 0 until minOf(4, orig.frameSize)) {
+            asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, r)
+        }
         val prefixLen = asm.pc
         asm.emitRaw(origCode)
 
@@ -2905,6 +2913,9 @@ internal object Wave4Phase2Rewriter {
 
         // Stock immediate capture (sec <= 0 or timer-fire bypass)
         asm.bind(lblStock)
+        for (r in 0 until minOf(4, orig.frameSize)) {
+            asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, r)
+        }
         val prefixLen = asm.pc
         asm.emitRaw(origCode)
 
@@ -3007,6 +3018,9 @@ internal object Wave4Phase2Rewriter {
 
         // Stock immediate video recording (putCenterCircleInRecordingMode + startProgressBar + onStartRecording)
         asm.bind(lblStock)
+        for (r in 0 until minOf(4, orig.frameSize)) {
+            asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, r)
+        }
         val prefixLen = asm.pc
         asm.emitRaw(origCode)
 
@@ -4490,6 +4504,9 @@ internal object Wave4Phase2Rewriter {
             rTmp2 = 3,
         )
 
+        for (r in 0 until minOf(4, orig.frameSize)) {
+            asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, r)
+        }
         val prefixLen = asm.pc
         asm.emitRaw(origCode)
 

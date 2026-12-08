@@ -79,7 +79,6 @@ public final class LocketPatchesSettings {
         LocketDraftStore.init(appContext);
         LocketVipStore.setStorageDirOnly(appContext);
         LocketLifecycle.ensureRegistered(appContext);
-        LocketShortcutsManager.syncShortcuts(appContext);
         LocketLiveMusicReader.ensurePassiveReceiverRegistered(appContext);
     }
 
@@ -162,9 +161,10 @@ public final class LocketPatchesSettings {
     }
 
     /**
-     * Initializes settings from an early {@link ContentProvider#onCreate()} (such as
-     * {@code ReactNativeFirebaseCrashlyticsInitProvider}) that runs before
-     * {@code MainApplication.onCreate()}.
+     * Initializes settings context &amp; SharedPreferences from an early
+     * {@link ContentProvider#onCreate()} (such as {@code ReactNativeFirebaseCrashlyticsInitProvider})
+     * that runs before {@code MainApplication.onCreate()}, without starting logger, shortcuts,
+     * lifecycle callbacks, or music receivers prematurely.
      */
     public static void initFromProvider(ContentProvider provider) {
         if (provider == null) {
@@ -172,7 +172,9 @@ public final class LocketPatchesSettings {
         }
         Context ctx = provider.getContext();
         if (ctx != null) {
-            init(ctx);
+            Context application = ctx.getApplicationContext();
+            appContext = application != null ? application : ctx;
+            preferences();
         }
     }
 
@@ -191,6 +193,9 @@ public final class LocketPatchesSettings {
     /** Called from {@code MainApplication.onCreate} before {@link #init(Context)} to set the Morphe default log mode. */
     public static void setDefaultLogMode(String modeId) {
         defaultLogMode = LocketPatchesLogger.LogMode.fromId(modeId);
+        if (LocketPatchesLogger.isInitialized()) {
+            LocketPatchesLogger.applyMode(getLogMode());
+        }
     }
 
     public static LocketPatchesLogger.LogMode getLogMode() {
@@ -219,6 +224,12 @@ public final class LocketPatchesSettings {
         }
         synchronized (APPLIED) {
             APPLIED.add(feature);
+        }
+        if (feature == LocketPatchFeature.QUICK_TILE_SHORTCUTS) {
+            Context ctx = appContext;
+            if (ctx != null) {
+                LocketShortcutsManager.syncShortcuts(ctx);
+            }
         }
         LocketPatchesLogger.debug("Init", "Registered applied patch feature: " + feature.id);
     }

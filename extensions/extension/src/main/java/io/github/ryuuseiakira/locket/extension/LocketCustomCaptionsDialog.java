@@ -22,7 +22,6 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
-import android.view.animation.DecelerateInterpolator;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
@@ -260,16 +259,7 @@ final class LocketCustomCaptionsDialog extends Dialog {
         LocketSheetComponents.applyEdgeToEdgeDialogWindow(getWindow(), true);
         LocketSheetComponents.applyBottomSheetWindowInsets(
                 backdropView, sheetContainer, theme.dp(36), theme.dp(12), true);
-        if (sheetContainer != null) {
-            sheetContainer.setTranslationY(theme.dp(48));
-            sheetContainer.setAlpha(0f);
-            sheetContainer.animate()
-                    .translationY(0f)
-                    .alpha(1f)
-                    .setDuration(190L)
-                    .setInterpolator(new DecelerateInterpolator())
-                    .start();
-        }
+        LocketSheetComponents.animateSheetEntrance(sheetContainer, theme.dp(48), 190L);
     }
 
     private void buildUi() {
@@ -410,10 +400,7 @@ final class LocketCustomCaptionsDialog extends Dialog {
         countBadgePill.setLayoutParams(countLp);
         header.addView(countBadgePill);
 
-        View closeBtn = ui.buildIconBadge(
-                "ic_close_v2", LocketTheme.COLOR_WHITE, LocketTheme.COLOR_WHITE_08, theme.dp(32), theme.dp(15));
-        closeBtn.setLayoutParams(new LinearLayout.LayoutParams(theme.dp(32), theme.dp(32)));
-        closeBtn.setOnClickListener(v -> dismiss());
+        View closeBtn = ui.buildCloseButton("Close Custom Caption Studio", this::dismiss);
         header.addView(closeBtn);
         return header;
     }
@@ -435,6 +422,7 @@ final class LocketCustomCaptionsDialog extends Dialog {
         lp.rightMargin = theme.dp(16);
         lp.bottomMargin = theme.dp(8);
         bar.setLayoutParams(lp);
+        bar.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
 
         TextView msg = new TextView(hostActivity);
         msg.setText("Custom captions are OFF");
@@ -447,6 +435,8 @@ final class LocketCustomCaptionsDialog extends Dialog {
 
         TextView enableBtn = new TextView(hostActivity);
         enableBtn.setText("Enable");
+        enableBtn.setGravity(Gravity.CENTER);
+        enableBtn.setMinimumHeight(theme.dp(44));
         enableBtn.setTextColor(LocketTheme.COLOR_SHEET_BG);
         enableBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         enableBtn.setTypeface(theme.fontBold);
@@ -565,6 +555,7 @@ final class LocketCustomCaptionsDialog extends Dialog {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         emojiInput = buildInput("\u2728", LocketCaptionPresets.MAX_EMOJI_LENGTH);
+        emojiInput.setContentDescription("Caption emoji");
         emojiInput.setText("\u2728");
         emojiInput.setGravity(Gravity.CENTER);
         emojiInput.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
@@ -585,6 +576,7 @@ final class LocketCustomCaptionsDialog extends Dialog {
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         textInput = buildInput("Card caption (e.g. Coffee date)...", LocketCaptionPresets.MAX_TEXT_LENGTH);
+        textInput.setContentDescription("Caption text");
         textInput.setBackground(null);
         textInput.setPadding(0, theme.dp(11), theme.dp(6), theme.dp(11));
         textInput.setLayoutParams(new LinearLayout.LayoutParams(
@@ -639,8 +631,12 @@ final class LocketCustomCaptionsDialog extends Dialog {
             final String em = QUICK_EMOJIS[i];
             TextView chip = new TextView(hostActivity);
             chip.setText(em);
+            chip.setContentDescription("Use emoji " + em);
+            chip.setGravity(Gravity.CENTER);
+            chip.setMinimumWidth(theme.dp(44));
+            chip.setMinimumHeight(theme.dp(44));
             chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f);
-            chip.setPadding(theme.dp(9), theme.dp(5), theme.dp(9), theme.dp(5));
+            chip.setPadding(theme.dp(10), theme.dp(6), theme.dp(10), theme.dp(6));
             chip.setBackground(theme.buildValueChipBackground());
             LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -693,6 +689,7 @@ final class LocketCustomCaptionsDialog extends Dialog {
     private TextView buildSegmentTabButton(String label, Runnable action) {
         TextView btn = new TextView(hostActivity);
         btn.setText(label);
+        btn.setMinimumHeight(theme.dp(44));
         btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
         btn.setTypeface(theme.fontBold);
         btn.setGravity(Gravity.CENTER);
@@ -734,6 +731,8 @@ final class LocketCustomCaptionsDialog extends Dialog {
                 GradientPreset p = PRESETS[idx];
                 TextView chip = new TextView(hostActivity);
                 chip.setText(p.name);
+                chip.setContentDescription("Gradient preset " + p.name);
+                chip.setMinimumHeight(theme.dp(44));
                 chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
                 chip.setTypeface(theme.fontBold);
                 chip.setGravity(Gravity.CENTER);
@@ -938,6 +937,8 @@ final class LocketCustomCaptionsDialog extends Dialog {
         LinearLayout chip = new LinearLayout(hostActivity);
         chip.setOrientation(LinearLayout.HORIZONTAL);
         chip.setGravity(Gravity.CENTER_VERTICAL);
+        chip.setMinimumHeight(theme.dp(44));
+        chip.setContentDescription(label + " gradient color stop");
         chip.setPadding(theme.dp(9), theme.dp(7), theme.dp(9), theme.dp(7));
         chip.setOnClickListener(v -> onClick.run());
 
@@ -978,6 +979,7 @@ final class LocketCustomCaptionsDialog extends Dialog {
     private TextView buildToolbarButton(String label, Runnable action) {
         TextView btn = new TextView(hostActivity);
         btn.setText(label);
+        btn.setMinimumHeight(theme.dp(44));
         btn.setTextColor(LocketTheme.COLOR_WHITE);
         btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         btn.setTypeface(theme.fontSemibold);
@@ -992,6 +994,7 @@ final class LocketCustomCaptionsDialog extends Dialog {
     private TextView buildTextModeChip(String label, Runnable action) {
         TextView chip = new TextView(hostActivity);
         chip.setText(label);
+        chip.setMinimumHeight(theme.dp(44));
         chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         chip.setTypeface(theme.fontBold);
         chip.setGravity(Gravity.CENTER);
@@ -1012,6 +1015,7 @@ final class LocketCustomCaptionsDialog extends Dialog {
 
         cancelEditBtn = new TextView(hostActivity);
         cancelEditBtn.setText("Cancel");
+        cancelEditBtn.setMinimumHeight(theme.dp(48));
         cancelEditBtn.setTextColor(LocketTheme.COLOR_WHITE_60);
         cancelEditBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         cancelEditBtn.setTypeface(theme.fontBold);
@@ -1032,6 +1036,7 @@ final class LocketCustomCaptionsDialog extends Dialog {
 
         primaryCtaBtn = new TextView(hostActivity);
         primaryCtaBtn.setText("+ Add card");
+        primaryCtaBtn.setMinimumHeight(theme.dp(48));
         primaryCtaBtn.setTextColor(LocketTheme.COLOR_SHEET_BG);
         primaryCtaBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
         primaryCtaBtn.setTypeface(theme.fontBold);
@@ -1054,6 +1059,7 @@ final class LocketCustomCaptionsDialog extends Dialog {
     private EditText buildInput(String hint, int maxLength) {
         EditText et = new EditText(hostActivity);
         et.setHint(hint);
+        et.setMinimumHeight(theme.dp(44));
         et.setHintTextColor(LocketTheme.COLOR_WHITE_50);
         et.setTextColor(LocketTheme.COLOR_WHITE);
         et.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
@@ -1654,11 +1660,10 @@ final class LocketCustomCaptionsDialog extends Dialog {
             pillHolder.addView(pill);
             row.addView(pillHolder);
 
-            // Reorder Up button
-            TextView upBtn = buildCompactActionBtn("\u2191", LocketTheme.COLOR_WHITE, LocketTheme.COLOR_WHITE_08);
-            LinearLayout.LayoutParams upLp = new LinearLayout.LayoutParams(theme.dp(30), theme.dp(30));
-            upLp.rightMargin = theme.dp(4);
-            upBtn.setLayoutParams(upLp);
+            // Reorder Up button (48x48 dp touch container around 30 dp visual badge)
+            View upBtn = buildCompactActionBtn(
+                    "\u2191", LocketTheme.COLOR_WHITE, LocketTheme.COLOR_WHITE_08,
+                    "Move " + card.text + " up");
             if (idx == 0) {
                 upBtn.setAlpha(0.28f);
                 upBtn.setEnabled(false);
@@ -1668,10 +1673,9 @@ final class LocketCustomCaptionsDialog extends Dialog {
             row.addView(upBtn);
 
             // Reorder Down button
-            TextView downBtn = buildCompactActionBtn("\u2193", LocketTheme.COLOR_WHITE, LocketTheme.COLOR_WHITE_08);
-            LinearLayout.LayoutParams downLp = new LinearLayout.LayoutParams(theme.dp(30), theme.dp(30));
-            downLp.rightMargin = theme.dp(4);
-            downBtn.setLayoutParams(downLp);
+            View downBtn = buildCompactActionBtn(
+                    "\u2193", LocketTheme.COLOR_WHITE, LocketTheme.COLOR_WHITE_08,
+                    "Move " + card.text + " down");
             if (idx == cards.size() - 1) {
                 downBtn.setAlpha(0.28f);
                 downBtn.setEnabled(false);
@@ -1681,8 +1685,9 @@ final class LocketCustomCaptionsDialog extends Dialog {
             row.addView(downBtn);
 
             // Delete button
-            TextView delBtn = buildCompactActionBtn("\u00D7", LocketTheme.COLOR_DANGER, LocketTheme.COLOR_DANGER_TINT);
-            delBtn.setLayoutParams(new LinearLayout.LayoutParams(theme.dp(30), theme.dp(30)));
+            View delBtn = buildCompactActionBtn(
+                    "\u00D7", LocketTheme.COLOR_DANGER, LocketTheme.COLOR_DANGER_TINT,
+                    "Delete " + card.text);
             delBtn.setOnClickListener(v -> deleteCard(idx));
             row.addView(delBtn);
 
@@ -1690,18 +1695,28 @@ final class LocketCustomCaptionsDialog extends Dialog {
         }
     }
 
-    private TextView buildCompactActionBtn(String glyph, int textColor, int bgColor) {
+    private View buildCompactActionBtn(String glyph, int textColor, int bgColor, String contentDesc) {
+        FrameLayout touchBox = new FrameLayout(hostActivity);
+        int touchSize = theme.dp(48);
+        touchBox.setLayoutParams(new LinearLayout.LayoutParams(touchSize, touchSize));
+        touchBox.setContentDescription(contentDesc);
+        touchBox.setFocusable(true);
+        touchBox.setClickable(true);
+
         TextView btn = new TextView(hostActivity);
         btn.setText(glyph);
         btn.setTextColor(textColor);
         btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         btn.setTypeface(theme.fontBold);
         btn.setGravity(Gravity.CENTER);
+        btn.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         GradientDrawable bg = new GradientDrawable();
         bg.setShape(GradientDrawable.OVAL);
         bg.setColor(bgColor);
         btn.setBackground(bg);
-        return btn;
+        int visualSize = theme.dp(30);
+        touchBox.addView(btn, new FrameLayout.LayoutParams(visualSize, visualSize, Gravity.CENTER));
+        return touchBox;
     }
 
     private void attachSwipeToDismiss(View handle) {
@@ -1733,19 +1748,9 @@ final class LocketCustomCaptionsDialog extends Dialog {
                     float dy = Math.max(0f, event.getRawY() - dragStartRawY);
                     isDraggingSheet = false;
                     if (dy >= dismissThreshold) {
-                        sheetContainer.animate()
-                                .translationY(sheetContainer.getHeight())
-                                .alpha(0f)
-                                .setDuration(180L)
-                                .setInterpolator(new DecelerateInterpolator())
-                                .withEndAction(this::dismiss)
-                                .start();
+                        LocketSheetComponents.animateSheetDismiss(sheetContainer, this::dismiss);
                     } else {
-                        sheetContainer.animate()
-                                .translationY(0f)
-                                .setDuration(180L)
-                                .setInterpolator(new DecelerateInterpolator())
-                                .start();
+                        LocketSheetComponents.animateSheetSnapBack(sheetContainer);
                     }
                     return true;
                 }

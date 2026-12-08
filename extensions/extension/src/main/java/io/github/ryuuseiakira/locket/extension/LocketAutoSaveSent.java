@@ -48,6 +48,7 @@ public final class LocketAutoSaveSent {
     public static final String SCOPE_VIDEOS = "videos";
 
     private static final int MAX_DEDUP_KEYS = 64;
+    private static final long MAX_SNAPSHOT_BYTES = 256L * 1024L * 1024L;
     private static final long VIDEO_THUMB_SUPPRESS_WINDOW_MS = 4_000L;
     private static final Object DEDUP_LOCK = new Object();
     private static final LinkedHashSet<String> SAVED_KEYS = new LinkedHashSet<>();
@@ -321,9 +322,11 @@ public final class LocketAutoSaveSent {
                 }
                 byte[] buf = new byte[16384];
                 int read;
-                while ((read = in.read(buf)) > 0) {
-                    out.write(buf, 0, read);
-                    total += read;
+                while ((read = in.read(buf)) != -1) {
+                    if (read > 0) {
+                        out.write(buf, 0, read);
+                        total += read;
+                    }
                 }
                 out.flush();
             }
@@ -373,9 +376,11 @@ public final class LocketAutoSaveSent {
             try (FileOutputStream fos = new FileOutputStream(partFile, false)) {
                 byte[] buf = new byte[16384];
                 int read;
-                while ((read = in.read(buf)) > 0) {
-                    fos.write(buf, 0, read);
-                    total += read;
+                while ((read = in.read(buf)) != -1) {
+                    if (read > 0) {
+                        fos.write(buf, 0, read);
+                        total += read;
+                    }
                 }
                 fos.flush();
                 fos.getFD().sync();
@@ -432,9 +437,14 @@ public final class LocketAutoSaveSent {
             byte[] buf = new byte[32768];
             int read;
             long total = 0L;
-            while ((read = in.read(buf)) > 0) {
-                out.write(buf, 0, read);
-                total += read;
+            while ((read = in.read(buf)) != -1) {
+                if (read > 0) {
+                    total += read;
+                    if (total > MAX_SNAPSHOT_BYTES) {
+                        throw new IOException("Sent moment exceeded 256 MiB safety cap");
+                    }
+                    out.write(buf, 0, read);
+                }
             }
             out.flush();
             if (total <= 0L) {

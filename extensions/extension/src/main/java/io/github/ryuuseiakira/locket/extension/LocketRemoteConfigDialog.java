@@ -20,7 +20,6 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
-import android.view.animation.DecelerateInterpolator;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
@@ -113,16 +112,7 @@ final class LocketRemoteConfigDialog extends Dialog {
         LocketSheetComponents.applyEdgeToEdgeDialogWindow(getWindow(), true);
         LocketSheetComponents.applyBottomSheetWindowInsets(
                 backdropView, sheetContainer, theme.dp(24), 0, true);
-        if (sheetContainer != null) {
-            sheetContainer.setTranslationY(theme.dp(56));
-            sheetContainer.setAlpha(0f);
-            sheetContainer.animate()
-                    .translationY(0f)
-                    .alpha(1f)
-                    .setDuration(200L)
-                    .setInterpolator(new DecelerateInterpolator())
-                    .start();
-        }
+        LocketSheetComponents.animateSheetEntrance(sheetContainer, theme.dp(56), 200L);
     }
 
     private void buildUi() {
@@ -195,29 +185,38 @@ final class LocketRemoteConfigDialog extends Dialog {
 
         resetAllBtn = new TextView(hostActivity);
         resetAllBtn.setText("Reset all");
+        resetAllBtn.setContentDescription("Reset all Remote Config overrides");
+        resetAllBtn.setGravity(Gravity.CENTER);
+        resetAllBtn.setMinimumHeight(theme.dp(44));
         resetAllBtn.setTextColor(LocketTheme.COLOR_DANGER);
         resetAllBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         resetAllBtn.setTypeface(theme.fontBold);
-        resetAllBtn.setPadding(theme.dp(10), theme.dp(6), theme.dp(10), theme.dp(6));
+        resetAllBtn.setPadding(theme.dp(11), theme.dp(8), theme.dp(11), theme.dp(8));
         GradientDrawable resetBg = new GradientDrawable();
         resetBg.setColor(LocketTheme.COLOR_DANGER_TINT);
         resetBg.setCornerRadius(theme.dp(10));
         resetAllBtn.setBackground(resetBg);
         LinearLayout.LayoutParams resetLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        resetLp.rightMargin = theme.dp(8);
+        resetLp.rightMargin = theme.dp(4);
         resetAllBtn.setLayoutParams(resetLp);
-        resetAllBtn.setOnClickListener(v -> {
-            LocketRemoteConfigStore.clearAll(hostActivity);
-            notifyChange();
-            reloadEntries();
-            Toast.makeText(hostActivity, "Cleared all Remote Config overrides", Toast.LENGTH_SHORT).show();
-        });
+        resetAllBtn.setOnClickListener(v -> ui.showConfirmSheet(
+                hostActivity,
+                "Reset all overrides?",
+                "This clears every custom Remote Config override back to Locket's default values.",
+                "Reset all",
+                true,
+                "Cancel",
+                () -> {
+                    LocketRemoteConfigStore.clearAll(hostActivity);
+                    notifyChange();
+                    reloadEntries();
+                    Toast.makeText(hostActivity, "Cleared all Remote Config overrides", Toast.LENGTH_SHORT).show();
+                }
+        ));
         header.addView(resetAllBtn);
 
-        View closeBtn = ui.buildIconBadge(
-                "ic_close_v2", LocketTheme.COLOR_WHITE, LocketTheme.COLOR_WHITE_08, theme.dp(32), theme.dp(14));
-        closeBtn.setOnClickListener(v -> dismiss());
+        View closeBtn = ui.buildCloseButton("Close Remote Config Explorer", this::dismiss);
         header.addView(closeBtn);
         return header;
     }
@@ -229,6 +228,8 @@ final class LocketRemoteConfigDialog extends Dialog {
 
         EditText search = new EditText(hostActivity);
         search.setHint("Search Remote Config keys or values...");
+        search.setContentDescription("Search Remote Config keys or values");
+        search.setMinimumHeight(theme.dp(44));
         search.setHintTextColor(LocketTheme.COLOR_WHITE_50);
         search.setTextColor(LocketTheme.COLOR_WHITE);
         search.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
@@ -377,6 +378,7 @@ final class LocketRemoteConfigDialog extends Dialog {
         LinearLayout row = new LinearLayout(hostActivity);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(theme.dp(48));
         row.setPadding(theme.dp(14), theme.dp(12), theme.dp(14), theme.dp(12));
         row.setBackground(theme.buildRowRipple());
 
@@ -428,7 +430,7 @@ final class LocketRemoteConfigDialog extends Dialog {
 
         if (entry.kind == LocketRemoteConfigStore.ValueKind.BOOL) {
             boolean currentBool = "true".equalsIgnoreCase(entry.effectiveValue.trim());
-            LocketToggleView toggle = new LocketToggleView(hostActivity, currentBool, true);
+            final LocketToggleView toggle = new LocketToggleView(hostActivity, currentBool, true);
             toggle.setOnToggleListener(checked -> {
                 String next = checked ? "true" : "false";
                 if (next.equalsIgnoreCase(entry.baseValue.trim())) {
@@ -439,7 +441,19 @@ final class LocketRemoteConfigDialog extends Dialog {
                 notifyChange();
                 reloadEntries();
             });
-            row.addView(toggle);
+            FrameLayout toggleContainer = new FrameLayout(hostActivity);
+            toggleContainer.setMinimumWidth(theme.dp(48));
+            toggleContainer.setMinimumHeight(theme.dp(48));
+            toggleContainer.setLayoutParams(new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            toggleContainer.setBackground(theme.buildRowRipple());
+            toggleContainer.setClickable(true);
+            FrameLayout.LayoutParams tLp = new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
+            toggleContainer.addView(toggle, tLp);
+            LocketSheetComponents.bindSwitchAccessibility(toggleContainer, toggle, "Toggle " + entry.key);
+            toggleContainer.setOnClickListener(v -> toggle.toggle());
+            row.addView(toggleContainer);
             row.setOnClickListener(v -> openEditorDialog(entry));
         } else {
             TextView kindPill = ui.buildPill(
@@ -503,6 +517,7 @@ final class LocketRemoteConfigDialog extends Dialog {
                 LocketSheetComponents.applyEdgeToEdgeDialogWindow(getWindow(), true);
                 LocketSheetComponents.applyBottomSheetWindowInsets(
                         backdrop, card, theme.dp(48), theme.dp(20), true);
+                LocketSheetComponents.animateSheetEntrance(card, theme.dp(48), 180L);
             }
         };
         editor.requestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -511,13 +526,21 @@ final class LocketRemoteConfigDialog extends Dialog {
 
         card.addView(ui.buildGrabber());
 
+        ScrollView formScroll = new ScrollView(hostActivity);
+        formScroll.setVerticalScrollBarEnabled(false);
+        formScroll.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        LinearLayout formBody = new LinearLayout(hostActivity);
+        formBody.setOrientation(LinearLayout.VERTICAL);
+
         TextView title = new TextView(hostActivity);
         title.setText(entry.key);
         title.setTextColor(LocketTheme.COLOR_WHITE);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         title.setTypeface(theme.fontBold);
         title.setPadding(0, theme.dp(6), 0, theme.dp(2));
-        card.addView(title);
+        formBody.addView(title);
 
         TextView meta = new TextView(hostActivity);
         meta.setText("Type: " + entry.kind.name() + "  •  Source: " + entry.source);
@@ -525,13 +548,15 @@ final class LocketRemoteConfigDialog extends Dialog {
         meta.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         meta.setTypeface(theme.fontMedium);
         meta.setPadding(0, 0, 0, theme.dp(10));
-        card.addView(meta);
+        formBody.addView(meta);
 
         final EditText input = new EditText(hostActivity);
         String initial = entry.kind == LocketRemoteConfigStore.ValueKind.JSON
                 ? LocketRemoteConfigStore.prettyPrintJson(entry.effectiveValue)
                 : entry.effectiveValue;
         input.setText(initial);
+        input.setContentDescription("Value for " + entry.key);
+        input.setMinimumHeight(theme.dp(48));
         input.setTextColor(LocketTheme.COLOR_WHITE);
         input.setHintTextColor(LocketTheme.COLOR_WHITE_50);
         input.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
@@ -553,15 +578,19 @@ final class LocketRemoteConfigDialog extends Dialog {
         inBg.setCornerRadius(theme.dp(12));
         inBg.setStroke(theme.dp(1), LocketTheme.COLOR_WHITE_20);
         input.setBackground(inBg);
-        card.addView(input);
+        formBody.addView(input);
 
         final TextView errLabel = new TextView(hostActivity);
         errLabel.setTextColor(LocketTheme.COLOR_DANGER);
         errLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         errLabel.setTypeface(theme.fontMedium);
         errLabel.setPadding(0, theme.dp(6), 0, 0);
+        errLabel.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         errLabel.setVisibility(View.GONE);
-        card.addView(errLabel);
+        formBody.addView(errLabel);
+
+        formScroll.addView(formBody);
+        card.addView(formScroll);
 
         LinearLayout btnRow = new LinearLayout(hostActivity);
         btnRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -618,10 +647,12 @@ final class LocketRemoteConfigDialog extends Dialog {
     private TextView buildSmallActionButton(String label, int bgColor, int textColor) {
         TextView btn = new TextView(hostActivity);
         btn.setText(label);
+        btn.setGravity(Gravity.CENTER);
+        btn.setMinimumHeight(theme.dp(48));
         btn.setTextColor(textColor);
-        btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
         btn.setTypeface(theme.fontBold);
-        btn.setPadding(theme.dp(14), theme.dp(8), theme.dp(14), theme.dp(8));
+        btn.setPadding(theme.dp(16), theme.dp(12), theme.dp(16), theme.dp(12));
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(bgColor);
         bg.setCornerRadius(theme.dp(12));
@@ -658,13 +689,9 @@ final class LocketRemoteConfigDialog extends Dialog {
                     }
                     isDraggingSheet = false;
                     if (sheetContainer.getTranslationY() >= dismissThreshold) {
-                        dismiss();
+                        LocketSheetComponents.animateSheetDismiss(sheetContainer, this::dismiss);
                     } else {
-                        sheetContainer.animate()
-                                .translationY(0f)
-                                .setDuration(160L)
-                                .setInterpolator(new DecelerateInterpolator())
-                                .start();
+                        LocketSheetComponents.animateSheetSnapBack(sheetContainer);
                     }
                     return true;
                 default:

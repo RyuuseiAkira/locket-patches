@@ -1500,7 +1500,10 @@ public final class LocketOverlayFallback {
                 byte[] buf = new byte[8192];
                 int total = 0;
                 int n;
-                while ((n = in.read(buf)) > 0) {
+                while ((n = in.read(buf)) != -1) {
+                    if (n == 0) {
+                        continue;
+                    }
                     total += n;
                     if (total > MAX_HTTP_BODY_BYTES) {
                         LocketPatchesLogger.warn("OverlayFallback", "HTTP response exceeded 512KB byte cap");

@@ -404,6 +404,7 @@ internal object CoverScreenRewriter {
             newHighestReadCacheIndex = orig.highestReadCacheIndex,
             siteLabel = "$label:useDimensionsModuleInit",
             exceptionHandlerMap = outcome.origToNewPc,
+            exceptionHandlerEndMap = outcome.origEndToNewPc,
             newEnvSize = ctx.rnModSlot + 1,
         )
     }
@@ -891,6 +892,7 @@ internal object CoverScreenRewriter {
             newFrameSize = newFrameSize,
             newHighestReadCacheIndex = maxOf(orig.highestReadCacheIndex, asm.highestReadCacheIndex),
             siteLabel = "$label:useDimensions",
+            explicitExceptionHandlers = emptyList(),
         )
     }
 
@@ -1094,6 +1096,7 @@ internal object CoverScreenRewriter {
             newHighestReadCacheIndex = maxOf(orig.highestReadCacheIndex, insAsm.highestReadCacheIndex),
             siteLabel = "$label:HomeModuleInit",
             exceptionHandlerMap = outcome.origToNewPc,
+            exceptionHandlerEndMap = outcome.origEndToNewPc,
             newEnvSize = ctx.bottomSentinelSlot + 1,
         )
     }
@@ -1382,6 +1385,9 @@ internal object CoverScreenRewriter {
 
         // Stock export getter (returns Home component)
         asm.bind(lblOrig)
+        for (r in 0 until minOf(7, orig.frameSize)) {
+            asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, r)
+        }
         val prefixLen = asm.pc
         asm.emitRaw(origCode)
 
@@ -1521,6 +1527,7 @@ internal object CoverScreenRewriter {
             newHighestReadCacheIndex = maxOf(orig.highestReadCacheIndex, insAsm.highestReadCacheIndex),
             siteLabel = siteLabel,
             exceptionHandlerMap = outcome.origToNewPc,
+            exceptionHandlerEndMap = outcome.origEndToNewPc,
         )
     }
 
@@ -1852,6 +1859,9 @@ internal object CoverScreenRewriter {
         asm.ret(0)
 
         asm.bind(lblOrig)
+        for (r in 0 until minOf(3, orig.frameSize)) {
+            asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, r)
+        }
         val prefixLen = asm.pc
         asm.emitRaw(origCode)
 
@@ -2106,6 +2116,7 @@ internal object CoverScreenRewriter {
             newHighestReadCacheIndex = maxOf(navFn.highestReadCacheIndex, asm.highestReadCacheIndex),
             siteLabel = "$label:FloatingNavBar",
             exceptionHandlerMap = outcome.origToNewPc,
+            exceptionHandlerEndMap = outcome.origEndToNewPc,
         )
     }
 
@@ -2307,6 +2318,7 @@ internal object CoverScreenRewriter {
             newHighestReadCacheIndex = maxOf(accFn.highestReadCacheIndex, insAsm.highestReadCacheIndex),
             siteLabel = "$label:FloatingNavBarAccessories",
             exceptionHandlerMap = outcome.origToNewPc,
+            exceptionHandlerEndMap = outcome.origEndToNewPc,
         )
     }
 
@@ -2378,6 +2390,7 @@ internal object CoverScreenRewriter {
             newHighestReadCacheIndex = maxOf(targetFn.highestReadCacheIndex, insAsm.highestReadCacheIndex),
             siteLabel = siteLabel,
             exceptionHandlerMap = outcome.origToNewPc,
+            exceptionHandlerEndMap = outcome.origEndToNewPc,
         )
     }
 
@@ -2520,6 +2533,7 @@ internal object CoverScreenRewriter {
             newHighestReadCacheIndex = maxOf(modFn.highestReadCacheIndex, insAsm.highestReadCacheIndex),
             siteLabel = "${siteLabelPrefix}ModuleInit",
             exceptionHandlerMap = modOutcome.origToNewPc,
+            exceptionHandlerEndMap = modOutcome.origEndToNewPc,
             newEnvSize = sentinelSlot + 1,
         )
 

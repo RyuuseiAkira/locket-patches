@@ -471,6 +471,9 @@ internal object MomentDraftsRewriter {
         )
 
         asm.bind(lblOrig)
+        for (r in 0 until minOf(4, orig.frameSize)) {
+            asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, r)
+        }
         val prefixLen = asm.pc
         asm.emitRaw(origCode)
 
@@ -527,6 +530,9 @@ internal object MomentDraftsRewriter {
         asm.loadConstString(0, captionId)
         asm.putByVal(2, 0, 1)
 
+        for (r in 0 until minOf(3, orig.frameSize)) {
+            asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, r)
+        }
         val prefixLen = asm.pc
         asm.emitRaw(origCode)
 
@@ -909,6 +915,7 @@ internal object MomentDraftsRewriter {
             newHighestReadCacheIndex = maxOf(orig.highestReadCacheIndex, asm.highestReadCacheIndex),
             siteLabel = "$label:HomeHeader",
             exceptionHandlerMap = outcome.origToNewPc,
+            exceptionHandlerEndMap = outcome.origEndToNewPc,
         )
     }
 
@@ -1054,6 +1061,9 @@ internal object MomentDraftsRewriter {
         asm.ret(0)
 
         asm.bind(lblOrig)
+        for (r in 0 until minOf(4, orig.frameSize)) {
+            asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, r)
+        }
         val prefixLen = asm.pc
         asm.emitRaw(origCode)
 
@@ -1376,6 +1386,7 @@ internal object MomentDraftsRewriter {
             newHighestReadCacheIndex = maxOf(orig.highestReadCacheIndex, asm.highestReadCacheIndex),
             siteLabel = "$label:HomeMediaPreview",
             exceptionHandlerMap = outcome.origToNewPc,
+            exceptionHandlerEndMap = outcome.origEndToNewPc,
         )
     }
 

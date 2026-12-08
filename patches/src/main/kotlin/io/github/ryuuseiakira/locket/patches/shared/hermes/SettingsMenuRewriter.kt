@@ -249,7 +249,7 @@ internal object SettingsMenuRewriter {
         asm.putByVal(rMemoArr, rSlotReg, rProps)
         asm.mov(rMemoTarget, rProps)
 
-        val newCode = HbcRelocator.insertAndAdjustJumps(
+        val inserted = HbcRelocator.insertAndAdjustJumpsWithMap(
             origCode = code,
             insertOff = insertOff,
             insertedBlock = asm.finish(),
@@ -259,10 +259,12 @@ internal object SettingsMenuRewriter {
         return HbcRelocator.relocateSmallFunction(
             doc = doc,
             orig = fn,
-            newCode = newCode,
+            newCode = inserted.code,
             newFrameSize = fn.frameSize,
             newHighestReadCacheIndex = maxOf(fn.highestReadCacheIndex, asm.highestReadCacheIndex),
             siteLabel = mutation.label,
+            exceptionHandlerMap = inserted.origToNewPc,
+            exceptionHandlerEndMap = inserted.origEndToNewPc,
         )
     }
 

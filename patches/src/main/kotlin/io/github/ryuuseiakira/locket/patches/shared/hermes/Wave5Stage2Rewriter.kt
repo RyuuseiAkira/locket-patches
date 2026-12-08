@@ -178,6 +178,9 @@ internal object Wave5Stage2Rewriter {
         asm.putByVal(0, 2, 1)
 
         asm.bind(lblOrig)
+        for (r in 0 until minOf(3, orig.frameSize)) {
+            asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, r)
+        }
         val prefixLen = asm.pc
         asm.emitRaw(origCode)
 
@@ -322,6 +325,7 @@ internal object Wave5Stage2Rewriter {
             newHighestReadCacheIndex = maxOf(orig.highestReadCacheIndex, asm.highestReadCacheIndex),
             siteLabel = "${mutation.label}:sync",
             exceptionHandlerMap = inserted.origToNewPc,
+            exceptionHandlerEndMap = inserted.origEndToNewPc,
         )
     }
 
@@ -665,6 +669,7 @@ internal object Wave5Stage2Rewriter {
             newHighestReadCacheIndex = maxOf(orig.highestReadCacheIndex, asm.highestReadCacheIndex),
             siteLabel = "${mutation.label}:HistoryProvider",
             exceptionHandlerMap = inserted.origToNewPc,
+            exceptionHandlerEndMap = inserted.origEndToNewPc,
         )
     }
 
@@ -759,6 +764,7 @@ internal object Wave5Stage2Rewriter {
             newHighestReadCacheIndex = maxOf(orig.highestReadCacheIndex, asm.highestReadCacheIndex),
             siteLabel = "${mutation.label}:ConversationsProvider",
             exceptionHandlerMap = inserted.origToNewPc,
+            exceptionHandlerEndMap = inserted.origEndToNewPc,
         )
     }
 
@@ -890,6 +896,7 @@ internal object Wave5Stage2Rewriter {
             newHighestReadCacheIndex = maxOf(orig.highestReadCacheIndex, asm.highestReadCacheIndex),
             siteLabel = "${mutation.label}:useCatchUpPrefetch",
             exceptionHandlerMap = inserted.origToNewPc,
+            exceptionHandlerEndMap = inserted.origEndToNewPc,
         )
     }
 
@@ -2564,6 +2571,7 @@ internal object Wave5Stage2Rewriter {
             newHighestReadCacheIndex = orig.highestReadCacheIndex,
             siteLabel = "${mutation.label}:cacheVideoAsync",
             exceptionHandlerMap = inserted.origToNewPc,
+            exceptionHandlerEndMap = inserted.origEndToNewPc,
         )
     }
 
@@ -2613,6 +2621,7 @@ internal object Wave5Stage2Rewriter {
             newFrameSize = newFrameSize,
             newHighestReadCacheIndex = maxOf(orig.highestReadCacheIndex, asm.highestReadCacheIndex),
             siteLabel = "${mutation.label}:onTouchStart",
+            explicitExceptionHandlers = emptyList(),
             newParamCount = 2,
         )
     }
@@ -2719,6 +2728,7 @@ internal object Wave5Stage2Rewriter {
             newFrameSize = newFrameSize,
             newHighestReadCacheIndex = maxOf(orig.highestReadCacheIndex, asm.highestReadCacheIndex),
             siteLabel = "${mutation.label}:onTouchEnd",
+            explicitExceptionHandlers = emptyList(),
             newParamCount = 2,
         )
     }
@@ -2761,6 +2771,7 @@ internal object Wave5Stage2Rewriter {
             newFrameSize = newFrameSize,
             newHighestReadCacheIndex = maxOf(orig.highestReadCacheIndex, asm.highestReadCacheIndex),
             siteLabel = "${mutation.label}:onPressMute",
+            explicitExceptionHandlers = emptyList(),
         )
     }
 
@@ -2849,6 +2860,9 @@ internal object Wave5Stage2Rewriter {
         asm.call2(4, 1, 3, 2) // setAudioVideoUrl(hasAudio ? videoUrl : null)
 
         asm.bind(lblStock)
+        for (r in 0 until minOf(5, orig.frameSize)) {
+            asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, r)
+        }
         val prefixLen = asm.pc
         asm.emitRaw(origCode)
 
@@ -3102,6 +3116,7 @@ internal object Wave5Stage2Rewriter {
             newHighestReadCacheIndex = maxOf(orig.highestReadCacheIndex, asm.highestReadCacheIndex),
             siteLabel = "${mutation.label}:HistoryCell",
             exceptionHandlerMap = inserted.origToNewPc,
+            exceptionHandlerEndMap = inserted.origEndToNewPc,
         )
     }
 
@@ -3245,6 +3260,7 @@ internal object Wave5Stage2Rewriter {
             newHighestReadCacheIndex = maxOf(orig.highestReadCacheIndex, asm.highestReadCacheIndex),
             siteLabel = "${mutation.label}:RewindVideoCard",
             exceptionHandlerMap = inserted.origToNewPc,
+            exceptionHandlerEndMap = inserted.origEndToNewPc,
         )
     }
 

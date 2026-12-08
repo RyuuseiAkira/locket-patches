@@ -3,6 +3,7 @@
 
 package io.github.ryuuseiakira.locket.extension;
 
+import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.app.Dialog;
 import android.graphics.PorterDuff;
@@ -11,6 +12,7 @@ import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.text.TextUtils;
+import android.util.DisplayMetrics;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
@@ -20,11 +22,15 @@ import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.view.accessibility.AccessibilityEvent;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.animation.DecelerateInterpolator;
+import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.Switch;
 import android.widget.TextView;
 
 /**
@@ -98,16 +104,7 @@ final class LocketSheetComponents {
         protected void onStart() {
             super.onStart();
             applyBottomSheetWindowInsets(getWindow(), backdropView, sheetView, topGapPx, minBottomPadPx, false);
-            if (sheetView != null) {
-                sheetView.setTranslationY(48f);
-                sheetView.setAlpha(0f);
-                sheetView.animate()
-                        .translationY(0f)
-                        .alpha(1f)
-                        .setDuration(180L)
-                        .setInterpolator(new DecelerateInterpolator())
-                        .start();
-            }
+            animateSheetEntrance(sheetView, 48f, 180L);
         }
     }
 
@@ -167,7 +164,118 @@ final class LocketSheetComponents {
     }
 
     /**
-     * Applies non-doubled systemBar + optional IME insets to a bottom-sheet root/sheet pair across API 26–35+.
+     * Animates a bottom sheet smoothly into place, or snaps immediately when system
+     * Reduce Motion ({@link ValueAnimator#areAnimatorsEnabled()}) disables animators.
+     */
+    static void animateSheetEntrance(View sheet, float offsetPx, long durationMs) {
+        if (sheet == null) {
+            return;
+        }
+        sheet.animate().cancel();
+        if (!ValueAnimator.areAnimatorsEnabled()) {
+            sheet.setTranslationY(0f);
+            sheet.setAlpha(1f);
+            return;
+        }
+        sheet.setTranslationY(offsetPx);
+        sheet.setAlpha(0f);
+        sheet.animate()
+                .translationY(0f)
+                .alpha(1f)
+                .setDuration(durationMs)
+                .setInterpolator(new DecelerateInterpolator())
+                .start();
+    }
+
+    /**
+     * Animates a bottom sheet downward to dismiss, or invokes {@code onDismiss} immediately when
+     * system Reduce Motion ({@link ValueAnimator#areAnimatorsEnabled()}) disables animators.
+     */
+    static void animateSheetDismiss(View sheet, Runnable onDismiss) {
+        if (sheet == null) {
+            if (onDismiss != null) {
+                onDismiss.run();
+            }
+            return;
+        }
+        sheet.animate().cancel();
+        if (!ValueAnimator.areAnimatorsEnabled()) {
+            if (onDismiss != null) {
+                onDismiss.run();
+            }
+            return;
+        }
+        sheet.animate()
+                .translationY(sheet.getHeight())
+                .alpha(0f)
+                .setDuration(180L)
+                .setInterpolator(new DecelerateInterpolator())
+                .withEndAction(onDismiss)
+                .start();
+    }
+
+    /**
+     * Animates a partially dragged bottom sheet back to rest, or snaps immediately when system
+     * Reduce Motion ({@link ValueAnimator#areAnimatorsEnabled()}) disables animators.
+     */
+    static void animateSheetSnapBack(View sheet) {
+        if (sheet == null) {
+            return;
+        }
+        sheet.animate().cancel();
+        if (!ValueAnimator.areAnimatorsEnabled()) {
+            sheet.setTranslationY(0f);
+            sheet.setAlpha(1f);
+            return;
+        }
+        sheet.animate()
+                .translationY(0f)
+                .alpha(1f)
+                .setDuration(150L)
+                .setInterpolator(new DecelerateInterpolator())
+                .start();
+    }
+
+    /**
+     * Exposes a composite row + {@link LocketToggleView} as a single TalkBack {@link Switch} node.
+     * Passing {@code null} or empty {@code contentDescription} lets TalkBack read live child text.
+     */
+    static void bindSwitchAccessibility(View row, final LocketToggleView toggle, String contentDescription) {
+        if (row == null || toggle == null) {
+            return;
+        }
+        toggle.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        toggle.setFocusable(false);
+        toggle.setClickable(false);
+        row.setFocusable(true);
+        if (contentDescription != null && !contentDescription.isEmpty()) {
+            row.setContentDescription(contentDescription);
+        }
+        row.setAccessibilityDelegate(new View.AccessibilityDelegate() {
+            @Override
+            public void onInitializeAccessibilityNodeInfo(View host, AccessibilityNodeInfo info) {
+                super.onInitializeAccessibilityNodeInfo(host, info);
+                if (info != null) {
+                    info.setClassName(Switch.class.getName());
+                    info.setCheckable(true);
+                    info.setChecked(toggle.isChecked());
+                }
+            }
+
+            @Override
+            public void onInitializeAccessibilityEvent(View host, AccessibilityEvent event) {
+                super.onInitializeAccessibilityEvent(host, event);
+                if (event != null) {
+                    event.setClassName(Switch.class.getName());
+                    event.setChecked(toggle.isChecked());
+                }
+            }
+        });
+    }
+
+    /**
+     * Applies non-doubled systemBar + optional IME insets and responsive tablet/cover-screen
+     * sizing to a bottom-sheet root/sheet pair across API 26–35+.
      */
     static void applyBottomSheetWindowInsets(
             View root,
@@ -182,6 +290,7 @@ final class LocketSheetComponents {
         final int padLeft = sheet.getPaddingLeft();
         final int padTop = sheet.getPaddingTop();
         final int padRight = sheet.getPaddingRight();
+        applyResponsiveSheetLayout(root, sheet);
         root.setOnApplyWindowInsetsListener((v, insets) -> {
             int topInset;
             int bottomInset;
@@ -196,9 +305,17 @@ final class LocketSheetComponents {
                 topInset = legacyTopInset(insets);
                 bottomInset = includeIme ? legacyBottomInset(insets) : legacyStableBottomInset(insets);
             }
+            DisplayMetrics dm = v.getResources().getDisplayMetrics();
+            float density = dm.density > 0f ? dm.density : 1f;
+            float heightDp = dm.heightPixels / density;
+            int effectiveTopMargin = baseTopMargin;
+            if (heightDp < 520f && baseTopMargin > 0) {
+                effectiveTopMargin = Math.min(baseTopMargin, Math.round(10f * density));
+            }
+            applyResponsiveSheetLayout(v, sheet);
             if (baseTopMargin >= 0 && sheet.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
                 ViewGroup.MarginLayoutParams mlp = (ViewGroup.MarginLayoutParams) sheet.getLayoutParams();
-                mlp.topMargin = topInset + baseTopMargin;
+                mlp.topMargin = topInset + effectiveTopMargin;
                 sheet.setLayoutParams(mlp);
             }
             sheet.setPadding(padLeft, padTop, padRight, Math.max(bottomInset, baseBottomPadding));
@@ -208,6 +325,33 @@ final class LocketSheetComponents {
             return consumeLegacySystemInsets(insets);
         });
         root.requestApplyInsets();
+    }
+
+    private static void applyResponsiveSheetLayout(View hostView, View sheet) {
+        if (hostView == null || sheet == null) {
+            return;
+        }
+        ViewGroup.LayoutParams rawLp = sheet.getLayoutParams();
+        if (!(rawLp instanceof FrameLayout.LayoutParams)) {
+            return;
+        }
+        DisplayMetrics dm = hostView.getResources().getDisplayMetrics();
+        float density = dm.density > 0f ? dm.density : 1f;
+        float widthDp = dm.widthPixels / density;
+        FrameLayout.LayoutParams flp = (FrameLayout.LayoutParams) rawLp;
+        if (widthDp >= 600f) {
+            int cappedWidth = Math.min(dm.widthPixels, Math.round(560f * density));
+            int targetGravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+            if (flp.width != cappedWidth || flp.gravity != targetGravity) {
+                flp.width = cappedWidth;
+                flp.gravity = targetGravity;
+                sheet.setLayoutParams(flp);
+            }
+        } else if (flp.width > 0) {
+            flp.width = ViewGroup.LayoutParams.MATCH_PARENT;
+            flp.gravity = Gravity.BOTTOM;
+            sheet.setLayoutParams(flp);
+        }
     }
 
     /**
@@ -279,19 +423,55 @@ final class LocketSheetComponents {
         private boolean expanded;
         private boolean active = true;
         private boolean groupVisible = true;
+        private Runnable lazyContentBuilder;
+        private boolean contentInflated = true;
+        private String currentSummary;
 
         OptionGroupViews(
                 LocketTheme theme,
                 View summaryTrigger,
                 TextView summaryLabel,
                 ImageView chevronIcon,
-                LinearLayout trayContainer
+                LinearLayout trayContainer,
+                String initialSummary
         ) {
             this.theme = theme;
             this.summaryTrigger = summaryTrigger;
             this.summaryLabel = summaryLabel;
             this.chevronIcon = chevronIcon;
             this.trayContainer = trayContainer;
+            this.currentSummary = initialSummary != null ? initialSummary : "";
+            updateTriggerContentDescription();
+        }
+
+        void setLazyContentBuilder(Runnable builder) {
+            this.lazyContentBuilder = builder;
+            this.contentInflated = (builder == null);
+        }
+
+        boolean isContentInflated() {
+            return contentInflated;
+        }
+
+        void ensureContentInflated() {
+            if (contentInflated) {
+                return;
+            }
+            contentInflated = true;
+            Runnable builder = lazyContentBuilder;
+            lazyContentBuilder = null;
+            if (builder != null) {
+                builder.run();
+                setEnabledRecursive(trayContainer, active);
+            }
+        }
+
+        private void updateTriggerContentDescription() {
+            if (summaryTrigger != null) {
+                summaryTrigger.setContentDescription(
+                        "Options: " + currentSummary + (expanded ? ", expanded" : ", collapsed")
+                );
+            }
         }
 
         void toggleExpanded() {
@@ -346,14 +526,19 @@ final class LocketSheetComponents {
                 return;
             }
             expanded = target;
+            if (expanded) {
+                ensureContentInflated();
+            }
+            updateTriggerContentDescription();
 
             LinearLayout.LayoutParams triggerLp = (LinearLayout.LayoutParams) summaryTrigger.getLayoutParams();
             triggerLp.bottomMargin = theme.dp(expanded ? 6 : 12);
             summaryTrigger.setLayoutParams(triggerLp);
 
+            boolean runAnim = animate && ValueAnimator.areAnimatorsEnabled();
             if (chevronIcon != null) {
                 float targetRot = expanded ? 180f : 0f;
-                if (animate) {
+                if (runAnim) {
                     chevronIcon.animate()
                             .rotation(targetRot)
                             .setDuration(180L)
@@ -367,7 +552,7 @@ final class LocketSheetComponents {
 
             if (expanded) {
                 trayContainer.setVisibility(View.VISIBLE);
-                if (animate) {
+                if (runAnim) {
                     trayContainer.setAlpha(0f);
                     trayContainer.animate()
                             .alpha(targetTrayAlpha)
@@ -399,7 +584,9 @@ final class LocketSheetComponents {
         }
 
         void refreshSummary(String text) {
-            summaryLabel.setText(text);
+            this.currentSummary = text != null ? text : "";
+            summaryLabel.setText(this.currentSummary);
+            updateTriggerContentDescription();
         }
 
         private static void setEnabledRecursive(View view, boolean enabled) {
@@ -494,6 +681,7 @@ final class LocketSheetComponents {
         cancelBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
         cancelBtn.setTypeface(theme.fontBold);
         cancelBtn.setGravity(Gravity.CENTER);
+        cancelBtn.setMinimumHeight(theme.dp(48));
         cancelBtn.setPadding(theme.dp(14), theme.dp(12), theme.dp(14), theme.dp(12));
         GradientDrawable cancelBg = new GradientDrawable();
         cancelBg.setColor(LocketTheme.COLOR_CARD_BG);
@@ -517,6 +705,7 @@ final class LocketSheetComponents {
         confirmBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
         confirmBtn.setTypeface(theme.fontBold);
         confirmBtn.setGravity(Gravity.CENTER);
+        confirmBtn.setMinimumHeight(theme.dp(48));
         confirmBtn.setPadding(theme.dp(14), theme.dp(12), theme.dp(14), theme.dp(12));
         GradientDrawable confirmBg = new GradientDrawable();
         confirmBg.setColor(dangerConfirm ? LocketTheme.COLOR_DANGER : LocketTheme.COLOR_GOLD);
@@ -591,9 +780,7 @@ final class LocketSheetComponents {
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         header.addView(titleView);
 
-        View closeBtn = buildIconBadge(
-                "ic_close_v2", LocketTheme.COLOR_WHITE, LocketTheme.COLOR_WHITE_08, theme.dp(32), theme.dp(14));
-        closeBtn.setOnClickListener(v -> {
+        View closeBtn = buildCloseButton("Close", () -> {
             if (dialogRef[0] != null) {
                 dialogRef[0].dismiss();
             }
@@ -628,6 +815,7 @@ final class LocketSheetComponents {
             LinearLayout row = new LinearLayout(activity);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setMinimumHeight(theme.dp(48));
             row.setPadding(theme.dp(16), theme.dp(13), theme.dp(16), theme.dp(13));
             row.setBackground(theme.buildRowRipple());
             row.setOnClickListener(v -> {
@@ -672,6 +860,7 @@ final class LocketSheetComponents {
             cancelBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
             cancelBtn.setTypeface(theme.fontBold);
             cancelBtn.setGravity(Gravity.CENTER);
+            cancelBtn.setMinimumHeight(theme.dp(48));
             cancelBtn.setPadding(theme.dp(14), theme.dp(12), theme.dp(14), theme.dp(12));
             GradientDrawable cancelBg = new GradientDrawable();
             cancelBg.setColor(LocketTheme.COLOR_CARD_BG);
@@ -703,6 +892,7 @@ final class LocketSheetComponents {
 
     View buildGrabber() {
         FrameLayout wrapper = new FrameLayout(theme.context);
+        wrapper.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         wrapper.setPadding(0, theme.dp(10), 0, theme.dp(4));
         View pill = new View(theme.context);
         GradientDrawable bg = new GradientDrawable();
@@ -714,6 +904,63 @@ final class LocketSheetComponents {
         pill.setLayoutParams(lp);
         wrapper.addView(pill);
         return wrapper;
+    }
+
+    /**
+     * Builds a >= 48x48 dp clickable close button with a centered circular {@code ic_close_v2}
+     * badge, circular ripple, and TalkBack content description.
+     */
+    View buildCloseButton(String contentDescription, Runnable onClick) {
+        return buildIconTouchButton(
+                "ic_close_v2",
+                LocketTheme.COLOR_WHITE,
+                LocketTheme.COLOR_WHITE_08,
+                theme.dp(34),
+                theme.dp(16),
+                contentDescription != null && !contentDescription.isEmpty() ? contentDescription : "Close",
+                onClick
+        );
+    }
+
+    /**
+     * Builds a >= 48x48 dp touch-safe container wrapping a centered circular icon badge with a
+     * ripple, button role, and TalkBack content description.
+     */
+    View buildIconTouchButton(
+            String drawableName,
+            int tintColor,
+            int bgColor,
+            int visualSizePx,
+            int iconSizePx,
+            String contentDescription,
+            Runnable onClick
+    ) {
+        int touchSize = Math.max(theme.dp(48), visualSizePx);
+        FrameLayout container = new FrameLayout(theme.context);
+        container.setLayoutParams(new LinearLayout.LayoutParams(touchSize, touchSize));
+        container.setBackground(theme.buildCircularRipple());
+        container.setClickable(true);
+        container.setFocusable(true);
+        container.setContentDescription(contentDescription != null ? contentDescription : "");
+        container.setAccessibilityDelegate(new View.AccessibilityDelegate() {
+            @Override
+            public void onInitializeAccessibilityNodeInfo(View host, AccessibilityNodeInfo info) {
+                super.onInitializeAccessibilityNodeInfo(host, info);
+                if (info != null) {
+                    info.setClassName(Button.class.getName());
+                }
+            }
+        });
+        if (onClick != null) {
+            container.setOnClickListener(v -> onClick.run());
+        }
+
+        View badge = buildIconBadge(drawableName, tintColor, bgColor, visualSizePx, iconSizePx);
+        badge.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        FrameLayout.LayoutParams badgeLp = new FrameLayout.LayoutParams(visualSizePx, visualSizePx, Gravity.CENTER);
+        badge.setLayoutParams(badgeLp);
+        container.addView(badge);
+        return container;
     }
 
     LinearLayout buildCard() {
@@ -760,7 +1007,7 @@ final class LocketSheetComponents {
         header.setTag(TAG_SUBGROUP_HEADER);
         header.setText(label);
         header.setTextColor(LocketTheme.COLOR_WHITE_50);
-        header.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+        header.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
         header.setTypeface(theme.fontBold);
         header.setLetterSpacing(0.08f);
         header.setAllCaps(true);
@@ -882,7 +1129,7 @@ final class LocketSheetComponents {
         TextView pill = new TextView(theme.context);
         pill.setText(text);
         pill.setTextColor(textColor);
-        pill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9);
+        pill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
         pill.setTypeface(theme.fontBold);
         pill.setLetterSpacing(0.05f);
         pill.setPadding(theme.dp(7), theme.dp(2), theme.dp(7), theme.dp(2));
@@ -910,12 +1157,14 @@ final class LocketSheetComponents {
         LinearLayout row = new LinearLayout(theme.context);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(theme.dp(48));
         row.setPadding(theme.dp(14), theme.dp(13), theme.dp(14), theme.dp(13));
         if (listener != null) {
             row.setBackground(theme.buildRowRipple());
         }
 
         View badge = buildIconBadge(iconName, iconTint, iconBg, theme.dp(36), theme.dp(18));
+        badge.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(theme.dp(36), theme.dp(36));
         badgeLp.rightMargin = theme.dp(14);
         badge.setLayoutParams(badgeLp);
@@ -960,22 +1209,45 @@ final class LocketSheetComponents {
 
         row.addView(textCol);
 
-        LocketToggleView toggle = new LocketToggleView(theme.context, initialChecked);
+        String rowDesc = buildToggleRowDescription(titleText, mode != null ? mode.label : null, subtitleText);
         if (listener == null) {
-            toggle.setEnabled(false);
-            toggle.setAlpha(0.45f);
+            TextView activePill = buildPill("ACTIVE", LocketTheme.COLOR_WHITE_08, LocketTheme.COLOR_WHITE_60);
+            row.addView(activePill);
+            row.setContentDescription(rowDesc + ", Active");
         } else {
+            final LocketToggleView toggle = new LocketToggleView(theme.context, initialChecked);
             toggle.setOnToggleListener(isChecked -> {
                 listener.onChanged(isChecked);
-                if (mode.needsRestart && onRestartRequired != null) {
+                if (mode != null && mode.needsRestart && onRestartRequired != null) {
                     onRestartRequired.run();
                 }
             });
+            bindSwitchAccessibility(row, toggle, rowDesc);
             row.setOnClickListener(v -> toggle.toggle());
+            row.addView(toggle);
         }
-        row.addView(toggle);
         card.addView(row);
         return row;
+    }
+
+    private static String buildToggleRowDescription(String title, String modeLabel, String subtitle) {
+        StringBuilder sb = new StringBuilder();
+        if (title != null) {
+            sb.append(title);
+        }
+        if (modeLabel != null && !modeLabel.isEmpty()) {
+            if (sb.length() > 0) {
+                sb.append(", ");
+            }
+            sb.append(modeLabel);
+        }
+        if (subtitle != null && !subtitle.isEmpty()) {
+            if (sb.length() > 0) {
+                sb.append(". ");
+            }
+            sb.append(subtitle);
+        }
+        return sb.toString();
     }
 
     TextView addActionRow(
@@ -993,11 +1265,13 @@ final class LocketSheetComponents {
         LinearLayout row = new LinearLayout(theme.context);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(theme.dp(48));
         row.setPadding(theme.dp(14), theme.dp(13), theme.dp(14), theme.dp(13));
         row.setBackground(theme.buildRowRipple());
         row.setOnClickListener(v -> action.run());
 
         View badge = buildIconBadge(iconName, iconTint, iconBg, theme.dp(36), theme.dp(18));
+        badge.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(theme.dp(36), theme.dp(36));
         badgeLp.rightMargin = theme.dp(14);
         badge.setLayoutParams(badgeLp);
@@ -1043,6 +1317,7 @@ final class LocketSheetComponents {
         LinearLayout row = new LinearLayout(theme.context);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(theme.dp(48));
         row.setPadding(theme.dp(14), theme.dp(13), theme.dp(14), theme.dp(13));
         row.setBackground(theme.buildRowRipple());
         if (onClick != null) {
@@ -1057,6 +1332,7 @@ final class LocketSheetComponents {
         }
 
         View badge = buildCustomIconBadge(badgeDrawable, iconBg, theme.dp(36), theme.dp(18));
+        badge.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(theme.dp(36), theme.dp(36));
         badgeLp.rightMargin = theme.dp(14);
         badge.setLayoutParams(badgeLp);
@@ -1116,11 +1392,13 @@ final class LocketSheetComponents {
         LinearLayout row = new LinearLayout(theme.context);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(theme.dp(48));
         row.setPadding(theme.dp(14), theme.dp(13), theme.dp(14), theme.dp(13));
         row.setBackground(theme.buildRowRipple());
         row.setOnClickListener(v -> onClick.run());
 
         View badge = buildIconBadge(iconName, iconTint, iconBg, theme.dp(36), theme.dp(18));
+        badge.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(theme.dp(36), theme.dp(36));
         badgeLp.rightMargin = theme.dp(14);
         badge.setLayoutParams(badgeLp);
@@ -1193,7 +1471,8 @@ final class LocketSheetComponents {
         LinearLayout trigger = new LinearLayout(theme.context);
         trigger.setOrientation(LinearLayout.HORIZONTAL);
         trigger.setGravity(Gravity.CENTER_VERTICAL);
-        trigger.setPadding(theme.dp(11), theme.dp(7), theme.dp(8), theme.dp(7));
+        trigger.setMinimumHeight(theme.dp(44));
+        trigger.setPadding(theme.dp(11), theme.dp(11), theme.dp(10), theme.dp(11));
         trigger.setBackground(theme.buildSummaryStripBackground());
         trigger.setForeground(theme.buildRowRipple());
         LinearLayout.LayoutParams triggerLp = new LinearLayout.LayoutParams(
@@ -1236,7 +1515,8 @@ final class LocketSheetComponents {
         tray.setLayoutParams(trayLp);
         card.addView(tray);
 
-        final OptionGroupViews group = new OptionGroupViews(theme, trigger, summaryLabel, chevron, tray);
+        final OptionGroupViews group = new OptionGroupViews(
+                theme, trigger, summaryLabel, chevron, tray, initialSummaryText);
         trigger.setOnClickListener(v -> group.toggleExpanded());
         return group;
     }
@@ -1257,6 +1537,7 @@ final class LocketSheetComponents {
         if (isEmojiPreview) {
             LinearLayout col = new LinearLayout(theme.context);
             col.setOrientation(LinearLayout.VERTICAL);
+            col.setMinimumHeight(theme.dp(48));
             col.setPadding(theme.dp(14), theme.dp(11), theme.dp(12), theme.dp(11));
             col.setBackground(theme.buildRowRipple());
             col.setOnClickListener(v -> onClick.run());
@@ -1311,6 +1592,7 @@ final class LocketSheetComponents {
         LinearLayout row = new LinearLayout(theme.context);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(theme.dp(48));
         row.setPadding(theme.dp(14), theme.dp(11), theme.dp(12), theme.dp(11));
         row.setBackground(theme.buildRowRipple());
         row.setOnClickListener(v -> onClick.run());
@@ -1362,6 +1644,7 @@ final class LocketSheetComponents {
         LinearLayout row = new LinearLayout(theme.context);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(theme.dp(48));
         row.setPadding(theme.dp(14), theme.dp(10), theme.dp(12), theme.dp(10));
         row.setBackground(theme.buildRowRipple());
 
@@ -1390,13 +1673,14 @@ final class LocketSheetComponents {
 
         row.addView(textCol);
 
-        LocketToggleView toggle = new LocketToggleView(theme.context, initialChecked, true);
+        final LocketToggleView toggle = new LocketToggleView(theme.context, initialChecked, true);
         toggle.setOnToggleListener(isChecked -> {
             listener.onChanged(isChecked);
             if (onRestartRequired != null) {
                 onRestartRequired.run();
             }
         });
+        bindSwitchAccessibility(row, toggle, buildToggleRowDescription(titleText, null, subtitleText));
         row.setOnClickListener(v -> toggle.toggle());
         row.addView(toggle);
 

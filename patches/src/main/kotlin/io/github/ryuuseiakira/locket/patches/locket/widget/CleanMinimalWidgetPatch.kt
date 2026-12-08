@@ -240,6 +240,15 @@ val cleanMinimalWidgetPatch = patch(
                                 invoke-static {v0}, $LOCKET_CLEAN_WIDGET_CLASS->primeContext($CONTEXT_TYPE)V
                             """.trimIndent(),
                         )
+                    } else {
+                        rendererMethod.addInstructions(
+                            0,
+                            """
+                                move-object/from16 v0, p0
+                                iget-object v0, v0, ${prevRef.definingClass}->${ctxField.name}:$CONTEXT_TYPE
+                                invoke-static {v0}, $LOCKET_CLEAN_WIDGET_CLASS->primeContext($CONTEXT_TYPE)V
+                            """.trimIndent(),
+                        )
                     }
                 }
             }

@@ -48,7 +48,9 @@ public final class LocketPatchesEntry {
             return;
         }
         activityRef = new WeakReference<>(activity);
-        LocketPatchesSettings.init(activity);
+        if (LocketPatchesSettings.getAppContext() == null) {
+            LocketPatchesSettings.init(activity);
+        }
         if (LocketPatchesLogger.isDetailed()) {
             LocketPatchesLogger.debug("Entry", "MainActivity.onResume install (applied="
                     + LocketPatchesSettings.getAppliedPatchCount()
@@ -58,7 +60,7 @@ public final class LocketPatchesEntry {
         LocketGridDrawable.refreshAll();
         if (!shortcutRegistered) {
             shortcutRegistered = true;
-            LocketShortcutsManager.syncShortcuts(activity);
+            LocketShortcutsManager.syncShortcuts(activity.getApplicationContext());
         }
         handleIntent(activity, activity.getIntent());
     }

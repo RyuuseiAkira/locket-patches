@@ -160,8 +160,11 @@ internal fun installVideoSpeedAndMuteHooks() {
     val insns = editedCtor.instructions
     var removeAudioPutIdx = -1
     var removeAudioValRawReg = -1
+    var removeAudioObjRawReg = -1
     var speedPutIdx = -1
     var speedValRawReg = -1
+    var speedObjRawReg = -1
+    var speedFieldName: String? = null
     var speedIfaceType: String? = null
     var speedGetMethodName: String? = null
     var speedNextMethodName: String? = null
@@ -173,6 +176,7 @@ internal fun installVideoSpeedAndMuteHooks() {
         if (insn.opcode == Opcode.IPUT_BOOLEAN && ref.name == resolvedRemoveAudioField && insn is TwoRegisterInstruction) {
             removeAudioPutIdx = i
             removeAudioValRawReg = insn.registerA
+            removeAudioObjRawReg = insn.registerB
         } else if (insn.opcode == Opcode.IPUT_OBJECT && ref.type.startsWith("L") && insn is TwoRegisterInstruction) {
             val candClass = runCatching { mutableClassDefBy(ref.type) }.getOrNull() ?: continue
             if (!AccessFlags.INTERFACE.isSet(candClass.accessFlags)) continue
@@ -186,28 +190,35 @@ internal fun installVideoSpeedAndMuteHooks() {
             } ?: continue
             speedPutIdx = i
             speedValRawReg = insn.registerA
+            speedObjRawReg = insn.registerB
+            speedFieldName = ref.name
             speedIfaceType = ref.type
             speedGetMethodName = getSpeedM.name
             speedNextMethodName = nextChangeM.name
         }
     }
 
-    if (removeAudioPutIdx < 0 || removeAudioValRawReg !in 0..15) {
+    if (removeAudioPutIdx < 0 || removeAudioValRawReg !in 0..15 || removeAudioObjRawReg !in 0..15) {
         throw PatchException("Could not locate valid iput-boolean $resolvedRemoveAudioField in $editedClassType.<init>.")
     }
     val resolvedSpeedIface = speedIfaceType
         ?: throw PatchException("Could not locate SpeedProvider interface field in $editedClassType.<init>.")
-    if (speedPutIdx < 0 || speedValRawReg !in 0..15 || speedGetMethodName == null || speedNextMethodName == null) {
+    val resolvedSpeedField = speedFieldName
+        ?: throw PatchException("Could not locate SpeedProvider field name in $editedClassType.<init>.")
+    if (speedPutIdx < 0 || speedValRawReg !in 0..15 || speedObjRawReg !in 0..15 || speedGetMethodName == null || speedNextMethodName == null) {
         throw PatchException("Invalid SpeedProvider hook site in $editedClassType.<init> (idx=$speedPutIdx, reg=$speedValRawReg).")
     }
 
     // 3. Register `<SpeedProviderIface>|<getSpeed>|<nextChange>` once in MainApplication.onCreate.
     val appOnCreate = mainApplicationOnCreateFingerprint.method
     if (!appOnCreate.containsCallToMethod(LOCKET_VIDEO_HELPER_CLASS, "registerMedia3SpeedProviderSpec")) {
+        if (appOnCreate.localRegisterCount() < 1) {
+            throw PatchException("MainApplication.onCreate has no spare local register for registerMedia3SpeedProviderSpec.")
+        }
         val javaIface = resolvedSpeedIface.substring(1, resolvedSpeedIface.length - 1).replace('/', '.')
         val packedSpec = "$javaIface|$speedGetMethodName|$speedNextMethodName"
         appOnCreate.addInstructions(
-            appOnCreate.indexAfterSuperCall("onCreate"),
+            appOnCreate.indexAfterSettingsInitOrSuper(),
             """
                 const-string v0, "$packedSpec"
                 invoke-static {v0}, $LOCKET_VIDEO_HELPER_CLASS->registerMedia3SpeedProviderSpec(Ljava/lang/String;)V
@@ -215,23 +226,80 @@ internal fun installVideoSpeedAndMuteHooks() {
         )
     }
 
-    // 4. Insert both hooks bottom-up so earlier indices remain stable.
-    val removeRegName = editedCtor.smaliRegisterName(removeAudioValRawReg)
-    val speedRegName = editedCtor.smaliRegisterName(speedValRawReg)
-    val hooks = listOf(
-        removeAudioPutIdx to """
-            invoke-static {$removeRegName}, $LOCKET_VIDEO_HELPER_CLASS->resolveRemoveAudio(Z)Z
-            move-result $removeRegName
-        """.trimIndent(),
-        speedPutIdx to """
-            invoke-static {$speedRegName}, $LOCKET_VIDEO_HELPER_CLASS->resolveSpeedProvider(Ljava/lang/Object;)Ljava/lang/Object;
-            move-result-object $speedRegName
-            check-cast $speedRegName, $resolvedSpeedIface
-        """.trimIndent(),
-    ).sortedByDescending { it.first }
+    // 4. Plan liveness-safe hooks for both iput sites before mutating, then apply bottom-up.
+    data class FieldPutHook(val idx: Int, val replacementIput: String?, val hookSmali: String)
 
-    for ((idx, smali) in hooks) {
-        editedCtor.hookBeforeInstructionPreservingLabels(idx, smali)
+    val removeRegName = editedCtor.smaliRegisterName(removeAudioValRawReg)
+    val removeObjName = editedCtor.smaliRegisterName(removeAudioObjRawReg)
+    val removeLive = editedCtor.isRegisterReadFrom(removeAudioPutIdx + 1, removeAudioValRawReg) ||
+        removeAudioValRawReg == removeAudioObjRawReg
+    val removeHook = if (!removeLive) {
+        FieldPutHook(
+            idx = removeAudioPutIdx,
+            replacementIput = null,
+            hookSmali = """
+                invoke-static {$removeRegName}, $LOCKET_VIDEO_HELPER_CLASS->resolveRemoveAudio(Z)Z
+                move-result $removeRegName
+            """.trimIndent(),
+        )
+    } else {
+        val deadReg = editedCtor.findDeadLocalRegister(
+            startIndex = removeAudioPutIdx,
+            excludedRegs = setOf(removeAudioObjRawReg, removeAudioValRawReg),
+            maxRegisterExclusive = 16,
+        ) ?: throw PatchException(
+            "removeAudio register r$removeAudioValRawReg is live after iput-boolean in $editedClassType.<init> and no dead local < 16 is available.",
+        )
+        val deadName = editedCtor.smaliRegisterName(deadReg)
+        FieldPutHook(
+            idx = removeAudioPutIdx,
+            replacementIput = "iput-boolean $deadName, $removeObjName, $editedClassType->$resolvedRemoveAudioField:Z",
+            hookSmali = """
+                invoke-static {$removeRegName}, $LOCKET_VIDEO_HELPER_CLASS->resolveRemoveAudio(Z)Z
+                move-result $deadName
+            """.trimIndent(),
+        )
+    }
+
+    val speedRegName = editedCtor.smaliRegisterName(speedValRawReg)
+    val speedObjName = editedCtor.smaliRegisterName(speedObjRawReg)
+    val speedLive = editedCtor.isRegisterReadFrom(speedPutIdx + 1, speedValRawReg) ||
+        speedValRawReg == speedObjRawReg
+    val speedHook = if (!speedLive) {
+        FieldPutHook(
+            idx = speedPutIdx,
+            replacementIput = null,
+            hookSmali = """
+                invoke-static {$speedRegName}, $LOCKET_VIDEO_HELPER_CLASS->resolveSpeedProvider(Ljava/lang/Object;)Ljava/lang/Object;
+                move-result-object $speedRegName
+                check-cast $speedRegName, $resolvedSpeedIface
+            """.trimIndent(),
+        )
+    } else {
+        val deadReg = editedCtor.findDeadLocalRegister(
+            startIndex = speedPutIdx,
+            excludedRegs = setOf(speedObjRawReg, speedValRawReg),
+            maxRegisterExclusive = 16,
+        ) ?: throw PatchException(
+            "speedProvider register r$speedValRawReg is live after iput-object in $editedClassType.<init> and no dead local < 16 is available.",
+        )
+        val deadName = editedCtor.smaliRegisterName(deadReg)
+        FieldPutHook(
+            idx = speedPutIdx,
+            replacementIput = "iput-object $deadName, $speedObjName, $editedClassType->$resolvedSpeedField:$resolvedSpeedIface",
+            hookSmali = """
+                invoke-static {$speedRegName}, $LOCKET_VIDEO_HELPER_CLASS->resolveSpeedProvider(Ljava/lang/Object;)Ljava/lang/Object;
+                move-result-object $deadName
+                check-cast $deadName, $resolvedSpeedIface
+            """.trimIndent(),
+        )
+    }
+
+    for (hook in listOf(removeHook, speedHook).sortedByDescending { it.idx }) {
+        if (hook.replacementIput != null) {
+            editedCtor.replaceInstruction(hook.idx, hook.replacementIput)
+        }
+        editedCtor.hookBeforeInstructionPreservingLabels(hook.idx, hook.hookSmali)
     }
 }
 

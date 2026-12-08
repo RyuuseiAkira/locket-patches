@@ -648,8 +648,7 @@ public final class LocketBridgeDispatcher {
             if (LocketPatchesSettings.getOptionBoolean(LocketPatchOption.DRAFTS_AUTO_DELETE_ON_SEND)) {
                 String sentId = payload.substring("sent:".length()).trim();
                 if (!sentId.isEmpty()) {
-                    LocketDraftStore.deleteDraft(sentId);
-                    LocketGridDrawable.refreshAll();
+                    LocketDraftStore.deleteDraftAsync(sentId, LocketGridDrawable::refreshAll);
                 }
             }
             return;
@@ -674,8 +673,7 @@ public final class LocketBridgeDispatcher {
         if ("delete".equals(action)) {
             if (LocketPatchesSettings.getOptionBoolean(LocketPatchOption.DRAFTS_AUTO_DELETE_ON_SEND)
                     && !deleteId.isEmpty()) {
-                LocketDraftStore.deleteDraft(deleteId);
-                LocketGridDrawable.refreshAll();
+                LocketDraftStore.deleteDraftAsync(deleteId, LocketGridDrawable::refreshAll);
             }
             return;
         }

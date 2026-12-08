@@ -55,6 +55,7 @@ internal object OverlaysRewriter {
             val lblLocal = asm.createLabel("localOverlay")
 
             asm.loadParam(0, 1) // r0 = item
+            asm.jmpFalse(0, lblOrig)
             asm.getById(1, 0, sourceId) // r1 = item.source
             asm.loadConstString(2, localId) // r2 = "local"
             asm.jStrictEqual(1, 2, lblLocal)
@@ -510,6 +511,8 @@ internal object OverlaysRewriter {
             newFrameSize = newFrameSize,
             newHighestReadCacheIndex = maxOf(orig.highestReadCacheIndex, asm.highestReadCacheIndex),
             siteLabel = siteLabel,
+            exceptionHandlerMap = inserted.origToNewPc,
+            exceptionHandlerEndMap = inserted.origEndToNewPc,
         )
     }
 
@@ -657,6 +660,8 @@ internal object OverlaysRewriter {
                 newFrameSize = newEffectFrameSize,
                 newHighestReadCacheIndex = maxOf(effectFn.highestReadCacheIndex, HbcDecoder.maxUsedReadCacheIndex(inserted.code)),
                 siteLabel = "$siteLabel:mount",
+                exceptionHandlerMap = inserted.origToNewPc,
+                exceptionHandlerEndMap = inserted.origEndToNewPc,
             )
             appliedSites.addAll(res.sites)
         }
@@ -674,6 +679,8 @@ internal object OverlaysRewriter {
             asm.loadConstString(1, overlayItemsFnId)
             asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, 2)
             asm.putByVal(0, 1, 2)
+            asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, 0)
+            asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, 1)
             val prefixLen = asm.pc
             asm.emitRaw(cleanupCode)
 
@@ -807,6 +814,8 @@ internal object OverlaysRewriter {
                 newFrameSize = targetFrameSize,
                 newHighestReadCacheIndex = maxOf(useOverlays.highestReadCacheIndex, asm.highestReadCacheIndex),
                 siteLabel = "$siteLabel:useOverlays",
+                exceptionHandlerMap = inserted.origToNewPc,
+                exceptionHandlerEndMap = inserted.origEndToNewPc,
             )
             appliedSites.addAll(res.sites)
         }
