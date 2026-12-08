@@ -60,7 +60,7 @@ jobs:
         env:
           GITHUB_ACTOR: ${{ github.actor }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: ./gradlew :patches:test :patches:checkAndroidApi :extensions:extension:lintRelease :extensions:extension:testReleaseUnitTest --no-daemon
+        run: ./gradlew :patches:test :patches:checkAndroidApi :extensions:extension:lintRelease :extensions:extension:testDebugUnitTest --no-daemon
 
       # Semantic release runs its own Gradle build command.
       # Only dev and main branch will generate a release as specified by .releaserc
@@ -85,4 +85,4 @@ jobs:
         env:
           GITHUB_ACTOR: ${{ github.actor }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: ./gradlew :patches:test :patches:checkAndroidApi :extensions:extension:lintRelease :extensions:extension:testReleaseUnitTest :patches:buildAndroid clean --no-daemon
+        run: ./gradlew :patches:test :patches:checkAndroidApi :extensions:extension:lintRelease :extensions:extension:testDebugUnitTest :patches:buildAndroid clean --no-daemon
