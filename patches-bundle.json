@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-08T06:44:45",
-  "description": "## [1.6.0-dev.9](https://github.com/RyuuseiAkira/locket-patches/compare/v1.6.0-dev.8...v1.6.0-dev.9) (2026-12-08)\n\n### 🐛 Bug Fixes\n\n* **ci:** use testDebugUnitTest for :extensions:extension under AGP 9 ([a06ba72](https://github.com/RyuuseiAkira/locket-patches/commit/a06ba72c7d8930fa4df7c5f673250455e13135bb))\n* **locket:** GUI overhaul (F1-F10) and full-codebase security, HBC & DEX hardening ([ac17954](https://github.com/RyuuseiAkira/locket-patches/commit/ac17954438338757550fc058b55279d039197646))",
-  "download_url": "https://github.com/RyuuseiAkira/locket-patches/releases/download/v1.6.0-dev.9/patches-1.6.0-dev.9.mpp",
+  "created_at": "2026-12-08T06:58:22",
+  "description": "## [1.6.0-dev.10](https://github.com/RyuuseiAkira/locket-patches/compare/v1.6.0-dev.9...v1.6.0-dev.10) (2026-12-08)\n\n### 🐛 Bug Fixes\n\n* **widget:** use square monochrome heart icon for Quick Settings tiles ([5c8df47](https://github.com/RyuuseiAkira/locket-patches/commit/5c8df474aa2d9bcdbc4b5405698de318a1772bca))",
+  "download_url": "https://github.com/RyuuseiAkira/locket-patches/releases/download/v1.6.0-dev.10/patches-1.6.0-dev.10.mpp",
   "signature_download_url": "",
-  "version": "1.6.0-dev.9"
+  "version": "1.6.0-dev.10"
 }
