@@ -859,15 +859,19 @@ internal object MomentDraftsRewriter {
         asm.getProp(dst = s2, obj = s2, keyScratchReg = s3, stringId = jsxId) // s2 = jsx
         asm.loadFromEnv(s3, s0, ctx.rnModSlot) // s3 = react-native
 
-        // Also mirror RN TouchableOpacity & Text onto globalThis.drafts for CaptureOverlaysSection.
+        // Mirror RN TouchableOpacity & Text onto globalThis.drafts once (if missing) for CaptureOverlaysSection.
+        val lblMirrorsReady = asm.createLabel("hhMirrorsReady")
         asm.getGlobalObject(s4)
         asm.getProp(dst = s4, obj = s4, keyScratchReg = s5, stringId = draftsId)
+        asm.getProp(dst = s5, obj = s4, keyScratchReg = s6, stringId = touchableOpacityId)
+        asm.jmpTrue(s5, lblMirrorsReady)
         asm.getProp(dst = s5, obj = s3, keyScratchReg = s6, stringId = touchableOpacityId)
         asm.loadConstString(s6, touchableOpacityId)
         asm.putByVal(s4, s6, s5)
         asm.getProp(dst = s5, obj = s3, keyScratchReg = s6, stringId = textCompId)
         asm.loadConstString(s6, textCompId)
         asm.putByVal(s4, s6, s5)
+        asm.bind(lblMirrorsReady)
 
         // Build <Text style={{ color: '#FFB800', fontSize: 12, fontWeight: 'bold' }}>DRAFT</Text> into s4.
         asm.getProp(dst = s5, obj = s3, keyScratchReg = s6, stringId = textCompId)
@@ -1593,13 +1597,13 @@ internal object MomentDraftsRewriter {
         val asm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = body.size + 520)
         asm.emitRaw(body)
 
-        val lblCoverTramp = asm.createLabel("cosCoverTramp")
+        val lblCoverChecked = asm.createLabel("cosCoverChecked")
         val lblStockHit = asm.createLabel("cosStockHit")
-        val lblBuildBtn = asm.createLabel("cosBuildBtn")
         val lblStockRebuild = asm.createLabel("cosStockRebuild")
 
-        // Trampoline A: bypass outer Animated.View cache hit when RNFBConfigModule[configKey] is truthy
-        // so live cover <-> unfolded transitions and drafts.save updates always render immediately.
+        // Trampoline A (cacheHitPc): bypass outer Animated.View cache hit when RNFBConfigModule[configKey]
+        // is truthy so live cover <-> unfolded transitions and drafts.save updates always render immediately,
+        // jumping straight to the shared post-config cover check (no redundant double config lookup).
         val trampCacheBypassPc = asm.pc
         RNFBConfigGuardRewriter.emitCachedConfigCheck(
             asm = asm,
@@ -1609,7 +1613,7 @@ internal object MomentDraftsRewriter {
             r1 = s1,
             r2 = s2,
             configKeyId = configKeyId,
-            onTrue = lblCoverTramp,
+            onTrue = lblCoverChecked,
             onFalse = lblStockHit,
         )
         asm.bind(lblStockHit)
@@ -1619,18 +1623,9 @@ internal object MomentDraftsRewriter {
             asm.emitI32Le(resumeCacheHitPc - jmpPc)
         }
 
-        // Trampoline B: when pointerEvents === 'auto' (POSTCAPTURE) && layoutState?.active && configKey
-        // && globalThis.drafts?.save -> render interactive top-left gold DRAFT pill above OverlayFlatList.
-        asm.bind(lblCoverTramp)
+        // Trampoline B (rebuildPc): on cache miss, check RNFBConfigModule[configKey] once before
+        // falling into the shared cover/POSTCAPTURE guard at lblCoverChecked.
         val trampRebuildPc = asm.pc
-        asm.loadConstString(s0, autoId)
-        asm.jStrictNotEqual(pointerEventsReg, s0, lblStockRebuild)
-        asm.getGlobalObject(s0)
-        asm.getProp(dst = s1, obj = s0, keyScratchReg = s2, stringId = layoutStateId)
-        asm.jmpFalse(s1, lblStockRebuild)
-        asm.getProp(dst = s1, obj = s1, keyScratchReg = s2, stringId = activeId)
-        asm.jmpFalse(s1, lblStockRebuild)
-
         RNFBConfigGuardRewriter.emitCachedConfigCheck(
             asm = asm,
             doc = doc,
@@ -1639,11 +1634,21 @@ internal object MomentDraftsRewriter {
             r1 = s1,
             r2 = s2,
             configKeyId = configKeyId,
-            onTrue = lblBuildBtn,
+            onTrue = lblCoverChecked,
             onFalse = lblStockRebuild,
         )
 
-        asm.bind(lblBuildBtn)
+        // Shared post-config guard: when pointerEvents === 'auto' (POSTCAPTURE) && layoutState?.active
+        // && globalThis.drafts?.save -> render interactive top-left gold DRAFT pill above OverlayFlatList.
+        asm.bind(lblCoverChecked)
+        asm.loadConstString(s0, autoId)
+        asm.jStrictNotEqual(pointerEventsReg, s0, lblStockRebuild)
+        asm.getGlobalObject(s0)
+        asm.getProp(dst = s1, obj = s0, keyScratchReg = s2, stringId = layoutStateId)
+        asm.jmpFalse(s1, lblStockRebuild)
+        asm.getProp(dst = s1, obj = s1, keyScratchReg = s2, stringId = activeId)
+        asm.jmpFalse(s1, lblStockRebuild)
+
         asm.getGlobalObject(s0)
         asm.getProp(dst = s0, obj = s0, keyScratchReg = s1, stringId = draftsId) // s0 = globalThis.drafts
         asm.jmpFalse(s0, lblStockRebuild)

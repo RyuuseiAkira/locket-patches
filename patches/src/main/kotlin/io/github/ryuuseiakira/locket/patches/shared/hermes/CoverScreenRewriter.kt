@@ -53,16 +53,18 @@ import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_STORE_T
  *    preserving hook order across live fold/unfold), and scales the `compact` pill to `0.86x`
  *    without overriding Reanimated's animated opacity/transform style.
  * 7. **Cover polish & History right-rail sites**: `HistoryCell`'s 3 style `useMemo` closures,
- *    `FloatingNavBarAccessories`, `HomeBottomSection`, `QrCodeDiscoveryTooltip`, `FloatingHeader`,
- *    `HomeHeader`, `REACTION_BAR_NAV_GAP` (`24 -> 6`), `REACTION_BAR_HEIGHT` (`56 -> 0`), live
- *    module-init style getters for `SendReaction` (56 dp vertical glass capsule, hidden text label),
- *    `HistoryScreen` (vertically centered right rail, stock `overflow: 'hidden'` on wrapper),
- *    `HistoryCell` (left-aligned photo + compact captions), `HistoryCellBottomData` (compact `30 dp`
- *    regular & group metadata strips), `ReactionSelectorWithEmojiPicker` (vertical 5-icon column with
- *    `22 sp` emojis, zero double-scaling), `ActivitySharedStyles`, `ActivityPill` (incl. vertical
- *    `loadingContent`), and `StackedAvatars` (vertical `0.78x` avatar column with solid mask), plus
- *    live fold/unfold remount keys on `History` `reactionBar` & `HistoryCell` `HistoryCellBottomData`
- *    and `SendReaction`'s `hideTextReply: !(layoutState?.active)` prop — `41` relocated sites total,
+ *    `FloatingNavBarAccessories`, `HomeBottomSection`, `QrCodeDiscoveryTooltip`, `FloatingHeader`
+ *    (hidden by default on cover, revealable on demand via cover swipe-down gesture as a `54 dp`
+ *    frosted top bar), `HomeHeader`, `REACTION_BAR_NAV_GAP` (`24 -> 6`), `REACTION_BAR_HEIGHT`
+ *    (`56 -> 0`), live module-init style getters for `SendReaction` (56 dp vertical glass capsule,
+ *    hidden text label), `HistoryScreen` (vertically centered right rail, stock `overflow: 'hidden'`
+ *    on wrapper), `HistoryCell` (left-aligned photo + compact captions), `HistoryCellBottomData`
+ *    (compact `30 dp` regular & group metadata strips), `ReactionSelectorWithEmojiPicker` (vertical
+ *    5-icon column with `22 sp` emojis, zero double-scaling), `ActivitySharedStyles`, `ActivityPill`
+ *    (incl. vertical `loadingContent`), `StackedAvatars` (horizontal `0.62x` crescent-cutout overlap),
+ *    and `HomeTabHeader` (`54 dp` height + `14 dp` cover horizontal padding when revealed), plus live
+ *    fold/unfold remount keys on `History` `reactionBar` & `HistoryCell` `HistoryCellBottomData` and
+ *    `SendReaction`'s `hideTextReply: !(layoutState?.active)` prop — `44` relocated sites total,
  *    `0` bytes touched in `Home`, `0` new HBC strings.
  */
 internal object CoverScreenRewriter {

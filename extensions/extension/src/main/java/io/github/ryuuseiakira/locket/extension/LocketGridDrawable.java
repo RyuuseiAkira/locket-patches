@@ -1312,7 +1312,7 @@ public final class LocketGridDrawable extends Drawable {
                 coverSwipeConsumed = true;
                 coverHeaderRevealed = false;
                 LocketJsChannel.emit("header", "0", 0.0d);
-                LocketPatchesLogger.debug("CoverHeader", "Swipe-up dismissed cover top bar");
+                LocketPatchesLogger.debug("CoverHeader", "Swipe dismissed cover top bar");
             }
             return;
         }
@@ -1351,8 +1351,10 @@ public final class LocketGridDrawable extends Drawable {
 
     /**
      * Pure directional swipe classifier for the cover viewfinder top-bar reveal/dismiss gesture.
-     * Downward drag > 44dp (vertical ratio > 1.4x) reveals; upward drag > 36dp while revealed hides;
-     * upward swipe when hidden never triggers so History opens natively.
+     * Downward drag > 44dp (vertical ratio > 1.4x) reveals; while revealed, either an upward drag
+     * > 36dp (vertical ratio > 1.4x) or a horizontal pager swipe > 36dp (|dx| > |dy|) hides so
+     * swiping left/right to Chat or Polls dismisses the static backdrop bar cleanly. Upward and
+     * horizontal swipes when hidden never trigger so History, Chat, and Polls open natively.
      */
     static int evaluateCoverHeaderSwipe(float dxDp, float dyDp, boolean currentlyRevealed) {
         float absDx = Math.abs(dxDp);
@@ -1362,7 +1364,11 @@ public final class LocketGridDrawable extends Drawable {
             }
             return COVER_SWIPE_ACTION_NONE;
         }
-        if (dyDp < -COVER_SWIPE_HIDE_DP && Math.abs(dyDp) > absDx * COVER_SWIPE_DIRECTION_RATIO) {
+        float absDy = Math.abs(dyDp);
+        if (dyDp < -COVER_SWIPE_HIDE_DP && absDy > absDx * COVER_SWIPE_DIRECTION_RATIO) {
+            return COVER_SWIPE_ACTION_HIDE;
+        }
+        if (absDx > COVER_SWIPE_HIDE_DP && absDx > absDy) {
             return COVER_SWIPE_ACTION_HIDE;
         }
         return COVER_SWIPE_ACTION_NONE;

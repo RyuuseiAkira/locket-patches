@@ -318,6 +318,19 @@ class LocketExtensionCoreTest {
         // Already revealed: small upward jitter (-20dp) ignored
         assertEquals(LocketGridDrawable.COVER_SWIPE_ACTION_NONE,
                 LocketGridDrawable.evaluateCoverHeaderSwipe(0f, -20f, true));
+        // Already revealed: horizontal pager swipes (left to Chat / right to Polls) -> HIDE
+        assertEquals(LocketGridDrawable.COVER_SWIPE_ACTION_HIDE,
+                LocketGridDrawable.evaluateCoverHeaderSwipe(-60f, 0f, true));
+        assertEquals(LocketGridDrawable.COVER_SWIPE_ACTION_HIDE,
+                LocketGridDrawable.evaluateCoverHeaderSwipe(60f, 0f, true));
+        // Already revealed: small horizontal jitter (<= 36dp) ignored
+        assertEquals(LocketGridDrawable.COVER_SWIPE_ACTION_NONE,
+                LocketGridDrawable.evaluateCoverHeaderSwipe(25f, 0f, true));
+        // Hidden: horizontal pager swipes NEVER reveal or intercept (preserves Chat/Polls swipe)
+        assertEquals(LocketGridDrawable.COVER_SWIPE_ACTION_NONE,
+                LocketGridDrawable.evaluateCoverHeaderSwipe(-60f, 0f, false));
+        assertEquals(LocketGridDrawable.COVER_SWIPE_ACTION_NONE,
+                LocketGridDrawable.evaluateCoverHeaderSwipe(60f, 0f, false));
 
         // Outside tap below top bar (density=2.0, statusBar=48px, barBottom=48+128=176px)
         assertTrue(LocketGridDrawable.shouldDismissCoverHeaderOnOutsideTap(

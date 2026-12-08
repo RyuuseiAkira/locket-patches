@@ -30,29 +30,31 @@ internal val VALID_COVER_SCREEN_NAV_BARS = setOf("hidden", "compact", "stock")
 
 /**
  * Attachment:
- * - Hermes HBC v96 (`41` dynamically discovered sites across `useDimensions` module init & hook,
+ * - Hermes HBC v96 (`44` dynamically discovered sites across `useDimensions` module init & hook,
  *   `Home` module init `styles` & export getter, `Home`'s 4 style `useMemo` closures,
  *   `CAPTURE_BUTTON_WIDTH_RATIO` & `CAPTURE_BUTTON_BORDER_RATIO` getters, `NAV_BAR_RESERVED_HEIGHT`
  *   & `REACTION_BAR_NAV_GAP` getters, `FloatingNavBar`, `FloatingNavBarAccessories`, `HomeBottomSection`,
- *   `QrCodeDiscoveryTooltip`, `HistoryCell`'s 3 style `useMemo` closures, `FloatingHeader`, `HomeHeader`,
- *   `REACTION_BAR_HEIGHT` getter, live module-init style getters for `SendReaction`, `HistoryScreen`,
- *   `HistoryCell`, `HistoryCellBottomData` (regular & group metadata), `ReactionSelectorWithEmojiPicker`,
- *   `ActivitySharedStyles`, `ActivityPill`, and `StackedAvatars`, plus live fold/unfold remount keys on
- *   `History` `reactionBar` & `HistoryCell` `HistoryCellBottomData` and `SendReaction`'s `hideTextReply`
- *   prop for the 5-icon vertical rail).
+ *   `QrCodeDiscoveryTooltip`, `HistoryCell`'s 3 style `useMemo` closures, `FloatingHeader` (swipe-down
+ *   cover reveal), `HomeHeader`, `REACTION_BAR_HEIGHT` getter, live module-init style getters for
+ *   `SendReaction`, `HistoryScreen`, `HistoryCell`, `HistoryCellBottomData` (regular & group metadata),
+ *   `ReactionSelectorWithEmojiPicker`, `ActivitySharedStyles`, `ActivityPill`, `StackedAvatars`
+ *   (horizontal `0.62x` crescent-cutout overlap), and `HomeTabHeader` (`54 dp` cover height & `14 dp`
+ *   horizontal padding), plus live fold/unfold remount keys on `History` `reactionBar` & `HistoryCell`
+ *   `HistoryCellBottomData` and `SendReaction`'s `hideTextReply` prop for the 5-icon vertical rail).
  * - `AndroidManifest.xml`: appends `density|fontScale` to `MainActivity`'s `android:configChanges` so
  *   live Z Flip fold/unfold DPI and font-scale transitions never destroy/recreate the Activity.
  * Mechanism:
  * 1. Upgrades `useDimensions()` to subscribe live to React Native's `useWindowDimensions()` so fold
  *    and unfold transitions update all layout consumers instantaneously without restarting Locket.
  * 2. On square / compact cover screens (`aspectRatio < 1.35 || appHeight < 560` in Auto mode),
- *    removes the top bar (`FloatingHeader` Polls/Friends/Avatar & Post-Capture `HomeHeader`,
- *    `headerHeight = 0`) to maximize viewfinder size, applies either Split Studio (left 1:1
- *    viewfinder + balanced right vertical thumb rail clear of the Z Flip bottom-right camera cutout)
- *    or Compact Vertical, scales the shutter/send target to a confident `56–82 dp` (`58–68 dp`
- *    Vertical) with a crisp `~3.8 dp` gold ring, keeps a slim `History v` cue when `FloatingNavBar`
- *    is hidden, suppresses clipped cover tooltips (`QrCodeDiscoveryTooltip`), and hides or compacts
- *    (`0.86x`, `50 dp` reserved) `FloatingNavBar`.
+ *    collapses the top bar (`FloatingHeader` Polls/Friends/Avatar hidden by default with `headerHeight = 0`
+ *    and revealable on demand via cover swipe-down as a `54 dp` frosted `HomeTabHeader` with `14 dp`
+ *    horizontal padding; Post-Capture `HomeHeader` hidden) to maximize viewfinder size, applies either
+ *    Split Studio (left 1:1 viewfinder + balanced right vertical thumb rail clear of the Z Flip
+ *    bottom-right camera cutout) or Compact Vertical, scales the shutter/send target to a confident
+ *    `56–82 dp` (`58–68 dp` Vertical) with a crisp `~3.8 dp` gold ring, keeps a slim `History v` cue
+ *    when `FloatingNavBar` is hidden, suppresses clipped cover tooltips (`QrCodeDiscoveryTooltip`),
+ *    and hides or compacts (`0.86x`, `50 dp` reserved) `FloatingNavBar`.
  * 3. Keeps `Home`'s `container` in stock `flexDirection: 'column'` at all times (Split Studio places
  *    the right thumb rail via `position: 'absolute', top: 4, right: 0`) so Fabric/Yoga never retains
  *    stale `computedFlexBasis` across live cover -> main transitions. On tall unfolded screens

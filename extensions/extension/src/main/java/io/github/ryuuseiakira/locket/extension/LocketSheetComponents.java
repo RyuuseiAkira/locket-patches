@@ -1302,76 +1302,6 @@ final class LocketSheetComponents {
         return subtitle;
     }
 
-    View addCreditRow(
-            LinearLayout card,
-            Drawable badgeDrawable,
-            int iconBg,
-            String titleText,
-            String subtitleText,
-            String trailingIconName,
-            Runnable onClick,
-            Runnable onLongClick
-    ) {
-        addDivider(card);
-
-        LinearLayout row = new LinearLayout(theme.context);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setMinimumHeight(theme.dp(48));
-        row.setPadding(theme.dp(14), theme.dp(13), theme.dp(14), theme.dp(13));
-        row.setBackground(theme.buildRowRipple());
-        if (onClick != null) {
-            row.setOnClickListener(v -> onClick.run());
-        }
-        if (onLongClick != null) {
-            row.setOnLongClickListener(v -> {
-                v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
-                onLongClick.run();
-                return true;
-            });
-        }
-
-        View badge = buildCustomIconBadge(badgeDrawable, iconBg, theme.dp(36), theme.dp(18));
-        badge.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-        LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(theme.dp(36), theme.dp(36));
-        badgeLp.rightMargin = theme.dp(14);
-        badge.setLayoutParams(badgeLp);
-        row.addView(badge);
-
-        LinearLayout textCol = new LinearLayout(theme.context);
-        textCol.setOrientation(LinearLayout.VERTICAL);
-        textCol.setLayoutParams(new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        textCol.setPadding(0, 0, theme.dp(10), 0);
-
-        TextView title = new TextView(theme.context);
-        title.setText(titleText);
-        title.setTextColor(LocketTheme.COLOR_WHITE);
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-        title.setTypeface(theme.fontSemibold);
-        textCol.addView(title);
-
-        TextView subtitle = new TextView(theme.context);
-        subtitle.setText(subtitleText);
-        subtitle.setTextColor(LocketTheme.COLOR_WHITE_60);
-        subtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        subtitle.setTypeface(theme.fontMedium);
-        subtitle.setPadding(0, theme.dp(2), 0, 0);
-        textCol.addView(subtitle);
-
-        row.addView(textCol);
-
-        if (trailingIconName != null && !trailingIconName.isEmpty()) {
-            ImageView trailing = buildTintedIcon(trailingIconName, LocketTheme.COLOR_WHITE_50, theme.dp(16));
-            if (trailing != null) {
-                row.addView(trailing);
-            }
-        }
-
-        card.addView(row);
-        return row;
-    }
-
     /**
      * Adds a featured main-author spotlight hero nested inside {@code card}, pairing a gold-ringed
      * monogram emblem, author name + role pill, repository metadata, and two equal-weight action
@@ -1436,8 +1366,11 @@ final class LocketSheetComponents {
         LinearLayout nameRow = new LinearLayout(theme.context);
         nameRow.setOrientation(LinearLayout.HORIZONTAL);
         nameRow.setGravity(Gravity.CENTER_VERTICAL);
+        // WRAP_CONTENT container + weighted WRAP_CONTENT nameTv preserves tight 8dp spacing next
+        // to rolePill at normal scale while shrinking/ellipsizing nameTv before rolePill can clip
+        // at 1.3x+ accessibility font scales on narrow 360dp cover screens.
         nameRow.setLayoutParams(new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         TextView nameTv = new TextView(theme.context);
         nameTv.setText(authorName);
@@ -1447,7 +1380,7 @@ final class LocketSheetComponents {
         nameTv.setSingleLine(true);
         nameTv.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams nameLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         nameLp.rightMargin = theme.dp(8);
         nameTv.setLayoutParams(nameLp);
         nameRow.addView(nameTv);
@@ -1459,6 +1392,7 @@ final class LocketSheetComponents {
             rolePill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
             rolePill.setTypeface(theme.fontBold);
             rolePill.setLetterSpacing(0.06f);
+            rolePill.setSingleLine(true);
             rolePill.setPadding(theme.dp(7), theme.dp(2), theme.dp(7), theme.dp(2));
             GradientDrawable pillBg = new GradientDrawable();
             pillBg.setColor(LocketTheme.COLOR_GOLD_TINT);
@@ -1550,7 +1484,7 @@ final class LocketSheetComponents {
         }
         if (onLongClick != null) {
             pill.setOnLongClickListener(v -> {
-                v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                performSafeHaptic(v, HapticFeedbackConstants.LONG_PRESS);
                 onLongClick.run();
                 return true;
             });
@@ -1605,7 +1539,7 @@ final class LocketSheetComponents {
         }
         if (onLongClick != null) {
             row.setOnLongClickListener(v -> {
-                v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                performSafeHaptic(v, HapticFeedbackConstants.LONG_PRESS);
                 onLongClick.run();
                 return true;
             });
@@ -1650,6 +1584,17 @@ final class LocketSheetComponents {
 
         card.addView(row);
         return row;
+    }
+
+    private static void performSafeHaptic(View v, int feedbackConstant) {
+        if (v == null) {
+            return;
+        }
+        if (LocketPatchesSettings.isApplied(LocketPatchFeature.DISABLE_HAPTICS)
+                && LocketPatchesSettings.isActive(LocketPatchFeature.DISABLE_HAPTICS)) {
+            return;
+        }
+        v.performHapticFeedback(feedbackConstant);
     }
 
     /**
