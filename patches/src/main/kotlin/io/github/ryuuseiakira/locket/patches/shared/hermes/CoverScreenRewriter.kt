@@ -224,7 +224,8 @@ internal object CoverScreenRewriter {
             ).sites,
         )
 
-        // Site 13a: REACTION_BAR_HEIGHT getter (56 -> 42 on cover screens; live-updates History bottomReserve)
+        // Site 13a: REACTION_BAR_HEIGHT getter (56 -> 0 on cover screens because the reaction/activity bar
+        // moves to a vertical right-side rail matching the Split Studio viewfinder, eliminating bottom overlap)
         val sendReactionRequired = listOf(
             "StyleSheet",
             "ACTIVITY_PILL_MIN_HEIGHT",
@@ -243,12 +244,12 @@ internal object CoverScreenRewriter {
                 doc = doc,
                 stringIds = stringIds,
                 orig = reactionBarHeightGetterFn,
-                coverValue = 42,
+                coverValue = 0,
                 siteLabel = "$label:reactionBarHeight",
             ).sites,
         )
 
-        // Site 13b: SendReaction pill styles (height: 56 -> 42, tighter padding, fontSize: 18 -> 13)
+        // Site 13b: SendReaction vertical right-rail capsule (matches Split Studio viewfinder rail)
         val fontSizeId = stringIds.getValue("fontSize")
         val heightId = stringIds.getValue("height")
         val widthId = stringIds.getValue("width")
@@ -258,8 +259,24 @@ internal object CoverScreenRewriter {
         val paddingVerticalId = stringIds.getValue("paddingVertical")
         val paddingHorizontalId = stringIds.getValue("paddingHorizontal")
         val borderRadiusId = stringIds.getValue("borderRadius")
+        val topId = stringIds.getValue("top")
         val bottomId = stringIds.getValue("bottom")
+        val leftId = stringIds.getValue("left")
+        val rightId = stringIds.getValue("right")
         val gapId = stringIds.getValue("gap")
+        val flexId = stringIds.getValue("flex")
+        val flexDirectionId = stringIds.getValue("flexDirection")
+        val columnId = stringIds.getValue("column")
+        val alignItemsId = stringIds.getValue("alignItems")
+        val justifyContentId = stringIds.getValue("justifyContent")
+        val flexStartId = stringIds.getValue("flex-start")
+        val centerId = stringIds.getValue("center")
+        val stretchId = stringIds.getValue("stretch")
+        val autoId = stringIds.getValue("auto")
+        val fullPctId = stringIds.getValue("100%")
+        val textAlignId = stringIds.getValue("textAlign")
+        val overflowId = stringIds.getValue("overflow")
+        val visibleId = stringIds.getValue("visible")
         val transformId = stringIds.getValue("transform")
         val scaleId = stringIds.getValue("scale")
 
@@ -271,23 +288,59 @@ internal object CoverScreenRewriter {
                 exportName = "SendReaction",
                 siteLabelPrefix = "$label:SendReaction",
                 overrides = listOf(
-                    StylePropOverride("container") { asm, rObj, rTmp1, _, _ ->
-                        asm.loadConstInt(rTmp1, 42)
-                        asm.putNewOwnById(rObj, rTmp1, heightId)
-                        asm.loadConstInt(rTmp1, 14)
-                        asm.putNewOwnById(rObj, rTmp1, paddingLeftId)
-                        asm.loadConstInt(rTmp1, 10)
-                        asm.putNewOwnById(rObj, rTmp1, paddingRightId)
-                    },
-                    StylePropOverride("sendMessageText") { asm, rObj, rTmp1, _, _ ->
-                        asm.loadConstInt(rTmp1, 13)
-                        asm.putNewOwnById(rObj, rTmp1, fontSizeId)
-                    },
+                    StylePropOverride(
+                        propName = "container",
+                        emitCoverProps = { asm, rObj, rTmp1, _, _ ->
+                            asm.loadConstString(rTmp1, columnId)
+                            asm.putNewOwnById(rObj, rTmp1, flexDirectionId)
+                            asm.loadConstString(rTmp1, centerId)
+                            asm.putNewOwnById(rObj, rTmp1, alignItemsId)
+                            asm.putNewOwnById(rObj, rTmp1, justifyContentId)
+                            asm.loadConstInt(rTmp1, 56)
+                            asm.putNewOwnById(rObj, rTmp1, widthId)
+                            asm.loadConstString(rTmp1, autoId)
+                            asm.putNewOwnById(rObj, rTmp1, heightId)
+                            asm.loadConstInt(rTmp1, 4)
+                            asm.putNewOwnById(rObj, rTmp1, paddingLeftId)
+                            asm.putNewOwnById(rObj, rTmp1, paddingRightId)
+                            asm.loadConstInt(rTmp1, 10)
+                            asm.putNewOwnById(rObj, rTmp1, paddingVerticalId)
+                            asm.loadConstInt(rTmp1, 28)
+                            asm.putNewOwnById(rObj, rTmp1, borderRadiusId)
+                            asm.loadConstInt(rTmp1, 6)
+                            asm.putNewOwnById(rObj, rTmp1, gapId)
+                        },
+                        emitInactiveProps = { asm, rObj, rTmp1, _, _ ->
+                            asm.loadConstString(rTmp1, autoId)
+                            asm.putNewOwnById(rObj, rTmp1, widthId)
+                            asm.loadConstInt(rTmp1, 0)
+                            asm.putNewOwnById(rObj, rTmp1, paddingVerticalId)
+                            asm.putNewOwnById(rObj, rTmp1, gapId)
+                        },
+                    ),
+                    StylePropOverride(
+                        propName = "sendMessageText",
+                        emitCoverProps = { asm, rObj, rTmp1, _, _ ->
+                            asm.loadConstInt(rTmp1, 0)
+                            asm.putNewOwnById(rObj, rTmp1, flexId)
+                            asm.loadConstInt(rTmp1, 10)
+                            asm.putNewOwnById(rObj, rTmp1, fontSizeId)
+                            asm.loadConstString(rTmp1, centerId)
+                            asm.putNewOwnById(rObj, rTmp1, textAlignId)
+                            asm.loadConstString(rTmp1, fullPctId)
+                            asm.putNewOwnById(rObj, rTmp1, widthId)
+                        },
+                        emitInactiveProps = { asm, rObj, rTmp1, _, _ ->
+                            asm.loadConstString(rTmp1, autoId)
+                            asm.putNewOwnById(rObj, rTmp1, widthId)
+                        },
+                    ),
                 ),
             ).sites,
         )
 
-        // Site 14: HistoryScreen reactionBar & reactionBarInner tightening
+        // Site 14: HistoryScreen right-side vertical reaction rail (clear of top MultiStar bar,
+        // bottom nav/gesture inset, Z Flip camera cutout, and the left-aligned photo!)
         sites.addAll(
             patchModuleStyleGetters(
                 doc = doc,
@@ -302,20 +355,72 @@ internal object CoverScreenRewriter {
                 exportName = "History",
                 siteLabelPrefix = "$label:HistoryScreen",
                 overrides = listOf(
-                    StylePropOverride("reactionBar") { asm, rObj, rTmp1, _, _ ->
-                        asm.loadConstInt(rTmp1, 38)
-                        asm.putNewOwnById(rObj, rTmp1, minHeightId)
-                    },
-                    StylePropOverride("reactionBarInner") { asm, rObj, rTmp1, _, _ ->
-                        asm.loadConstInt(rTmp1, 10)
-                        asm.putNewOwnById(rObj, rTmp1, paddingHorizontalId)
-                    },
+                    StylePropOverride(
+                        propName = "reactionBar",
+                        emitCoverProps = { asm, rObj, rTmp1, _, _ ->
+                            asm.loadConstString(rTmp1, autoId)
+                            asm.putNewOwnById(rObj, rTmp1, leftId)
+                            asm.loadConstInt(rTmp1, 6)
+                            asm.putNewOwnById(rObj, rTmp1, rightId)
+                            asm.loadConstInt(rTmp1, 24)
+                            asm.putNewOwnById(rObj, rTmp1, topId)
+                            asm.loadConstInt(rTmp1, 64)
+                            asm.putNewOwnById(rObj, rTmp1, widthId)
+                            asm.loadConstInt(rTmp1, 0)
+                            asm.putNewOwnById(rObj, rTmp1, minHeightId)
+                            asm.loadConstString(rTmp1, centerId)
+                            asm.putNewOwnById(rObj, rTmp1, justifyContentId)
+                            asm.putNewOwnById(rObj, rTmp1, alignItemsId)
+                        },
+                        emitInactiveProps = { asm, rObj, rTmp1, _, _ ->
+                            asm.loadConstString(rTmp1, autoId)
+                            asm.putNewOwnById(rObj, rTmp1, topId)
+                            asm.putNewOwnById(rObj, rTmp1, widthId)
+                            asm.loadConstString(rTmp1, flexStartId)
+                            asm.putNewOwnById(rObj, rTmp1, justifyContentId)
+                        },
+                    ),
+                    StylePropOverride(
+                        propName = "reactionBarWrapper",
+                        emitCoverProps = { asm, rObj, rTmp1, _, _ ->
+                            asm.loadConstInt(rTmp1, 0)
+                            asm.putNewOwnById(rObj, rTmp1, topId)
+                            asm.putNewOwnById(rObj, rTmp1, bottomId)
+                            asm.loadConstString(rTmp1, centerId)
+                            asm.putNewOwnById(rObj, rTmp1, justifyContentId)
+                            asm.putNewOwnById(rObj, rTmp1, alignItemsId)
+                            asm.loadConstString(rTmp1, visibleId)
+                            asm.putNewOwnById(rObj, rTmp1, overflowId)
+                        },
+                        emitInactiveProps = { asm, rObj, rTmp1, _, _ ->
+                            asm.loadConstString(rTmp1, autoId)
+                            asm.putNewOwnById(rObj, rTmp1, topId)
+                            asm.loadConstString(rTmp1, flexStartId)
+                            asm.putNewOwnById(rObj, rTmp1, justifyContentId)
+                            asm.loadConstString(rTmp1, stretchId)
+                            asm.putNewOwnById(rObj, rTmp1, alignItemsId)
+                        },
+                    ),
+                    StylePropOverride(
+                        propName = "reactionBarInner",
+                        emitCoverProps = { asm, rObj, rTmp1, _, _ ->
+                            asm.loadConstInt(rTmp1, 0)
+                            asm.putNewOwnById(rObj, rTmp1, paddingHorizontalId)
+                            asm.loadConstString(rTmp1, centerId)
+                            asm.putNewOwnById(rObj, rTmp1, alignItemsId)
+                        },
+                        emitInactiveProps = { asm, rObj, rTmp1, _, _ ->
+                            asm.loadConstString(rTmp1, stretchId)
+                            asm.putNewOwnById(rObj, rTmp1, alignItemsId)
+                        },
+                    ),
                 ),
             ).sites,
         )
 
         // Site 15: HistoryCell module styles (0 bytes modified in HistoryCell body!)
-        // Anchors captions cleanly near the bottom edge at proportional cover-screen scale.
+        // Left-aligns photo + metadata beside the right vertical reaction rail (matching Split Studio
+        // viewfinder) and anchors captions cleanly at the bottom edge of the photo.
         sites.addAll(
             patchModuleStyleGetters(
                 doc = doc,
@@ -323,6 +428,7 @@ internal object CoverScreenRewriter {
                 moduleRequiredStrings = listOf(
                     "StyleSheet",
                     "HistoryCell",
+                    "historyCell",
                     "captionPositioning",
                     "caption",
                     "metadataContainer",
@@ -330,6 +436,19 @@ internal object CoverScreenRewriter {
                 exportName = "HistoryCell",
                 siteLabelPrefix = "$label:HistoryCell",
                 overrides = listOf(
+                    StylePropOverride(
+                        propName = "historyCell",
+                        emitCoverProps = { asm, rObj, rTmp1, _, _ ->
+                            asm.loadConstString(rTmp1, flexStartId)
+                            asm.putNewOwnById(rObj, rTmp1, alignItemsId)
+                            asm.loadConstInt(rTmp1, 6)
+                            asm.putNewOwnById(rObj, rTmp1, paddingLeftId)
+                        },
+                        emitInactiveProps = { asm, rObj, rTmp1, _, _ ->
+                            asm.loadConstInt(rTmp1, 0)
+                            asm.putNewOwnById(rObj, rTmp1, paddingLeftId)
+                        },
+                    ),
                     StylePropOverride("captionPositioning") { asm, rObj, rTmp1, _, _ ->
                         asm.loadConstInt(rTmp1, 8)
                         asm.putNewOwnById(rObj, rTmp1, bottomId)
@@ -390,7 +509,7 @@ internal object CoverScreenRewriter {
             ).sites,
         )
 
-        // Site 17: ReactionSelectorWithEmojiPicker (uniform 0.82x scale for quick emojis + picker icon)
+        // Site 17: ReactionSelectorWithEmojiPicker (vertical stacked quick emojis + picker icon inside right rail)
         sites.addAll(
             patchModuleStyleGetters(
                 doc = doc,
@@ -406,9 +525,18 @@ internal object CoverScreenRewriter {
                     StylePropOverride(
                         propName = "row",
                         emitCoverProps = { asm, rObj, rTmp1, rTmp2, rTmp3 ->
-                            emitTransformScale(asm, rObj, 0.82, transformId, scaleId, rTmp1, rTmp2, rTmp3)
+                            asm.loadConstString(rTmp1, columnId)
+                            asm.putNewOwnById(rObj, rTmp1, flexDirectionId)
+                            asm.loadConstString(rTmp1, centerId)
+                            asm.putNewOwnById(rObj, rTmp1, alignItemsId)
+                            asm.putNewOwnById(rObj, rTmp1, justifyContentId)
+                            asm.loadConstInt(rTmp1, 4)
+                            asm.putNewOwnById(rObj, rTmp1, gapId)
+                            emitTransformScale(asm, rObj, 0.90, transformId, scaleId, rTmp1, rTmp2, rTmp3)
                         },
                         emitInactiveProps = { asm, rObj, rTmp1, rTmp2, rTmp3 ->
+                            asm.loadConstString(rTmp1, flexStartId)
+                            asm.putNewOwnById(rObj, rTmp1, justifyContentId)
                             emitTransformScale(asm, rObj, 1.0, transformId, scaleId, rTmp1, rTmp2, rTmp3)
                         },
                     ),
@@ -416,7 +544,7 @@ internal object CoverScreenRewriter {
             ).sites,
         )
 
-        // Site 18: ActivitySharedStyles (compact 38dp 'No activity yet!' pill + proportional 13.5sp label)
+        // Site 18: ActivitySharedStyles (vertical right-rail capsule for own moments)
         sites.addAll(
             patchModuleStyleGetters(
                 doc = doc,
@@ -432,22 +560,35 @@ internal object CoverScreenRewriter {
                 siteLabelPrefix = "$label:ActivitySharedStyles",
                 overrides = listOf(
                     StylePropOverride("pillContent") { asm, rObj, rTmp1, _, _ ->
-                        asm.loadConstInt(rTmp1, 38)
+                        asm.loadConstString(rTmp1, columnId)
+                        asm.putNewOwnById(rObj, rTmp1, flexDirectionId)
+                        asm.loadConstInt(rTmp1, 56)
                         asm.putNewOwnById(rObj, rTmp1, minHeightId)
-                        asm.loadConstInt(rTmp1, 6)
+                        asm.loadConstInt(rTmp1, 10)
                         asm.putNewOwnById(rObj, rTmp1, paddingVerticalId)
-                        asm.loadConstInt(rTmp1, 14)
+                        asm.loadConstInt(rTmp1, 6)
                         asm.putNewOwnById(rObj, rTmp1, paddingHorizontalId)
+                        asm.loadConstInt(rTmp1, 4)
+                        asm.putNewOwnById(rObj, rTmp1, gapId)
                     },
-                    StylePropOverride("activityText") { asm, rObj, rTmp1, _, _ ->
-                        asm.loadConstDouble(rTmp1, 13.5)
-                        asm.putNewOwnById(rObj, rTmp1, fontSizeId)
-                    },
+                    StylePropOverride(
+                        propName = "activityText",
+                        emitCoverProps = { asm, rObj, rTmp1, _, _ ->
+                            asm.loadConstInt(rTmp1, 10)
+                            asm.putNewOwnById(rObj, rTmp1, fontSizeId)
+                            asm.loadConstString(rTmp1, centerId)
+                            asm.putNewOwnById(rObj, rTmp1, textAlignId)
+                        },
+                        emitInactiveProps = { asm, rObj, rTmp1, _, _ ->
+                            asm.loadConstString(rTmp1, leftId)
+                            asm.putNewOwnById(rObj, rTmp1, textAlignId)
+                        },
+                    ),
                 ),
             ).sites,
         )
 
-        // Site 19: ActivityPill sparkles icon (20dp -> 15dp proportional to 38dp capsule)
+        // Site 19: ActivityPill vertical capsule + stacked reactions + sparkles inside right rail
         sites.addAll(
             patchModuleStyleGetters(
                 doc = doc,
@@ -455,14 +596,36 @@ internal object CoverScreenRewriter {
                 moduleRequiredStrings = listOf(
                     "StyleSheet",
                     "ActivityPill",
+                    "activitiesContainer",
                     "sparkles",
                     "pill",
                 ),
                 exportName = "ActivityPill",
                 siteLabelPrefix = "$label:ActivityPill",
                 overrides = listOf(
+                    StylePropOverride(
+                        propName = "pill",
+                        emitCoverProps = { asm, rObj, rTmp1, _, _ ->
+                            asm.loadConstString(rTmp1, columnId)
+                            asm.putNewOwnById(rObj, rTmp1, flexDirectionId)
+                            asm.loadConstInt(rTmp1, 56)
+                            asm.putNewOwnById(rObj, rTmp1, widthId)
+                            asm.loadConstInt(rTmp1, 26)
+                            asm.putNewOwnById(rObj, rTmp1, borderRadiusId)
+                        },
+                        emitInactiveProps = { asm, rObj, rTmp1, _, _ ->
+                            asm.loadConstString(rTmp1, autoId)
+                            asm.putNewOwnById(rObj, rTmp1, widthId)
+                        },
+                    ),
+                    StylePropOverride("activitiesContainer") { asm, rObj, rTmp1, _, _ ->
+                        asm.loadConstString(rTmp1, columnId)
+                        asm.putNewOwnById(rObj, rTmp1, flexDirectionId)
+                        asm.loadConstInt(rTmp1, 4)
+                        asm.putNewOwnById(rObj, rTmp1, gapId)
+                    },
                     StylePropOverride("sparkles") { asm, rObj, rTmp1, _, _ ->
-                        asm.loadConstInt(rTmp1, 15)
+                        asm.loadConstInt(rTmp1, 18)
                         asm.putNewOwnById(rObj, rTmp1, widthId)
                         asm.putNewOwnById(rObj, rTmp1, heightId)
                     },
@@ -1054,18 +1217,19 @@ internal object CoverScreenRewriter {
         asm.putNewOwnById(rT2, rT0, bottomId)
 
         // top (historyImgSize for HistoryCell) =
-        //   clamp(Math.floor(Math.min(appWidth - 24, usableH - headerHeight - navReserved - 82)), 160, 340)
-        // Uses full cover width (History has no camera thumb rail) + reclaims 34dp from compact
-        // HistoryCellBottomData (30dp) + compact SendReaction/ActivityPill (42dp/38dp) + 6dp gap.
-        asm.sub(rT0, rUsableH, rHeaderH)
+        //   clamp(Math.floor(Math.min(appWidth - 84, stockSafeH - headerHeight - navReserved - 44)), 150, 340)
+        // Reserves an 84dp right column (6dp left pad + 8dp gutter + 64dp vertical reaction rail + 6dp right edge)
+        // and uses true stockSafeH (appHeight - top - bottom) so the photo + 30dp metadata strip never overlap
+        // the right vertical reaction rail or Android 15 bottom gesture insets.
+        asm.sub(rT0, rT3, rHeaderH)
         asm.sub(rT0, rT0, rNavRes)
-        asm.loadConstInt(rT1, 82)
+        asm.loadConstInt(rT1, 44)
         asm.sub(rT0, rT0, rT1)
-        asm.loadConstInt(rT3, 24)
-        asm.sub(rT1, rAppW, rT3)
+        asm.loadConstInt(rT1, 84)
+        asm.sub(rT1, rAppW, rT1)
         emitMin(asm, rT0, rT0, rT1)
         emitMathCall1(asm, rT0, rMath, floorId, rT0, rT1)
-        emitClamp(asm, rT0, 160, 340, rT1)
+        emitClamp(asm, rT0, 150, 340, rT1)
         asm.putNewOwnById(rT2, rT0, topId)
 
         asm.getGlobalObject(rT0)
@@ -2514,18 +2678,18 @@ internal object CoverScreenRewriter {
         fn: FunctionMeta,
         label: String,
     ): RelocationResult {
-        val appWidthId = stringIds.getValue("appWidth")
+        val topId = stringIds.getValue("top")
         val widthId = stringIds.getValue("width")
         val paddingTopId = stringIds.getValue("paddingTop")
         val paddingHorizontalId = stringIds.getValue("paddingHorizontal")
 
         return patchStyleMemoClosure(doc, stringIds, fn, "$label:historyMetadataContainerMemo") { asm, rRet, rState, s1, s2, s3, _ ->
             asm.newObject(s1)
-            asm.getProp(s2, rState, s3, appWidthId)
+            asm.getProp(s2, rState, s3, topId) // center metadata directly under the left-aligned photo
             asm.putNewOwnById(s1, s2, widthId)
             asm.loadConstInt(s2, 2)
             asm.putNewOwnById(s1, s2, paddingTopId)
-            asm.loadConstInt(s2, 12)
+            asm.loadConstInt(s2, 4)
             asm.putNewOwnById(s1, s2, paddingHorizontalId)
 
             asm.newArray(s3, 2)
