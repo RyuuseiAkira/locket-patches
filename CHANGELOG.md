@@ -1,3 +1,9 @@
+## [1.6.0-dev.12](https://github.com/RyuuseiAkira/locket-patches/compare/v1.6.0-dev.11...v1.6.0-dev.12) (2026-12-08)
+
+### 🐛 Bug Fixes
+
+* **layout:** optimize cover-screen History photo, caption, metadata, and reaction bar ([e184047](https://github.com/RyuuseiAkira/locket-patches/commit/e18404706fda6ae303aa85f6ada733b5670aeeab))
+
 ## [1.6.0-dev.11](https://github.com/RyuuseiAkira/locket-patches/compare/v1.6.0-dev.10...v1.6.0-dev.11) (2026-12-08)
 
 ### 🐛 Bug Fixes
