@@ -293,6 +293,10 @@ class ReviewFixesRegressionTest {
         val repoRoot = checkNotNull(locateRepoRoot()) {
             "Could not locate repository root from user.dir=${System.getProperty("user.dir")}"
         }
+        val dexRegisterUtils = File(
+            repoRoot,
+            "patches/src/main/kotlin/io/github/ryuuseiakira/locket/patches/shared/DexRegisterUtils.kt",
+        ).readText()
         val dexHookEngine = File(
             repoRoot,
             "patches/src/main/kotlin/io/github/ryuuseiakira/locket/patches/shared/DexHookEngine.kt",
@@ -319,7 +323,7 @@ class ReviewFixesRegressionTest {
         }
 
         val helperBody = extractFunctionBody(
-            dexHookEngine,
+            dexRegisterUtils,
             "internal fun MutableMethod.replaceAndShiftPreservingLabels(",
         )
         assertTrue(
