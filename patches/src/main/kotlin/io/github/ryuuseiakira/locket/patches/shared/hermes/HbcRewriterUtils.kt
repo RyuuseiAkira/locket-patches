@@ -47,37 +47,23 @@ internal object HbcRewriterUtils {
     }
 
     /**
-     * Scans every instruction in [origCode] to compute the highest register operand index
-     * referenced anywhere in the function, clamped to `(frameSize - 1).coerceAtLeast(0)`.
+     * Scans every instruction in [origCode] via [HbcDecoder.maxUsedLocalRegister] to compute the
+     * highest register operand index referenced anywhere in the function, clamped to
+     * `(frameSize - 1).coerceAtLeast(0)`.
      */
     fun maxReferencedReg(origCode: ByteArray, frameSize: Int): Int {
-        var maxReg = -1
-        var pos = 0
-        while (pos < origCode.size) {
-            val access = HbcOpcodes.instructionRegAccess(origCode, pos, origCode.size)
-            for (r in access.writes) if (r > maxReg) maxReg = r
-            for (r in access.reads) if (r > maxReg) maxReg = r
-            pos += HbcOpcodes.stepInstruction(origCode, pos, origCode.size)
-        }
-        return if (maxReg >= 0) minOf(maxReg, (frameSize - 1).coerceAtLeast(0)) else (frameSize - 1).coerceAtLeast(0)
+        val maxReg = HbcDecoder.maxUsedLocalRegister(origCode)
+        val upperBound = (frameSize - 1).coerceAtLeast(0)
+        return if (maxReg >= 0) minOf(maxReg, upperBound) else upperBound
     }
 
     /**
-     * Collects target function indices from closure creation opcodes decoded by
-     * [HbcDecoder.decodeCreateClosure], filtered by [generatorsOnly] (`false` = regular + async
+     * Collects target function indices from closure creation opcodes via
+     * [HbcDecoder.collectChildClosures], filtered by [generatorsOnly] (`false` = regular + async
      * closures, `true` = generator closures + `CreateGenerator`, `null` = all closure opcodes).
      */
-    fun collectClosures(code: ByteArray, generatorsOnly: Boolean? = false): List<Int> {
-        val out = ArrayList<Int>()
-        var pos = 0
-        while (pos < code.size) {
-            HbcDecoder.decodeCreateClosure(code, pos, code.size, generatorsOnly = generatorsOnly)?.let {
-                out.add(it.funcIdx)
-            }
-            pos += HbcOpcodes.stepInstruction(code, pos, code.size)
-        }
-        return out
-    }
+    fun collectClosures(code: ByteArray, generatorsOnly: Boolean? = false): List<Int> =
+        HbcDecoder.collectChildClosures(code, generatorsOnly)
 
     /**
      * Collects target function indices strictly from plain `CreateClosure` and
@@ -302,6 +288,12 @@ internal object HbcRewriterUtils {
      * Allocates [count] = 4 guaranteed-dead fresh registers above the highest register referenced
      * anywhere in [origCode], expanding `frameSize` to accommodate both [callSlots] and any
      * existing fixed-arity outgoing call slots in [origCode].
+     *
+     * Note on consolidation: compared to `AlwaysOnTorchRewriter`'s pre-extraction private copy
+     * (which used `callSlots` directly without scanning [origCode]), this unified helper
+     * deliberately tightens the lower bound via `maxOf(callSlots, HbcOpcodes.maxFixedCallOutgoingSlots(origCode))`
+     * (matching `Wave5Stage1Rewriter`) so newly allocated high scratch registers can never overlap
+     * an existing `Call3`/`Call4` outgoing frame region at `[frameSize - N .. frameSize - 1]`.
      */
     fun allocateFreshScratchRegs(
         orig: FunctionMeta,

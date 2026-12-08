@@ -3,7 +3,6 @@
 
 package io.github.ryuuseiakira.locket.patches.shared.hermes
 
-import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcDocument.Companion.FLAG_HAS_DEBUG_INFO
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcDocument.Companion.MAX_SMALL_FRAME_SIZE
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.CALL2_OUTGOING_SLOTS
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.CALL3_OUTGOING_SLOTS
@@ -32,6 +31,7 @@ import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcRewriterUtils.find
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcRewriterUtils.guardWithFallback
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcRewriterUtils.readGetByIdStringId
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcRewriterUtils.readPutNewOwnByIdStringId
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcRewriterUtils.requireSmallMutableFn
 
 /**
  * Hermes HBC v96 rewriters for Wave-4 Phase 2 features:
@@ -85,10 +85,7 @@ internal object Wave4Phase2Rewriter {
             functionName = "ConversationsProvider",
             requiredStrings = listOf("useAuthState", "authUserId", "conversations"),
         )
-        require(!provider.overflowed) { "ConversationsProvider fn#${provider.index} uses overflowed header." }
-        require((provider.flags and FLAG_HAS_DEBUG_INFO) == 0) {
-            "ConversationsProvider fn#${provider.index} carries debug info."
-        }
+        requireSmallMutableFn(provider, "ConversationsProvider")
         val origCode = doc.copySlice(provider.codeOffset, provider.codeSize)
         val authUserIdId = stringIds.getValue("authUserId")
         val deletedUidsId = stringIds.getValue("deletedMessageUids")
@@ -196,10 +193,7 @@ internal object Wave4Phase2Rewriter {
             functionName = "conversationsStateReducer",
             requiredStrings = listOf("deletedMessageUids", "showsTimestamp", "pendingDeletions"),
         )
-        require(!reducer.overflowed) { "conversationsStateReducer fn#${reducer.index} uses overflowed header." }
-        require((reducer.flags and FLAG_HAS_DEBUG_INFO) == 0) {
-            "conversationsStateReducer fn#${reducer.index} carries debug info."
-        }
+        requireSmallMutableFn(reducer, "conversationsStateReducer")
         val reducerCode = doc.copySlice(reducer.codeOffset, reducer.codeSize)
         val findIndexId = stringIds.getValue("findIndex")
         val spliceId = stringIds.getValue("splice")
@@ -240,8 +234,7 @@ internal object Wave4Phase2Rewriter {
         orig: FunctionMeta,
         mutation: HermesMutation.AntiUnsend,
     ): RelocationResult {
-        require(!orig.overflowed) { "DM anti-unsend hub fn#${orig.index} uses overflowed header." }
-        require((orig.flags and FLAG_HAS_DEBUG_INFO) == 0) { "DM anti-unsend hub fn#${orig.index} carries debug info." }
+        requireSmallMutableFn(orig, "DM anti-unsend hub")
         val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
         val predFuncIdx = collectCreateClosureTargets(origCode).singleOrNull()
             ?: throw IllegalArgumentException("Expected 1 findIndex predicate closure in DM unsend fn#${orig.index}.")
@@ -1214,10 +1207,7 @@ internal object Wave4Phase2Rewriter {
         hubFnIdx: Int,
         mutation: HermesMutation.AntiUnsend,
     ): RelocationResult {
-        require(!orig.overflowed) { "DM anti-unsend delegate fn#${orig.index} uses overflowed header." }
-        require((orig.flags and FLAG_HAS_DEBUG_INFO) == 0) {
-            "DM anti-unsend delegate fn#${orig.index} carries debug info."
-        }
+        requireSmallMutableFn(orig, "DM anti-unsend delegate")
         val asm = HbcAssembler(doc, initialReadCacheIndex = 0, initialCapacity = 32)
         // Delegates deletedMessageUids.forEach(uid) directly to hubFn with the same outer env[0].
         asm.getEnvironment(0, 0)
@@ -1244,10 +1234,7 @@ internal object Wave4Phase2Rewriter {
         hubFnIdx: Int,
         mutation: HermesMutation.AntiUnsend,
     ): RelocationResult {
-        require(!orig.overflowed) { "modifyConversations closure fn#${orig.index} uses overflowed header." }
-        require((orig.flags and FLAG_HAS_DEBUG_INFO) == 0) {
-            "modifyConversations closure fn#${orig.index} carries debug info."
-        }
+        requireSmallMutableFn(orig, "modifyConversations closure")
         val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
         val (retPc, _) = findUniqueRet(origCode, "dmModifyConversations fn#${orig.index}")
         val stateEnvSlot = findFirstEnv0LoadSlot(origCode)
@@ -1526,8 +1513,7 @@ internal object Wave4Phase2Rewriter {
                 "groupId", "isNull", "deletedAt", "orderBy", "desc", "sentAt", "limit", "reachedBeginning",
             ),
         )
-        require(!pageFn.overflowed) { "pageMessages fn#${pageFn.index} uses overflowed header." }
-        require((pageFn.flags and FLAG_HAS_DEBUG_INFO) == 0) { "pageMessages fn#${pageFn.index} carries debug info." }
+        requireSmallMutableFn(pageFn, "pageMessages")
 
         val origCode = doc.copySlice(pageFn.codeOffset, pageFn.codeSize)
         val isNullId = stringIds.getValue("isNull")
@@ -1660,8 +1646,7 @@ internal object Wave4Phase2Rewriter {
         orig: FunctionMeta,
         mutation: HermesMutation.AntiUnsend,
     ): RelocationResult {
-        require(!orig.overflowed) { "Group row mapper fn#${orig.index} uses overflowed header." }
-        require((orig.flags and FLAG_HAS_DEBUG_INFO) == 0) { "Group row mapper fn#${orig.index} carries debug info." }
+        requireSmallMutableFn(orig, "Group row mapper")
         val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
         val (retPc, retReg) = findUniqueRet(origCode, "groupRowMapper fn#${orig.index}")
         require(retReg == 0) { "Expected group row mapper Ret r0, got r$retReg." }
@@ -1865,8 +1850,7 @@ internal object Wave4Phase2Rewriter {
             "Expected 1 OverlayItem function, found ${candidates.size}."
         }
         val orig = doc.readFunctionMeta(candidates.single().index)
-        require(!orig.overflowed) { "OverlayItem fn#${orig.index} uses overflowed header." }
-        require((orig.flags and FLAG_HAS_DEBUG_INFO) == 0) { "OverlayItem fn#${orig.index} carries debug info." }
+        requireSmallMutableFn(orig, "OverlayItem")
         require(doc.isIdentifier(toBeShowedId)) {
             "Expected 'toBeShowedOnCaptionsSheet' ($toBeShowedId) to be an HBC Identifier."
         }
@@ -1931,13 +1915,8 @@ internal object Wave4Phase2Rewriter {
             ),
         )
         require(orig.paramCount == 2) { "Caption fn#${orig.index} has unexpected paramCount=${orig.paramCount}." }
-        require(!orig.overflowed) { "Caption fn#${orig.index} uses overflowed header." }
-        require((orig.flags and FLAG_HAS_DEBUG_INFO) == 0) { "Caption fn#${orig.index} carries debug info." }
-
         val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
-        require(!HbcDecoder.containsStackTopCallOp(origCode)) {
-            "Caption fn#${orig.index} unexpectedly contains a stack-top call opcode."
-        }
+        requireSmallMutableFn(orig, "Caption", rejectStackTopCalls = true, code = origCode)
 
         val dynTextId = stringIds.getValue("DynamicAnimatedText")
         val toBeShowedId = stringIds.getValue("toBeShowedOnCaptionsSheet")
@@ -2003,8 +1982,7 @@ internal object Wave4Phase2Rewriter {
             functionName = "DynamicAnimatedText",
             requiredStrings = listOf("isAnimated", "children", "Text", "FadeIn", "FadeOut"),
         )
-        require(!orig.overflowed) { "DynamicAnimatedText fn#${orig.index} uses overflowed header." }
-        require((orig.flags and FLAG_HAS_DEBUG_INFO) == 0) { "DynamicAnimatedText fn#${orig.index} carries debug info." }
+        requireSmallMutableFn(orig, "DynamicAnimatedText")
 
         val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
         val childrenId = stringIds.getValue("children")
@@ -2182,8 +2160,7 @@ internal object Wave4Phase2Rewriter {
             functionName = "AvatarV2InnerCircle",
             requiredStrings = listOf("contactOrUser", "profile_picture_url", "LocketVectorDrawable", "Image"),
         )
-        require(!orig.overflowed) { "AvatarV2InnerCircle fn#${orig.index} uses overflowed header." }
-        require((orig.flags and FLAG_HAS_DEBUG_INFO) == 0) { "AvatarV2InnerCircle fn#${orig.index} carries debug info." }
+        requireSmallMutableFn(orig, "AvatarV2InnerCircle")
 
         val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
         val profileUrlId = stringIds.getValue("profile_picture_url")
@@ -2375,8 +2352,7 @@ internal object Wave4Phase2Rewriter {
             }
             ?: throw IllegalArgumentException("Could not locate VolumeKeyEvent listener closure.")
 
-        require(!listenerFn.overflowed) { "VolumeKeyEvent listener fn#${listenerFn.index} uses overflowed header." }
-        require((listenerFn.flags and FLAG_HAS_DEBUG_INFO) == 0) { "VolumeKeyEvent listener fn#${listenerFn.index} carries debug info." }
+        requireSmallMutableFn(listenerFn, "VolumeKeyEvent listener")
 
         val origCode = doc.copySlice(listenerFn.codeOffset, listenerFn.codeSize)
         val typeId = stringIds.getValue("type")
@@ -2489,8 +2465,7 @@ internal object Wave4Phase2Rewriter {
         mutation: HermesMutation.VolumeZoomAndTimer,
     ): RelocationResult {
         val orig = slots.onPressFn
-        require(!orig.overflowed) { "Home volume onPress fn#${orig.index} uses overflowed header." }
-        require((orig.flags and FLAG_HAS_DEBUG_INFO) == 0) { "Home volume onPress fn#${orig.index} carries debug info." }
+        requireSmallMutableFn(orig, "Home volume onPress")
 
         val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
         val tapId = stringIds.getValue("tap")
@@ -2798,8 +2773,7 @@ internal object Wave4Phase2Rewriter {
         orig: FunctionMeta,
         mutation: HermesMutation.VolumeZoomAndTimer,
     ): RelocationResult {
-        require(!orig.overflowed) { "Home onCameraTypeChange fn#${orig.index} uses overflowed header." }
-        require((orig.flags and FLAG_HAS_DEBUG_INFO) == 0) { "Home onCameraTypeChange fn#${orig.index} carries debug info." }
+        requireSmallMutableFn(orig, "Home onCameraTypeChange")
         val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
 
         val newFrameSize = maxOf(orig.frameSize, 4 + CALL2_OUTGOING_SLOTS)
@@ -2855,8 +2829,7 @@ internal object Wave4Phase2Rewriter {
         mutation: HermesMutation.VolumeZoomAndTimer,
     ): RelocationResult {
         val orig = slots.photoWrapperFn
-        require(!orig.overflowed) { "CaptureSendButton handlePhotoCapture wrapper fn#${orig.index} uses overflowed header." }
-        require((orig.flags and FLAG_HAS_DEBUG_INFO) == 0) { "CaptureSendButton handlePhotoCapture wrapper fn#${orig.index} carries debug info." }
+        requireSmallMutableFn(orig, "CaptureSendButton handlePhotoCapture wrapper")
         val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
 
         val countdownId = stringIds.getValue("countdown")
@@ -2937,8 +2910,7 @@ internal object Wave4Phase2Rewriter {
         mutation: HermesMutation.VolumeZoomAndTimer,
     ): RelocationResult {
         val orig = slots.startVideoFn
-        require(!orig.overflowed) { "CaptureSendButton handleStartVideoRecording fn#${orig.index} uses overflowed header." }
-        require((orig.flags and FLAG_HAS_DEBUG_INFO) == 0) { "CaptureSendButton handleStartVideoRecording fn#${orig.index} carries debug info." }
+        requireSmallMutableFn(orig, "CaptureSendButton handleStartVideoRecording")
         val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
 
         val countdownId = stringIds.getValue("countdown")
@@ -3041,8 +3013,7 @@ internal object Wave4Phase2Rewriter {
         mutation: HermesMutation.VolumeZoomAndTimer,
     ): RelocationResult {
         val orig = slots.tapFn
-        require(!orig.overflowed) { "CaptureSendButton tap fn#${orig.index} uses overflowed header." }
-        require((orig.flags and FLAG_HAS_DEBUG_INFO) == 0) { "CaptureSendButton tap fn#${orig.index} carries debug info." }
+        requireSmallMutableFn(orig, "CaptureSendButton tap")
         val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
 
         val hwTapId = stringIds.getValue("hardware-tap")
@@ -4321,9 +4292,7 @@ internal object Wave4Phase2Rewriter {
             "Expected 1 captureStage useEffect closure in Home fn#${homeFn.index}, found ${effectCandidates.size}."
         }
         val orig = effectCandidates.single()
-        require(!orig.overflowed && (orig.flags and FLAG_HAS_DEBUG_INFO) == 0) {
-            "captureStage useEffect fn#${orig.index} uses unsupported header/debug flags."
-        }
+        requireSmallMutableFn(orig, "captureStage useEffect")
         val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
 
         // Extract captureStage env slot (slot 16) from `JStrictNotEqual(stageReg, precaptureReg)`.

@@ -2375,13 +2375,7 @@ internal object Wave5Stage2Rewriter {
         val configKeyId = stringIds.getValue(mutation.configKey)
         val startMutedKeyId = stringIds.getValue(mutation.startMutedValueKey)
 
-        var maxOutgoing = CALL2_OUTGOING_SLOTS
-        var scanPos = 0
-        while (scanPos < origCode.size) {
-            val out = HbcOpcodes.fixedCallOutgoingSlots(origCode[scanPos])
-            if (out > maxOutgoing) maxOutgoing = out
-            scanPos += HbcOpcodes.stepInstruction(origCode, scanPos, origCode.size)
-        }
+        val maxOutgoing = HbcOpcodes.maxFixedCallOutgoingSlots(origCode).coerceAtLeast(CALL2_OUTGOING_SLOTS)
 
         val maxReg = HbcDecoder.maxUsedLocalRegister(origCode)
         val sEnv = maxReg + 1
@@ -2785,13 +2779,7 @@ internal object Wave5Stage2Rewriter {
         val audioTracksId = stringIds.getValue("audioTracks")
         val lengthId = stringIds.getValue("length")
 
-        var maxOutgoing = CALL2_OUTGOING_SLOTS
-        var scanPos = 0
-        while (scanPos < origCode.size) {
-            val out = HbcOpcodes.fixedCallOutgoingSlots(origCode[scanPos])
-            if (out > maxOutgoing) maxOutgoing = out
-            scanPos += HbcOpcodes.stepInstruction(origCode, scanPos, origCode.size)
-        }
+        val maxOutgoing = HbcOpcodes.maxFixedCallOutgoingSlots(origCode).coerceAtLeast(CALL2_OUTGOING_SLOTS)
 
         // Uses r0..r4 (5 locals) + Call2 outgoing slots; stock origCode immediately overwrites r0..r2.
         val newFrameSize = maxOf(orig.frameSize, 5 + maxOutgoing)
