@@ -1,3 +1,9 @@
+## [1.6.0-dev.17](https://github.com/RyuuseiAkira/locket-patches/compare/v1.6.0-dev.16...v1.6.0-dev.17) (2026-12-08)
+
+### 🐛 Bug Fixes
+
+* **cover-screen:** stack ActivityPill avatars vertically at 1.0x with 90-degree crescent cutout ([7b8caaa](https://github.com/RyuuseiAkira/locket-patches/commit/7b8caaaa8e8f3983f983bd5c9c10a8bfe143a486))
+
 ## [1.6.0-dev.16](https://github.com/RyuuseiAkira/locket-patches/compare/v1.6.0-dev.15...v1.6.0-dev.16) (2026-12-08)
 
 ### 🐛 Bug Fixes
