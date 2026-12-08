@@ -62,6 +62,7 @@ import io.github.ryuuseiakira.locket.patches.locket.widget.cleanMinimalWidgetPat
 import io.github.ryuuseiakira.locket.patches.locket.widget.quickSettingsTileAndShortcutsPatch
 import io.github.ryuuseiakira.locket.patches.locket.widget.widgetControlPatch
 import java.io.File
+import java.lang.reflect.Modifier
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -205,98 +206,14 @@ class ExtensionSyncTest {
         )
         assertEquals(88, javaSectionByConst.size, "Expected 88 Section mappings in LocketPatchFeature.java.")
 
-        // 2. Every PatchFeatureId.* constant matches a LocketPatchFeature.id 1-to-1.
-        val kotlinFeatureIds = setOf(
-            PatchFeatureId.UNLOCK_GOLD,
-            PatchFeatureId.GOLD_RING,
-            PatchFeatureId.GOLD_BADGE,
-            PatchFeatureId.BACKGROUND_BLUR,
-            PatchFeatureId.DISABLE_HAPTICS,
-            PatchFeatureId.DEFAULT_START_TAB,
-            PatchFeatureId.FAST_CAMERA,
-            PatchFeatureId.REMOVE_WATERMARKS,
-            PatchFeatureId.VIDEO_UPLOAD,
-            PatchFeatureId.DEFAULT_BACK_CAMERA,
-            PatchFeatureId.HIGH_QUALITY_MEDIA,
-            PatchFeatureId.UNLOCK_OVERLAYS,
-            PatchFeatureId.UNLOCK_QR_CODE,
-            PatchFeatureId.VIDEO_PASSTHROUGH,
-            PatchFeatureId.SMOOTH_CAMERA_RENDER,
-            PatchFeatureId.PREVENT_DOUBLE_SHUTTER,
-            PatchFeatureId.CAMERA_GRID_OVERLAY,
-            PatchFeatureId.ZOOM_TAP_STOPS,
-            PatchFeatureId.VOLUME_ZOOM_AND_TIMER,
-            PatchFeatureId.FORCE_SILENT_SHUTTER,
-            PatchFeatureId.SELFIE_SCREEN_FLASH,
-            PatchFeatureId.ALWAYS_ON_TORCH,
-            PatchFeatureId.MICROPHONE_AUDIO,
-            PatchFeatureId.SAVE_MOMENTS,
-            PatchFeatureId.UNLIMITED_CAPTIONS,
-            PatchFeatureId.UNMIRROR_SELFIE,
-            PatchFeatureId.UNLOCK_CATCH_UP,
-            PatchFeatureId.CUSTOM_QUICK_REACTIONS,
-            PatchFeatureId.EXACT_TIMESTAMPS,
-            PatchFeatureId.APP_CHAT_LOCK,
-            PatchFeatureId.GHOST_MODE,
-            PatchFeatureId.UNSEND_DELETE,
-            PatchFeatureId.ANTI_UNSEND,
-            PatchFeatureId.COPY_TEXT,
-            PatchFeatureId.FULL_RES_AVATAR_SAVE,
-            PatchFeatureId.SCREENSHOT_PRIVACY,
-            PatchFeatureId.ACCOUNT_EXPORT_LINK,
-            PatchFeatureId.REMOVE_ADS,
-            PatchFeatureId.HIDE_UPSELLS,
-            PatchFeatureId.BYPASS_UPDATES,
-            PatchFeatureId.DISABLE_TRACKING,
-            PatchFeatureId.FIX_HISTORY_REACTIONS,
-            PatchFeatureId.REMOTE_CONFIG_EXPLORER,
-            PatchFeatureId.WIDGET_CONTROL,
-            PatchFeatureId.STREAK_NUDGE_SILENCER,
-            PatchFeatureId.LOCAL_FRIEND_MUTE,
-            PatchFeatureId.FRIEND_NOTIF_MUTE,
-            PatchFeatureId.BULK_SAVE_MOMENTS,
-            PatchFeatureId.CHAT_EXPORT,
-            PatchFeatureId.VIDEO_PLAYBACK_CONTROL,
-            PatchFeatureId.FIX_WEATHER_LOCATION_OVERLAYS,
-            PatchFeatureId.BYPASS_RECAPTCHA_GATES,
-            PatchFeatureId.AUTO_SAVE_SENT_MOMENTS,
-            PatchFeatureId.NOTIFICATION_PRIVACY_SHIELD,
-            PatchFeatureId.RECENTS_PRIVACY_SHIELD,
-            PatchFeatureId.CLEAN_MINIMAL_WIDGET,
-            PatchFeatureId.HIGH_REFRESH_RATE,
-            PatchFeatureId.MONTHLY_REWIND_247,
-            PatchFeatureId.USERNAME_IN_FRIEND_LISTS,
-            PatchFeatureId.KEEP_SCREEN_AWAKE,
-            PatchFeatureId.AMOLED_BACKDROP_THEME,
-            PatchFeatureId.CAMERA_EXPOSURE_FOCUS,
-            PatchFeatureId.WEATHER_LOCATION_SPOOFER,
-            PatchFeatureId.CAP_CAMERA_PHOTO_RESOLUTION,
-            PatchFeatureId.FASTER_PHOTO_FALLBACK,
-            PatchFeatureId.FORCE_JPEG_UPLOADS,
-            PatchFeatureId.CAMERA_ORIENTATION_ROTATION,
-            PatchFeatureId.CAMERA_ROLL_HOME_PREVIEW,
-            PatchFeatureId.HIDE_ROLLCALL_BANNERS,
-            PatchFeatureId.HIDE_HISTORY_FRIEND_CARD,
-            PatchFeatureId.NO_CROP_GALLERY_FIT,
-            PatchFeatureId.KEEP_HOLIDAY_CAPTIONS,
-            PatchFeatureId.MUSIC_CAPTION,
-            PatchFeatureId.GOLD_COLOR,
-            PatchFeatureId.CUSTOM_FONT,
-            PatchFeatureId.USERNAME_LOOKUP_BYPASS,
-            PatchFeatureId.SHOW_EMAIL_LOGIN,
-            PatchFeatureId.ALWAYS_SHOW_ZOOM_BUTTON,
-            PatchFeatureId.PRIVACY_EXIF_SCRUBBER,
-            PatchFeatureId.DISABLE_PLAY_STORE_UPDATES,
-            PatchFeatureId.MUSIC_CAPTION_SPOOFER,
-            PatchFeatureId.POLL_STREAK_ZODIAC_CAPTIONS,
-            PatchFeatureId.HISTORY_SPEED_BOOST,
-            PatchFeatureId.VIDEO_SPEED_AND_MUTE,
-            PatchFeatureId.QUICK_TILE_SHORTCUTS,
-            PatchFeatureId.MOMENT_DRAFTS,
-            PatchFeatureId.COVER_SCREEN_LAYOUT,
-            PatchFeatureId.UNLOCK_GROUPS_ROLLCALL,
+        // 2. Every generated PatchFeatureId.* constant matches LocketPatchFeature (name -> id) 1-to-1.
+        val javaFeatureMap = javaFeatureEntries.associate { it.groupValues[1] to it.groupValues[2] }
+        val kotlinFeatureMap = reflectStringConstants(PatchFeatureId::class.java)
+        assertEquals(
+            javaFeatureMap,
+            kotlinFeatureMap,
+            "Generated Kotlin PatchFeatureId must match Java LocketPatchFeature (name -> id) 1-to-1.",
         )
-        assertEquals(javaFeatureIds, kotlinFeatureIds, "Kotlin PatchFeatureId must match Java LocketPatchFeature 1-to-1.")
 
         // 3. Every feature ID is marked applied in some Kotlin patch, and every Kotlin patch's category
         //    maps 1:1 to its marked LocketPatchFeature.Section (with LocketSettingsMenuPatch == CATEGORY_SETTINGS).
@@ -383,111 +300,13 @@ class ExtensionSyncTest {
             "Option valueKeys must not collide with LocketPatchFeature runtimeConfigKeys: ${javaConfigKeys intersect javaOptionValueKeys}",
         )
 
-        val kotlinOptionIds = setOf(
-            PatchOptionId.HQ_IMAGE_SIZE_PX,
-            PatchOptionId.HQ_IMAGE_QUALITY_PCT,
-            PatchOptionId.HQ_VIDEO_RESOLUTION_PX,
-            PatchOptionId.HQ_MAX_RECORDING_SEC,
-            PatchOptionId.VIDEO_MAX_SIZE_MIB,
-            PatchOptionId.CAPTIONS_MAX_LINES,
-            PatchOptionId.CAPTIONS_MAX_MULTILINE_CHARS,
-            PatchOptionId.CAPTIONS_MAX_SINGLE_LINE_CHARS,
-            PatchOptionId.CAPTIONS_UNCAP_HISTORY,
-            PatchOptionId.QUICK_REACTIONS_EMOJIS,
-            PatchOptionId.QUICK_REACTIONS_PIN_ORDER,
-            PatchOptionId.CATCH_UP_ALWAYS_OPEN,
-            PatchOptionId.UNSEND_SKIP_CONFIRMATION,
-            PatchOptionId.GRID_STYLE,
-            PatchOptionId.GRID_OPACITY_PCT,
-            PatchOptionId.GRID_QUICK_TOGGLE,
-            PatchOptionId.ZOOM_TAP_STOPS_LIST,
-            PatchOptionId.TIMESTAMPS_24_HOUR,
-            PatchOptionId.TIMESTAMPS_ALWAYS_IN_CHAT,
-            PatchOptionId.WIDGET_REFRESH_MINUTES,
-            PatchOptionId.ANTI_UNSEND_MODE,
-            PatchOptionId.ANTI_UNSEND_RETENTION_HOURS,
-            PatchOptionId.ANTI_UNSEND_SHOW_BADGE,
-            PatchOptionId.VOLUME_KEY_ACTION,
-            PatchOptionId.CAMERA_SELF_TIMER_SEC,
-            PatchOptionId.TIMER_QUICK_TOGGLE,
-            PatchOptionId.SILENCE_DAILY_STREAK_REMINDERS,
-            PatchOptionId.SILENCE_ROLLCALL_PROMPTS,
-            PatchOptionId.HIDE_STREAK_COUNTERS_UI,
-            PatchOptionId.WIDGET_STEALTH_OPEN,
-            PatchOptionId.APP_LOCK_SCOPE,
-            PatchOptionId.APP_LOCK_TIMEOUT_SEC,
-            PatchOptionId.DEFAULT_START_TAB_TARGET,
-            PatchOptionId.SELFIE_FLASH_TONE,
-            PatchOptionId.SELFIE_FLASH_PEAK_BRIGHTNESS,
-            PatchOptionId.SELFIE_FLASH_SETTLE_MS,
-            PatchOptionId.TORCH_HOLD_DELAY_MS,
-            PatchOptionId.TORCH_AUTO_OFF_AFTER_CAPTURE,
-            PatchOptionId.FRIEND_MUTE_ALLOW_DMS,
-            PatchOptionId.CHAT_EXPORT_FORMAT,
-            PatchOptionId.VIDEO_AUTOPLAY_MODE,
-            PatchOptionId.VIDEO_START_MUTED,
-            PatchOptionId.AUTO_SAVE_SENT_SCOPE,
-            PatchOptionId.NOTIF_PRIVACY_MODE,
-            PatchOptionId.NOTIF_PRIVACY_TEXT,
-            PatchOptionId.WIDGET_HIDE_CAPTIONS,
-            PatchOptionId.WIDGET_HIDE_SENDER_AVATAR,
-            PatchOptionId.WIDGET_HIDE_BADGES,
-            PatchOptionId.WIDGET_HIDE_FRAME,
-            PatchOptionId.HIGH_REFRESH_RATE_MODE,
-            PatchOptionId.BACKDROP_THEME_PRESET,
-            PatchOptionId.CAMERA_EXPOSURE_EV_TENTHS,
-            PatchOptionId.EXPOSURE_QUICK_TOGGLE,
-            PatchOptionId.FOCUS_RING_HUD,
-            PatchOptionId.VIP_AUTO_SAVE_ENABLED,
-            PatchOptionId.VIP_AUTO_SAVE_SUBFOLDER,
-            PatchOptionId.SPOOF_WEATHER_ENABLED,
-            PatchOptionId.SPOOF_WEATHER_TEMP_C,
-            PatchOptionId.SPOOF_WEATHER_CONDITION,
-            PatchOptionId.SPOOF_WEATHER_DAYLIGHT,
-            PatchOptionId.SPOOF_LOCATION_ENABLED,
-            PatchOptionId.CAMERA_JPEG_QUALITY_PCT,
-            PatchOptionId.CUSTOM_CAPTION_PRESETS,
-            PatchOptionId.NO_CROP_PHOTO_FIT,
-            PatchOptionId.NO_CROP_FIT_STYLE,
-            PatchOptionId.VIDEO_NO_CROP_FIT,
-            PatchOptionId.GHOST_MOMENTS,
-            PatchOptionId.GHOST_CHAT,
-            PatchOptionId.GHOST_REACT_UNSEEN,
-            PatchOptionId.CUSTOM_FONT_FAMILY,
-            PatchOptionId.FLASHLIST_FAST_GALLERY,
-            PatchOptionId.ANTI_UNSEND_CHAT_ENABLED,
-            PatchOptionId.ANTI_UNSEND_KEEP_LOCKETS,
-            PatchOptionId.ANTI_UNSEND_SHOW_LOCKET_BADGE,
-            PatchOptionId.TORCH_FRONT_BRIGHTNESS_BOOST,
-            PatchOptionId.MIC_QUICK_TOGGLE,
-            PatchOptionId.EXIF_STRIP_CAMERA_MODEL,
-            PatchOptionId.MUSIC_SPOOF_PROVIDER,
-            PatchOptionId.INCLUDE_POLL_CAPTION,
-            PatchOptionId.INCLUDE_STREAK_CAPTION,
-            PatchOptionId.INCLUDE_STAR_SIGN_CAPTION,
-            PatchOptionId.ZODIAC_OVERRIDE_SIGN,
-            PatchOptionId.JOURNAL_CACHED_MONTHS,
-            PatchOptionId.VIDEO_EXPORT_SPEED,
-            PatchOptionId.VIDEO_MUTE_EXPORT,
-            PatchOptionId.CAMERA_LOW_LIGHT_BOOST,
-            PatchOptionId.CAMERA_SMOOTH_AUTO_FOCUS,
-            PatchOptionId.CAMERA_DISTORTION_CORRECTION,
-            PatchOptionId.CAMERA_TORCH_STRENGTH_PCT,
-            PatchOptionId.DRAFTS_RETURN_TO_CAMERA,
-            PatchOptionId.DRAFTS_AUTO_DELETE_ON_SEND,
-            PatchOptionId.DRAFTS_QUICK_TOGGLE,
-            PatchOptionId.COVER_SCREEN_MODE,
-            PatchOptionId.COVER_SCREEN_LAYOUT,
-            PatchOptionId.COVER_SCREEN_NAV_BAR,
-            PatchOptionId.COVER_SCREEN_SWIPE_DOWN_HEADER,
-            PatchOptionId.MUSIC_AUTO_SYNC_LIVE,
-            PatchOptionId.WIDGET_PRIVACY_BLUR,
-            PatchOptionId.WIDGET_BLUR_STRENGTH,
-            PatchOptionId.GROUPS_USER_LIMIT_CAP,
-            PatchOptionId.CLIENT_MAX_FRIENDS_CAP,
-            PatchOptionId.UNLOCK_BIRTHDAY_CONFIG,
+        val javaOptionMap = javaOptionEntries.associate { it.groupValues[1] to it.groupValues[2] }
+        val kotlinOptionMap = reflectStringConstants(PatchOptionId::class.java)
+        assertEquals(
+            javaOptionMap,
+            kotlinOptionMap,
+            "Generated Kotlin PatchOptionId must match Java LocketPatchOption (name -> id) 1-to-1.",
         )
-        assertEquals(javaOptionIds, kotlinOptionIds, "Kotlin PatchOptionId must match Java LocketPatchOption 1-to-1.")
 
         val appliedDefaultConsts = Regex("""applyPatchDefaultInMainApplication\(\s*PatchOptionId\.([A-Z0-9_]+),""")
             .findAll(patchSources.joinToString("\n") { it.second })
@@ -891,6 +710,20 @@ class ExtensionSyncTest {
             )
         }
     }
+
+    private fun reflectStringConstants(holder: Class<*>): Map<String, String> =
+        holder.declaredFields
+            .filter { field ->
+                field.type == String::class.java &&
+                    Modifier.isStatic(field.modifiers) &&
+                    Modifier.isFinal(field.modifiers)
+            }
+            .associate { field ->
+                field.isAccessible = true
+                field.name to checkNotNull(field.get(null) as? String) {
+                    "Expected non-null String constant ${holder.simpleName}.${field.name}"
+                }
+            }
 
     private fun extractJavaMethodBody(source: String, signatureRegex: Regex): String? =
         extractAllJavaMethodBodies(source, signatureRegex).firstOrNull()
