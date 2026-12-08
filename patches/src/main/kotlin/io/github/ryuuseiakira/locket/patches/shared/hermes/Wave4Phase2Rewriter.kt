@@ -6,7 +6,8 @@ package io.github.ryuuseiakira.locket.patches.shared.hermes
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcDocument.Companion.FLAG_HAS_DEBUG_INFO
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcDocument.Companion.MAX_SMALL_FRAME_SIZE
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.CALL2_OUTGOING_SLOTS
-import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.CALL_HEADER_SLOTS
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.CALL3_OUTGOING_SLOTS
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.CALL4_OUTGOING_SLOTS
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_CALL2
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_CALL3
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_CREATE_CLOSURE
@@ -15,9 +16,6 @@ import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_CREATE_
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_CREATE_GENERATOR_CLOSURE
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_CREATE_GENERATOR_CLOSURE_LONG_INDEX
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_CREATE_GENERATOR_LONG_INDEX
-import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_GET_BY_ID
-import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_GET_BY_ID_LONG
-import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_GET_BY_ID_SHORT
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_GET_ENVIRONMENT
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_JMP_LONG
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_NULL
@@ -25,12 +23,15 @@ import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CO
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_UNDEFINED
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_FROM_ENVIRONMENT
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_FROM_ENVIRONMENT_L
-import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_PUT_NEW_OWN_BY_ID
-import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_PUT_NEW_OWN_BY_ID_LONG
-import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_PUT_NEW_OWN_BY_ID_SHORT
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_RET
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_STORE_TO_ENVIRONMENT
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_STORE_TO_ENVIRONMENT_L
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcRewriterUtils.collectPlainCreateClosureTargets
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcRewriterUtils.findFirstEnv0LoadSlot
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcRewriterUtils.findUniqueRet
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcRewriterUtils.guardWithFallback
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcRewriterUtils.readGetByIdStringId
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcRewriterUtils.readPutNewOwnByIdStringId
 
 /**
  * Hermes HBC v96 rewriters for Wave-4 Phase 2 features:
@@ -51,9 +52,6 @@ import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_STORE_T
  *   `Home`'s capture wrapper (`fn#52298`) for 3/5/10 s self-timer countdown with re-tap cancel.
  */
 internal object Wave4Phase2Rewriter {
-
-    private const val CALL3_OUTGOING_SLOTS = CALL_HEADER_SLOTS + 3 // 9 slots
-    private const val CALL4_OUTGOING_SLOTS = CALL_HEADER_SLOTS + 4 // 10 slots
 
     // =========================================================================
     // 1. ANTI-UNSEND
@@ -248,6 +246,7 @@ internal object Wave4Phase2Rewriter {
         val predFuncIdx = collectCreateClosureTargets(origCode).singleOrNull()
             ?: throw IllegalArgumentException("Expected 1 findIndex predicate closure in DM unsend fn#${orig.index}.")
         val messagesEnvSlot = findFirstEnv0LoadSlot(origCode)
+        require(messagesEnvSlot >= 0) { "Could not resolve env[0] messages slot in DM unsend closure." }
 
         val numberWordId = stringIds.getValue("number")
         val stringWordId = stringIds.getValue("string")
@@ -1250,8 +1249,9 @@ internal object Wave4Phase2Rewriter {
             "modifyConversations closure fn#${orig.index} carries debug info."
         }
         val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
-        val retPc = findSingleRetPc(origCode, "dmModifyConversations fn#${orig.index}")
+        val (retPc, _) = findUniqueRet(origCode, "dmModifyConversations fn#${orig.index}")
         val stateEnvSlot = findFirstEnv0LoadSlot(origCode)
+        require(stateEnvSlot >= 0) { "Could not resolve env[0] messages slot in DM unsend closure." }
         // Insert right before the trailing `Ret` via JmpLong trampoline, using fresh high scratch regs
         // so the stock return register is always preserved.
         val placeholderJmp = byteArrayOf(OP_JMP_LONG, 0, 0, 0, 0)
@@ -1663,8 +1663,7 @@ internal object Wave4Phase2Rewriter {
         require(!orig.overflowed) { "Group row mapper fn#${orig.index} uses overflowed header." }
         require((orig.flags and FLAG_HAS_DEBUG_INFO) == 0) { "Group row mapper fn#${orig.index} carries debug info." }
         val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
-        val retPc = findSingleRetPc(origCode, "groupRowMapper fn#${orig.index}")
-        val retReg = origCode[retPc + 1].toInt() and 0xff
+        val (retPc, retReg) = findUniqueRet(origCode, "groupRowMapper fn#${orig.index}")
         require(retReg == 0) { "Expected group row mapper Ret r0, got r$retReg." }
 
         val prefix = origCode.copyOfRange(0, retPc)
@@ -3577,24 +3576,10 @@ internal object Wave4Phase2Rewriter {
         asm.emitI32Le(returnPc - backPc)
     }
 
-    private fun guardWithFallback(
-        doc: HbcDocument,
-        stringIds: Map<String, Int>,
-        orig: FunctionMeta,
-        configKey: String,
-        siteLabel: String,
-        minFrameSize: Int,
-        emitStub: (asm: HbcAssembler, lblOrig: HbcAssembler.Label) -> Unit,
-    ): RelocationResult = RNFBConfigGuardRewriter.guardFunctionBodyWithFallback(
-        doc = doc,
-        stringIds = stringIds,
-        orig = orig,
-        configKey = configKey,
-        siteLabel = siteLabel,
-        minFrameSize = minFrameSize,
-        emitStub = { asm, lblOrig, _ -> emitStub(asm, lblOrig) },
-    )
-
+    /**
+     * Collects target function indices from `CreateClosure`, `CreateGeneratorClosure`, and
+     * `CreateGenerator` (excluding `CreateAsyncClosure`, unlike [HbcRewriterUtils.collectClosures]).
+     */
     private fun collectCreateClosureTargets(code: ByteArray): List<Int> {
         val result = ArrayList<Int>()
         var pos = 0
@@ -3610,32 +3595,6 @@ internal object Wave4Phase2Rewriter {
             pos += len
         }
         return result
-    }
-
-    private fun findFirstEnv0LoadSlot(code: ByteArray): Int {
-        var pos = 0
-        var env0Reg = -1
-        while (pos < code.size) {
-            val op = code[pos]
-            val len = HbcOpcodes.stepInstruction(code, pos, code.size)
-            when (op) {
-                OP_GET_ENVIRONMENT -> {
-                    val dst = code[pos + 1].toInt() and 0xff
-                    val lvl = code[pos + 2].toInt() and 0xff
-                    if (lvl == 0) env0Reg = dst
-                }
-                OP_LOAD_FROM_ENVIRONMENT -> {
-                    val env = code[pos + 2].toInt() and 0xff
-                    if (env == env0Reg) return code[pos + 3].toInt() and 0xff
-                }
-                OP_LOAD_FROM_ENVIRONMENT_L -> {
-                    val env = code[pos + 2].toInt() and 0xff
-                    if (env == env0Reg) return HbcOpcodes.readU16Le(code, pos + 3)
-                }
-            }
-            pos += len
-        }
-        throw IllegalArgumentException("Could not resolve env[0] messages slot in DM unsend closure.")
     }
 
     private data class GroupWhereClauseSite(
@@ -3713,22 +3672,6 @@ internal object Wave4Phase2Rewriter {
             pos += len
         }
         throw IllegalArgumentException("Could not locate .where(and(eq(groupId), isNull(deletedAt))) in pageMessages.")
-    }
-
-    private fun findSingleRetPc(code: ByteArray, label: String): Int {
-        var pos = 0
-        var found = -1
-        while (pos < code.size) {
-            val op = code[pos]
-            val len = HbcOpcodes.stepInstruction(code, pos, code.size)
-            if (op == OP_RET) {
-                require(found < 0) { "Expected single Ret in $label." }
-                found = pos
-            }
-            pos += len
-        }
-        require(found >= 0) { "No Ret found in $label." }
-        return found
     }
 
     private data class DynamicTextCallSite(
@@ -4268,6 +4211,10 @@ internal object Wave4Phase2Rewriter {
         throw IllegalArgumentException("Could not locate Photo branch Ret in CaptureSendButton.tap.")
     }
 
+    /**
+     * Collects target function indices strictly from `CreateGeneratorClosure[LongIndex]`
+     * (excluding `CreateGenerator[LongIndex]`, unlike [HbcRewriterUtils.collectClosures]).
+     */
     private fun collectGeneratorClosureTargets(code: ByteArray): List<Int> {
         val result = ArrayList<Int>()
         var pos = 0
@@ -4277,21 +4224,6 @@ internal object Wave4Phase2Rewriter {
             when (op) {
                 OP_CREATE_GENERATOR_CLOSURE -> result.add(HbcOpcodes.readU16Le(code, pos + 3))
                 OP_CREATE_GENERATOR_CLOSURE_LONG_INDEX -> result.add(HbcOpcodes.readI32Le(code, pos + 3))
-            }
-            pos += len
-        }
-        return result
-    }
-
-    private fun collectPlainCreateClosureTargets(code: ByteArray): List<Int> {
-        val result = ArrayList<Int>()
-        var pos = 0
-        while (pos < code.size) {
-            val op = code[pos]
-            val len = HbcOpcodes.stepInstruction(code, pos, code.size)
-            when (op) {
-                OP_CREATE_CLOSURE -> result.add(HbcOpcodes.readU16Le(code, pos + 3))
-                OP_CREATE_CLOSURE_LONG_INDEX -> result.add(HbcOpcodes.readI32Le(code, pos + 3))
             }
             pos += len
         }
@@ -4327,20 +4259,6 @@ internal object Wave4Phase2Rewriter {
             pos += len
         }
         throw IllegalArgumentException("Could not locate captureButtonRef.current.tap() block in Home volume onPress.")
-    }
-
-    private fun readGetByIdStringId(code: ByteArray, pos: Int): Int? = when (code[pos]) {
-        OP_GET_BY_ID_SHORT -> code[pos + 4].toInt() and 0xff
-        OP_GET_BY_ID -> HbcOpcodes.readU16Le(code, pos + 4)
-        OP_GET_BY_ID_LONG -> HbcOpcodes.readI32Le(code, pos + 4)
-        else -> null
-    }
-
-    private fun readPutNewOwnByIdStringId(code: ByteArray, pos: Int): Int? = when (code[pos]) {
-        OP_PUT_NEW_OWN_BY_ID_SHORT -> code[pos + 3].toInt() and 0xff
-        OP_PUT_NEW_OWN_BY_ID -> HbcOpcodes.readU16Le(code, pos + 3)
-        OP_PUT_NEW_OWN_BY_ID_LONG -> HbcOpcodes.readI32Le(code, pos + 3)
-        else -> null
     }
 
     /**

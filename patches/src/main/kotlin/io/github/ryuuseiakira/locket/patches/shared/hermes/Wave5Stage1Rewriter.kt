@@ -3,39 +3,38 @@
 
 package io.github.ryuuseiakira.locket.patches.shared.hermes
 
-import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcDocument.Companion.FLAG_HAS_DEBUG_INFO
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcDocument.Companion.MAX_SMALL_FRAME_SIZE
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.CALL2_OUTGOING_SLOTS
-import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.CALL_HEADER_SLOTS
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.CALL3_OUTGOING_SLOTS
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_CALL1
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_CALL2
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_CALL3
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_COMPLETE_GENERATOR
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_CREATE_CLOSURE
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_CREATE_CLOSURE_LONG_INDEX
-import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_GET_BY_ID
-import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_GET_BY_ID_LONG
-import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_GET_BY_ID_SHORT
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_GET_ENVIRONMENT
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_JMP_LONG
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_INT
-import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_STRING
-import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_STRING_LONG_INDEX
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_TRUE
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_UINT8
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_UNDEFINED
-import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_FROM_ENVIRONMENT
-import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_FROM_ENVIRONMENT_L
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_NEW_ARRAY
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_NOT
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_PUT_BY_ID
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_PUT_BY_ID_LONG
-import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_PUT_NEW_OWN_BY_ID
-import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_PUT_NEW_OWN_BY_ID_LONG
-import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_PUT_NEW_OWN_BY_ID_SHORT
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_RESUME_GENERATOR
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_STRICT_EQ
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_STORE_TO_ENVIRONMENT
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_STORE_TO_ENVIRONMENT_L
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcRewriterUtils.allocateFreshScratchRegs
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcRewriterUtils.collectPlainCreateClosureTargets
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcRewriterUtils.findEnvSlotBeforeGetById
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcRewriterUtils.hasLoadFromEnvSlot
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcRewriterUtils.maxReferencedReg
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcRewriterUtils.readGetByIdStringId
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcRewriterUtils.readLoadConstStringId
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcRewriterUtils.readPutNewOwnByIdStringId
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcRewriterUtils.requireSmallMutableFn
 
 /**
  * Hermes HBC v96 rewriters for Wave-5 Stage 1:
@@ -54,8 +53,6 @@ import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_STORE_T
  */
 internal object Wave5Stage1Rewriter {
 
-    private const val CALL3_OUTGOING_SLOTS = CALL_HEADER_SLOTS + 3 // 9 slots
-    private const val OP_NOT: Byte = 0x0b
     private const val HISTORY_SCROLL_DELAY_MS = 120
     private const val MOMENTS_CHUNK_SIZE = 80
     private const val CONVERSATIONS_CHUNK_SIZE = 25
@@ -183,8 +180,7 @@ internal object Wave5Stage1Rewriter {
         mutation: HermesMutation.CommandChannel,
     ): RelocationResult {
         val orig = slots.effectFn
-        require(!orig.overflowed) { "MainNavigator useEffect fn#${orig.index} uses overflowed header." }
-        require((orig.flags and FLAG_HAS_DEBUG_INFO) == 0) { "MainNavigator useEffect fn#${orig.index} carries debug info." }
+        requireSmallMutableFn(orig, "MainNavigator useEffect")
         val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
 
         val volEventId = stringIds.getValue("VolumeKeyEvent")
@@ -258,8 +254,7 @@ internal object Wave5Stage1Rewriter {
         mutation: HermesMutation.CommandChannel,
     ): RelocationResult {
         val orig = slots.handlerFn
-        require(!orig.overflowed) { "MainNavigator handler fn#${orig.index} uses overflowed header." }
-        require((orig.flags and FLAG_HAS_DEBUG_INFO) == 0) { "MainNavigator handler fn#${orig.index} carries debug info." }
+        requireSmallMutableFn(orig, "MainNavigator handler")
         val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
 
         val objectWordId = stringIds.getValue("object")
@@ -705,20 +700,19 @@ internal object Wave5Stage1Rewriter {
         val homeId = stringIds.getValue("Home")
 
         // HomeTabs -> t4 (screenListeners factory, fn#49660) -> focus (fn#49661)
-        val factoryCandidates = collectCreateClosureTargets(homeTabsCode).distinct().map { doc.readFunctionMeta(it) }
+        val factoryCandidates = collectPlainCreateClosureTargets(homeTabsCode).distinct().map { doc.readFunctionMeta(it) }
             .filter { fn -> HbcDecoder.containsAllStringRefs(doc, fn, listOf(focusId)) }
         require(factoryCandidates.size == 1) {
             "Expected 1 screenListeners factory closure in HomeTabs, found ${factoryCandidates.size}."
         }
         val factoryCode = doc.copySlice(factoryCandidates.single().codeOffset, factoryCandidates.single().codeSize)
-        val focusCandidates = collectCreateClosureTargets(factoryCode).distinct().map { doc.readFunctionMeta(it) }
+        val focusCandidates = collectPlainCreateClosureTargets(factoryCode).distinct().map { doc.readFunctionMeta(it) }
             .filter { fn -> HbcDecoder.containsAllStringRefs(doc, fn, listOf(logTabId, nameId)) }
         require(focusCandidates.size == 1) {
             "Expected 1 focus listener closure in HomeTabs screenListeners, found ${focusCandidates.size}."
         }
         val orig = focusCandidates.single()
-        require(!orig.overflowed) { "HomeTabs focus fn#${orig.index} uses overflowed header." }
-        require((orig.flags and FLAG_HAS_DEBUG_INFO) == 0) { "HomeTabs focus fn#${orig.index} carries debug info." }
+        requireSmallMutableFn(orig, "HomeTabs focus")
         val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
 
         // Locate `GetByIdShort nameReg, ..., 'name'` -> insert trampoline immediately after it.
@@ -817,8 +811,7 @@ internal object Wave5Stage1Rewriter {
         mutation: HermesMutation.AppChatLock,
     ): RelocationResult {
         val orig = doc.readFunctionMeta(homeTabs.index)
-        require(!orig.overflowed) { "HomeTabs fn#${orig.index} uses overflowed header." }
-        require((orig.flags and FLAG_HAS_DEBUG_INFO) == 0) { "HomeTabs fn#${orig.index} carries debug info." }
+        requireSmallMutableFn(orig, "HomeTabs")
         val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
 
         val groupConvId = stringIds.getValue("GroupConversation")
@@ -950,8 +943,7 @@ internal object Wave5Stage1Rewriter {
         mutation: HermesMutation.DefaultStartTab,
     ): RelocationResult {
         val orig = findHomeTabs(doc, stringIds)
-        require(!orig.overflowed) { "HomeTabs fn#${orig.index} uses overflowed header." }
-        require((orig.flags and FLAG_HAS_DEBUG_INFO) == 0) { "HomeTabs fn#${orig.index} carries debug info." }
+        requireSmallMutableFn(orig, "HomeTabs")
         val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
 
         val tabBarId = stringIds.getValue("tabBar")
@@ -1131,8 +1123,7 @@ internal object Wave5Stage1Rewriter {
         require(mountEffectFnIdx >= 0) { "Could not locate mount-only useEffect([], ...) closure in Home fn#${home.index}." }
 
         val orig = doc.readFunctionMeta(mountEffectFnIdx)
-        require(!orig.overflowed) { "Home mount useEffect fn#${orig.index} uses overflowed header." }
-        require((orig.flags and FLAG_HAS_DEBUG_INFO) == 0) { "Home mount useEffect fn#${orig.index} carries debug info." }
+        requireSmallMutableFn(orig, "Home mount useEffect")
         val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
 
         val initialRouteKeyId = stringIds.getValue(mutation.configKey)
@@ -1240,8 +1231,7 @@ internal object Wave5Stage1Rewriter {
             functionName = "",
             requiredStrings = listOf("HomeFauxFlash", "fauxFlash", "WHITE", "backgroundColor", "StyleSheet"),
         )
-        require(!orig.overflowed) { "HomeFauxFlash module fn#${orig.index} uses overflowed header." }
-        require((orig.flags and FLAG_HAS_DEBUG_INFO) == 0) { "HomeFauxFlash module fn#${orig.index} carries debug info." }
+        requireSmallMutableFn(orig, "HomeFauxFlash module")
         val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
 
         val whiteId = stringIds.getValue("WHITE")
@@ -1352,8 +1342,7 @@ internal object Wave5Stage1Rewriter {
             functionName = "?anon_0_",
             requiredStrings = listOf("setBrightnessAsync", "set"),
         )
-        require(!orig.overflowed) { "showFauxFlash generator fn#${orig.index} uses overflowed header." }
-        require((orig.flags and FLAG_HAS_DEBUG_INFO) == 0) { "showFauxFlash generator fn#${orig.index} carries debug info." }
+        requireSmallMutableFn(orig, "showFauxFlash generator")
         val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
         val setBrightnessId = stringIds.getValue("setBrightnessAsync")
         val configKeyId = stringIds.getValue(mutation.configKey)
@@ -1466,8 +1455,7 @@ internal object Wave5Stage1Rewriter {
             functionName = "?anon_0_",
             requiredStrings = listOf("capture_with_flash", "CAPTURE_BUTTON_SHOULD_RESET", "setTimeout"),
         )
-        require(!orig.overflowed) { "Home flash-start generator fn#${orig.index} uses overflowed header." }
-        require((orig.flags and FLAG_HAS_DEBUG_INFO) == 0) { "Home flash-start generator fn#${orig.index} carries debug info." }
+        requireSmallMutableFn(orig, "Home flash-start generator")
         val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
         val captureWithFlashId = stringIds.getValue("capture_with_flash")
         val configKeyId = stringIds.getValue(mutation.configKey)
@@ -1687,8 +1675,7 @@ internal object Wave5Stage1Rewriter {
             functionName = "?anon_0_",
             requiredStrings = listOf("capture_with_flash", "withDelay", "withTiming", "capture-preview"),
         )
-        require(!orig.overflowed) { "Home flash-end generator fn#${orig.index} uses overflowed header." }
-        require((orig.flags and FLAG_HAS_DEBUG_INFO) == 0) { "Home flash-end generator fn#${orig.index} carries debug info." }
+        requireSmallMutableFn(orig, "Home flash-end generator")
         val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
         val valueId = stringIds.getValue("value")
         val durationId = stringIds.getValue("duration")
@@ -1855,57 +1842,6 @@ internal object Wave5Stage1Rewriter {
             requiredStrings = listOf("HomeTabsProvider", "ConversationStack", "Conversation", "GroupConversation"),
         )
 
-    private data class ScratchQuad(
-        val r0: Int,
-        val r1: Int,
-        val r2: Int,
-        val r3: Int,
-        val newFrameSize: Int,
-    )
-
-    /**
-     * Allocates [count] = 4 guaranteed-dead fresh registers above the highest register referenced
-     * anywhere in [origCode], expanding `frameSize` to accommodate outgoing call slots. This keeps
-     * multi-mutation relocations on the same function (e.g. `HomeTabs`) 100% commutative.
-     */
-    private fun allocateFreshScratchRegs(
-        orig: FunctionMeta,
-        origCode: ByteArray,
-        count: Int,
-        callSlots: Int,
-    ): ScratchQuad {
-        require(count == 4)
-        val maxExisting = maxReferencedReg(origCode, orig.frameSize)
-        val base = maxExisting + 1
-        val effectiveCallSlots = maxOf(callSlots, HbcOpcodes.maxFixedCallOutgoingSlots(origCode))
-        val newFrameSize = maxOf(orig.frameSize, base + count + effectiveCallSlots)
-        require(newFrameSize <= MAX_SMALL_FRAME_SIZE) {
-            "Expanded frameSize=$newFrameSize for fn#${orig.index} exceeds SmallFuncHeader limit ($MAX_SMALL_FRAME_SIZE)."
-        }
-        return ScratchQuad(base, base + 1, base + 2, base + 3, newFrameSize)
-    }
-
-    /**
-     * Scans every instruction in [origCode] to compute the exact highest register operand index
-     * referenced anywhere in the function, preventing unnecessary `frameSize` inflation across
-     * multi-pass relocations on shared functions (e.g. `HomeTabs`).
-     */
-    private fun maxReferencedReg(origCode: ByteArray, frameSize: Int): Int {
-        var maxReg = -1
-        var pos = 0
-        while (pos < origCode.size) {
-            val access = HbcOpcodes.instructionRegAccess(origCode, pos, origCode.size)
-            for (r in access.writes) {
-                if (r > maxReg) maxReg = r
-            }
-            for (r in access.reads) {
-                if (r > maxReg) maxReg = r
-            }
-            pos += HbcOpcodes.stepInstruction(origCode, pos, origCode.size)
-        }
-        return if (maxReg >= 0) minOf(maxReg, (frameSize - 1).coerceAtLeast(0)) else (frameSize - 1).coerceAtLeast(0)
-    }
-
     /**
      * Emits a fail-safe JS->Native bridge call:
      * `VolumeKeyModule.addListener(parts[0] + parts[1] + ...)` via `__turboModuleProxy` / `nativeModuleProxy`.
@@ -2025,118 +1961,15 @@ internal object Wave5Stage1Rewriter {
         asm.bind(lblDone)
     }
 
-    private fun collectCreateClosureTargets(code: ByteArray): List<Int> {
-        val result = ArrayList<Int>()
-        var pos = 0
-        while (pos < code.size) {
-            val op = code[pos]
-            val len = HbcOpcodes.stepInstruction(code, pos, code.size)
-            when (op) {
-                OP_CREATE_CLOSURE -> result.add(HbcOpcodes.readU16Le(code, pos + 3))
-                OP_CREATE_CLOSURE_LONG_INDEX -> result.add(HbcOpcodes.readI32Le(code, pos + 3))
-            }
-            pos += len
-        }
-        return result
-    }
-
-    private fun hasLoadFromEnvSlot(code: ByteArray, envLevel: Int, targetSlot: Int): Boolean {
-        var pos = 0
-        var envReg = -1
-        while (pos < code.size) {
-            val op = code[pos]
-            val len = HbcOpcodes.stepInstruction(code, pos, code.size)
-            when (op) {
-                OP_GET_ENVIRONMENT -> {
-                    val dst = code[pos + 1].toInt() and 0xff
-                    val lvl = code[pos + 2].toInt() and 0xff
-                    if (lvl == envLevel) envReg = dst
-                }
-                OP_LOAD_FROM_ENVIRONMENT -> {
-                    val env = code[pos + 2].toInt() and 0xff
-                    val slot = code[pos + 3].toInt() and 0xff
-                    if (env == envReg && slot == targetSlot) return true
-                }
-                OP_LOAD_FROM_ENVIRONMENT_L -> {
-                    val env = code[pos + 2].toInt() and 0xff
-                    val slot = HbcOpcodes.readU16Le(code, pos + 3)
-                    if (env == envReg && slot == targetSlot) return true
-                }
-            }
-            pos += len
-        }
-        return false
-    }
-
-    private fun findEnvSlotBeforeGetById(code: ByteArray, envLevel: Int, targetStringId: Int): Int {
-        var pos = 0
-        var envReg = -1
-        var lastReg = -1
-        var lastSlot = -1
-        while (pos < code.size) {
-            val op = code[pos]
-            val len = HbcOpcodes.stepInstruction(code, pos, code.size)
-            when (op) {
-                OP_GET_ENVIRONMENT -> {
-                    val dst = code[pos + 1].toInt() and 0xff
-                    val lvl = code[pos + 2].toInt() and 0xff
-                    if (lvl == envLevel) envReg = dst
-                }
-                OP_LOAD_FROM_ENVIRONMENT -> {
-                    val dst = code[pos + 1].toInt() and 0xff
-                    val env = code[pos + 2].toInt() and 0xff
-                    if (env == envReg) {
-                        lastReg = dst
-                        lastSlot = code[pos + 3].toInt() and 0xff
-                    }
-                }
-                OP_LOAD_FROM_ENVIRONMENT_L -> {
-                    val dst = code[pos + 1].toInt() and 0xff
-                    val env = code[pos + 2].toInt() and 0xff
-                    if (env == envReg) {
-                        lastReg = dst
-                        lastSlot = HbcOpcodes.readU16Le(code, pos + 3)
-                    }
-                }
-            }
-            val sid = readGetByIdStringId(code, pos)
-            if (sid == targetStringId && (code[pos + 2].toInt() and 0xff) == lastReg && lastSlot >= 0) {
-                return lastSlot
-            }
-            pos += len
-        }
-        return -1
-    }
-
     private fun readStoreEnvSlot(code: ByteArray, pos: Int): Int =
         HbcDecoder.decodeStoreEnv(code, pos)?.slot ?: -1
 
     private fun readStoreEnvValueReg(code: ByteArray, pos: Int): Int =
         HbcDecoder.decodeStoreEnv(code, pos)?.valReg ?: -1
 
-    private fun readLoadConstStringId(code: ByteArray, pos: Int): Int? = when (code[pos]) {
-        OP_LOAD_CONST_STRING -> HbcOpcodes.readU16Le(code, pos + 2)
-        OP_LOAD_CONST_STRING_LONG_INDEX -> HbcOpcodes.readI32Le(code, pos + 2)
-        else -> null
-    }
-
-    private fun readGetByIdStringId(code: ByteArray, pos: Int): Int? = when (code[pos]) {
-        OP_GET_BY_ID_SHORT -> code[pos + 4].toInt() and 0xff
-        OP_GET_BY_ID -> HbcOpcodes.readU16Le(code, pos + 4)
-        OP_GET_BY_ID_LONG -> HbcOpcodes.readI32Le(code, pos + 4)
-        else -> null
-    }
-
     private fun readPutByIdStringId(code: ByteArray, pos: Int): Int? = when (code[pos]) {
         OP_PUT_BY_ID -> HbcOpcodes.readU16Le(code, pos + 4)
         OP_PUT_BY_ID_LONG -> HbcOpcodes.readI32Le(code, pos + 4)
-        else -> null
-    }
-
-    private fun readPutNewOwnByIdStringId(code: ByteArray, pos: Int): Int? = when (code[pos]) {
-        OP_PUT_NEW_OWN_BY_ID_SHORT -> code[pos + 3].toInt() and 0xff
-        OP_PUT_NEW_OWN_BY_ID -> HbcOpcodes.readU16Le(code, pos + 3)
-        OP_PUT_NEW_OWN_BY_ID_LONG -> HbcOpcodes.readI32Le(code, pos + 3)
         else -> null
     }
 }

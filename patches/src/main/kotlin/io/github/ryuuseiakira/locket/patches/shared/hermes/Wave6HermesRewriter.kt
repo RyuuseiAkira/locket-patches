@@ -3,17 +3,18 @@
 
 package io.github.ryuuseiakira.locket.patches.shared.hermes
 
-import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcDocument.Companion.FLAG_HAS_DEBUG_INFO
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcDocument.Companion.MAX_SMALL_FRAME_SIZE
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.CALL2_OUTGOING_SLOTS
-import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.CALL_HEADER_SLOTS
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.CALL3_OUTGOING_SLOTS
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_JMP_LONG
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LESS
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_NULL
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_TRUE
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_UNDEFINED
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_MOV
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_STORE_TO_ENVIRONMENT
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_STORE_TO_ENVIRONMENT_L
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcRewriterUtils.requireSmallMutableFn
 
 /**
  * Dynamic, zero-hardcoded-offset Hermes HBC v96 rewriters for Wave-6 features:
@@ -32,9 +33,6 @@ import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_STORE_T
  *    localized names, gradients, and CDN icons.
  */
 internal object Wave6HermesRewriter {
-
-    private const val OP_LESS: Byte = 0x12
-    private const val CALL3_OUTGOING_SLOTS: Int = CALL_HEADER_SLOTS + 3
 
     fun applyShowEmailLogin(
         doc: HbcDocument,
@@ -80,9 +78,7 @@ internal object Wave6HermesRewriter {
             requiredStrings = listOf("CameraZoomOverlay", "minZoom", "neutralZoom"),
         )
         val orig = doc.readFunctionMeta(targetRef.index)
-        require(!orig.overflowed && (orig.flags and FLAG_HAS_DEBUG_INFO) == 0) {
-            "Home fn#${orig.index} uses unsupported header/debug flags."
-        }
+        requireSmallMutableFn(orig, "Home")
         val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
         val excHandlers = HbcRelocator.readExceptionHandlers(doc, orig)
         val minZoomId = stringIds.getValue("minZoom")
@@ -130,7 +126,7 @@ internal object Wave6HermesRewriter {
 
         val afterLessPc = lessPc + 4
         // 3. Allocate 3 dead local scratch registers WITHOUT expanding Home's frameSize (already 125/127!).
-        val maxOutgoing = maxCallOutgoingSlots(origCode).coerceAtLeast(CALL2_OUTGOING_SLOTS)
+        val maxOutgoing = HbcOpcodes.maxFixedCallOutgoingSlots(origCode).coerceAtLeast(CALL2_OUTGOING_SLOTS)
         val maxLocalRegs = orig.frameSize - maxOutgoing
         require(maxLocalRegs >= 4) {
             "Home fn#${orig.index} has insufficient local registers ($maxLocalRegs) for AlwaysShowZoomButton."
@@ -377,13 +373,8 @@ internal object Wave6HermesRewriter {
         siteLabel: String,
     ): RelocationResult {
         val orig = doc.readFunctionMeta(fnIdx)
-        require(!orig.overflowed && (orig.flags and FLAG_HAS_DEBUG_INFO) == 0) {
-            "$siteLabel fn#${orig.index} uses unsupported header/debug flags."
-        }
         val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
-        require(!HbcDecoder.containsStackTopCallOp(origCode)) {
-            "$siteLabel fn#${orig.index} unexpectedly contains stack-top call opcode."
-        }
+        requireSmallMutableFn(orig, siteLabel, rejectStackTopCalls = true, code = origCode)
 
         val turboProxyId = stringIds["__turboModuleProxy"]
         val legacyProxyId = stringIds["nativeModuleProxy"]
@@ -406,7 +397,7 @@ internal object Wave6HermesRewriter {
         val objectId = stringIds.getValue("Object")
 
         // Uses r0..r8 (9 locals) + Call3 (9 outgoing slots) = 18 <= 127.
-        val maxOutgoing = maxCallOutgoingSlots(origCode).coerceAtLeast(CALL3_OUTGOING_SLOTS)
+        val maxOutgoing = HbcOpcodes.maxFixedCallOutgoingSlots(origCode).coerceAtLeast(CALL3_OUTGOING_SLOTS)
         val newFrameSize = maxOf(orig.frameSize, 9 + maxOutgoing)
         require(newFrameSize <= MAX_SMALL_FRAME_SIZE) {
             "$siteLabel fn#${orig.index} frameSize=$newFrameSize exceeds small header."
@@ -553,9 +544,7 @@ internal object Wave6HermesRewriter {
             requiredStrings = listOf("https:", "hostname", "spotify.com", "endsWith"),
         )
         val orig = doc.readFunctionMeta(target.index)
-        require(!orig.overflowed && (orig.flags and FLAG_HAS_DEBUG_INFO) == 0) {
-            "isValidMusicUrl fn#${orig.index} uses unsupported header/debug flags."
-        }
+        requireSmallMutableFn(orig, "isValidMusicUrl")
         val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
         val excHandlers = HbcRelocator.readExceptionHandlers(doc, orig)
 
@@ -696,9 +685,7 @@ internal object Wave6HermesRewriter {
             requiredStrings = listOf("getMonth", "getDate", "starSignCaptionImageUrl", "iconUrl"),
         )
         val orig = doc.readFunctionMeta(targetRef.index)
-        require(!orig.overflowed && (orig.flags and FLAG_HAS_DEBUG_INFO) == 0) {
-            "getStarSignSeason fn#${orig.index} uses unsupported header/debug flags."
-        }
+        requireSmallMutableFn(orig, "getStarSignSeason")
         val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
         val excHandlers = HbcRelocator.readExceptionHandlers(doc, orig)
 
@@ -722,7 +709,7 @@ internal object Wave6HermesRewriter {
             "Could not locate StoreToEnvironment(slot=0) for mmdd in getStarSignSeason fn#${orig.index}."
         }
 
-        val maxOutgoing = maxCallOutgoingSlots(origCode).coerceAtLeast(CALL2_OUTGOING_SLOTS)
+        val maxOutgoing = HbcOpcodes.maxFixedCallOutgoingSlots(origCode).coerceAtLeast(CALL2_OUTGOING_SLOTS)
         val maxLocalRegs = orig.frameSize - maxOutgoing
         val scratch = HbcDecoder.findUnusedRegistersInRange(
             code = origCode,
@@ -793,16 +780,5 @@ internal object Wave6HermesRewriter {
             exceptionHandlerMap = insertion.origToNewPc,
             exceptionHandlerEndMap = insertion.origEndToNewPc,
         )
-    }
-
-    private fun maxCallOutgoingSlots(code: ByteArray): Int {
-        var maxOut = 0
-        var pos = 0
-        while (pos < code.size) {
-            val out = HbcOpcodes.fixedCallOutgoingSlots(code[pos])
-            if (out > maxOut) maxOut = out
-            pos += HbcOpcodes.stepInstruction(code, pos, code.size)
-        }
-        return maxOut
     }
 }

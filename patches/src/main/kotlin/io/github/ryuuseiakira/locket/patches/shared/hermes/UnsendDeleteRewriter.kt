@@ -25,6 +25,7 @@ import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CO
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_UNDEFINED
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_FROM_ENVIRONMENT
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_FROM_ENVIRONMENT_L
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_NOT
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_PUT_NEW_OWN_BY_ID
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_PUT_NEW_OWN_BY_ID_LONG
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_PUT_NEW_OWN_BY_ID_SHORT
@@ -46,7 +47,6 @@ import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_PUT_NEW
  */
 internal object UnsendDeleteRewriter {
 
-    private const val OP_NOT: Byte = 0x0b
     private const val OP_JNOT_GREATER: Byte = 0xaa.toByte()
     private const val OP_JNOT_GREATER_LONG: Byte = 0xab.toByte()
     private const val OP_STORE_TO_ENV: Byte = 0x2a.toByte()

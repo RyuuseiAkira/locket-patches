@@ -3,23 +3,34 @@
 
 package io.github.ryuuseiakira.locket.patches.shared.hermes
 
-import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcDocument.Companion.FLAG_HAS_DEBUG_INFO
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcDocument.Companion.MAX_SMALL_FRAME_SIZE
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.CALL2_OUTGOING_SLOTS
-import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.CALL_HEADER_SLOTS
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.CALL3_OUTGOING_SLOTS
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.CALL4_OUTGOING_SLOTS
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_CALL3
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_CREATE_ENVIRONMENT
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_DEFINE_OWN_BY_INDEX
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_DIV
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_GET_ENVIRONMENT
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_JMP
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_JMP_LONG
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LESS
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_FALSE
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_NULL
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_TRUE
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_UNDEFINED
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_PUT_OWN_BY_VAL
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_RET
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_STORE_TO_ENVIRONMENT
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_STORE_TO_ENVIRONMENT_L
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcRewriterUtils.collectClosures
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcRewriterUtils.collectInsnPcs
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcRewriterUtils.decodeStoreEnv
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcRewriterUtils.findUniqueRet
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcRewriterUtils.insertMultipleAndAdjustJumps
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcRewriterUtils.maxReferencedReg
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcRewriterUtils.requireSmallMutableFn
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcRewriterUtils.writeI32Le
 
 /**
  * Implements the **Cover screen & Z Flip layout** Hermes HBC v96 rewriter with **zero bytes
@@ -68,12 +79,6 @@ import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_STORE_T
  *    `0` bytes touched in `Home`, `0` new HBC strings.
  */
 internal object CoverScreenRewriter {
-
-    private const val OP_LESS: Byte = 0x12
-    private const val OP_DIV: Byte = 0x1a
-    private const val OP_PUT_OWN_BY_VAL: Byte = 0x46
-    private const val CALL3_OUTGOING_SLOTS = CALL_HEADER_SLOTS + 3 // 9 slots
-    private const val CALL4_OUTGOING_SLOTS = CALL_HEADER_SLOTS + 4 // 10 slots
 
     fun applyCoverScreenLayout(
         doc: HbcDocument,
@@ -265,7 +270,6 @@ internal object CoverScreenRewriter {
         val paddingHorizontalId = stringIds.getValue("paddingHorizontal")
         val paddingBottomId = stringIds.getValue("paddingBottom")
         val borderRadiusId = stringIds.getValue("borderRadius")
-        val borderWidthId = stringIds.getValue("borderWidth")
         val topId = stringIds.getValue("top")
         val bottomId = stringIds.getValue("bottom")
         val leftId = stringIds.getValue("left")
@@ -801,9 +805,7 @@ internal object CoverScreenRewriter {
             "Expected 1 useDimensions module init function, found ${modCandidates.size}."
         }
         val modFn = modCandidates.single()
-        require(!modFn.overflowed && (modFn.flags and FLAG_HAS_DEBUG_INFO) == 0) {
-            "useDimensions module init fn#${modFn.index} uses unsupported header/debug flags."
-        }
+        requireSmallMutableFn(modFn, "useDimensions module init")
         val modCode = doc.copySlice(modFn.codeOffset, modFn.codeSize)
         val modPcs = collectInsnPcs(modCode)
 
@@ -838,9 +840,7 @@ internal object CoverScreenRewriter {
         require(useDimFn != null) {
             "Could not locate useDimensions closure inside module init fn#${modFn.index}."
         }
-        require(!useDimFn.overflowed && (useDimFn.flags and FLAG_HAS_DEBUG_INFO) == 0) {
-            "useDimensions fn#${useDimFn.index} uses unsupported header/debug flags."
-        }
+        requireSmallMutableFn(useDimFn, "useDimensions")
         val rnModSlot = modFn.envSize
         require(rnModSlot < 0xff) {
             "useDimensions module init fn#${modFn.index} envSize=${modFn.envSize} has no free slot."
@@ -1476,13 +1476,8 @@ internal object CoverScreenRewriter {
             "Expected 1 Home module init function, found ${candidates.size}."
         }
         val modFn = candidates.single()
-        require(!modFn.overflowed && (modFn.flags and FLAG_HAS_DEBUG_INFO) == 0) {
-            "Home module init fn#${modFn.index} uses unsupported header/debug flags."
-        }
         val code = doc.copySlice(modFn.codeOffset, modFn.codeSize)
-        require(!HbcDecoder.containsStackTopCallOp(code)) {
-            "Home module init fn#${modFn.index} unexpectedly contains stack-top call opcode."
-        }
+        requireSmallMutableFn(modFn, "Home module init", rejectStackTopCalls = true, code = code)
         val pcs = collectInsnPcs(code)
 
         var envReg = -1
@@ -1531,9 +1526,7 @@ internal object CoverScreenRewriter {
         require(exportGetterFn != null) {
             "Could not resolve Home export getter closure in fn#${modFn.index}."
         }
-        require(!exportGetterFn.overflowed && (exportGetterFn.flags and FLAG_HAS_DEBUG_INFO) == 0) {
-            "Home export getter fn#${exportGetterFn.index} uses unsupported header/debug flags."
-        }
+        requireSmallMutableFn(exportGetterFn, "Home export getter")
         require(modFn.envSize + 2 <= 0xff) {
             "Home module init fn#${modFn.index} envSize=${modFn.envSize} lacks 2 spare slots."
         }
@@ -2016,13 +2009,8 @@ internal object CoverScreenRewriter {
         emitCoverOverride: (asm: HbcAssembler, rRet: Int, rState: Int, s1: Int, s2: Int, s3: Int, lblDone: HbcAssembler.Label) -> Unit,
     ): RelocationResult {
         val orig = doc.readFunctionMeta(targetFn.index)
-        require(!orig.overflowed && (orig.flags and FLAG_HAS_DEBUG_INFO) == 0) {
-            "$siteLabel fn#${orig.index} uses unsupported header/debug flags."
-        }
         val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
-        require(!HbcDecoder.containsStackTopCallOp(origCode)) {
-            "$siteLabel fn#${orig.index} unexpectedly contains stack-top call opcode."
-        }
+        requireSmallMutableFn(orig, siteLabel, rejectStackTopCalls = true, code = origCode)
         val (retPc, retReg) = findUniqueRet(origCode, siteLabel)
 
         val layoutStateId = stringIds.getValue("layoutState")
@@ -2379,13 +2367,8 @@ internal object CoverScreenRewriter {
         siteLabel: String,
     ): RelocationResult {
         val meta = doc.readFunctionMeta(orig.index)
-        require(!meta.overflowed && (meta.flags and FLAG_HAS_DEBUG_INFO) == 0) {
-            "$siteLabel fn#${meta.index} uses unsupported header/debug flags."
-        }
         val origCode = doc.copySlice(meta.codeOffset, meta.codeSize)
-        require(!HbcDecoder.containsStackTopCallOp(origCode)) {
-            "$siteLabel fn#${meta.index} unexpectedly contains stack-top call opcode."
-        }
+        requireSmallMutableFn(meta, siteLabel, rejectStackTopCalls = true, code = origCode)
 
         val layoutStateId = stringIds.getValue("layoutState")
         val activeId = stringIds.getValue("active")
@@ -2426,13 +2409,8 @@ internal object CoverScreenRewriter {
         siteLabel: String,
     ): RelocationResult {
         val meta = doc.readFunctionMeta(orig.index)
-        require(!meta.overflowed && (meta.flags and FLAG_HAS_DEBUG_INFO) == 0) {
-            "$siteLabel fn#${meta.index} uses unsupported header/debug flags."
-        }
         val origCode = doc.copySlice(meta.codeOffset, meta.codeSize)
-        require(!HbcDecoder.containsStackTopCallOp(origCode)) {
-            "$siteLabel fn#${meta.index} unexpectedly contains stack-top call opcode."
-        }
+        requireSmallMutableFn(meta, siteLabel, rejectStackTopCalls = true, code = origCode)
 
         val layoutStateId = stringIds.getValue("layoutState")
         val activeId = stringIds.getValue("active")
@@ -2479,13 +2457,8 @@ internal object CoverScreenRewriter {
             functionName = "FloatingNavBar",
             requiredStrings = listOf("useNavBarOpacity", "useDimensions", "box-none"),
         )
-        require(!navFn.overflowed && (navFn.flags and FLAG_HAS_DEBUG_INFO) == 0) {
-            "FloatingNavBar fn#${navFn.index} uses unsupported header/debug flags."
-        }
         val origCode = doc.copySlice(navFn.codeOffset, navFn.codeSize)
-        require(!HbcDecoder.containsStackTopCallOp(origCode)) {
-            "FloatingNavBar fn#${navFn.index} unexpectedly contains stack-top call opcode."
-        }
+        requireSmallMutableFn(navFn, "FloatingNavBar", rejectStackTopCalls = true, code = origCode)
         val pcs = collectInsnPcs(origCode)
 
         val jsxId = stringIds.getValue("jsx")
@@ -2858,13 +2831,8 @@ internal object CoverScreenRewriter {
             functionName = "FloatingNavBarAccessories",
             requiredStrings = listOf("NAV_BAR_VERTICAL_MARGIN", "SideButton", "HistoryOverflowMenu"),
         )
-        require(!accFn.overflowed && (accFn.flags and FLAG_HAS_DEBUG_INFO) == 0) {
-            "FloatingNavBarAccessories fn#${accFn.index} uses unsupported header/debug flags."
-        }
         val origCode = doc.copySlice(accFn.codeOffset, accFn.codeSize)
-        require(!HbcDecoder.containsStackTopCallOp(origCode)) {
-            "FloatingNavBarAccessories fn#${accFn.index} unexpectedly contains stack-top call opcode."
-        }
+        requireSmallMutableFn(accFn, "FloatingNavBarAccessories", rejectStackTopCalls = true, code = origCode)
         val (retPc, retReg) = findUniqueRet(origCode, "$label:FloatingNavBarAccessories")
 
         val layoutStateId = stringIds.getValue("layoutState")
@@ -2928,13 +2896,8 @@ internal object CoverScreenRewriter {
             functionName = functionName,
             requiredStrings = requiredStrings,
         )
-        require(!targetFn.overflowed && (targetFn.flags and FLAG_HAS_DEBUG_INFO) == 0) {
-            "$functionName fn#${targetFn.index} uses unsupported header/debug flags."
-        }
         val origCode = doc.copySlice(targetFn.codeOffset, targetFn.codeSize)
-        require(!HbcDecoder.containsStackTopCallOp(origCode)) {
-            "$functionName fn#${targetFn.index} unexpectedly contains stack-top call opcode."
-        }
+        requireSmallMutableFn(targetFn, functionName, rejectStackTopCalls = true, code = origCode)
         val (retPc, retReg) = findUniqueRet(origCode, siteLabel)
 
         val layoutStateId = stringIds.getValue("layoutState")
@@ -2997,13 +2960,8 @@ internal object CoverScreenRewriter {
             functionName = "FloatingHeader",
             requiredStrings = listOf("avatarLayer", "tabHeaderLayer", "HomeTabHeader", "innerCircleExactSize"),
         )
-        require(!targetFn.overflowed && (targetFn.flags and FLAG_HAS_DEBUG_INFO) == 0) {
-            "FloatingHeader fn#${targetFn.index} uses unsupported header/debug flags."
-        }
         val origCode = doc.copySlice(targetFn.codeOffset, targetFn.codeSize)
-        require(!HbcDecoder.containsStackTopCallOp(origCode)) {
-            "FloatingHeader fn#${targetFn.index} unexpectedly contains stack-top call opcode."
-        }
+        requireSmallMutableFn(targetFn, "FloatingHeader", rejectStackTopCalls = true, code = origCode)
         val pcs = collectInsnPcs(origCode)
 
         val useDimensionsId = stringIds.getValue("useDimensions")
@@ -3290,13 +3248,8 @@ internal object CoverScreenRewriter {
             functionName = "HomeTabHeader",
             requiredStrings = listOf("headerHeight", "headerRow", "useDimensions"),
         )
-        require(!targetFn.overflowed && (targetFn.flags and FLAG_HAS_DEBUG_INFO) == 0) {
-            "HomeTabHeader fn#${targetFn.index} uses unsupported header/debug flags."
-        }
         val origCode = doc.copySlice(targetFn.codeOffset, targetFn.codeSize)
-        require(!HbcDecoder.containsStackTopCallOp(origCode)) {
-            "HomeTabHeader fn#${targetFn.index} unexpectedly contains stack-top call opcode."
-        }
+        requireSmallMutableFn(targetFn, "HomeTabHeader", rejectStackTopCalls = true, code = origCode)
         val pcs = collectInsnPcs(origCode)
 
         val headerHeightId = stringIds.getValue("headerHeight")
@@ -3408,9 +3361,7 @@ internal object CoverScreenRewriter {
             "Expected 1 History component function for reactionBar remount key, found ${candidates.size}."
         }
         val orig = doc.readFunctionMeta(candidates.single().index)
-        require(!orig.overflowed && (orig.flags and FLAG_HAS_DEBUG_INFO) == 0) {
-            "History fn#${orig.index} uses unsupported header/debug flags."
-        }
+        requireSmallMutableFn(orig, "History")
         val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
         val pcs = collectInsnPcs(origCode)
 
@@ -3494,9 +3445,7 @@ internal object CoverScreenRewriter {
             "Expected 1 HistoryCell component function for BottomData remount key, found ${candidates.size}."
         }
         val orig = doc.readFunctionMeta(candidates.single().index)
-        require(!orig.overflowed && (orig.flags and FLAG_HAS_DEBUG_INFO) == 0) {
-            "HistoryCell fn#${orig.index} uses unsupported header/debug flags."
-        }
+        requireSmallMutableFn(orig, "HistoryCell")
         val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
         val pcs = collectInsnPcs(origCode)
 
@@ -3632,9 +3581,7 @@ internal object CoverScreenRewriter {
             "Expected 1 SendReaction function for hideTextReply toggle, found ${candidates.size}."
         }
         val orig = doc.readFunctionMeta(candidates.single().index)
-        require(!orig.overflowed && (orig.flags and FLAG_HAS_DEBUG_INFO) == 0) {
-            "SendReaction fn#${orig.index} uses unsupported header/debug flags."
-        }
+        requireSmallMutableFn(orig, "SendReaction")
         val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
         val pcs = collectInsnPcs(origCode)
         val hideTextReplyId = stringIds.getValue("hideTextReply")
@@ -3740,13 +3687,8 @@ internal object CoverScreenRewriter {
             "Expected 1 module init for $siteLabelPrefix, found ${modCandidates.size}."
         }
         val modFn = doc.readFunctionMeta(modCandidates.single().index)
-        require(!modFn.overflowed && (modFn.flags and FLAG_HAS_DEBUG_INFO) == 0) {
-            "$siteLabelPrefix module init fn#${modFn.index} uses unsupported header/debug flags."
-        }
         val modCode = doc.copySlice(modFn.codeOffset, modFn.codeSize)
-        require(!HbcDecoder.containsStackTopCallOp(modCode)) {
-            "$siteLabelPrefix module init fn#${modFn.index} unexpectedly contains stack-top call opcode."
-        }
+        requireSmallMutableFn(modFn, "$siteLabelPrefix module init", rejectStackTopCalls = true, code = modCode)
         val pcs = collectInsnPcs(modCode)
 
         var envReg = -1
@@ -3804,9 +3746,7 @@ internal object CoverScreenRewriter {
                 "(env=$envReg, slots=$overrideSlots, retPc=$retPc, getter=${exportGetterFn?.index})."
         }
         val getterMeta = doc.readFunctionMeta(exportGetterFn.index)
-        require(!getterMeta.overflowed && (getterMeta.flags and FLAG_HAS_DEBUG_INFO) == 0) {
-            "$siteLabelPrefix export getter fn#${getterMeta.index} uses unsupported header/debug flags."
-        }
+        requireSmallMutableFn(getterMeta, "$siteLabelPrefix export getter")
         val firstSentinelSlot = modFn.envSize
         val newEnvSize = firstSentinelSlot + overrides.size
         require(newEnvSize <= 0xff) {
@@ -4053,71 +3993,5 @@ internal object CoverScreenRewriter {
         asm.jLessEqual(rA, rB, lblDone)
         asm.mov(rDst, rB)
         asm.bind(lblDone)
-    }
-
-    private fun findUniqueRet(code: ByteArray, label: String): Pair<Int, Int> {
-        var retPc = -1
-        var retReg = -1
-        var pos = 0
-        while (pos < code.size) {
-            if (code[pos] == OP_RET) {
-                require(retPc < 0) { "Expected single Ret in $label, found multiple." }
-                retPc = pos
-                retReg = code[pos + 1].toInt() and 0xff
-            }
-            pos += HbcOpcodes.stepInstruction(code, pos, code.size)
-        }
-        require(retPc >= 0) { "Could not locate Ret instruction in $label." }
-        return retPc to retReg
-    }
-
-    private fun insertMultipleAndAdjustJumps(
-        origCode: ByteArray,
-        insertions: List<InsertionSite>,
-        label: String,
-    ): MultiInsertionOutcome = HbcRelocator.insertMultipleAndAdjustJumps(origCode, insertions, label)
-
-    private fun maxReferencedReg(origCode: ByteArray, frameSize: Int): Int {
-        var maxReg = -1
-        var pos = 0
-        while (pos < origCode.size) {
-            val access = HbcOpcodes.instructionRegAccess(origCode, pos, origCode.size)
-            for (r in access.writes) if (r > maxReg) maxReg = r
-            for (r in access.reads) if (r > maxReg) maxReg = r
-            pos += HbcOpcodes.stepInstruction(origCode, pos, origCode.size)
-        }
-        return if (maxReg >= 0) minOf(maxReg, (frameSize - 1).coerceAtLeast(0)) else (frameSize - 1).coerceAtLeast(0)
-    }
-
-    private fun collectInsnPcs(code: ByteArray): IntArray {
-        val list = ArrayList<Int>(code.size / 3)
-        var pos = 0
-        while (pos < code.size) {
-            list.add(pos)
-            pos += HbcOpcodes.stepInstruction(code, pos, code.size)
-        }
-        return list.toIntArray()
-    }
-
-    private fun decodeStoreEnv(code: ByteArray, pos: Int): StoreEnvMatch? =
-        HbcDecoder.decodeStoreEnv(code, pos, code.size)
-
-    private fun collectClosures(code: ByteArray, generatorsOnly: Boolean?): List<Int> {
-        val out = ArrayList<Int>()
-        var pos = 0
-        while (pos < code.size) {
-            HbcDecoder.decodeCreateClosure(code, pos, code.size, generatorsOnly = generatorsOnly)?.let {
-                out.add(it.funcIdx)
-            }
-            pos += HbcOpcodes.stepInstruction(code, pos, code.size)
-        }
-        return out
-    }
-
-    private fun writeI32Le(buf: ByteArray, offset: Int, value: Int) {
-        buf[offset] = (value and 0xff).toByte()
-        buf[offset + 1] = ((value ushr 8) and 0xff).toByte()
-        buf[offset + 2] = ((value ushr 16) and 0xff).toByte()
-        buf[offset + 3] = ((value ushr 24) and 0xff).toByte()
     }
 }

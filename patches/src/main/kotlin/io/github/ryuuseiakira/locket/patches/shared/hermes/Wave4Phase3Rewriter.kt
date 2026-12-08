@@ -3,11 +3,11 @@
 
 package io.github.ryuuseiakira.locket.patches.shared.hermes
 
-import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcDocument.Companion.FLAG_HAS_DEBUG_INFO
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcDocument.Companion.MAX_SMALL_FRAME_SIZE
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.CALL2_OUTGOING_SLOTS
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_FALSE
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_TRUE
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcRewriterUtils.guardWithFallback
 
 /**
  * Hermes HBC v96 rewriter for Wave-4 Phase 3:
@@ -139,21 +139,4 @@ internal object Wave4Phase3Rewriter {
             asm.ret(3)
         }
     }
-
-    private fun guardWithFallback(
-        doc: HbcDocument,
-        stringIds: Map<String, Int>,
-        orig: FunctionMeta,
-        configKey: String,
-        siteLabel: String,
-        minFrameSize: Int,
-        emitStub: (asm: HbcAssembler, lblOrig: HbcAssembler.Label) -> Unit,
-    ): RelocationResult = RNFBConfigGuardRewriter.guardFunctionBodyWithFallback(
-        doc = doc,
-        stringIds = stringIds,
-        orig = orig,
-        configKey = configKey,
-        siteLabel = siteLabel,
-        minFrameSize = minFrameSize,
-    ) { asm, lblOrig, _ -> emitStub(asm, lblOrig) }
 }

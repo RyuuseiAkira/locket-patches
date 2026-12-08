@@ -3,10 +3,9 @@
 
 package io.github.ryuuseiakira.locket.patches.shared.hermes
 
-import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcDocument.Companion.FLAG_HAS_DEBUG_INFO
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcDocument.Companion.MAX_SMALL_FRAME_SIZE
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.CALL2_OUTGOING_SLOTS
-import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.CALL_HEADER_SLOTS
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.CALL3_OUTGOING_SLOTS
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_GET_BY_ID
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_GET_BY_ID_LONG
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_GET_BY_ID_SHORT
@@ -18,6 +17,8 @@ import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_FR
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_FROM_ENVIRONMENT_L
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_PUT_BY_ID
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_PUT_BY_ID_LONG
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcRewriterUtils.guardWithFallback
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcRewriterUtils.requireSmallMutableFn
 
 /**
  * Hermes HBC v96 rewriters for Wave-4 Phase 1 features:
@@ -29,7 +30,6 @@ import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_PUT_BY_
  */
 internal object Wave4HermesRewriter {
 
-    private const val CALL3_OUTGOING_SLOTS = CALL_HEADER_SLOTS + 3 // 9 slots
     private const val ZOOM_MIN_STOPS = 2
     private const val ZOOM_MAX_STOPS = 8
     private const val ZOOM_MIN_VALUE = 0.5
@@ -247,13 +247,8 @@ internal object Wave4HermesRewriter {
             functionName = "useZoom",
             requiredStrings = listOf("maxZoom", "minZoom", "neutralZoom"),
         )
-        require(!orig.overflowed && (orig.flags and FLAG_HAS_DEBUG_INFO) == 0) {
-            "useZoom fn#${orig.index} uses unsupported header/debug flags."
-        }
         val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
-        require(!HbcDecoder.containsStackTopCallOp(origCode)) {
-            "useZoom fn#${orig.index} unexpectedly contains a stack-top call/construct op."
-        }
+        requireSmallMutableFn(orig, "useZoom", rejectStackTopCalls = true, code = origCode)
         val maxZoomId = stringIds.getValue("maxZoom")
 
         var matchPc = -1
@@ -453,12 +448,7 @@ internal object Wave4HermesRewriter {
             functionName = "conversationsStateReducer",
             requiredStrings = listOf("showsTimestamp", "createdAt", "conversations", "deletedMessageUids"),
         )
-        require(!orig.overflowed) {
-            "conversationsStateReducer (fn#${orig.index}) unexpectedly uses overflowed header."
-        }
-        require((orig.flags and FLAG_HAS_DEBUG_INFO) == 0) {
-            "conversationsStateReducer (fn#${orig.index}) unexpectedly carries debug info."
-        }
+        requireSmallMutableFn(orig, "conversationsStateReducer")
 
         val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
         val showsTsId = stringIds.getValue("showsTimestamp")
@@ -668,23 +658,6 @@ internal object Wave4HermesRewriter {
             asm.loadConstOp(if (use24HourDefault) OP_LOAD_CONST_FALSE else OP_LOAD_CONST_TRUE, dst)
         }
     }
-
-    private fun guardWithFallback(
-        doc: HbcDocument,
-        stringIds: Map<String, Int>,
-        orig: FunctionMeta,
-        configKey: String,
-        siteLabel: String,
-        minFrameSize: Int,
-        emitStub: (asm: HbcAssembler, lblOrig: HbcAssembler.Label) -> Unit,
-    ): RelocationResult = RNFBConfigGuardRewriter.guardFunctionBodyWithFallback(
-        doc = doc,
-        stringIds = stringIds,
-        orig = orig,
-        configKey = configKey,
-        siteLabel = siteLabel,
-        minFrameSize = minFrameSize,
-    ) { asm, lblOrig, _ -> emitStub(asm, lblOrig) }
 
     private fun findDateTimeEnvSlot(code: ByteArray, dateTimeStrId: Int): Pair<Int, Int> {
         var pos = 0

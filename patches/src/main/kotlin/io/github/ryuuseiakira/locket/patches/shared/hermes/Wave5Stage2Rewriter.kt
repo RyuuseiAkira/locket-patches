@@ -3,10 +3,10 @@
 
 package io.github.ryuuseiakira.locket.patches.shared.hermes
 
-import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcDocument.Companion.FLAG_HAS_DEBUG_INFO
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcDocument.Companion.MAX_SMALL_FRAME_SIZE
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.CALL2_OUTGOING_SLOTS
-import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.CALL_HEADER_SLOTS
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.CALL3_OUTGOING_SLOTS
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.CALL4_OUTGOING_SLOTS
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_ASYNC_BREAK_CHECK
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_CALL2
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_CALL3
@@ -36,6 +36,10 @@ import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_JSTRICT
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_JSTRICT_NOT_EQUAL_LONG
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_FALSE
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_NULL
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_NOT
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcRewriterUtils.collectInsnPcs
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcRewriterUtils.findEnvSlotBeforeGetById
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcRewriterUtils.requireSmallMutableFn
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_STRING
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_STRING_LONG_INDEX
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_TRUE
@@ -80,12 +84,7 @@ internal object Wave5Stage2Rewriter {
         "format-size",
     )
 
-    private const val CALL3_OUTGOING_SLOTS = CALL_HEADER_SLOTS + 3 // 9 slots
-    private const val CALL4_OUTGOING_SLOTS = CALL_HEADER_SLOTS + 4 // 10 slots
-    private const val OP_NOT: Byte = 0x0b
     private const val OP_STRICT_NEQ: Byte = 0x11
-    private const val OP_JNOT_EQUAL: Byte = 0xba.toByte()
-    private const val OP_JSTRICT_EQUAL: Byte = 0xbc.toByte()
 
     private const val TAP_SLOP_PX = 20
     private const val TAP_MAX_DURATION_MS = 400
@@ -140,9 +139,7 @@ internal object Wave5Stage2Rewriter {
             functionName = "MainNavigator",
             requiredStrings = listOf("useNavigationContainerRef", "useAuthState", "useNavigationMode", "main_navigation"),
         )
-        require(!orig.overflowed && (orig.flags and FLAG_HAS_DEBUG_INFO) == 0) {
-            "MainNavigator fn#${orig.index} uses unsupported header/debug flags."
-        }
+        requireSmallMutableFn(orig, "MainNavigator")
         val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
 
         val appStateId = stringIds.getValue("AppState")
@@ -234,9 +231,7 @@ internal object Wave5Stage2Rewriter {
             "Expected 1 paramCount=4 sync closure in FriendsProvider fn#${provider.index}, found ${syncCandidates.size}."
         }
         val orig = syncCandidates.single()
-        require(!orig.overflowed && (orig.flags and FLAG_HAS_DEBUG_INFO) == 0) {
-            "FriendsProvider sync fn#${orig.index} uses unsupported header/debug flags."
-        }
+        requireSmallMutableFn(orig, "FriendsProvider sync")
         val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
 
         var pos = 0
@@ -422,9 +417,7 @@ internal object Wave5Stage2Rewriter {
         mutation: HermesMutation.LocalFriendMute,
         siteLabel: String,
     ): RelocationResult {
-        require(!orig.overflowed && (orig.flags and FLAG_HAS_DEBUG_INFO) == 0) {
-            "Target fn#${orig.index} ($siteLabel) uses unsupported header/debug flags."
-        }
+        requireSmallMutableFn(orig, siteLabel)
         val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
 
         val configKeyId = stringIds.getValue(mutation.configKey)
@@ -580,9 +573,7 @@ internal object Wave5Stage2Rewriter {
             functionName = "HistoryProvider",
             requiredStrings = listOf("useAuthState", "authUserId", "moments", "filteredAndSorted"),
         )
-        require(!orig.overflowed && (orig.flags and FLAG_HAS_DEBUG_INFO) == 0) {
-            "HistoryProvider fn#${orig.index} uses unsupported header/debug flags."
-        }
+        requireSmallMutableFn(orig, "HistoryProvider")
         val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
         val authUserIdId = stringIds.getValue("authUserId")
         val momentsId = stringIds.getValue("moments")
@@ -688,9 +679,7 @@ internal object Wave5Stage2Rewriter {
             functionName = "ConversationsProvider",
             requiredStrings = listOf("useAuthState", "authUserId", "conversations"),
         )
-        require(!orig.overflowed && (orig.flags and FLAG_HAS_DEBUG_INFO) == 0) {
-            "ConversationsProvider fn#${orig.index} uses unsupported header/debug flags."
-        }
+        requireSmallMutableFn(orig, "ConversationsProvider")
         val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
         val authUserIdId = stringIds.getValue("authUserId")
         val conversationsId = stringIds.getValue("conversations")
@@ -801,9 +790,7 @@ internal object Wave5Stage2Rewriter {
             functionName = "useCatchUpPrefetch",
             requiredStrings = listOf("getCatchUpPrefetchMedia", "PixelRatio", "getPixelSizeForLayoutSize"),
         )
-        require(!orig.overflowed && (orig.flags and FLAG_HAS_DEBUG_INFO) == 0) {
-            "useCatchUpPrefetch fn#${orig.index} uses unsupported header/debug flags."
-        }
+        requireSmallMutableFn(orig, "useCatchUpPrefetch")
         val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
         val pixelRatioId = stringIds.getValue("PixelRatio")
         val emptyStrId = stringIds.getValue("")
@@ -1013,9 +1000,7 @@ internal object Wave5Stage2Rewriter {
         touchStartFnIdx: Int,
         mutation: HermesMutation.VideoPlaybackControl,
     ): VideoMomentPatchOutcome {
-        require(!orig.overflowed && (orig.flags and FLAG_HAS_DEBUG_INFO) == 0) {
-            "VideoMoment fn#${orig.index} uses unsupported header/debug flags."
-        }
+        requireSmallMutableFn(orig, "VideoMoment")
         require(HbcRelocator.readExceptionHandlers(doc, orig).isEmpty()) {
             "VideoMoment fn#${orig.index} unexpectedly carries exception handlers."
         }
@@ -1609,7 +1594,7 @@ internal object Wave5Stage2Rewriter {
             } else {
                 val jmp = HbcDecoder.decodeJump(origCode, cursor, origCode.size)
                 if (jmp != null) {
-                    emitReboundJump(asm, origCode, cursor, jmp, jumpTargetLabels.getValue(jmp.targetRelPc))
+                    asm.emitReboundJump(origCode, cursor, jmp, jumpTargetLabels.getValue(jmp.targetRelPc))
                 } else {
                     asm.emitRaw(origCode, cursor, len)
                 }
@@ -2385,13 +2370,8 @@ internal object Wave5Stage2Rewriter {
         envLayout: VideoMomentEnvLayout,
         mutation: HermesMutation.VideoPlaybackControl,
     ): RelocationResult {
-        require(!orig.overflowed && (orig.flags and FLAG_HAS_DEBUG_INFO) == 0) {
-            "VideoMoment focus useEffect fn#${orig.index} uses unsupported header/debug flags."
-        }
         val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
-        require(!HbcDecoder.containsStackTopCallOp(origCode)) {
-            "VideoMoment focus useEffect fn#${orig.index} unexpectedly contains stack-top call opcode."
-        }
+        requireSmallMutableFn(orig, "VideoMoment focus useEffect", rejectStackTopCalls = true, code = origCode)
         val configKeyId = stringIds.getValue(mutation.configKey)
         val startMutedKeyId = stringIds.getValue(mutation.startMutedValueKey)
 
@@ -2490,9 +2470,7 @@ internal object Wave5Stage2Rewriter {
         envLayout: VideoMomentEnvLayout,
         mutation: HermesMutation.VideoPlaybackControl,
     ): RelocationResult {
-        require(!orig.overflowed && (orig.flags and FLAG_HAS_DEBUG_INFO) == 0) {
-            "_cacheVideoAsync generator fn#${orig.index} uses unsupported header/debug flags."
-        }
+        requireSmallMutableFn(orig, "_cacheVideoAsync generator")
         require(envLayout.canDownloadSlot <= 0xff) {
             "canDownloadSlot=${envLayout.canDownloadSlot} exceeds 8-bit LoadFromEnvironment limit."
         }
@@ -2586,9 +2564,7 @@ internal object Wave5Stage2Rewriter {
         envLayout: VideoMomentEnvLayout,
         mutation: HermesMutation.VideoPlaybackControl,
     ): RelocationResult {
-        require(!orig.overflowed && (orig.flags and FLAG_HAS_DEBUG_INFO) == 0) {
-            "onTouchStart target fn#${orig.index} uses unsupported header/debug flags."
-        }
+        requireSmallMutableFn(orig, "onTouchStart target")
         val nativeEventId = stringIds.getValue("nativeEvent")
         val pageXId = stringIds.getValue("pageX")
         val pageYId = stringIds.getValue("pageY")
@@ -2640,9 +2616,7 @@ internal object Wave5Stage2Rewriter {
         envLayout: VideoMomentEnvLayout,
         mutation: HermesMutation.VideoPlaybackControl,
     ): RelocationResult {
-        require(!orig.overflowed && (orig.flags and FLAG_HAS_DEBUG_INFO) == 0) {
-            "onTouchEnd target fn#${orig.index} uses unsupported header/debug flags."
-        }
+        requireSmallMutableFn(orig, "onTouchEnd target")
         val nativeEventId = stringIds.getValue("nativeEvent")
         val pageXId = stringIds.getValue("pageX")
         val pageYId = stringIds.getValue("pageY")
@@ -2744,9 +2718,7 @@ internal object Wave5Stage2Rewriter {
         envLayout: VideoMomentEnvLayout,
         mutation: HermesMutation.VideoPlaybackControl,
     ): RelocationResult {
-        require(!orig.overflowed && (orig.flags and FLAG_HAS_DEBUG_INFO) == 0) {
-            "speaker onPress target fn#${orig.index} uses unsupported header/debug flags."
-        }
+        requireSmallMutableFn(orig, "speaker onPress target")
         // Uses r0..r3 (4 locals) + Call2 (8 outgoing slots) = 12 <= 127.
         val newFrameSize = maxOf(orig.frameSize, 4 + CALL2_OUTGOING_SLOTS)
         val asm = HbcAssembler(doc, initialReadCacheIndex = 1, initialCapacity = 48)
@@ -2808,13 +2780,8 @@ internal object Wave5Stage2Rewriter {
         envLayout: VideoMomentEnvLayout,
         mutation: HermesMutation.VideoPlaybackControl,
     ): RelocationResult {
-        require(!orig.overflowed && (orig.flags and FLAG_HAS_DEBUG_INFO) == 0) {
-            "VideoMoment onLoad fn#${orig.index} uses unsupported header/debug flags."
-        }
         val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
-        require(!HbcDecoder.containsStackTopCallOp(origCode)) {
-            "VideoMoment onLoad fn#${orig.index} unexpectedly contains stack-top call opcode."
-        }
+        requireSmallMutableFn(orig, "VideoMoment onLoad", rejectStackTopCalls = true, code = origCode)
         val audioTracksId = stringIds.getValue("audioTracks")
         val lengthId = stringIds.getValue("length")
 
@@ -2909,9 +2876,7 @@ internal object Wave5Stage2Rewriter {
                 "history",
             ),
         )
-        require(!orig.overflowed && (orig.flags and FLAG_HAS_DEBUG_INFO) == 0) {
-            "HistoryCell fn#${orig.index} uses unsupported header/debug flags."
-        }
+        requireSmallMutableFn(orig, "HistoryCell")
         val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
         val insnPcs = collectInsnPcs(origCode)
         val captureId = stringIds.getValue("capture")
@@ -3143,9 +3108,7 @@ internal object Wave5Stage2Rewriter {
                 "disableFocus",
             ),
         )
-        require(!orig.overflowed && (orig.flags and FLAG_HAS_DEBUG_INFO) == 0) {
-            "RewindVideoCard fn#${orig.index} uses unsupported header/debug flags."
-        }
+        requireSmallMutableFn(orig, "RewindVideoCard")
         val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
         val mutedId = stringIds.getValue("muted")
         val pausedId = stringIds.getValue("paused")
@@ -3348,54 +3311,6 @@ internal object Wave5Stage2Rewriter {
             "Expected 1 _cacheVideoAsync generator reachable from VideoMoment useEffect fn#$loadEffectFnIdx, found ${matches.size}."
         }
         return matches.single()
-    }
-
-    private fun emitReboundJump(
-        asm: HbcAssembler,
-        origCode: ByteArray,
-        pos: Int,
-        jmp: JumpMatch,
-        target: HbcAssembler.Label,
-    ) {
-        asm.emitReboundJump(origCode, pos, jmp, target)
-    }
-
-    private fun collectInsnPcs(code: ByteArray): IntArray {
-        val pcs = ArrayList<Int>(code.size / 3 + 1)
-        var pos = 0
-        while (pos < code.size) {
-            pcs.add(pos)
-            pos += HbcOpcodes.stepInstruction(code, pos, code.size)
-        }
-        return pcs.toIntArray()
-    }
-
-    private fun findEnvSlotBeforeGetById(code: ByteArray, envLevel: Int, targetStringId: Int): Int {
-        var pos = 0
-        var envReg = -1
-        var lastReg = -1
-        var lastSlot = -1
-        while (pos < code.size) {
-            val op = code[pos]
-            val len = HbcOpcodes.stepInstruction(code, pos, code.size)
-            if (op == OP_GET_ENVIRONMENT) {
-                val dst = code[pos + 1].toInt() and 0xff
-                val lvl = code[pos + 2].toInt() and 0xff
-                if (lvl == envLevel) envReg = dst
-            } else {
-                val load = HbcDecoder.decodeLoadFromEnvironment(code, pos)
-                if (load != null && load.envReg == envReg) {
-                    lastReg = load.dstReg
-                    lastSlot = load.slot
-                }
-            }
-            val g = HbcDecoder.decodeGetById(code, pos)
-            if (g != null && g.stringId == targetStringId && g.objReg == lastReg && lastSlot >= 0) {
-                return lastSlot
-            }
-            pos += len
-        }
-        return -1
     }
 
     private fun findStoredEnvSlotAfterGetById(code: ByteArray, targetStringId: Int): Int {

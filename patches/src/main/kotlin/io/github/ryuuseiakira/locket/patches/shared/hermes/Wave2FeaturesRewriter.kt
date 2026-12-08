@@ -13,11 +13,10 @@ import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_JMP_FAL
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_JSTRICT_NOT_EQUAL
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_JSTRICT_NOT_EQUAL_LONG
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_FALSE
-import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_STRING
-import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_STRING_LONG_INDEX
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_TRUE
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_MOV
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_PUT_BY_VAL
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcRewriterUtils.readLoadConstStringId
 import java.text.BreakIterator
 import java.util.Locale
 
@@ -346,7 +345,7 @@ internal object Wave2FeaturesRewriter {
             }
             lastEnv = null
 
-            val loadedStrId = decodeLoadConstStringId(code, pos, debugBlockEnd)
+            val loadedStrId = readLoadConstStringId(code, pos, debugBlockEnd) ?: -1
             if (loadedStrId == catchUpPreviewId) {
                 sawCatchUpTitle = true
             }
@@ -617,12 +616,6 @@ internal object Wave2FeaturesRewriter {
             exceptionHandlerMap = inserted.origToNewPc,
             exceptionHandlerEndMap = inserted.origEndToNewPc,
         )
-    }
-
-    private fun decodeLoadConstStringId(code: ByteArray, pos: Int, codeEnd: Int): Int = when (code[pos]) {
-        OP_LOAD_CONST_STRING -> if (pos + 4 <= codeEnd) HbcOpcodes.readU16Le(code, pos + 2) else -1
-        OP_LOAD_CONST_STRING_LONG_INDEX -> if (pos + 6 <= codeEnd) HbcOpcodes.readU32Le(code, pos + 2).toInt() else -1
-        else -> -1
     }
 
     private operator fun <T> List<T>.component6(): T = this[5]
