@@ -50,11 +50,14 @@ import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_STORE_T
  *    (`6` / `50` / `78`), hides `FloatingNavBar` AFTER all React hooks run (at the final `Ret`,
  *    preserving hook order across live fold/unfold), and scales the `compact` pill to `0.86x`
  *    without overriding Reanimated's animated opacity/transform style.
- * 7. **Cover polish sites**: `HistoryCell`'s 3 style `useMemo` closures, `FloatingNavBarAccessories`,
- *    `HomeBottomSection`, `QrCodeDiscoveryTooltip`, `FloatingHeader` (hides Rollcall/Polls, Friends
- *    pill, and Avatar on cover screens to maximize viewfinder height), `HomeHeader` (hides
- *    Post-Capture header inside the `0 dp` header slot), and live module-init style getters for
- *    `SendReaction` and `HistoryScreen` (`24` relocated sites total, `0` new HBC strings).
+ * 7. **Cover polish & History optimization sites**: `HistoryCell`'s 3 style `useMemo` closures,
+ *    `FloatingNavBarAccessories`, `HomeBottomSection`, `QrCodeDiscoveryTooltip`, `FloatingHeader`,
+ *    `HomeHeader`, `REACTION_BAR_NAV_GAP` (`24 -> 6`), `REACTION_BAR_HEIGHT` (`56 -> 42`), and live
+ *    module-init style getters for `SendReaction`, `HistoryScreen`, `HistoryCell` (compact bottom-anchored
+ *    captions), `HistoryCellBottomData` (compact `30 dp` scaled metadata strip),
+ *    `ReactionSelectorWithEmojiPicker` (`0.82x` quick reactions), `ActivitySharedStyles` (`38 dp` capsule),
+ *    and `ActivityPill` (`15 dp` sparkles) — `36` relocated sites total, `0` bytes touched in `Home`
+ *    or `HistoryCell`, `0` new HBC strings.
  */
 internal object CoverScreenRewriter {
 
@@ -69,7 +72,7 @@ internal object CoverScreenRewriter {
         mutation: HermesMutation.CoverScreenLayout,
         label: String = mutation.label,
     ): RelocationResult {
-        val sites = ArrayList<AppliedSite>(24)
+        val sites = ArrayList<AppliedSite>(36)
 
         // Site 1 & 2: useDimensions module init + useDimensions hook
         val dimCtx = extractDimensionsContext(doc, stringIds)
@@ -125,16 +128,18 @@ internal object CoverScreenRewriter {
             ).sites,
         )
 
-        // Site 6a: NAV_BAR_RESERVED_HEIGHT getter
+        // Site 6a & 6c: NAV_BAR_RESERVED_HEIGHT & REACTION_BAR_NAV_GAP getters
+        val navConstsRequired = listOf(
+            "NAV_BAR_RESERVED_HEIGHT",
+            "NAV_BAR_HEIGHT",
+            "NAV_BAR_VERTICAL_MARGIN",
+            "REACTION_BAR_NAV_GAP",
+            "FloatingNavBar",
+        )
         val navReservedGetterFn = findExportedGetter(
             doc = doc,
             stringIds = stringIds,
-            moduleRequiredStrings = listOf(
-                "NAV_BAR_RESERVED_HEIGHT",
-                "NAV_BAR_HEIGHT",
-                "NAV_BAR_VERTICAL_MARGIN",
-                "FloatingNavBar",
-            ),
+            moduleRequiredStrings = navConstsRequired,
             exportName = "NAV_BAR_RESERVED_HEIGHT",
         )
         sites.addAll(
@@ -144,6 +149,21 @@ internal object CoverScreenRewriter {
                 orig = navReservedGetterFn,
                 statePropName = "height",
                 siteLabel = "$label:navBarReservedHeight",
+            ).sites,
+        )
+        val reactionBarNavGapGetterFn = findExportedGetter(
+            doc = doc,
+            stringIds = stringIds,
+            moduleRequiredStrings = navConstsRequired,
+            exportName = "REACTION_BAR_NAV_GAP",
+        )
+        sites.addAll(
+            patchCoverConstNumberGetter(
+                doc = doc,
+                stringIds = stringIds,
+                orig = reactionBarNavGapGetterFn,
+                coverValue = 6,
+                siteLabel = "$label:reactionBarNavGap",
             ).sites,
         )
 
@@ -204,41 +224,250 @@ internal object CoverScreenRewriter {
             ).sites,
         )
 
-        // Site 13 & 14: History reaction bar tightening (SendReaction fontSize: 14 + reactionBarInner paddingHorizontal: 10)
-        sites.addAll(
-            patchSingleModuleStyleGetter(
-                doc = doc,
-                stringIds = stringIds,
-                moduleRequiredStrings = listOf(
-                    "StyleSheet",
-                    "ACTIVITY_PILL_MIN_HEIGHT",
-                    "sendMessageText",
-                ),
-                exportName = "ACTIVITY_PILL_MIN_HEIGHT",
-                stylePropName = "sendMessageText",
-                siteLabelPrefix = "$label:SendReaction",
-            ) { asm, rObj, rTmp ->
-                asm.loadConstInt(rTmp, 14)
-                asm.putNewOwnById(rObj, rTmp, stringIds.getValue("fontSize"))
-            }.sites,
+        // Site 13a: REACTION_BAR_HEIGHT getter (56 -> 42 on cover screens; live-updates History bottomReserve)
+        val sendReactionRequired = listOf(
+            "StyleSheet",
+            "ACTIVITY_PILL_MIN_HEIGHT",
+            "REACTION_BAR_HEIGHT",
+            "sendMessageText",
+            "SendReaction",
+        )
+        val reactionBarHeightGetterFn = findExportedGetter(
+            doc = doc,
+            stringIds = stringIds,
+            moduleRequiredStrings = sendReactionRequired,
+            exportName = "REACTION_BAR_HEIGHT",
         )
         sites.addAll(
-            patchSingleModuleStyleGetter(
+            patchCoverConstNumberGetter(
+                doc = doc,
+                stringIds = stringIds,
+                orig = reactionBarHeightGetterFn,
+                coverValue = 42,
+                siteLabel = "$label:reactionBarHeight",
+            ).sites,
+        )
+
+        // Site 13b: SendReaction pill styles (height: 56 -> 42, tighter padding, fontSize: 18 -> 13)
+        val fontSizeId = stringIds.getValue("fontSize")
+        val heightId = stringIds.getValue("height")
+        val widthId = stringIds.getValue("width")
+        val minHeightId = stringIds.getValue("minHeight")
+        val paddingLeftId = stringIds.getValue("paddingLeft")
+        val paddingRightId = stringIds.getValue("paddingRight")
+        val paddingVerticalId = stringIds.getValue("paddingVertical")
+        val paddingHorizontalId = stringIds.getValue("paddingHorizontal")
+        val borderRadiusId = stringIds.getValue("borderRadius")
+        val bottomId = stringIds.getValue("bottom")
+        val gapId = stringIds.getValue("gap")
+        val transformId = stringIds.getValue("transform")
+        val scaleId = stringIds.getValue("scale")
+
+        sites.addAll(
+            patchModuleStyleGetters(
+                doc = doc,
+                stringIds = stringIds,
+                moduleRequiredStrings = sendReactionRequired,
+                exportName = "SendReaction",
+                siteLabelPrefix = "$label:SendReaction",
+                overrides = listOf(
+                    StylePropOverride("container") { asm, rObj, rTmp1, _, _ ->
+                        asm.loadConstInt(rTmp1, 42)
+                        asm.putNewOwnById(rObj, rTmp1, heightId)
+                        asm.loadConstInt(rTmp1, 14)
+                        asm.putNewOwnById(rObj, rTmp1, paddingLeftId)
+                        asm.loadConstInt(rTmp1, 10)
+                        asm.putNewOwnById(rObj, rTmp1, paddingRightId)
+                    },
+                    StylePropOverride("sendMessageText") { asm, rObj, rTmp1, _, _ ->
+                        asm.loadConstInt(rTmp1, 13)
+                        asm.putNewOwnById(rObj, rTmp1, fontSizeId)
+                    },
+                ),
+            ).sites,
+        )
+
+        // Site 14: HistoryScreen reactionBar & reactionBarInner tightening
+        sites.addAll(
+            patchModuleStyleGetters(
                 doc = doc,
                 stringIds = stringIds,
                 moduleRequiredStrings = listOf(
                     "StyleSheet",
                     "History",
+                    "reactionBar",
                     "reactionBarInner",
                     "reactionBarWrapper",
                 ),
                 exportName = "History",
-                stylePropName = "reactionBarInner",
                 siteLabelPrefix = "$label:HistoryScreen",
-            ) { asm, rObj, rTmp ->
-                asm.loadConstInt(rTmp, 10)
-                asm.putNewOwnById(rObj, rTmp, stringIds.getValue("paddingHorizontal"))
-            }.sites,
+                overrides = listOf(
+                    StylePropOverride("reactionBar") { asm, rObj, rTmp1, _, _ ->
+                        asm.loadConstInt(rTmp1, 38)
+                        asm.putNewOwnById(rObj, rTmp1, minHeightId)
+                    },
+                    StylePropOverride("reactionBarInner") { asm, rObj, rTmp1, _, _ ->
+                        asm.loadConstInt(rTmp1, 10)
+                        asm.putNewOwnById(rObj, rTmp1, paddingHorizontalId)
+                    },
+                ),
+            ).sites,
+        )
+
+        // Site 15: HistoryCell module styles (0 bytes modified in HistoryCell body!)
+        // Anchors captions cleanly near the bottom edge at proportional cover-screen scale.
+        sites.addAll(
+            patchModuleStyleGetters(
+                doc = doc,
+                stringIds = stringIds,
+                moduleRequiredStrings = listOf(
+                    "StyleSheet",
+                    "HistoryCell",
+                    "captionPositioning",
+                    "caption",
+                    "metadataContainer",
+                ),
+                exportName = "HistoryCell",
+                siteLabelPrefix = "$label:HistoryCell",
+                overrides = listOf(
+                    StylePropOverride("captionPositioning") { asm, rObj, rTmp1, _, _ ->
+                        asm.loadConstInt(rTmp1, 8)
+                        asm.putNewOwnById(rObj, rTmp1, bottomId)
+                        asm.loadConstInt(rTmp1, 10)
+                        asm.putNewOwnById(rObj, rTmp1, paddingHorizontalId)
+                    },
+                    StylePropOverride("caption") { asm, rObj, rTmp1, _, _ ->
+                        asm.loadConstInt(rTmp1, 13)
+                        asm.putNewOwnById(rObj, rTmp1, fontSizeId)
+                        asm.loadConstInt(rTmp1, 4)
+                        asm.putNewOwnById(rObj, rTmp1, paddingVerticalId)
+                        asm.loadConstInt(rTmp1, 10)
+                        asm.putNewOwnById(rObj, rTmp1, paddingHorizontalId)
+                        asm.loadConstInt(rTmp1, 14)
+                        asm.putNewOwnById(rObj, rTmp1, borderRadiusId)
+                    },
+                ),
+            ).sites,
+        )
+
+        // Site 16: HistoryCellBottomData styles (44dp -> 30dp strip + crisp 0.86x metadata scale)
+        sites.addAll(
+            patchModuleStyleGetters(
+                doc = doc,
+                stringIds = stringIds,
+                moduleRequiredStrings = listOf(
+                    "StyleSheet",
+                    "HistoryCellBottomData",
+                    "BOTTOM_DATA_HEIGHT",
+                    "toggleViewContainer",
+                    "uploadingContainer",
+                ),
+                exportName = "HistoryCellBottomData",
+                siteLabelPrefix = "$label:HistoryCellBottomData",
+                overrides = listOf(
+                    StylePropOverride("toggleViewContainer") { asm, rObj, rTmp1, _, _ ->
+                        asm.loadConstInt(rTmp1, 30)
+                        asm.putNewOwnById(rObj, rTmp1, heightId)
+                    },
+                    StylePropOverride(
+                        propName = "metadata",
+                        emitCoverProps = { asm, rObj, rTmp1, rTmp2, rTmp3 ->
+                            asm.loadConstInt(rTmp1, 30)
+                            asm.putNewOwnById(rObj, rTmp1, heightId)
+                            asm.loadConstInt(rTmp1, 6)
+                            asm.putNewOwnById(rObj, rTmp1, gapId)
+                            emitTransformScale(asm, rObj, 0.86, transformId, scaleId, rTmp1, rTmp2, rTmp3)
+                        },
+                        emitInactiveProps = { asm, rObj, rTmp1, rTmp2, rTmp3 ->
+                            emitTransformScale(asm, rObj, 1.0, transformId, scaleId, rTmp1, rTmp2, rTmp3)
+                        },
+                    ),
+                    StylePropOverride("uploadingContainer") { asm, rObj, rTmp1, _, _ ->
+                        asm.loadConstInt(rTmp1, 30)
+                        asm.putNewOwnById(rObj, rTmp1, heightId)
+                    },
+                ),
+            ).sites,
+        )
+
+        // Site 17: ReactionSelectorWithEmojiPicker (uniform 0.82x scale for quick emojis + picker icon)
+        sites.addAll(
+            patchModuleStyleGetters(
+                doc = doc,
+                stringIds = stringIds,
+                moduleRequiredStrings = listOf(
+                    "StyleSheet",
+                    "ReactionSelectorWithEmojiPicker",
+                    "row",
+                ),
+                exportName = "ReactionSelectorWithEmojiPicker",
+                siteLabelPrefix = "$label:ReactionSelector",
+                overrides = listOf(
+                    StylePropOverride(
+                        propName = "row",
+                        emitCoverProps = { asm, rObj, rTmp1, rTmp2, rTmp3 ->
+                            emitTransformScale(asm, rObj, 0.82, transformId, scaleId, rTmp1, rTmp2, rTmp3)
+                        },
+                        emitInactiveProps = { asm, rObj, rTmp1, rTmp2, rTmp3 ->
+                            emitTransformScale(asm, rObj, 1.0, transformId, scaleId, rTmp1, rTmp2, rTmp3)
+                        },
+                    ),
+                ),
+            ).sites,
+        )
+
+        // Site 18: ActivitySharedStyles (compact 38dp 'No activity yet!' pill + proportional 13.5sp label)
+        sites.addAll(
+            patchModuleStyleGetters(
+                doc = doc,
+                stringIds = stringIds,
+                moduleRequiredStrings = listOf(
+                    "StyleSheet",
+                    "sharedStyles",
+                    "pillContent",
+                    "activityText",
+                    "activityTextContainer",
+                ),
+                exportName = "sharedStyles",
+                siteLabelPrefix = "$label:ActivitySharedStyles",
+                overrides = listOf(
+                    StylePropOverride("pillContent") { asm, rObj, rTmp1, _, _ ->
+                        asm.loadConstInt(rTmp1, 38)
+                        asm.putNewOwnById(rObj, rTmp1, minHeightId)
+                        asm.loadConstInt(rTmp1, 6)
+                        asm.putNewOwnById(rObj, rTmp1, paddingVerticalId)
+                        asm.loadConstInt(rTmp1, 14)
+                        asm.putNewOwnById(rObj, rTmp1, paddingHorizontalId)
+                    },
+                    StylePropOverride("activityText") { asm, rObj, rTmp1, _, _ ->
+                        asm.loadConstDouble(rTmp1, 13.5)
+                        asm.putNewOwnById(rObj, rTmp1, fontSizeId)
+                    },
+                ),
+            ).sites,
+        )
+
+        // Site 19: ActivityPill sparkles icon (20dp -> 15dp proportional to 38dp capsule)
+        sites.addAll(
+            patchModuleStyleGetters(
+                doc = doc,
+                stringIds = stringIds,
+                moduleRequiredStrings = listOf(
+                    "StyleSheet",
+                    "ActivityPill",
+                    "sparkles",
+                    "pill",
+                ),
+                exportName = "ActivityPill",
+                siteLabelPrefix = "$label:ActivityPill",
+                overrides = listOf(
+                    StylePropOverride("sparkles") { asm, rObj, rTmp1, _, _ ->
+                        asm.loadConstInt(rTmp1, 15)
+                        asm.putNewOwnById(rObj, rTmp1, widthId)
+                        asm.putNewOwnById(rObj, rTmp1, heightId)
+                    },
+                ),
+            ).sites,
         )
 
         return RelocationResult(sites)
@@ -824,14 +1053,19 @@ internal object CoverScreenRewriter {
         emitMaxConst(asm, rT0, 46, rT1)
         asm.putNewOwnById(rT2, rT0, bottomId)
 
-        // top (historyImgSize for HistoryCell) = clamp(Math.floor(Math.min(cameraWidth, usableH - headerHeight - navReserved - 116)), 140, 320)
+        // top (historyImgSize for HistoryCell) =
+        //   clamp(Math.floor(Math.min(appWidth - 24, usableH - headerHeight - navReserved - 82)), 160, 340)
+        // Uses full cover width (History has no camera thumb rail) + reclaims 34dp from compact
+        // HistoryCellBottomData (30dp) + compact SendReaction/ActivityPill (42dp/38dp) + 6dp gap.
         asm.sub(rT0, rUsableH, rHeaderH)
         asm.sub(rT0, rT0, rNavRes)
-        asm.loadConstInt(rT1, 116)
+        asm.loadConstInt(rT1, 82)
         asm.sub(rT0, rT0, rT1)
-        emitMin(asm, rT0, rT0, rCamW)
+        asm.loadConstInt(rT3, 24)
+        asm.sub(rT1, rAppW, rT3)
+        emitMin(asm, rT0, rT0, rT1)
         emitMathCall1(asm, rT0, rMath, floorId, rT0, rT1)
-        emitClamp(asm, rT0, 140, 320, rT1)
+        emitClamp(asm, rT0, 160, 340, rT1)
         asm.putNewOwnById(rT2, rT0, topId)
 
         asm.getGlobalObject(rT0)
@@ -1876,6 +2110,52 @@ internal object CoverScreenRewriter {
         )
     }
 
+    private fun patchCoverConstNumberGetter(
+        doc: HbcDocument,
+        stringIds: Map<String, Int>,
+        orig: FunctionMeta,
+        coverValue: Int,
+        siteLabel: String,
+    ): RelocationResult {
+        val meta = doc.readFunctionMeta(orig.index)
+        require(!meta.overflowed && (meta.flags and FLAG_HAS_DEBUG_INFO) == 0) {
+            "$siteLabel fn#${meta.index} uses unsupported header/debug flags."
+        }
+        val origCode = doc.copySlice(meta.codeOffset, meta.codeSize)
+        require(!HbcDecoder.containsStackTopCallOp(origCode)) {
+            "$siteLabel fn#${meta.index} unexpectedly contains stack-top call opcode."
+        }
+
+        val layoutStateId = stringIds.getValue("layoutState")
+        val activeId = stringIds.getValue("active")
+
+        val newFrameSize = maxOf(meta.frameSize, 4)
+        val baseCache = maxOf(meta.highestReadCacheIndex, HbcDecoder.maxUsedReadCacheIndex(origCode)) + 1
+        val asm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = origCode.size + 64)
+        val lblOrig = asm.createLabel("constGetterOrig")
+
+        emitGuardLayoutStateActive(asm, layoutStateId, activeId, rState = 0, rTmp1 = 1, rTmp2 = 2, lblSkip = lblOrig)
+        asm.loadConstInt(0, coverValue)
+        asm.ret(0)
+
+        asm.bind(lblOrig)
+        for (r in 0 until minOf(3, orig.frameSize)) {
+            asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, r)
+        }
+        val prefixLen = asm.pc
+        asm.emitRaw(origCode)
+
+        return HbcRelocator.relocateSmallFunction(
+            doc = doc,
+            orig = meta,
+            newCode = asm.finish(),
+            newFrameSize = newFrameSize,
+            newHighestReadCacheIndex = maxOf(meta.highestReadCacheIndex, asm.highestReadCacheIndex),
+            siteLabel = siteLabel,
+            exceptionHandlerDelta = prefixLen,
+        )
+    }
+
     // =========================================================================
     // SITE 6b: FloatingNavBar (POST-HOOK hidden -> null + compact SCALE/BOTTOM)
     // =========================================================================
@@ -2243,9 +2523,9 @@ internal object CoverScreenRewriter {
             asm.newObject(s1)
             asm.getProp(s2, rState, s3, appWidthId)
             asm.putNewOwnById(s1, s2, widthId)
-            asm.loadConstInt(s2, 4)
+            asm.loadConstInt(s2, 2)
             asm.putNewOwnById(s1, s2, paddingTopId)
-            asm.loadConstInt(s2, 14)
+            asm.loadConstInt(s2, 12)
             asm.putNewOwnById(s1, s2, paddingHorizontalId)
 
             asm.newArray(s3, 2)
@@ -2395,22 +2675,50 @@ internal object CoverScreenRewriter {
     }
 
     // =========================================================================
-    // REUSABLE SINGLE-STYLE MODULE-INIT GETTER HELPER (SendReaction / HistoryScreen)
+    // REUSABLE MULTI-STYLE MODULE-INIT GETTER HELPER
     // =========================================================================
 
-    private fun patchSingleModuleStyleGetter(
+    private class StylePropOverride(
+        val propName: String,
+        val emitInactiveProps: ((asm: HbcAssembler, rObj: Int, rTmp1: Int, rTmp2: Int, rTmp3: Int) -> Unit)? = null,
+        val emitCoverProps: (asm: HbcAssembler, rObj: Int, rTmp1: Int, rTmp2: Int, rTmp3: Int) -> Unit,
+    )
+
+    private fun emitTransformScale(
+        asm: HbcAssembler,
+        rObj: Int,
+        scale: Double,
+        transformId: Int,
+        scaleId: Int,
+        rTmp1: Int,
+        rTmp2: Int,
+        rTmp3: Int,
+    ) {
+        asm.newObject(rTmp1)
+        if (scale == 1.0) {
+            asm.loadConstInt(rTmp2, 1)
+        } else {
+            asm.loadConstDouble(rTmp2, scale)
+        }
+        asm.putNewOwnById(rTmp1, rTmp2, scaleId)
+        asm.newArray(rTmp3, 1)
+        asm.putOwnByIndex(rTmp3, rTmp1, 0)
+        asm.putNewOwnById(rObj, rTmp3, transformId)
+    }
+
+    private fun patchModuleStyleGetters(
         doc: HbcDocument,
         stringIds: Map<String, Int>,
         moduleRequiredStrings: List<String>,
         exportName: String,
-        stylePropName: String,
         siteLabelPrefix: String,
-        emitCoverProps: (asm: HbcAssembler, rObj: Int, rTmp: Int) -> Unit,
+        overrides: List<StylePropOverride>,
     ): RelocationResult {
+        require(overrides.isNotEmpty()) { "$siteLabelPrefix requires at least one style property override." }
         val emptyId = stringIds.getValue("")
         val getId = stringIds.getValue("get")
         val exportId = stringIds.getValue(exportName)
-        val stylePropId = stringIds.getValue(stylePropName)
+        val anchorStylePropId = stringIds.getValue(overrides.first().propName)
         val reqIds = moduleRequiredStrings.map(stringIds::getValue)
 
         val modCandidates = doc.functionsNamed(emptyId).filter { fn ->
@@ -2450,7 +2758,7 @@ internal object CoverScreenRewriter {
                 }
             }
             val put = HbcDecoder.decodePutNewOwnById(modCode, pc)
-            if (put != null && put.stringId == stylePropId) {
+            if (put != null && put.stringId == anchorStylePropId) {
                 sawPropPut = true
             }
             if (sawPropPut && stylesEnvSlot < 0) {
@@ -2473,9 +2781,10 @@ internal object CoverScreenRewriter {
         require(!getterMeta.overflowed && (getterMeta.flags and FLAG_HAS_DEBUG_INFO) == 0) {
             "$siteLabelPrefix export getter fn#${getterMeta.index} uses unsupported header/debug flags."
         }
-        val sentinelSlot = modFn.envSize
-        require(sentinelSlot + 1 <= 0xff) {
-            "$siteLabelPrefix module init fn#${modFn.index} envSize=${modFn.envSize} has no spare slot."
+        val firstSentinelSlot = modFn.envSize
+        val newEnvSize = firstSentinelSlot + overrides.size
+        require(newEnvSize <= 0xff) {
+            "$siteLabelPrefix module init fn#${modFn.index} envSize=${modFn.envSize} lacks ${overrides.size} spare slots."
         }
 
         val styleId = stringIds.getValue("style")
@@ -2485,7 +2794,7 @@ internal object CoverScreenRewriter {
         val configurableId = stringIds.getValue("configurable")
         val bindId = stringIds.getValue("bind")
 
-        // 1. Patch module init right before Ret: reload styles from env[stylesEnvSlot] and install live getter.
+        // 1. Patch module init right before Ret: reload styles from env[stylesEnvSlot] and install live getters.
         val reserved = setOf(envReg, retReg)
         val scratch = (0..31).filter { it !in reserved }.take(9)
         val (s0, s1, s2, s3) = scratch.subList(0, 4)
@@ -2497,7 +2806,7 @@ internal object CoverScreenRewriter {
         }
 
         val modBaseCache = maxOf(modFn.highestReadCacheIndex, HbcDecoder.maxUsedReadCacheIndex(modCode)) + 1
-        val insAsm = HbcAssembler(doc, initialReadCacheIndex = modBaseCache, initialCapacity = 160)
+        val insAsm = HbcAssembler(doc, initialReadCacheIndex = modBaseCache, initialCapacity = 128 + overrides.size * 96)
         insAsm.loadFromEnv(sStyles, envReg, stylesEnvSlot)
         insAsm.getGlobalObject(s4)
         insAsm.getProp(s0, s4, s5, objectId)
@@ -2505,18 +2814,22 @@ internal object CoverScreenRewriter {
         insAsm.createClosure(s2, envReg, getterMeta.index)
         insAsm.getProp(s3, s2, s5, bindId)
 
-        insAsm.getProp(s4, sStyles, s5, stylePropId)
-        insAsm.newObject(s5)
-        insAsm.putNewOwnById(s5, s4, styleId)
-        insAsm.storeToEnv(envReg, sentinelSlot, s5)
-        insAsm.call2(s6, s3, s2, s5)
-        insAsm.newObject(s7)
-        insAsm.loadConstOp(OP_LOAD_CONST_TRUE, s4)
-        insAsm.putNewOwnById(s7, s4, enumerableId)
-        insAsm.putNewOwnById(s7, s4, configurableId)
-        insAsm.putNewOwnById(s7, s6, getId)
-        insAsm.loadConstString(s5, stylePropId)
-        insAsm.call4(s4, s1, s0, sStyles, s5, s7)
+        for ((idx, spec) in overrides.withIndex()) {
+            val stylePropId = stringIds.getValue(spec.propName)
+            val sentinelSlot = firstSentinelSlot + idx
+            insAsm.getProp(s4, sStyles, s5, stylePropId)
+            insAsm.newObject(s5)
+            insAsm.putNewOwnById(s5, s4, styleId)
+            insAsm.storeToEnv(envReg, sentinelSlot, s5)
+            insAsm.call2(s6, s3, s2, s5)
+            insAsm.newObject(s7)
+            insAsm.loadConstOp(OP_LOAD_CONST_TRUE, s4)
+            insAsm.putNewOwnById(s7, s4, enumerableId)
+            insAsm.putNewOwnById(s7, s4, configurableId)
+            insAsm.putNewOwnById(s7, s6, getId)
+            insAsm.loadConstString(s5, stylePropId)
+            insAsm.call4(s4, s1, s0, sStyles, s5, s7)
+        }
 
         val modOutcome = HbcRelocator.insertAndAdjustJumpsWithMap(
             origCode = modCode,
@@ -2534,10 +2847,10 @@ internal object CoverScreenRewriter {
             siteLabel = "${siteLabelPrefix}ModuleInit",
             exceptionHandlerMap = modOutcome.origToNewPc,
             exceptionHandlerEndMap = modOutcome.origEndToNewPc,
-            newEnvSize = sentinelSlot + 1,
+            newEnvSize = newEnvSize,
         )
 
-        // 2. Patch export getter: if (this === env[sentinelSlot]) return layoutState?.active ? [this.style, coverObj] : this.style
+        // 2. Patch export getter: dispatch each sentinel slot to cover/inactive style or fall through to stock export.
         val getterOrigCode = doc.copySlice(getterMeta.codeOffset, getterMeta.codeSize)
         require(!HbcDecoder.containsStackTopCallOp(getterOrigCode)) {
             "$siteLabelPrefix export getter fn#${getterMeta.index} unexpectedly contains stack-top call opcode."
@@ -2545,32 +2858,51 @@ internal object CoverScreenRewriter {
         val layoutStateId = stringIds.getValue("layoutState")
         val activeId = stringIds.getValue("active")
 
-        val getterFrameSize = maxOf(getterMeta.frameSize, 7)
+        val getterFrameSize = maxOf(getterMeta.frameSize, 8)
         val getterBaseCache = maxOf(getterMeta.highestReadCacheIndex, HbcDecoder.maxUsedReadCacheIndex(getterOrigCode)) + 1
-        val gAsm = HbcAssembler(doc, initialReadCacheIndex = getterBaseCache, initialCapacity = getterOrigCode.size + 128)
-        val lblOrig = gAsm.createLabel("ssgOrig")
-        val lblRetStock = gAsm.createLabel("ssgRetStock")
+        val gAsm = HbcAssembler(
+            doc,
+            initialReadCacheIndex = getterBaseCache,
+            initialCapacity = getterOrigCode.size + 96 + overrides.size * 112,
+        )
 
         gAsm.loadParam(0, 0)
         gAsm.getEnvironment(1, 0)
-        gAsm.loadFromEnv(2, 1, sentinelSlot)
-        gAsm.jStrictNotEqual(0, 2, lblOrig)
 
-        emitGuardLayoutStateActive(gAsm, layoutStateId, activeId, rState = 3, rTmp1 = 4, rTmp2 = 5, lblSkip = lblRetStock)
+        for ((idx, spec) in overrides.withIndex()) {
+            val lblNext = gAsm.createLabel("msgNext_$idx")
+            val lblInactive = gAsm.createLabel("msgInactive_$idx")
 
-        gAsm.getProp(3, 0, 5, styleId) // this.style
-        gAsm.newObject(4)
-        emitCoverProps(gAsm, 4, 5)
-        gAsm.newArray(6, 2)
-        gAsm.putOwnByIndex(6, 3, 0)
-        gAsm.putOwnByIndex(6, 4, 1)
-        gAsm.ret(6)
+            gAsm.loadFromEnv(2, 1, firstSentinelSlot + idx)
+            gAsm.jStrictNotEqual(0, 2, lblNext)
 
-        gAsm.bind(lblRetStock)
-        gAsm.getProp(3, 0, 5, styleId)
-        gAsm.ret(3)
+            emitGuardLayoutStateActive(gAsm, layoutStateId, activeId, rState = 3, rTmp1 = 4, rTmp2 = 5, lblSkip = lblInactive)
 
-        gAsm.bind(lblOrig)
+            gAsm.getProp(3, 0, 5, styleId) // this.style
+            gAsm.newObject(4)
+            spec.emitCoverProps(gAsm, 4, 5, 6, 7)
+            gAsm.newArray(6, 2)
+            gAsm.putOwnByIndex(6, 3, 0)
+            gAsm.putOwnByIndex(6, 4, 1)
+            gAsm.ret(6)
+
+            gAsm.bind(lblInactive)
+            if (spec.emitInactiveProps != null) {
+                gAsm.getProp(3, 0, 5, styleId)
+                gAsm.newObject(4)
+                spec.emitInactiveProps.invoke(gAsm, 4, 5, 6, 7)
+                gAsm.newArray(6, 2)
+                gAsm.putOwnByIndex(6, 3, 0)
+                gAsm.putOwnByIndex(6, 4, 1)
+                gAsm.ret(6)
+            } else {
+                gAsm.getProp(3, 0, 5, styleId)
+                gAsm.ret(3)
+            }
+
+            gAsm.bind(lblNext)
+        }
+
         val prefixLen = gAsm.pc
         gAsm.emitRaw(getterOrigCode)
 
