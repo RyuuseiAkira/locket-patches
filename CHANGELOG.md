@@ -1,3 +1,9 @@
+## [1.6.0-dev.15](https://github.com/RyuuseiAkira/locket-patches/compare/v1.6.0-dev.14...v1.6.0-dev.15) (2026-12-08)
+
+### ✨ New Features
+
+* **cover-screen,settings:** crescent stacked avatars, post-capture draft pill, swipe-down top bar & author spotlight credits ([087a533](https://github.com/RyuuseiAkira/locket-patches/commit/087a533f56c39e21c9e0496fabc62302775305a8))
+
 ## [1.6.0-dev.14](https://github.com/RyuuseiAkira/locket-patches/compare/v1.6.0-dev.13...v1.6.0-dev.14) (2026-12-08)
 
 ### 🐛 Bug Fixes
