@@ -1,3 +1,10 @@
+## [1.6.0-dev.9](https://github.com/RyuuseiAkira/locket-patches/compare/v1.6.0-dev.8...v1.6.0-dev.9) (2026-12-08)
+
+### 🐛 Bug Fixes
+
+* **ci:** use testDebugUnitTest for :extensions:extension under AGP 9 ([a06ba72](https://github.com/RyuuseiAkira/locket-patches/commit/a06ba72c7d8930fa4df7c5f673250455e13135bb))
+* **locket:** GUI overhaul (F1-F10) and full-codebase security, HBC & DEX hardening ([ac17954](https://github.com/RyuuseiAkira/locket-patches/commit/ac17954438338757550fc058b55279d039197646))
+
 ## [1.6.0-dev.8](https://github.com/RyuuseiAkira/locket-patches/compare/v1.6.0-dev.7...v1.6.0-dev.8) (2026-12-08)
 
 ### ⚠ BREAKING CHANGES
