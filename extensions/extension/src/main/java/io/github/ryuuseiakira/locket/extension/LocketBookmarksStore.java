@@ -535,43 +535,7 @@ public final class LocketBookmarksStore {
     }
 
     static void appendJsonString(StringBuilder sb, String value) {
-        sb.append('"');
-        if (value != null) {
-            for (int i = 0; i < value.length(); i++) {
-                char c = value.charAt(i);
-                switch (c) {
-                    case '"':
-                        sb.append("\\\"");
-                        break;
-                    case '\\':
-                        sb.append("\\\\");
-                        break;
-                    case '\b':
-                        sb.append("\\b");
-                        break;
-                    case '\f':
-                        sb.append("\\f");
-                        break;
-                    case '\n':
-                        sb.append("\\n");
-                        break;
-                    case '\r':
-                        sb.append("\\r");
-                        break;
-                    case '\t':
-                        sb.append("\\t");
-                        break;
-                    default:
-                        if (c < 0x20) {
-                            sb.append(String.format(Locale.US, "\\u%04x", (int) c));
-                        } else {
-                            sb.append(c);
-                        }
-                        break;
-                }
-            }
-        }
-        sb.append('"');
+        LocketJsonParser.appendJsonString(sb, value);
     }
 
     /**
