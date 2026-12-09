@@ -1,3 +1,16 @@
+## [2.0.0-dev.3](https://github.com/RyuuseiAkira/locket-patches/compare/v2.0.0-dev.2...v2.0.0-dev.3) (2026-12-09)
+
+### ✨ New Features
+
+* **history:** add Bookmark, Bookmarks Vault, and Search in HistoryShareSheet Custom category ([8c549f6](https://github.com/RyuuseiAkira/locket-patches/commit/8c549f6946bb7e14806ca0fcb49d0f57b8fdf14a))
+* **history:** group custom share actions under Custom category in overflow sheet ([90a81cb](https://github.com/RyuuseiAkira/locket-patches/commit/90a81cbc45cc3c16f435dca3a9a32cc03011af39))
+
+### 🐛 Bug Fixes
+
+* **history:** guard bridge looper stub, test applied routes, and sync PATCHES.md ([e865962](https://github.com/RyuuseiAkira/locket-patches/commit/e865962c7dfde87959f3dd41870c5189105f1c6d))
+* **history:** preserve Custom group title across overflow blur mapper ([0b2db3e](https://github.com/RyuuseiAkira/locket-patches/commit/0b2db3e5e212cb75df9564ba961425d50fc67aab))
+* **history:** tighten TileGrid Custom container spacing and add overflow header key ([1d24892](https://github.com/RyuuseiAkira/locket-patches/commit/1d24892334b53a848124aec0ca3d8687b7c7d319))
+
 ## [2.0.0-dev.2](https://github.com/RyuuseiAkira/locket-patches/compare/v2.0.0-dev.1...v2.0.0-dev.2) (2026-12-09)
 
 ### ✨ New Features
