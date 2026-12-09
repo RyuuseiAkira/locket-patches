@@ -47,6 +47,25 @@ class HistorySearchAndBookmarksPatchTest {
             "BookmarksVault(bookmark,bookmarks,filteredHistory)",
             HermesMutation.BookmarksVault().label,
         )
+
+        val expectedDesc = checkNotNull(historySearchAndBookmarksPatch.description)
+        assertTrue(
+            expectedDesc.contains("sorted Custom category (Bookmark/Saved, Bookmarks Vault, Search) in the History Share & overflow menus"),
+            "historySearchAndBookmarksPatch description must document the sorted Custom category in Share & overflow menus.",
+        )
+        val repoRoot = checkNotNull(locateRepoRoot()) {
+            "Could not locate repo root from user.dir=${System.getProperty("user.dir")}"
+        }
+        val patchesListJson = File(repoRoot, "patches-list.json").readText()
+        val entryMatch = Regex(
+            """"name"\s*:\s*"History search, filters & bookmarks"\s*,\s*"description"\s*:\s*"((?:\\.|[^"\\])*)"""",
+        ).find(patchesListJson)
+        assertNotNull(entryMatch, "Expected 'History search, filters & bookmarks' entry in patches-list.json.")
+        assertEquals(
+            expectedDesc,
+            entryMatch.groupValues[1],
+            "patches-list.json description for 'History search, filters & bookmarks' must match HistorySearchAndBookmarksPatch.kt verbatim.",
+        )
     }
 
     @Test

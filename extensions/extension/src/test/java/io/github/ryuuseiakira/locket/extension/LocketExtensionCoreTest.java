@@ -813,6 +813,19 @@ class LocketExtensionCoreTest {
     }
 
     // -------------------------------------------------------------------------
+    // LocketBridgeDispatcher — headless pure-JVM route classification
+    // -------------------------------------------------------------------------
+
+    @Test
+    void bridgeDispatcherConsumesBookmarksAndFilterCommandsSafely() {
+        assertTrue(LocketBridgeDispatcher.dispatch("locket:open:bookmarks"));
+        assertTrue(LocketBridgeDispatcher.dispatch("locket:open:history_filter"));
+        assertTrue(LocketBridgeDispatcher.dispatch("locket:bookmark:{}"));
+        assertFalse(LocketBridgeDispatcher.dispatch("unrelated_event"));
+        assertFalse(LocketBridgeDispatcher.dispatch(null));
+    }
+
+    // -------------------------------------------------------------------------
     // Binary fixture helpers
     // -------------------------------------------------------------------------
 
