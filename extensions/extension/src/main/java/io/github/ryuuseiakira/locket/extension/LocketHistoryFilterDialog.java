@@ -129,6 +129,7 @@ public final class LocketHistoryFilterDialog extends Dialog {
             LocketBookmarksStore.pushLiveUidMap(context);
             LocketBookmarksStore.pushLiveSnapshots(context);
         }
+        LocketGridDrawable.refreshAll();
     }
 
     public static String getActiveFilterSummary() {

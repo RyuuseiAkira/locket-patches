@@ -2734,8 +2734,8 @@ public final class LocketGridDrawable extends Drawable {
                 clipPath.lineTo(cx - bw, cy + bh);
                 clipPath.close();
                 if (active) {
-                    dotFillPaint.setColor(tint);
-                    canvas.drawPath(clipPath, dotFillPaint);
+                    btnFillPaint.setColor(tint);
+                    canvas.drawPath(clipPath, btnFillPaint);
                 } else {
                     btnIconPaint.setColor(tint);
                     btnIconPaint.setStrokeWidth(1.6f * density);
