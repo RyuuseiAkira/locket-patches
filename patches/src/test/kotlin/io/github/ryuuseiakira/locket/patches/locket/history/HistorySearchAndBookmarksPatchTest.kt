@@ -507,19 +507,23 @@ class HistorySearchAndBookmarksPatchTest {
                 assertTrue(sid in p0Found, "$name pushFilter0 snapshot merge must reference '$k'.")
             }
 
-            // 3. HistoryHeader mode indicators + bridge child closure
+            // 3. HistoryHeader quick-action pill + mode indicators + bridge child closure (actions 1..8)
             val hdrSite = solo.appliedSites.firstOrNull { it.label.endsWith(":HistoryHeader") }
             assertNotNull(hdrSite, "$name expected HistorySearchFilter:HistoryHeader site.")
+            val origHdrMeta = origDoc.readFunctionMeta(hdrSite.functionIndex)
             val hdrMeta = doc.readFunctionMeta(hdrSite.functionIndex)
             val hdrCode = doc.copySlice(hdrMeta.codeOffset, hdrMeta.codeSize)
             assertFalse(HbcDecoder.containsStackTopCallOp(hdrCode), "$name HistoryHeader must remain stackTop=false.")
             assertTrue(hdrMeta.frameSize <= HbcDocument.MAX_SMALL_FRAME_SIZE)
             val hdrStrs = doc.resolveStringIds(
                 setOf(
-                    "useState", "mode", "filter", "bookmark", "q", "media", "from", "all",
-                    "TouchableOpacity", "Text", "View", "jsxs", "String", "fromCharCode",
+                    "useState", "mode", "m", "filter", "bookmark", "q", "media", "from", "all",
+                    "TouchableOpacity", "Text", "View", "jsx", "jsxs",
+                    "LocketVectorDrawable", "resourceName", "tintColor", "width", "height",
+                    "ic_heart", "ic_heart_outline", "ic_gold_heart", "ic_search", "ic_gold", "ic_close",
                     "rgba(0, 0, 0, 0.25)", "rgba(255, 255, 255, 0.2)", "#FFD700", "#FFFFFF", "600",
                     "Search", "B", "bookmarks", "slice", "activeOpacity", "hitSlop",
+                    "onLongPress", "delayLongPress", "pill", "saved", "moment", "authUserId",
                 ),
             )
             val hdrFound = collectAllReferencedStrings(hdrCode)
@@ -527,21 +531,58 @@ class HistorySearchAndBookmarksPatchTest {
                 assertTrue(sid in hdrFound, "$name HistoryHeader must reference '$k'.")
             }
 
+            val hdrIdOpStrings = collectIdOpStrings(hdrCode)
+            for (nonId in listOf(
+                "saved", "#FFD700", "#FFFFFF", "600", "rgba(0, 0, 0, 0.25)", "rgba(255, 255, 255, 0.2)",
+                "ic_heart", "ic_heart_outline", "ic_gold_heart", "ic_search", "ic_gold", "ic_close",
+            )) {
+                assertFalse(
+                    hdrStrs.getValue(nonId) in hdrIdOpStrings,
+                    "$name HistoryHeader must NEVER use GetById/PutById/PutNewOwnById on non-Identifier '$nonId'.",
+                )
+            }
+
+            val origHdrCode = origDoc.copySlice(origHdrMeta.codeOffset, origHdrMeta.codeSize)
+            val viewAndDefault = origDoc.resolveStringIds(setOf("View", "default"))
+            val directRnSlot = findDirectLoadEnvSlotBeforeGetById(origHdrCode, viewAndDefault.getValue("View"))
+            assertTrue(directRnSlot >= 0, "$name expected direct LoadEnv -> GetById('View') in stock HistoryHeader.")
+            val defaultId = viewAndDefault.getValue("default")
+            assertEquals(
+                countIdOpString(origHdrCode, defaultId),
+                countIdOpString(hdrCode, defaultId),
+                "$name HistoryHeader trampoline must add 0 .default dereferences (Reanimated Animated lacks TouchableOpacity).",
+            )
+            assertEquals(
+                directRnSlot,
+                findDirectLoadEnvSlotBeforeGetById(hdrCode, hdrStrs.getValue("TouchableOpacity")),
+                "$name HistoryHeader must load TouchableOpacity from direct react-native env slot.",
+            )
+
             val hdrOnPressSite = solo.appliedSites.firstOrNull { it.label.endsWith(":HistoryHeader.onPress") }
             assertNotNull(hdrOnPressSite, "$name expected HistorySearchFilter:HistoryHeader.onPress site.")
             val hopMeta = doc.readFunctionMeta(hdrOnPressSite.functionIndex)
             val hopCode = doc.copySlice(hopMeta.codeOffset, hopMeta.codeSize)
             assertFalse(HbcDecoder.containsStackTopCallOp(hopCode), "$name HistoryHeader.onPress must remain stackTop=false.")
-            val hopStrs = doc.resolveStringIds(setOf("VolumeKeyModule", "addListener", "locket", ":", "open", "clear", "_", "bookmarks", "search"))
+            val hopStrs = doc.resolveStringIds(
+                setOf(
+                    "VolumeKeyModule", "addListener", "locket", ":", "open", "clear", "_",
+                    "bookmarks", "search", "mode", "rev", "function", "moment", "JSON",
+                    "stringify", "bookmark", "history", "filter", "vi", "p", "confirm", "String",
+                ),
+            )
             val hopFound = collectAllReferencedStrings(hopCode)
             for ((k, sid) in hopStrs) {
                 assertTrue(sid in hopFound, "$name HistoryHeader.onPress must reference '$k'.")
+            }
+            val openUrlId = doc.resolveStringIds(setOf("openURL"))["openURL"]
+            if (openUrlId != null) {
+                assertFalse(openUrlId in hopFound, "$name HistoryHeader.onPress must NEVER use Linking.openURL.")
             }
         }
     }
 
     @Test
-    fun `BookmarksVault injects HistoryCell quick-action pill keeping frameSize 59 and commutes with KeepDeletedLockets across 12472 and 12473`() {
+    fun `BookmarksVault publishes active HistoryCell moment keeping frameSize 59 and commutes with KeepDeletedLockets across 12472 and 12473`() {
         val raw12472 = HbcTestFixtures.requireRealBundle()
         val bundle12473File = locateRepoRoot()?.parentFile
             ?.let { File(it, "sandbox/out/bundle_12473.hbc") }
@@ -595,76 +636,56 @@ class HistorySearchAndBookmarksPatchTest {
 
             val hcSite = solo.appliedSites.firstOrNull { it.label.endsWith(":HistoryCell") }
             assertNotNull(hcSite, "$name expected BookmarksVault:HistoryCell site.")
-            val pillSite = solo.appliedSites.firstOrNull { it.label.endsWith(":HistoryCell.pill") }
-            assertNotNull(pillSite, "$name expected BookmarksVault:HistoryCell.pill site.")
 
             val origHcMeta = origDoc.readFunctionMeta(hcSite.functionIndex)
             assertEquals(59, origHcMeta.frameSize, "$name stock HistoryCell expected frameSize == 59.")
+            val origClosures = HbcDecoder.collectChildClosures(
+                origDoc.copySlice(origHcMeta.codeOffset, origHcMeta.codeSize),
+                generatorsOnly = false,
+            ).toSet()
             for ((label, res) in listOf("SOLO" to solo, "FWD" to fwd, "REV" to rev)) {
                 val doc = HbcDocument.parse(res.bytes)
                 val patchedHcMeta = doc.readFunctionMeta(hcSite.functionIndex)
                 assertEquals(59, patchedHcMeta.frameSize, "$name $label HistoryCell MUST keep frameSize == 59.")
                 val hcCode = doc.copySlice(patchedHcMeta.codeOffset, patchedHcMeta.codeSize)
-                val closures = HbcDecoder.collectChildClosures(hcCode, generatorsOnly = false)
-                assertTrue(
-                    pillSite.functionIndex in closures,
-                    "$name $label HistoryCell must create closure fn#${pillSite.functionIndex}.",
+                assertEquals(
+                    origClosures,
+                    HbcDecoder.collectChildClosures(hcCode, generatorsOnly = false).toSet(),
+                    "$name $label HistoryCell must not add or drop child closures.",
                 )
             }
 
             val soloDoc = HbcDocument.parse(solo.bytes)
-            val pillMeta = soloDoc.readFunctionMeta(pillSite.functionIndex)
-            val pillCode = soloDoc.copySlice(pillMeta.codeOffset, pillMeta.codeSize)
-            assertFalse(HbcDecoder.containsStackTopCallOp(pillCode), "$name HistoryCell.pill must remain stackTop=false.")
-            assertTrue(pillMeta.frameSize <= HbcDocument.MAX_SMALL_FRAME_SIZE)
-
-            val reqStrings = setOf(
-                "VolumeKeyModule", "addListener", "locket", ":", "open", "bookmarks", "mode",
-                "history", "filter", "bookmark", "vi", "p", "confirm", "pill", "saved",
-                "String", "fromCharCode", "TouchableOpacity", "#FFD700", "#FFFFFF",
-                "rgba(0, 0, 0, 0.25)", "rgba(255, 255, 255, 0.2)", "600",
+            val hcMeta = soloDoc.readFunctionMeta(hcSite.functionIndex)
+            val hcCode = soloDoc.copySlice(hcMeta.codeOffset, hcMeta.codeSize)
+            val pubStrs = soloDoc.resolveStringIds(
+                setOf("authUserId", "item", "index", "currentMomentIndex", "moment", "m", "function", "setTimeout"),
             )
-            val sids = soloDoc.resolveStringIds(reqStrings)
-            assertEquals(reqStrings.size, sids.size, "$name missing expected HistoryCell.pill strings.")
-
-            val foundAll = collectAllReferencedStrings(pillCode)
-            for ((k, sid) in sids) {
-                assertTrue(sid in foundAll, "$name HistoryCell.pill must reference '$k'.")
+            val hcFound = collectAllReferencedStrings(hcCode)
+            for ((k, sid) in pubStrs) {
+                assertTrue(sid in hcFound, "$name HistoryCell publisher must reference '$k'.")
             }
-
-            val idOpStrings = mutableSetOf<Int>()
-            for (pc in HbcRewriterUtils.collectInsnPcs(pillCode)) {
-                HbcDecoder.decodeGetById(pillCode, pc, pillCode.size)?.let { idOpStrings.add(it.stringId) }
-                HbcDecoder.decodePutNewOwnById(pillCode, pc, pillCode.size)?.let { idOpStrings.add(it.stringId) }
-                HbcRewriterUtils.readPutByIdStringId(pillCode, pc)?.let { idOpStrings.add(it) }
-            }
-            for (nonId in listOf("saved", "locket", "#FFD700", "#FFFFFF", "600", "rgba(0, 0, 0, 0.25)", "rgba(255, 255, 255, 0.2)")) {
-                assertFalse(
-                    sids.getValue(nonId) in idOpStrings,
-                    "$name HistoryCell.pill must NEVER use GetById/PutById/PutNewOwnById on non-Identifier '$nonId'.",
-                )
-            }
-            val openUrlId = soloDoc.resolveStringIds(setOf("openURL"))["openURL"]
-            if (openUrlId != null) {
-                assertFalse(openUrlId in foundAll, "$name HistoryCell.pill must NEVER use Linking.openURL.")
-            }
-
-            // Regression check: HistoryCell.pill must load react-native directly (not Animated .default),
-            // so TouchableOpacity / Text / View resolve to real RN components instead of undefined.
-            val origHcCode = origDoc.copySlice(origHcMeta.codeOffset, origHcMeta.codeSize)
-            val viewAndDefault = origDoc.resolveStringIds(setOf("View", "Text", "TouchableOpacity", "default"))
-            val directRnSlot = findDirectLoadEnvSlotBeforeGetById(origHcCode, viewAndDefault.getValue("View"))
-            assertTrue(directRnSlot >= 0, "$name expected direct LoadEnv -> GetById('View') in stock HistoryCell.")
-            assertFalse(
-                viewAndDefault.getValue("default") in idOpStrings,
-                "$name HistoryCell.pill must NOT dereference .default (Reanimated Animated lacks TouchableOpacity).",
-            )
-            assertEquals(
-                directRnSlot,
-                findDirectLoadEnvSlotBeforeGetById(pillCode, sids.getValue("TouchableOpacity")),
-                "$name HistoryCell.pill must load TouchableOpacity from direct react-native env slot.",
-            )
         }
+    }
+
+    private fun collectIdOpStrings(code: ByteArray): Set<Int> {
+        val out = mutableSetOf<Int>()
+        for (pc in HbcRewriterUtils.collectInsnPcs(code)) {
+            HbcDecoder.decodeGetById(code, pc, code.size)?.let { out.add(it.stringId) }
+            HbcDecoder.decodePutNewOwnById(code, pc, code.size)?.let { out.add(it.stringId) }
+            HbcRewriterUtils.readPutByIdStringId(code, pc)?.let { out.add(it) }
+        }
+        return out
+    }
+
+    private fun countIdOpString(code: ByteArray, stringId: Int): Int {
+        var count = 0
+        for (pc in HbcRewriterUtils.collectInsnPcs(code)) {
+            if (HbcDecoder.decodeGetById(code, pc, code.size)?.stringId == stringId) count++
+            if (HbcDecoder.decodePutNewOwnById(code, pc, code.size)?.stringId == stringId) count++
+            if (HbcRewriterUtils.readPutByIdStringId(code, pc) == stringId) count++
+        }
+        return count
     }
 
     private fun findDirectLoadEnvSlotBeforeGetById(code: ByteArray, stringId: Int): Int {
