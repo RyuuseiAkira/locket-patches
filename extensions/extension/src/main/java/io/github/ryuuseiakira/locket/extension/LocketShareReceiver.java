@@ -105,6 +105,10 @@ public final class LocketShareReceiver {
         if (!Intent.ACTION_SEND.equals(intent.getAction())) {
             return false;
         }
+        if ((intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) {
+            clearShareIntent(intent);
+            return false;
+        }
         if (LocketPatchesSettings.getAppContext() == null) {
             LocketPatchesSettings.init(activity);
         }
@@ -118,10 +122,7 @@ public final class LocketShareReceiver {
         String rawMime = intent.getType();
 
         // Clear immediately so onResume / config changes never re-consume the share intent.
-        intent.setAction(null);
-        intent.removeExtra(Intent.EXTRA_STREAM);
-        intent.removeExtra(Intent.EXTRA_TEXT);
-        intent.setClipData(null);
+        clearShareIntent(intent);
 
         if (streamUri == null) {
             LocketPatchesLogger.debug("Share", "Ignoring ACTION_SEND without EXTRA_STREAM or ClipData URI");
@@ -136,16 +137,20 @@ public final class LocketShareReceiver {
         final Context appCtx = activity.getApplicationContext() != null
                 ? activity.getApplicationContext()
                 : activity;
-        if (rawMime == null || rawMime.trim().isEmpty() || "*/*".equals(rawMime.trim())) {
+        String trimmedMime = rawMime == null ? "" : rawMime.trim();
+        if (trimmedMime.isEmpty() || "*/*".equals(trimmedMime) || trimmedMime.endsWith("/*")) {
             try {
                 ContentResolver cr = appCtx.getContentResolver();
                 if (cr != null) {
-                    rawMime = cr.getType(streamUri);
+                    String resolved = cr.getType(streamUri);
+                    if (resolved != null && !resolved.trim().isEmpty()) {
+                        trimmedMime = resolved.trim();
+                    }
                 }
             } catch (RuntimeException ignored) {
             }
         }
-        final String mimeType = rawMime == null ? "" : rawMime.trim();
+        final String mimeType = trimmedMime;
         final boolean isImage = isImageMime(mimeType);
         final boolean isVideo = isVideoMime(mimeType);
         if (!isImage && !isVideo) {
@@ -160,6 +165,17 @@ public final class LocketShareReceiver {
 
         IO_EXECUTOR.execute(() -> stageAndQueueShare(appCtx, streamUri, mimeType, isVideo, caption, gen));
         return true;
+    }
+
+    /** Clears {@code ACTION_SEND} fields from {@code intent} so resumed or recreated activities never replay it. */
+    static void clearShareIntent(Intent intent) {
+        if (intent == null) {
+            return;
+        }
+        intent.setAction(null);
+        intent.removeExtra(Intent.EXTRA_STREAM);
+        intent.removeExtra(Intent.EXTRA_TEXT);
+        intent.setClipData(null);
     }
 
     private static void stageAndQueueShare(

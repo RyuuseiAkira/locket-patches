@@ -100,7 +100,13 @@ public final class LocketPatchesSettings {
             LocketPatchesLogger.debug("Init", "MainActivity cold launch plainLauncher=" + plainColdLauncherStart);
         }
         if (activity != null) {
-            LocketShareReceiver.handleShareIntent(activity, activity.getIntent());
+            Intent launchIntent = activity.getIntent();
+            if (savedInstanceState == null) {
+                LocketShareReceiver.handleShareIntent(activity, launchIntent);
+            } else if (launchIntent != null && Intent.ACTION_SEND.equals(launchIntent.getAction())) {
+                // Activity recreation replays AMS baseIntent; clear stale ACTION_SEND so onResume never re-imports it.
+                LocketShareReceiver.clearShareIntent(launchIntent);
+            }
         }
     }
 

@@ -62,6 +62,27 @@ class ShareToLocketPatchTest {
         ).find(featJava)
         assertNotNull(match, "SHARE_TO_LOCKET must be declared in Section.CAMERA_MEDIA with null configKey and ToggleMode.LIVE.")
         assertEquals("true", match.groupValues[1], "SHARE_TO_LOCKET must default ON (true) in-app.")
+
+        // Guard against stale ACTION_SEND replay on Recents relaunch or Activity recreation.
+        val receiverJava = File(
+            repoRoot,
+            "extensions/extension/src/main/java/io/github/ryuuseiakira/locket/extension/LocketShareReceiver.java",
+        ).readText()
+        assertTrue(
+            receiverJava.contains("FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY") &&
+                receiverJava.contains("clearShareIntent(intent)") &&
+                receiverJava.contains("""endsWith("/*")"""),
+            "LocketShareReceiver must ignore Recents relaunch ACTION_SEND intents and resolve wildcard /* MIME subtypes.",
+        )
+        val settingsJava = File(
+            repoRoot,
+            "extensions/extension/src/main/java/io/github/ryuuseiakira/locket/extension/LocketPatchesSettings.java",
+        ).readText()
+        assertTrue(
+            settingsJava.contains("savedInstanceState == null") &&
+                settingsJava.contains("LocketShareReceiver.clearShareIntent("),
+            "LocketPatchesSettings.recordLaunchIntent must guard handleShareIntent on savedInstanceState == null and clear stale ACTION_SEND on recreation.",
+        )
     }
 
     @Test
