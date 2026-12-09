@@ -90,15 +90,18 @@ public final class LocketPatchesSettings {
     public static void recordLaunchIntent(Activity activity, Bundle savedInstanceState) {
         if (activity != null) {
             LocketLifecycle.registerHostMainActivity(activity);
+            LocketShareReceiver.onMainActivityCreated();
             LocketShortcutsManager.handleLaunchIntent(activity, activity.getIntent());
         }
-        if (launchIntentRecorded || activity == null) {
-            return;
+        if (!launchIntentRecorded && activity != null) {
+            launchIntentRecorded = true;
+            Intent intent = activity.getIntent();
+            plainColdLauncherStart = isPlainColdLauncherIntent(intent, savedInstanceState);
+            LocketPatchesLogger.debug("Init", "MainActivity cold launch plainLauncher=" + plainColdLauncherStart);
         }
-        launchIntentRecorded = true;
-        Intent intent = activity.getIntent();
-        plainColdLauncherStart = isPlainColdLauncherIntent(intent, savedInstanceState);
-        LocketPatchesLogger.debug("Init", "MainActivity cold launch plainLauncher=" + plainColdLauncherStart);
+        if (activity != null) {
+            LocketShareReceiver.handleShareIntent(activity, activity.getIntent());
+        }
     }
 
     /** Pure classifier for plain launcher cold starts (used by Default Start Tab & unit tests). */

@@ -93,6 +93,7 @@ val momentDraftsPatch = patch(
         queueBundleMutations(
             "Moment drafts",
             HermesMutation.ViewfinderDrawerStageSync,
+            HermesMutation.HomeDraftsBridge,
             HermesMutation.MomentDrafts(
                 configKey = "createDraft",
                 returnToCameraValueKey = "finishDraft",

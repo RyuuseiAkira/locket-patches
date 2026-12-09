@@ -63,6 +63,9 @@ public final class LocketPatchesEntry {
             LocketShortcutsManager.syncShortcuts(activity.getApplicationContext());
         }
         handleIntent(activity, activity.getIntent());
+        if (!LocketAppLock.isLocked()) {
+            LocketShareReceiver.flushPendingIfReady();
+        }
     }
 
     /** Strips {@code FLAG_SECURE} from the Activity window when Screenshot Privacy is active. */
@@ -94,6 +97,10 @@ public final class LocketPatchesEntry {
 
         if (intent.hasExtra(LocketShortcutsManager.EXTRA_SHORTCUT_TARGET)) {
             LocketShortcutsManager.handleLaunchIntent(activity, intent);
+        }
+
+        if (LocketShareReceiver.handleShareIntent(activity, intent)) {
+            return;
         }
 
         Uri data = intent.getData();

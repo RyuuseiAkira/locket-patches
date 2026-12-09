@@ -169,6 +169,7 @@ public final class LocketAppLock {
                     act = shieldedActivityRef.get();
                 }
                 removeShieldOnUi(act != null ? act : LocketPatchesEntry.getCurrentActivity());
+                LocketShareReceiver.flushPendingIfReady();
             });
             return;
         }
@@ -925,6 +926,7 @@ public final class LocketAppLock {
             }
         }
         removeShieldOnUi(activity);
+        LocketShareReceiver.flushPendingIfReady();
         LocketPatchesLogger.debug("AppLock", (chatOnly ? "Chat" : "App") + " unlocked");
     }
 

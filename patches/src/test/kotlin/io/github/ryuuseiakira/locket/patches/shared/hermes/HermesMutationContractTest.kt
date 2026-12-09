@@ -91,6 +91,7 @@ class HermesMutationContractTest {
         HermesMutation.AlwaysShowZoomButton(),
         HermesMutation.SpoofMusicCaption(),
         HermesMutation.SpoofZodiacSeason(),
+        HermesMutation.HomeDraftsBridge,
         HermesMutation.MomentDrafts(),
         HermesMutation.CoverScreenLayout(),
         HermesMutation.KeepReactionAnimations,
@@ -165,6 +166,7 @@ class HermesMutationContractTest {
             HermesMutation.ViewfinderDrawerStageSync::class,
             HermesMutation.InjectCaptionsPickerShortcuts::class,
             HermesMutation.LiveReloadCaptionOverlays::class,
+            HermesMutation.HomeDraftsBridge::class,
         )
 
         for (mutation in sampleMutations()) {
@@ -224,6 +226,7 @@ class HermesMutationContractTest {
             HermesMutation.ViewfinderDrawerStageSync,
             HermesMutation.InjectCaptionsPickerShortcuts,
             HermesMutation.LiveReloadCaptionOverlays,
+            HermesMutation.HomeDraftsBridge,
         )
 
         val onceEntries = singletons.mapIndexed { idx, m -> TaggedMutation("Once$idx", m) }
@@ -274,6 +277,7 @@ class HermesMutationContractTest {
             HermesMutation.KeepReactionAnimations,
             HermesMutation.UnlockGroupsAndRollcall(),
             HermesMutation.CoverScreenLayout(),
+            HermesMutation.HomeDraftsBridge,
             HermesMutation.MomentDrafts(),
             HermesMutation.GuardIntWithRNFBConfig(
                 "androidHistoryManagerV4PageSize",

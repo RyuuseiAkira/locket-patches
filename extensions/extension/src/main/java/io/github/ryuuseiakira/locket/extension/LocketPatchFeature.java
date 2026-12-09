@@ -671,6 +671,19 @@ public enum LocketPatchFeature {
             "Confirm before sending",
             "Requires a second tap within 3 seconds before sending a moment"
     ),
+    SHARE_TO_LOCKET(
+            "share_to_locket",
+            "share_to_locket",
+            "lp_share_to_locket",
+            null,
+            true,
+            Section.CAMERA_MEDIA,
+            ToggleMode.LIVE,
+            "ic_photo_library",
+            true,
+            "Share to Locket",
+            "Receive photos & videos directly from Android's Share sheet into Locket's post-capture composer"
+    ),
 
     // ── FEED & PRIVACY (21) ──────────────────────────────────────────────────────────────────────
 

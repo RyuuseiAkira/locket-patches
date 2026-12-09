@@ -51,6 +51,88 @@ import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcRewriterUtils.requ
  */
 internal object MomentDraftsRewriter {
 
+    /**
+     * Shared singleton bridge (`HermesMutation.HomeDraftsBridge`) used by both `ShareToLocketPatch`
+     * and `MomentDraftsPatch`. Mirrors `Home`'s live composer closures (`setMediaToUpload`,
+     * `setTextCaption`, `goToCaptureStage`, `reset`, `mediaToUpload`) onto `globalThis.drafts`
+     * inside `captureStage` `useEffect` with zero bytes modified in `Home`.
+     */
+    fun applyHomeDraftsBridge(
+        doc: HbcDocument,
+        stringIds: Map<String, Int>,
+        label: String = "HomeDraftsBridge",
+    ): RelocationResult {
+        val homeCtx = extractHomeDraftsContext(doc, stringIds)
+        val orig = doc.readFunctionMeta(homeCtx.captureStageEffectFn.index)
+        val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
+        requireSmallMutableFn(orig, "captureStage useEffect", rejectStackTopCalls = true, code = origCode)
+
+        val draftsId = stringIds.getValue("drafts")
+        val setMediaToUploadId = stringIds.getValue("setMediaToUpload")
+        val setTextCaptionId = stringIds.getValue("setTextCaption")
+        val goToCaptureStageId = stringIds.getValue("goToCaptureStage")
+        val resetId = stringIds.getValue("reset")
+        val mediaToUploadId = stringIds.getValue("mediaToUpload")
+
+        // Uses r0..r4 (zero calls, zero read cache slots).
+        val newFrameSize = maxOf(orig.frameSize, 5)
+        require(newFrameSize <= MAX_SMALL_FRAME_SIZE) {
+            "captureStage useEffect fn#${orig.index} frameSize=$newFrameSize exceeds small header."
+        }
+
+        val baseCache = maxOf(orig.highestReadCacheIndex, HbcDecoder.maxUsedReadCacheIndex(origCode)) + 1
+        val asm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = origCode.size + 128)
+        val lblHaveDrafts = asm.createLabel("bridgeHaveDrafts")
+
+        // 1. Ensure globalThis.drafts exists (preserving any existing .caption property).
+        asm.getGlobalObject(0)
+        asm.loadConstString(1, draftsId)
+        asm.getByVal(2, 0, 1) // r2 = globalThis.drafts
+        asm.jmpTrue(2, lblHaveDrafts)
+        asm.newObject(2)
+        asm.putByVal(0, 1, 2)
+        asm.bind(lblHaveDrafts)
+
+        // 2. Mirror Home's live closures & mediaToUpload onto globalThis.drafts.
+        //    Does NOT reference PRECAPTURE so ViewfinderDrawerStageSync, AlwaysOnTorch & MomentDrafts compose commutatively.
+        asm.getEnvironment(3, 0)
+        asm.loadFromEnv(4, 3, homeCtx.setMediaToUploadEnvSlot)
+        asm.loadConstString(1, setMediaToUploadId)
+        asm.putByVal(2, 1, 4)
+
+        asm.loadFromEnv(4, 3, homeCtx.setTextCaptionEnvSlot)
+        asm.loadConstString(1, setTextCaptionId)
+        asm.putByVal(2, 1, 4)
+
+        asm.loadFromEnv(4, 3, homeCtx.goToCaptureStageEnvSlot)
+        asm.loadConstString(1, goToCaptureStageId)
+        asm.putByVal(2, 1, 4)
+
+        asm.loadFromEnv(4, 3, homeCtx.handleRetakeEnvSlot)
+        asm.loadConstString(1, resetId)
+        asm.putByVal(2, 1, 4)
+
+        asm.loadFromEnv(4, 3, homeCtx.mediaToUploadEnvSlot)
+        asm.loadConstString(1, mediaToUploadId)
+        asm.putByVal(2, 1, 4)
+
+        for (r in 0 until minOf(5, orig.frameSize)) {
+            asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, r)
+        }
+        val prefixLen = asm.pc
+        asm.emitRaw(origCode)
+
+        return HbcRelocator.relocateSmallFunction(
+            doc = doc,
+            orig = orig,
+            newCode = asm.finish(),
+            newFrameSize = newFrameSize,
+            newHighestReadCacheIndex = maxOf(orig.highestReadCacheIndex, asm.highestReadCacheIndex),
+            siteLabel = "$label:captureStageEffect",
+            exceptionHandlerDelta = prefixLen,
+        )
+    }
+
     fun applyMomentDrafts(
         doc: HbcDocument,
         stringIds: Map<String, Int>,
@@ -315,14 +397,8 @@ internal object MomentDraftsRewriter {
         requireSmallMutableFn(orig, "captureStage useEffect", rejectStackTopCalls = true, code = origCode)
 
         val configKeyId = stringIds.getValue(mutation.configKey)
-        val draftsId = stringIds.getValue("drafts")
         val draftStrId = stringIds.getValue("draft")
         val draftIdStrId = stringIds.getValue("draftId")
-        val setMediaToUploadId = stringIds.getValue("setMediaToUpload")
-        val setTextCaptionId = stringIds.getValue("setTextCaption")
-        val goToCaptureStageId = stringIds.getValue("goToCaptureStage")
-        val resetId = stringIds.getValue("reset")
-        val mediaToUploadId = stringIds.getValue("mediaToUpload")
         val sentId = stringIds.getValue("SENT")
         val actionId = stringIds.getValue("action")
         val deleteId = stringIds.getValue("delete")
@@ -331,51 +407,22 @@ internal object MomentDraftsRewriter {
         val stringifyId = stringIds.getValue("stringify")
 
         // Uses r0..r6 (7 locals) + Call2 (8 outgoing slots) = 15 <= 127.
+        // Does NOT mirror globalThis.drafts (handled once by deduplicated HermesMutation.HomeDraftsBridge).
         val newFrameSize = maxOf(orig.frameSize, 7 + CALL2_OUTGOING_SLOTS)
         require(newFrameSize <= MAX_SMALL_FRAME_SIZE) {
             "captureStage useEffect fn#${orig.index} frameSize=$newFrameSize exceeds small header."
         }
 
         val baseCache = maxOf(orig.highestReadCacheIndex, HbcDecoder.maxUsedReadCacheIndex(origCode)) + 1
-        val asm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = origCode.size + 360)
+        val asm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = origCode.size + 260)
 
-        val lblHaveDrafts = asm.createLabel("draftsHaveObj")
         val lblEmitDelete = asm.createLabel("draftsEmitDelete")
         val lblOrig = asm.createLabel("draftsOrig")
 
-        // 1. Ensure globalThis.drafts exists (preserving any existing .caption property).
-        asm.getGlobalObject(0)
-        asm.loadConstString(1, draftsId)
-        asm.getByVal(2, 0, 1) // r2 = globalThis.drafts
-        asm.jmpTrue(2, lblHaveDrafts)
-        asm.newObject(2)
-        asm.putByVal(0, 1, 2)
-        asm.bind(lblHaveDrafts)
-
-        // 2. Mirror Home's live closures & mediaToUpload onto globalThis.drafts.
-        //    Does NOT reference PRECAPTURE so ViewfinderDrawerStageSync & AlwaysOnTorch compose commutatively.
+        // Auto-clear draft on SENT: if (mediaToUpload && captureStage === "SENT" && mediaToUpload.draftId && configKey)
+        // Does NOT reference PRECAPTURE so HomeDraftsBridge, ViewfinderDrawerStageSync & AlwaysOnTorch compose commutatively.
         asm.getEnvironment(3, 0)
-        asm.loadFromEnv(4, 3, ctx.setMediaToUploadEnvSlot)
-        asm.loadConstString(1, setMediaToUploadId)
-        asm.putByVal(2, 1, 4)
-
-        asm.loadFromEnv(4, 3, ctx.setTextCaptionEnvSlot)
-        asm.loadConstString(1, setTextCaptionId)
-        asm.putByVal(2, 1, 4)
-
-        asm.loadFromEnv(4, 3, ctx.goToCaptureStageEnvSlot)
-        asm.loadConstString(1, goToCaptureStageId)
-        asm.putByVal(2, 1, 4)
-
-        asm.loadFromEnv(4, 3, ctx.handleRetakeEnvSlot)
-        asm.loadConstString(1, resetId)
-        asm.putByVal(2, 1, 4)
-
         asm.loadFromEnv(4, 3, ctx.mediaToUploadEnvSlot) // r4 = mediaToUpload
-        asm.loadConstString(1, mediaToUploadId)
-        asm.putByVal(2, 1, 4)
-
-        // 3. Auto-clear draft on SENT: if (mediaToUpload && captureStage === "SENT" && mediaToUpload.draftId && configKey)
         asm.jmpFalse(4, lblOrig)
         asm.loadFromEnv(5, 3, ctx.captureStageEnvSlot)
         asm.loadConstString(6, sentId)
@@ -432,7 +479,7 @@ internal object MomentDraftsRewriter {
         )
 
         asm.bind(lblOrig)
-        for (r in 0 until minOf(4, orig.frameSize)) {
+        for (r in 0 until minOf(7, orig.frameSize)) {
             asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, r)
         }
         val prefixLen = asm.pc

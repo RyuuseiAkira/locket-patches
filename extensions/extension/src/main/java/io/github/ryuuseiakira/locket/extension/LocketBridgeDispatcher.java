@@ -113,6 +113,7 @@ public final class LocketBridgeDispatcher {
         cameraConsumingEvents = consume;
         if (consume) {
             pushTimerConfigFromSettings();
+            LocketShareReceiver.onHomeReady();
         } else {
             cancelTimerCountdown();
             LocketGridDrawable.collapseDrawerIfExpanded();

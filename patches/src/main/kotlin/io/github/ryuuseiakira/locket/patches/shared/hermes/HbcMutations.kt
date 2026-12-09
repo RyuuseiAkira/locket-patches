@@ -1856,6 +1856,29 @@ sealed class HermesMutation {
             CaptionSpooferRewriter.applySpoofZodiacSeason(doc, stringIds, this).sites
     }
 
+    data object HomeDraftsBridge : HermesMutation() {
+        override val label: String
+            get() = "HomeDraftsBridge"
+
+        override fun collectRequiredStrings(out: MutableSet<String>) {
+            out.addAllOf(
+                "Home",
+                "HomeCaptureStage", "PRECAPTURE", "runOnUI",
+                "mediaToUpload", "setMediaToUpload",
+                "textCaption", "setTextCaption",
+                "goToCaptureStage", "reset", "duration", "caption",
+                "drafts",
+            )
+        }
+
+        override fun collectWantedFunctionNameIds(stringIds: Map<String, Int>, out: MutableSet<Int>) {
+            out.add(stringIds.getValue("Home"))
+        }
+
+        override fun apply(doc: HbcDocument, stringIds: Map<String, Int>): List<AppliedSite> =
+            MomentDraftsRewriter.applyHomeDraftsBridge(doc, stringIds, label).sites
+    }
+
     data class MomentDrafts(
         val configKey: String = "createDraft",
         val returnToCameraValueKey: String = "finishDraft",
