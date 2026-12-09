@@ -3,6 +3,8 @@
 
 package io.github.ryuuseiakira.locket.extension;
 
+import android.content.SharedPreferences;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -17,8 +19,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -860,12 +865,16 @@ class LocketExtensionCoreTest {
         assertEquals(1, legacyReloaded.size());
         assertEquals("", legacyReloaded.get(0).overlaysJson);
 
-        // sanitizeOverlaysJson rejects malformed strings and spoofed URLs
+        // sanitizeOverlaysJson rejects malformed strings and spoofed URIs (both file:/// and single-slash file:/)
         assertEquals("", LocketBookmarksStore.sanitizeOverlaysJson("not-json-array"));
         assertEquals("", LocketBookmarksStore.sanitizeOverlaysJson("[]"));
-        String sanitizedStr = LocketBookmarksStore.sanitizeOverlaysJson("[{\"type\":\"tag\",\"data\":{\"text\":\"Safe\",\"url\":\"file:///etc/passwd\"}}]");
+        String sanitizedStr = LocketBookmarksStore.sanitizeOverlaysJson(
+                "[{\"type\":\"tag\",\"data\":{\"text\":\"Safe\",\"url\":\"file:///etc/passwd\",\"singleSlash\":\"file:/etc/passwd\",\"js\":\"javascript:alert(1)\"}}]"
+        );
         assertTrue(sanitizedStr.contains("\"Safe\""));
         assertFalse(sanitizedStr.contains("file:///etc/passwd"));
+        assertFalse(sanitizedStr.contains("file:/etc/passwd"));
+        assertFalse(sanitizedStr.contains("javascript:alert(1)"));
 
         // 3. exportSnapshotsJson emits compact JSON array with file:// upgrade when cached image exists
         File localPhoto = tempDir.resolve("cached_photo.jpg").toFile();
@@ -909,33 +918,93 @@ class LocketExtensionCoreTest {
     }
 
     @Test
-    void pillConfigVipMapAndHistoryFilterModeHelpersWorkOnHeadlessJvm() {
-        // 1. Pill config JSON reflects defaults (all true when active)
-        String pillJson = LocketPatchesSettings.buildPillConfigJson();
-        java.util.Map<String, Object> pillMap = LocketJsonParser.parseObject(pillJson);
-        assertEquals(Boolean.TRUE, pillMap.get("pill"));
-        assertEquals(Boolean.TRUE, pillMap.get("bm"));
-        assertEquals(Boolean.TRUE, pillMap.get("b"));
-        assertEquals(Boolean.TRUE, pillMap.get("s"));
-        assertEquals(Boolean.TRUE, pillMap.get("v"));
+    void pillConfigVipMapRuntimeConstantsAndHistoryFilterModeHelpersWorkOnHeadlessJvm(@TempDir Path tempDir) {
+        // 1. Pill config JSON under default active, toggled-off option, disabled feature, and paused state
+        InMemorySharedPreferences prefs = new InMemorySharedPreferences();
+        LocketPatchesSettings.setPrefsForTest(prefs);
+        try {
+            Map<String, Object> defaultPill = LocketJsonParser.parseObject(LocketPatchesSettings.buildPillConfigJson());
+            assertEquals(Boolean.TRUE, defaultPill.get("pill"));
+            assertEquals(Boolean.TRUE, defaultPill.get("bm"));
+            assertEquals(Boolean.TRUE, defaultPill.get("b"));
+            assertEquals(Boolean.TRUE, defaultPill.get("s"));
+            assertEquals(Boolean.TRUE, defaultPill.get("v"));
 
-        // 2. VIP map export
+            LocketPatchesSettings.setOptionBoolean(null, LocketPatchOption.PILL_SHOW_VIP_ICON, false);
+            Map<String, Object> noVipPill = LocketJsonParser.parseObject(LocketPatchesSettings.buildPillConfigJson());
+            assertEquals(Boolean.TRUE, noVipPill.get("pill"));
+            assertEquals(Boolean.TRUE, noVipPill.get("bm"));
+            assertEquals(Boolean.TRUE, noVipPill.get("b"));
+            assertEquals(Boolean.TRUE, noVipPill.get("s"));
+            assertEquals(Boolean.FALSE, noVipPill.get("v"));
+
+            LocketPatchesSettings.setOptionBoolean(null, LocketPatchOption.SHOW_MOMENT_ACTION_PILL, false);
+            Map<String, Object> masterOffPill = LocketJsonParser.parseObject(LocketPatchesSettings.buildPillConfigJson());
+            assertEquals(Boolean.FALSE, masterOffPill.get("pill"));
+
+            LocketPatchesSettings.setOptionBoolean(null, LocketPatchOption.SHOW_MOMENT_ACTION_PILL, true);
+            LocketPatchesSettings.setOptionBoolean(null, LocketPatchOption.PILL_SHOW_VIP_ICON, true);
+            LocketPatchesSettings.setEnabled(null, LocketPatchFeature.BOOKMARKS_VAULT, false);
+            Map<String, Object> featureDisabledPill = LocketJsonParser.parseObject(LocketPatchesSettings.buildPillConfigJson());
+            assertEquals(Boolean.FALSE, featureDisabledPill.get("pill"));
+            assertEquals(Boolean.FALSE, featureDisabledPill.get("bm"));
+            assertEquals(Boolean.FALSE, featureDisabledPill.get("v"));
+
+            LocketPatchesSettings.setEnabled(null, LocketPatchFeature.BOOKMARKS_VAULT, true);
+            prefs.edit().putBoolean(LocketPatchesSettings.KEY_PAUSED, true).apply();
+            Map<String, Object> pausedPill = LocketJsonParser.parseObject(LocketPatchesSettings.buildPillConfigJson());
+            assertEquals(Boolean.FALSE, pausedPill.get("pill"));
+            assertEquals(Boolean.FALSE, pausedPill.get("bm"));
+            assertEquals(Boolean.FALSE, pausedPill.get("v"));
+        } finally {
+            LocketPatchesSettings.setPrefsForTest(null);
+        }
+
+        // 2. VIP map export + LocketPatchesRuntime.addConfigConstants publishing & deduplication
         LocketVipStore.resetForTesting();
+        LocketBookmarksStore.initDir(tempDir.toFile());
+        LocketPatchesSettings.setAppliedForTest(LocketPatchFeature.BOOKMARKS_VAULT, false);
+        LocketPatchesSettings.setAppliedForTest(LocketPatchFeature.BULK_SAVE_MOMENTS, false);
         try {
             assertEquals("{}", LocketVipStore.exportVipMapJson());
+            LocketVipStore.setVip(null, "uid", true);
+            assertEquals("{\"uid\":1}", LocketVipStore.exportVipMapJson());
+
             LocketVipStore.setVip(null, "friend_1", true);
             LocketVipStore.setVip(null, "friend\"2", true);
             String vipMapJson = LocketVipStore.exportVipMapJson();
-            java.util.Map<String, Object> vipMap = LocketJsonParser.parseObject(vipMapJson);
-            assertEquals(2, vipMap.size());
+            Map<String, Object> vipMap = LocketJsonParser.parseObject(vipMapJson);
+            assertEquals(3, vipMap.size());
+            assertEquals(1L, ((Number) vipMap.get("uid")).longValue());
             assertEquals(1L, ((Number) vipMap.get("friend_1")).longValue());
             assertEquals(1L, ((Number) vipMap.get("friend\"2")).longValue());
             assertEquals("saved", LocketVipStore.VIP_MAP_KEY);
-        } finally {
+
+            // Reset to single {"uid":1} to verify exact runtime constants output
             LocketVipStore.resetForTesting();
+            LocketVipStore.setVip(null, "uid", true);
+            LocketPatchesSettings.setAppliedForTest(LocketPatchFeature.BOOKMARKS_VAULT, true);
+            LocketPatchesSettings.setAppliedForTest(LocketPatchFeature.BULK_SAVE_MOMENTS, true);
+
+            PutCountingMap rtValues = new PutCountingMap();
+            LocketPatchesRuntime.addConfigConstants(rtValues);
+            assertTrue(rtValues.containsKey("pill"));
+            assertTrue(rtValues.containsKey("snapshots"));
+            assertTrue(rtValues.containsKey("bookmarks"));
+            assertEquals("{\"uid\":1}", rtValues.get("saved"));
+            assertEquals(1, rtValues.putCount("saved"),
+                    "Runtime must publish 'saved' exactly once even when both BOOKMARKS_VAULT and BULK_SAVE_MOMENTS are active");
+            assertEquals(LocketPatchesSettings.buildPillConfigJson(), rtValues.get("pill"));
+            assertEquals("[]", rtValues.get("snapshots"));
+            assertEquals("{}", rtValues.get("bookmarks"));
+        } finally {
+            LocketPatchesSettings.setAppliedForTest(LocketPatchFeature.BOOKMARKS_VAULT, false);
+            LocketPatchesSettings.setAppliedForTest(LocketPatchFeature.BULK_SAVE_MOMENTS, false);
+            LocketVipStore.resetForTesting();
+            LocketBookmarksStore.initDir(null);
         }
 
-        // 3. HistoryFilterDialog mode helpers
+        // 3. HistoryFilterDialog mode helpers (bookmarks mode + search mode + clearSearchMode)
         try {
             LocketHistoryFilterDialog.clearBookmarksMode(null);
             LocketHistoryFilterDialog.clearSearchMode(null);
@@ -951,6 +1020,16 @@ class LocketExtensionCoreTest {
             assertTrue(LocketHistoryFilterDialog.isBookmarksModeActive());
             LocketHistoryFilterDialog.clearBookmarksMode(null);
             assertFalse(LocketHistoryFilterDialog.isBookmarksModeActive());
+
+            LocketHistoryFilterDialog.applyFilter(
+                    null, "coffee", LocketHistoryFilterDialog.MEDIA_VIDEO, LocketHistoryFilterDialog.RANGE_7D, true
+            );
+            assertTrue(LocketHistoryFilterDialog.isSearchModeActive());
+            assertTrue(LocketHistoryFilterDialog.isBookmarksModeActive());
+            LocketHistoryFilterDialog.clearSearchMode(null);
+            assertFalse(LocketHistoryFilterDialog.isSearchModeActive());
+            assertTrue(LocketHistoryFilterDialog.isBookmarksModeActive(),
+                    "clearSearchMode must preserve bookmarks feed mode");
         } finally {
             LocketHistoryFilterDialog.clearBookmarksMode(null);
             LocketHistoryFilterDialog.clearSearchMode(null);
@@ -1019,6 +1098,155 @@ class LocketExtensionCoreTest {
     // -------------------------------------------------------------------------
     // Binary fixture helpers
     // -------------------------------------------------------------------------
+
+    private static final class PutCountingMap extends LinkedHashMap<String, Object> {
+        private final Map<String, Integer> counts = new HashMap<>();
+
+        @Override
+        public Object put(String key, Object value) {
+            counts.put(key, counts.getOrDefault(key, 0) + 1);
+            return super.put(key, value);
+        }
+
+        int putCount(String key) {
+            return counts.getOrDefault(key, 0);
+        }
+    }
+
+    private static final class InMemorySharedPreferences implements SharedPreferences {
+        private final Map<String, Object> data = new HashMap<>();
+
+        @Override
+        public Map<String, ?> getAll() {
+            return new HashMap<>(data);
+        }
+
+        @Override
+        public String getString(String key, String defValue) {
+            Object v = data.get(key);
+            return v instanceof String ? (String) v : defValue;
+        }
+
+        @Override
+        @SuppressWarnings("unchecked")
+        public Set<String> getStringSet(String key, Set<String> defValues) {
+            Object v = data.get(key);
+            return v instanceof Set ? (Set<String>) v : defValues;
+        }
+
+        @Override
+        public int getInt(String key, int defValue) {
+            Object v = data.get(key);
+            return v instanceof Integer ? (Integer) v : defValue;
+        }
+
+        @Override
+        public long getLong(String key, long defValue) {
+            Object v = data.get(key);
+            return v instanceof Long ? (Long) v : defValue;
+        }
+
+        @Override
+        public float getFloat(String key, float defValue) {
+            Object v = data.get(key);
+            return v instanceof Float ? (Float) v : defValue;
+        }
+
+        @Override
+        public boolean getBoolean(String key, boolean defValue) {
+            Object v = data.get(key);
+            return v instanceof Boolean ? (Boolean) v : defValue;
+        }
+
+        @Override
+        public boolean contains(String key) {
+            return data.containsKey(key);
+        }
+
+        @Override
+        public Editor edit() {
+            return new Editor() {
+                private final Map<String, Object> pending = new HashMap<>();
+                private boolean clearFirst;
+
+                @Override
+                public Editor putString(String key, String value) {
+                    pending.put(key, value);
+                    return this;
+                }
+
+                @Override
+                public Editor putStringSet(String key, Set<String> values) {
+                    pending.put(key, values);
+                    return this;
+                }
+
+                @Override
+                public Editor putInt(String key, int value) {
+                    pending.put(key, value);
+                    return this;
+                }
+
+                @Override
+                public Editor putLong(String key, long value) {
+                    pending.put(key, value);
+                    return this;
+                }
+
+                @Override
+                public Editor putFloat(String key, float value) {
+                    pending.put(key, value);
+                    return this;
+                }
+
+                @Override
+                public Editor putBoolean(String key, boolean value) {
+                    pending.put(key, value);
+                    return this;
+                }
+
+                @Override
+                public Editor remove(String key) {
+                    pending.put(key, this);
+                    return this;
+                }
+
+                @Override
+                public Editor clear() {
+                    clearFirst = true;
+                    return this;
+                }
+
+                @Override
+                public boolean commit() {
+                    if (clearFirst) {
+                        data.clear();
+                    }
+                    for (Map.Entry<String, Object> e : pending.entrySet()) {
+                        if (e.getValue() == this || e.getValue() == null) {
+                            data.remove(e.getKey());
+                        } else {
+                            data.put(e.getKey(), e.getValue());
+                        }
+                    }
+                    return true;
+                }
+
+                @Override
+                public void apply() {
+                    commit();
+                }
+            };
+        }
+
+        @Override
+        public void registerOnSharedPreferenceChangeListener(OnSharedPreferenceChangeListener listener) {
+        }
+
+        @Override
+        public void unregisterOnSharedPreferenceChangeListener(OnSharedPreferenceChangeListener listener) {
+        }
+    }
 
     private static final class NoOpProgressListener implements LocketBulkSaveManager.ProgressListener {
         @Override

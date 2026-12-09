@@ -1405,6 +1405,11 @@ public final class LocketPatchesSettings {
         return preferences();
     }
 
+    /** Package-private test hook for injecting an in-memory {@link SharedPreferences} on pure JVM. */
+    static void setPrefsForTest(SharedPreferences prefs) {
+        cachedPrefs = prefs;
+    }
+
     /**
      * Persists asynchronously via {@code apply()} for live UI toggles & options (Android updates
      * SharedPreferences' in-memory map immediately so subsequent reads observe the new value with

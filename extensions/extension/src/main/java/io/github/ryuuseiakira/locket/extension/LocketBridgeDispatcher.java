@@ -868,7 +868,6 @@ public final class LocketBridgeDispatcher {
                 () -> {
                     boolean nextVip = !currentlyVip;
                     LocketVipStore.setVip(act, uid, nextVip);
-                    LocketVipStore.pushLiveVipMap();
                     try {
                         Toast.makeText(
                                 act,

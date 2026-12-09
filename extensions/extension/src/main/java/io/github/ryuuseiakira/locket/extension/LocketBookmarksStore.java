@@ -865,7 +865,7 @@ public final class LocketBookmarksStore {
         if (val instanceof String) {
             String s = ((String) val).replace("\0", "");
             String lower = s.trim().toLowerCase(Locale.US);
-            if (lower.startsWith("file://")
+            if (lower.startsWith("file:")
                     || lower.startsWith("javascript:")
                     || lower.startsWith("content:")
                     || lower.startsWith("data:")) {
