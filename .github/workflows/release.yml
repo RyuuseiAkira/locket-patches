@@ -49,11 +49,15 @@ jobs:
           GITHUB_ACTOR: ${{ github.actor }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          for attempt in 1 2 3; do
-            ./gradlew help --no-daemon && exit 0
-            if [ "$attempt" -eq 3 ]; then exit 1; fi
-            echo "Gradle plugin resolution failed (attempt $attempt/3), retrying in 10s..."
-            sleep 10
+          delays=(15 30 45 60)
+          for attempt in 1 2 3 4 5; do
+            ./gradlew help --no-daemon \
+              -Dorg.gradle.internal.http.connectionTimeout=60000 \
+              -Dorg.gradle.internal.http.socketTimeout=60000 && exit 0
+            if [ "$attempt" -eq 5 ]; then exit 1; fi
+            delay="${delays[$((attempt - 1))]}"
+            echo "Gradle plugin resolution failed (attempt $attempt/5), retrying in ${delay}s..."
+            sleep "$delay"
           done
 
       - name: Run pre-release tests, Android API check, and extension lint
