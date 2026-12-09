@@ -9,6 +9,8 @@ import io.github.ryuuseiakira.locket.patches.locket.settings.locketSettingsMenuP
 import io.github.ryuuseiakira.locket.patches.shared.Constants
 import io.github.ryuuseiakira.locket.patches.shared.Constants.COMPATIBILITY_LOCKET
 import io.github.ryuuseiakira.locket.patches.shared.PatchFeatureId
+import io.github.ryuuseiakira.locket.patches.shared.PatchOptionId
+import io.github.ryuuseiakira.locket.patches.shared.applyPatchDefaultInMainApplication
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HermesMutation
 import io.github.ryuuseiakira.locket.patches.shared.markFeatureAppliedInMainApplication
 import io.github.ryuuseiakira.locket.patches.shared.queueBundleMutations
@@ -17,9 +19,12 @@ import io.github.ryuuseiakira.locket.patches.shared.queueBundleMutations
 val historySearchAndBookmarksPatch = patch(
     name = "History search, filters & bookmarks",
     description = "Adds live History search & filters (caption/overlay text, media type, date range, bookmarks) " +
-        "affecting both vertical History and 3-column Grid, plus a Bookmarks Vault and sorted Custom category " +
-        "(Bookmark/Saved, Bookmarks Vault, Search) in the History Share & overflow menus with offline cached photo & video backups. " +
-        "[Toggle in Settings: Restart]",
+        "affecting both vertical History and 3-column Grid, a Bookmarks Vault saving full captions & multi-overlays " +
+        "with caption-pill photo export and offline cached photo & video backups, native Bookmarks feed mode with " +
+        "live expired/offline snapshot merge and translucent Bookmarks / Search mode indicators, a toggleable " +
+        "translucent Quick-Action Pill (on History moments and the Camera viewfinder) with Bookmark, Bookmarks Feed, " +
+        "Search, and Confirm VIP actions, and a sorted Custom category (Bookmark/Saved, Bookmarks Vault, Search) in the " +
+        "History Share & overflow menus. [Toggle in Settings: Restart]",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_LOCKET)
@@ -29,6 +34,12 @@ val historySearchAndBookmarksPatch = patch(
     execute {
         markFeatureAppliedInMainApplication(PatchFeatureId.HISTORY_SEARCH_FILTER)
         markFeatureAppliedInMainApplication(PatchFeatureId.BOOKMARKS_VAULT)
+
+        applyPatchDefaultInMainApplication(PatchOptionId.SHOW_MOMENT_ACTION_PILL, "true")
+        applyPatchDefaultInMainApplication(PatchOptionId.PILL_SHOW_BOOKMARK_ICON, "true")
+        applyPatchDefaultInMainApplication(PatchOptionId.PILL_SHOW_BOOKMARKS_VIEW_ICON, "true")
+        applyPatchDefaultInMainApplication(PatchOptionId.PILL_SHOW_SEARCH_ICON, "true")
+        applyPatchDefaultInMainApplication(PatchOptionId.PILL_SHOW_VIP_ICON, "true")
 
         queueBundleMutations(
             "History search, filters & bookmarks",

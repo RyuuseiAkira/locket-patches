@@ -76,6 +76,8 @@ public final class LocketGridDrawable extends Drawable {
     public static final int BTN_MIC = 4;
     public static final int BTN_EXPOSURE = 7;
     public static final int BTN_DRAFTS = 8;
+    public static final int BTN_PILL_BOOKMARKS = 9;
+    public static final int BTN_PILL_SEARCH = 10;
 
     /** Home capture stages reported by JS over {@code locket:camera:<stage>}. */
     public static final int STAGE_PRECAPTURE = 0;
@@ -110,6 +112,12 @@ public final class LocketGridDrawable extends Drawable {
     static final float DRAWER_DIVIDER_H_DP = 9f;
     static final float BTN_HIT_HALF_DP = 24f; // 48dp x 48dp touch target for collapsed anchor
     static final float CAPSULE_HIT_PAD_DP = 6f;
+    static final float TOP_PILL_TOP_DP = 14f;
+    static final float TOP_PILL_ICON_SIZE_DP = 26f;
+    static final float TOP_PILL_GAP_DP = 6f;
+    static final float TOP_PILL_PAD_H_DP = 8f;
+    static final float TOP_PILL_PAD_V_DP = 5f;
+    static final float TOP_PILL_MARGIN_DP = 8f;
     private static final long LONG_PRESS_MS = 450L;
     private static final long DRAWER_ANIM_MS = 200L;
 
@@ -135,6 +143,10 @@ public final class LocketGridDrawable extends Drawable {
     private static final int COLOR_BTN_STROKE_ON = 0xFFFFB800;
     private static final int COLOR_BTN_ICON_ON = 0xFFFFB800;
     private static final int COLOR_CHEVRON = 0xFFFFFFFF;
+    private static final int COLOR_TOP_PILL_BG = 0x40000000;
+    private static final int COLOR_TOP_PILL_STROKE = 0x33FFFFFF;
+    private static final int COLOR_TOP_PILL_ICON_ON = 0xFFFFD700;
+    private static final int COLOR_TOP_PILL_ICON_OFF = 0xFFFFFFFF;
 
     private static final Object LOCK = new Object();
     private static final WeakHashMap<View, Attachment> ATTACHED = new WeakHashMap<>();
@@ -880,8 +892,44 @@ public final class LocketGridDrawable extends Drawable {
     }
 
     /**
+     * Returns the ordered list of top-center viewfinder quick-action pill icon IDs enabled right
+     * now ({@link #BTN_PILL_BOOKMARKS}, {@link #BTN_PILL_SEARCH}).
+     * Empty when master Pause is ON, master action pill is OFF, or every icon toggle is OFF.
+     */
+    public static int[] resolveTopPillIcons() {
+        if (LocketPatchesSettings.isPaused()
+                || !LocketPatchesSettings.getOptionBoolean(LocketPatchOption.SHOW_MOMENT_ACTION_PILL)) {
+            return new int[0];
+        }
+        boolean showBookmarks = LocketPatchesSettings.isApplied(LocketPatchFeature.BOOKMARKS_VAULT)
+                && LocketPatchesSettings.isActive(LocketPatchFeature.BOOKMARKS_VAULT)
+                && LocketPatchesSettings.getOptionBoolean(LocketPatchOption.PILL_SHOW_BOOKMARKS_VIEW_ICON);
+        boolean showSearch = LocketPatchesSettings.isApplied(LocketPatchFeature.HISTORY_SEARCH_FILTER)
+                && LocketPatchesSettings.isActive(LocketPatchFeature.HISTORY_SEARCH_FILTER)
+                && LocketPatchesSettings.getOptionBoolean(LocketPatchOption.PILL_SHOW_SEARCH_ICON);
+        int count = (showBookmarks ? 1 : 0) + (showSearch ? 1 : 0);
+        if (count == 0) {
+            return new int[0];
+        }
+        int[] icons = new int[count];
+        int idx = 0;
+        if (showBookmarks) {
+            icons[idx++] = BTN_PILL_BOOKMARKS;
+        }
+        if (showSearch) {
+            icons[idx] = BTN_PILL_SEARCH;
+        }
+        return icons;
+    }
+
+    private static boolean isTopPillButton(int button) {
+        return button == BTN_PILL_BOOKMARKS || button == BTN_PILL_SEARCH;
+    }
+
+    /**
      * Intercepts taps/holds on the unified collapsible {@code <} viewfinder drawer and its expanded
-     * icon list from {@code MainActivity.dispatchTouchEvent} before {@code RNGestureHandlerRootView}.
+     * icon list (plus the top-center quick-action pill) from {@code MainActivity.dispatchTouchEvent}
+     * before {@code RNGestureHandlerRootView}.
      * Tapping outside an expanded drawer collapses it smoothly without consuming the touch.
      */
     public static boolean dispatchActivityTouch(Activity activity, MotionEvent event) {
@@ -894,14 +942,20 @@ public final class LocketGridDrawable extends Drawable {
 
         int action = event.getActionMasked();
         int[] visibleIcons = resolveVisibleIcons();
+        int[] topPillIcons = captureStage != STAGE_MEDIA_SELECTED ? resolveTopPillIcons() : new int[0];
         if (visibleIcons.length == 0) {
-            if (trackingViewRef.get() != null) {
-                cancelTracking();
-            }
             if (drawerExpanded || drawerProgress > 0f) {
                 resetDrawerImmediate();
             }
-            return false;
+            if (topPillIcons.length == 0) {
+                if (trackingViewRef.get() != null) {
+                    cancelTracking();
+                }
+                return false;
+            }
+            if (trackingViewRef.get() != null && !isTopPillButton(trackingButton)) {
+                cancelTracking();
+            }
         }
 
         float rawX = event.getRawX();
@@ -916,32 +970,52 @@ public final class LocketGridDrawable extends Drawable {
             LocketGridDrawable collapseDrawable = null;
 
             synchronized (LOCK) {
-                for (WeakHashMap.Entry<View, Attachment> entry : ATTACHED.entrySet()) {
-                    View v = entry.getKey();
-                    Attachment att = entry.getValue();
-                    if (v == null || att == null || !isViewLive(v)) {
-                        continue;
-                    }
-                    float liveDensity = att.drawable.resolveLiveDensity(v);
-                    if (!drawerExpanded) {
-                        float[] anchor = computeDrawerAnchorRect(v.getWidth(), v.getHeight(), liveDensity);
-                        if (isPointOnUnobstructedRect(v, att.drawable, anchor, BTN_HIT_HALF_DP, rawX, rawY)) {
+                if (topPillIcons.length > 0) {
+                    for (WeakHashMap.Entry<View, Attachment> entry : ATTACHED.entrySet()) {
+                        View v = entry.getKey();
+                        Attachment att = entry.getValue();
+                        if (v == null || att == null || !isViewLive(v)) {
+                            continue;
+                        }
+                        float liveDensity = att.drawable.resolveLiveDensity(v);
+                        float[] topCapsule = computeTopPillRect(
+                                v.getWidth(), v.getHeight(), liveDensity, topPillIcons.length);
+                        if (isPointInsideUnobstructedCapsule(v, att.drawable, topCapsule, rawX, rawY)) {
                             hitView = v;
                             hitDrawable = att.drawable;
-                            hitButton = BTN_DRAWER;
+                            hitButton = resolveTopPillHitButton(v, att.drawable, topPillIcons, rawX);
                             break;
                         }
-                    } else {
-                        float[] capsule = computeDrawerCapsuleRect(
-                                v.getWidth(), v.getHeight(), liveDensity, visibleIcons.length, 1f);
-                        if (isPointInsideUnobstructedCapsule(v, att.drawable, capsule, rawX, rawY)) {
-                            hitView = v;
-                            hitDrawable = att.drawable;
-                            hitButton = resolveExpandedHitButton(v, att.drawable, visibleIcons, rawY);
-                            break;
-                        } else if (collapseView == null) {
-                            collapseView = v;
-                            collapseDrawable = att.drawable;
+                    }
+                }
+                if (hitView == null && visibleIcons.length > 0) {
+                    for (WeakHashMap.Entry<View, Attachment> entry : ATTACHED.entrySet()) {
+                        View v = entry.getKey();
+                        Attachment att = entry.getValue();
+                        if (v == null || att == null || !isViewLive(v)) {
+                            continue;
+                        }
+                        float liveDensity = att.drawable.resolveLiveDensity(v);
+                        if (!drawerExpanded) {
+                            float[] anchor = computeDrawerAnchorRect(v.getWidth(), v.getHeight(), liveDensity);
+                            if (isPointOnUnobstructedRect(v, att.drawable, anchor, BTN_HIT_HALF_DP, rawX, rawY)) {
+                                hitView = v;
+                                hitDrawable = att.drawable;
+                                hitButton = BTN_DRAWER;
+                                break;
+                            }
+                        } else {
+                            float[] capsule = computeDrawerCapsuleRect(
+                                    v.getWidth(), v.getHeight(), liveDensity, visibleIcons.length, 1f);
+                            if (isPointInsideUnobstructedCapsule(v, att.drawable, capsule, rawX, rawY)) {
+                                hitView = v;
+                                hitDrawable = att.drawable;
+                                hitButton = resolveExpandedHitButton(v, att.drawable, visibleIcons, rawY);
+                                break;
+                            } else if (collapseView == null) {
+                                collapseView = v;
+                                collapseDrawable = att.drawable;
+                            }
                         }
                     }
                 }
@@ -1111,6 +1185,15 @@ public final class LocketGridDrawable extends Drawable {
                         LocketDraftDialog.show(hostActivity);
                     }
                     LocketPatchesLogger.debug("Drafts", "Viewfinder tap opened Saved Drafts");
+                } else if (btn == BTN_PILL_BOOKMARKS) {
+                    LocketBridgeDispatcher.dispatch("locket:open:bookmarks_mode");
+                    refreshAll();
+                    performSafeHaptic(v, HapticFeedbackConstants.KEYBOARD_TAP);
+                    LocketPatchesLogger.debug("Pill", "Viewfinder top pill toggled Bookmarks feed mode");
+                } else if (btn == BTN_PILL_SEARCH) {
+                    LocketBridgeDispatcher.dispatch("locket:open:history_filter");
+                    performSafeHaptic(v, HapticFeedbackConstants.KEYBOARD_TAP);
+                    LocketPatchesLogger.debug("Pill", "Viewfinder top pill opened History search & filter");
                 }
             }
             return true;
@@ -1436,6 +1519,34 @@ public final class LocketGridDrawable extends Drawable {
         return bestBtn;
     }
 
+    private static int resolveTopPillHitButton(
+            View previewView,
+            LocketGridDrawable drawable,
+            int[] topPillIcons,
+            float rawX
+    ) {
+        int[] loc = new int[2];
+        previewView.getLocationOnScreen(loc);
+        float localX = rawX - loc[0];
+        float w = previewView.getWidth();
+        float h = previewView.getHeight();
+        float d = drawable.density;
+        int bestBtn = topPillIcons[0];
+        float bestDist = Float.MAX_VALUE;
+        for (int i = 0; i < topPillIcons.length; i++) {
+            float[] r = computeTopPillIconRect(w, h, d, i, topPillIcons.length);
+            if (r.length == 4) {
+                float cx = (r[0] + r[2]) * 0.5f;
+                float dist = Math.abs(localX - cx);
+                if (dist < bestDist) {
+                    bestDist = dist;
+                    bestBtn = topPillIcons[i];
+                }
+            }
+        }
+        return bestBtn;
+    }
+
     private static boolean isStillInsideTrackedTarget(
             View previewView,
             LocketGridDrawable drawable,
@@ -1452,6 +1563,14 @@ public final class LocketGridDrawable extends Drawable {
         int[] loc = new int[2];
         previewView.getLocationOnScreen(loc);
         float d = drawable.density;
+        if (isTopPillButton(button)) {
+            int[] topIcons = resolveTopPillIcons();
+            if (topIcons.length == 0) {
+                return false;
+            }
+            float[] topCapsule = computeTopPillRect(w, h, d, topIcons.length);
+            return isRawPointInRect(loc, topCapsule, CAPSULE_HIT_PAD_DP * d, rawX, rawY);
+        }
         if (!drawerExpanded) {
             float[] anchor = computeDrawerAnchorRect(w, h, d);
             if (anchor.length < 4) {
@@ -1463,12 +1582,15 @@ public final class LocketGridDrawable extends Drawable {
             return Math.abs(rawX - cx) <= half && Math.abs(rawY - cy) <= half;
         }
         float[] capsule = computeDrawerCapsuleRect(w, h, d, visibleIcons.length, 1f);
-        if (capsule.length < 4) {
+        return isRawPointInRect(loc, capsule, CAPSULE_HIT_PAD_DP * d, rawX, rawY);
+    }
+
+    private static boolean isRawPointInRect(int[] loc, float[] rect, float pad, float rawX, float rawY) {
+        if (rect.length < 4) {
             return false;
         }
-        float pad = CAPSULE_HIT_PAD_DP * d;
-        return rawX >= loc[0] + capsule[0] - pad && rawX <= loc[0] + capsule[2] + pad
-                && rawY >= loc[1] + capsule[1] - pad && rawY <= loc[1] + capsule[3] + pad;
+        return rawX >= loc[0] + rect[0] - pad && rawX <= loc[0] + rect[2] + pad
+                && rawY >= loc[1] + rect[1] - pad && rawY <= loc[1] + rect[3] + pad;
     }
 
     private static boolean isPointOnUnobstructedRect(
@@ -1800,6 +1922,67 @@ public final class LocketGridDrawable extends Drawable {
         return new float[]{cx - size * 0.5f, bottom - size, cx + size * 0.5f, bottom};
     }
 
+    /**
+     * Computes the top-center viewfinder quick-action pill capsule bounds
+     * {@code [left, top, right, bottom]} centered horizontally at {@code width * 0.5f} and
+     * {@code top = 14dp}, clamped within {@code [8dp, width - 8dp]}.
+     */
+    static float[] computeTopPillRect(float width, float height, float density, int iconCount) {
+        if (width <= 0f || height <= 0f || iconCount <= 0) {
+            return new float[0];
+        }
+        float d = density > 0f ? density : 1f;
+        float iconSize = TOP_PILL_ICON_SIZE_DP * d;
+        float gap = TOP_PILL_GAP_DP * d;
+        float padH = TOP_PILL_PAD_H_DP * d;
+        float padV = TOP_PILL_PAD_V_DP * d;
+        float pillW = padH * 2f + iconCount * iconSize + Math.max(0, iconCount - 1) * gap;
+        float pillH = padV * 2f + iconSize;
+        float margin = TOP_PILL_MARGIN_DP * d;
+        float left = width * 0.5f - pillW * 0.5f;
+        float right = left + pillW;
+        if (pillW > width - 2f * margin) {
+            left = Math.max(0f, (width - pillW) * 0.5f);
+            right = Math.min(width, left + pillW);
+        } else if (left < margin) {
+            left = margin;
+            right = left + pillW;
+        } else if (right > width - margin) {
+            right = width - margin;
+            left = right - pillW;
+        }
+        float top = TOP_PILL_TOP_DP * d;
+        return new float[]{left, top, right, top + pillH};
+    }
+
+    /**
+     * Computes the {@code index}-th icon slot bounds {@code [left, top, right, bottom]} inside the
+     * top-center viewfinder quick-action pill.
+     */
+    static float[] computeTopPillIconRect(
+            float width,
+            float height,
+            float density,
+            int index,
+            int iconCount
+    ) {
+        if (index < 0 || index >= iconCount) {
+            return new float[0];
+        }
+        float[] pill = computeTopPillRect(width, height, density, iconCount);
+        if (pill.length < 4) {
+            return new float[0];
+        }
+        float d = density > 0f ? density : 1f;
+        float padH = TOP_PILL_PAD_H_DP * d;
+        float padV = TOP_PILL_PAD_V_DP * d;
+        float iconSize = TOP_PILL_ICON_SIZE_DP * d;
+        float gap = TOP_PILL_GAP_DP * d;
+        float left = pill[0] + padH + index * (iconSize + gap);
+        float top = pill[1] + padV;
+        return new float[]{left, top, left + iconSize, top + iconSize};
+    }
+
     /** Legacy bottom-right single-button geometry helper retained for unit-test compatibility. */
     public static float[] computeQuickButtonRect(float width, float height, float density) {
         float d = density > 0f ? density : 1f;
@@ -1979,6 +2162,8 @@ public final class LocketGridDrawable extends Drawable {
                 && LocketPatchesSettings.isEnabled(LocketPatchFeature.CAMERA_GRID_OVERLAY);
         int[] visibleIcons = resolveVisibleIcons();
         boolean showDrawer = visibleIcons.length > 0;
+        int[] topPillIcons = resolveTopPillIcons();
+        boolean showTopPill = topPillIcons.length > 0;
         long nowMs = SystemClock.uptimeMillis();
         float[] timerState = computeCountdownState(timerStartMs, timerDurationMs, nowMs);
         boolean showCountdown = timerState.length == 2;
@@ -1986,7 +2171,7 @@ public final class LocketGridDrawable extends Drawable {
         long focusElapsed = focusStartMs > 0L ? (nowMs - focusStartMs) : Long.MAX_VALUE;
         boolean showFocus = focusNormX >= 0f && focusNormY >= 0f
                 && focusElapsed >= 0L && focusElapsed < FOCUS_RETICLE_DURATION_MS;
-        if (!gridEnabled && !showDrawer && !showCountdown && !showHudPill && !showFocus) {
+        if (!gridEnabled && !showDrawer && !showTopPill && !showCountdown && !showHudPill && !showFocus) {
             return;
         }
 
@@ -2019,6 +2204,10 @@ public final class LocketGridDrawable extends Drawable {
 
         if (showCountdown) {
             drawTimerCountdown(canvas, (float) w, (float) h, Math.round(timerState[0]), timerState[1]);
+        }
+
+        if (showTopPill) {
+            drawTopPill(canvas, (float) w, (float) h, topPillIcons);
         }
 
         if (showFocus) {
@@ -2496,6 +2685,84 @@ public final class LocketGridDrawable extends Drawable {
         }
     }
 
+    private void drawTopPill(Canvas canvas, float width, float height, int[] topPillIcons) {
+        float[] capsule = computeTopPillRect(width, height, density, topPillIcons.length);
+        if (capsule.length < 4) {
+            return;
+        }
+        float radius = (capsule[3] - capsule[1]) * 0.5f;
+        scratchRectF.set(capsule[0], capsule[1], capsule[2], capsule[3]);
+        capsuleFillPaint.setColor(COLOR_TOP_PILL_BG);
+        canvas.drawRoundRect(scratchRectF, radius, radius, capsuleFillPaint);
+
+        float strokeW = 1.0f * density;
+        float halfStroke = strokeW * 0.5f;
+        capsuleStrokePaint.setStrokeWidth(strokeW);
+        capsuleStrokePaint.setColor(COLOR_TOP_PILL_STROKE);
+        scratchRectF.set(
+                capsule[0] + halfStroke,
+                capsule[1] + halfStroke,
+                capsule[2] - halfStroke,
+                capsule[3] - halfStroke
+        );
+        canvas.drawRoundRect(scratchRectF, Math.max(0f, radius - halfStroke), Math.max(0f, radius - halfStroke), capsuleStrokePaint);
+
+        for (int i = 0; i < topPillIcons.length; i++) {
+            float[] slot = computeTopPillIconRect(width, height, density, i, topPillIcons.length);
+            if (slot.length < 4) {
+                continue;
+            }
+            int iconId = topPillIcons[i];
+            float cx = (slot[0] + slot[2]) * 0.5f;
+            float cy = (slot[1] + slot[3]) * 0.5f;
+
+            canvas.save();
+            if (pressedButton == iconId) {
+                canvas.scale(0.90f, 0.90f, cx, cy);
+            }
+            if (iconId == BTN_PILL_BOOKMARKS) {
+                boolean active = LocketHistoryFilterDialog.isBookmarksModeActive();
+                int tint = active ? COLOR_TOP_PILL_ICON_ON : COLOR_TOP_PILL_ICON_OFF;
+                float bw = 5.0f * density;
+                float bh = 6.5f * density;
+                float notch = 3.2f * density;
+                clipPath.reset();
+                clipPath.moveTo(cx - bw, cy - bh);
+                clipPath.lineTo(cx + bw, cy - bh);
+                clipPath.lineTo(cx + bw, cy + bh);
+                clipPath.lineTo(cx, cy + bh - notch);
+                clipPath.lineTo(cx - bw, cy + bh);
+                clipPath.close();
+                if (active) {
+                    btnFillPaint.setColor(tint);
+                    canvas.drawPath(clipPath, btnFillPaint);
+                } else {
+                    btnIconPaint.setColor(tint);
+                    btnIconPaint.setStrokeWidth(1.6f * density);
+                    canvas.drawPath(clipPath, btnIconPaint);
+                }
+            } else if (iconId == BTN_PILL_SEARCH) {
+                boolean active = LocketHistoryFilterDialog.isSearchModeActive();
+                int tint = active ? COLOR_TOP_PILL_ICON_ON : COLOR_TOP_PILL_ICON_OFF;
+                btnIconPaint.setColor(tint);
+                btnIconPaint.setStrokeWidth(1.65f * density);
+                float lensR = 4.5f * density;
+                float lensCx = cx - 1.3f * density;
+                float lensCy = cy - 1.3f * density;
+                canvas.drawCircle(lensCx, lensCy, lensR, btnIconPaint);
+                float diag = lensR * 0.7071f;
+                canvas.drawLine(
+                        lensCx + diag,
+                        lensCy + diag,
+                        cx + 6.0f * density,
+                        cy + 6.0f * density,
+                        btnIconPaint
+                );
+            }
+            canvas.restore();
+        }
+    }
+
     private void drawHudPill(Canvas canvas, float width, String label, long remainingMs) {
         if (label == null || label.isEmpty()) {
             return;
@@ -2507,7 +2774,7 @@ public final class LocketGridDrawable extends Drawable {
         float pillW = textW + padH * 2f;
         float pillH = 28f * density;
         float cx = width * 0.5f;
-        float top = 16f * density;
+        float top = (resolveTopPillIcons().length > 0 ? 56f : 16f) * density;
         float left = cx - pillW * 0.5f;
         float r = pillH * 0.5f;
 

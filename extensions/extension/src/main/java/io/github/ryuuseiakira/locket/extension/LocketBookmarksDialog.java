@@ -234,6 +234,37 @@ public final class LocketBookmarksDialog extends Dialog {
         col.addView(countSubtitle);
 
         header.addView(col);
+
+        TextView viewInFeedBtn = new TextView(hostActivity);
+        viewInFeedBtn.setText("View in Feed");
+        viewInFeedBtn.setTextColor(LocketTheme.COLOR_GOLD);
+        viewInFeedBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        viewInFeedBtn.setTypeface(theme.fontBold);
+        viewInFeedBtn.setGravity(Gravity.CENTER);
+        viewInFeedBtn.setMinimumHeight(theme.dp(36));
+        viewInFeedBtn.setPadding(theme.dp(12), theme.dp(7), theme.dp(12), theme.dp(7));
+        GradientDrawable feedBg = new GradientDrawable();
+        feedBg.setColor(LocketTheme.COLOR_GOLD_TINT);
+        feedBg.setCornerRadius(theme.dp(16));
+        feedBg.setStroke(theme.dp(1), LocketTheme.COLOR_GOLD_STROKE);
+        viewInFeedBtn.setBackground(feedBg);
+        viewInFeedBtn.setClickable(true);
+        viewInFeedBtn.setFocusable(true);
+        viewInFeedBtn.setContentDescription("View bookmarked moments in History feed");
+        LinearLayout.LayoutParams feedLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        feedLp.rightMargin = theme.dp(6);
+        viewInFeedBtn.setLayoutParams(feedLp);
+        viewInFeedBtn.setOnClickListener(v -> {
+            LocketHistoryFilterDialog.setBookmarksFeedMode(hostActivity, true);
+            try {
+                Toast.makeText(hostActivity, "Bookmarks feed", Toast.LENGTH_SHORT).show();
+            } catch (RuntimeException ignored) {
+            }
+            dismiss();
+        });
+        header.addView(viewInFeedBtn);
+
         header.addView(ui.buildCloseButton("Close", this::dismiss));
         return header;
     }

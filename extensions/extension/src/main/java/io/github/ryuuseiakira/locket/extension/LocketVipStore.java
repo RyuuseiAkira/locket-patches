@@ -59,6 +59,8 @@ import java.util.concurrent.atomic.AtomicLong;
 @SuppressWarnings("unused")
 public final class LocketVipStore {
 
+    public static final String VIP_MAP_KEY = "saved";
+
     private static final String VIP_FILE_NAME = "locket_vip_friends.json";
     private static final String LEDGER_FILE_NAME = "locket_vip_saved_ledger.txt";
     private static final String COL_DATE_TAKEN = "datetaken";
@@ -179,6 +181,7 @@ public final class LocketVipStore {
             gen = VIP_PERSIST_GEN.incrementAndGet();
         }
         schedulePersistVipAsync(target, snapshotBytes, gen);
+        pushLiveVipMap();
     }
 
     public static Set<String> getVipUidsSnapshot() {
@@ -207,6 +210,38 @@ public final class LocketVipStore {
             }
             return arr.toString();
         }
+    }
+
+    /** Serializes the current VIP friend UIDs as a JSON lookup map ({@code {"uid1":1,"uid2":1}}). */
+    public static String exportVipMapJson() {
+        synchronized (LOCK) {
+            ensureLoadedLocked();
+            if (VIP_UIDS.isEmpty()) {
+                return "{}";
+            }
+            StringBuilder sb = new StringBuilder(VIP_UIDS.size() * 28 + 2);
+            sb.append('{');
+            boolean first = true;
+            for (String raw : VIP_UIDS) {
+                String uid = sanitizeVipUid(raw);
+                if (uid == null) {
+                    continue;
+                }
+                if (!first) {
+                    sb.append(',');
+                }
+                first = false;
+                LocketJsonParser.appendJsonString(sb, uid);
+                sb.append(":1");
+            }
+            sb.append('}');
+            return sb.toString();
+        }
+    }
+
+    /** Emits updated VIP UID map over {@link LocketJsChannel} ({@code type="saved"}). */
+    public static boolean pushLiveVipMap() {
+        return LocketJsChannel.emitJson(VIP_MAP_KEY, exportVipMapJson());
     }
 
     /** Replaces and persists the VIP friend UID list from a backup JSON array string. */
@@ -249,6 +284,7 @@ public final class LocketVipStore {
                 writeBytesAtomicallyLocked(target, VIP_FILE_NAME + ".tmp", snapshotBytes, "Persist VIP list");
             }
         }
+        pushLiveVipMap();
     }
 
     public static int getSavedVipCount() {

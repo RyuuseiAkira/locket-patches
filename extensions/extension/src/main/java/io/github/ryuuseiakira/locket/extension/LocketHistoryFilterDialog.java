@@ -5,6 +5,7 @@ package io.github.ryuuseiakira.locket.extension;
 
 import android.app.Activity;
 import android.app.Dialog;
+import android.content.Context;
 import android.graphics.drawable.GradientDrawable;
 import android.text.InputType;
 import android.util.TypedValue;
@@ -73,6 +74,62 @@ public final class LocketHistoryFilterDialog extends Dialog {
                 || !MEDIA_ALL.equals(activeMedia)
                 || !RANGE_ANY.equals(activeDateRange)
                 || activeBookmarkedOnly;
+    }
+
+    public static boolean isBookmarksModeActive() {
+        return activeBookmarkedOnly;
+    }
+
+    public static boolean isSearchModeActive() {
+        return !activeQuery.isEmpty()
+                || !MEDIA_ALL.equals(activeMedia)
+                || !RANGE_ANY.equals(activeDateRange);
+    }
+
+    public static void setBookmarksFeedMode(Context context, boolean enabled) {
+        activeBookmarkedOnly = enabled;
+        emitCurrentFilterState(context);
+    }
+
+    public static void toggleBookmarksFeedMode(Context context) {
+        setBookmarksFeedMode(context, !activeBookmarkedOnly);
+    }
+
+    public static void clearBookmarksMode(Context context) {
+        setBookmarksFeedMode(context, false);
+    }
+
+    public static void clearSearchMode(Context context) {
+        activeQuery = "";
+        activeMedia = MEDIA_ALL;
+        activeDateRange = RANGE_ANY;
+        emitCurrentFilterState(context);
+    }
+
+    /** Updates the full History filter state and emits {@code historyFilter} (+ bookmarks if active). */
+    public static void applyFilter(
+            Context context,
+            String query,
+            String media,
+            String dateRange,
+            boolean bookmarkedOnly
+    ) {
+        activeQuery = query != null ? query.trim() : "";
+        activeMedia = normalizeMedia(media);
+        activeDateRange = normalizeRange(dateRange);
+        activeBookmarkedOnly = bookmarkedOnly;
+        emitCurrentFilterState(context);
+    }
+
+    private static void emitCurrentFilterState(Context context) {
+        long nowSec = System.currentTimeMillis() / 1000L;
+        String json = buildFilterJson(activeQuery, activeMedia, activeDateRange, activeBookmarkedOnly, nowSec);
+        LocketJsChannel.emitJson("historyFilter", json);
+        if (activeBookmarkedOnly) {
+            LocketBookmarksStore.pushLiveUidMap(context);
+            LocketBookmarksStore.pushLiveSnapshots(context);
+        }
+        LocketGridDrawable.refreshAll();
     }
 
     public static String getActiveFilterSummary() {
@@ -397,17 +454,7 @@ public final class LocketHistoryFilterDialog extends Dialog {
     }
 
     private void applyAndEmit(String query, String media, String range, boolean bookmarkedOnly, String toastMsg) {
-        activeQuery = query != null ? query.trim() : "";
-        activeMedia = normalizeMedia(media);
-        activeDateRange = normalizeRange(range);
-        activeBookmarkedOnly = bookmarkedOnly;
-
-        long nowSec = System.currentTimeMillis() / 1000L;
-        String json = buildFilterJson(activeQuery, activeMedia, activeDateRange, activeBookmarkedOnly, nowSec);
-        LocketJsChannel.emitJson("historyFilter", json);
-        if (activeBookmarkedOnly) {
-            LocketBookmarksStore.pushLiveUidMap(hostActivity);
-        }
+        applyFilter(hostActivity, query, media, range, bookmarkedOnly);
         try {
             Toast.makeText(hostActivity, toastMsg, Toast.LENGTH_SHORT).show();
         } catch (RuntimeException ignored) {

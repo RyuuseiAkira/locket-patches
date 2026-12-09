@@ -315,6 +315,7 @@ public final class LocketPatchesSettings {
         pushAllLiveConfigFlags();
         LocketCaptionPresets.pushLiveOverlayItemsToJs();
         LocketRecipientStore.pushLiveUpdate(effectiveCtx);
+        pushLivePillConfig();
         if (!paused && isVipAutoSaveActive()) {
             LocketBulkSaveManager.maybeAutoSyncForVip();
         }
@@ -363,6 +364,25 @@ public final class LocketPatchesSettings {
                     getOptionString(LocketPatchOption.DOUBLE_TAP_REACT_EMOJI)
             );
         }
+    }
+
+    /** Builds the live quick-action pill visibility JSON for History & viewfinder controls. */
+    public static String buildPillConfigJson() {
+        boolean active = !isPaused() && isEnabled(LocketPatchFeature.BOOKMARKS_VAULT);
+        boolean pill = active && getOptionBoolean(LocketPatchOption.SHOW_MOMENT_ACTION_PILL);
+        boolean bm = active && getOptionBoolean(LocketPatchOption.PILL_SHOW_BOOKMARK_ICON);
+        boolean b = active && getOptionBoolean(LocketPatchOption.PILL_SHOW_BOOKMARKS_VIEW_ICON);
+        boolean s = active && getOptionBoolean(LocketPatchOption.PILL_SHOW_SEARCH_ICON);
+        boolean v = active && getOptionBoolean(LocketPatchOption.PILL_SHOW_VIP_ICON);
+        return "{\"pill\":" + pill
+                + ",\"bm\":" + bm
+                + ",\"b\":" + b
+                + ",\"s\":" + s
+                + ",\"v\":" + v + "}";
+    }
+
+    static void pushLivePillConfig() {
+        LocketJsChannel.emitJson("pill", buildPillConfigJson());
     }
 
     /** Returns {@code true} when VIP friends incoming auto-save is active under Bulk Save Moments. */
@@ -923,6 +943,9 @@ public final class LocketPatchesSettings {
             LocketPatchesRuntime.pushLiveConfigFlag(option.valueKey, everyoneOnly);
         } else if (option == LocketPatchOption.DOUBLE_TAP_REACT_EMOJI) {
             LocketPatchesRuntime.pushLiveReactionEmoji(getOptionString(option));
+        } else if (option.feature == LocketPatchFeature.BOOKMARKS_VAULT) {
+            pushLivePillConfig();
+            LocketGridDrawable.refreshAll();
         }
     }
 
@@ -1250,6 +1273,16 @@ public final class LocketPatchesSettings {
                         : "Everyone only";
             case DOUBLE_TAP_REACT_EMOJI:
                 return "React: " + getOptionString(option);
+            case SHOW_MOMENT_ACTION_PILL:
+                return getOptionBoolean(option) ? "Pill ON" : "Pill OFF";
+            case PILL_SHOW_BOOKMARK_ICON:
+                return getOptionBoolean(option) ? "Bookmark icon ON" : "Bookmark icon OFF";
+            case PILL_SHOW_BOOKMARKS_VIEW_ICON:
+                return getOptionBoolean(option) ? "Vault icon ON" : "Vault icon OFF";
+            case PILL_SHOW_SEARCH_ICON:
+                return getOptionBoolean(option) ? "Search icon ON" : "Search icon OFF";
+            case PILL_SHOW_VIP_ICON:
+                return getOptionBoolean(option) ? "VIP icon ON" : "VIP icon OFF";
             default:
                 return stripDefaultAnnotations(formatOptionValue(option));
         }
@@ -1370,6 +1403,11 @@ public final class LocketPatchesSettings {
     /** Package-private accessor used by {@link LocketBackupManager} for atomic backup restore. */
     static SharedPreferences getSharedPreferencesForBackup() {
         return preferences();
+    }
+
+    /** Package-private test hook for injecting an in-memory {@link SharedPreferences} on pure JVM. */
+    static void setPrefsForTest(SharedPreferences prefs) {
+        cachedPrefs = prefs;
     }
 
     /**

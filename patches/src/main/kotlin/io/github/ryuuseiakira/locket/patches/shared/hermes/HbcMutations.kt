@@ -1227,6 +1227,7 @@ sealed class HermesMutation {
                 "recipients", "preset",
                 "reactionEmoji",
                 "history", "Filter", "filter", "filteredHistory", "bookmarks", "rev",
+                "pill", "snapshots", "saved", "mode",
             )
             out.addRNFBConfigStrings()
         }
@@ -1508,7 +1509,7 @@ sealed class HermesMutation {
                 "borderLeftColor", "borderRightColor",
                 "borderTopColor", "borderBottomColor", "transparent",
                 "transform", "rotate", "45deg", "-45deg",
-                "rgba(0, 0, 0, 0.6)", "rgba(255, 255, 255, 0.25)", "#FFFFFF",
+                "rgba(0, 0, 0, 0.25)", "rgba(255, 255, 255, 0.2)", "#FFFFFF",
                 configKey, autoplayModeValueKey,
                 startMutedValueKey, cellularValueKey, doubleTapConfigKey,
             )
@@ -2207,6 +2208,11 @@ sealed class HermesMutation {
                 "borderRadius", "paddingHorizontal", "paddingVertical",
                 "marginHorizontal", "marginBottom", "gap", "ListHeaderComponent",
                 "VolumeKeyModule", "addListener", "locket", ":", "open", "history", "_",
+                "snapshots", "Array", "isArray", "Number",
+                "mode", "TouchableOpacity", "View",
+                "activeOpacity", "hitSlop", "marginTop", "borderWidth", "borderColor",
+                "rgba(0, 0, 0, 0.25)", "rgba(255, 255, 255, 0.2)",
+                "String", "fromCharCode", "B", "all", "clear", "search",
                 configKey, bookmarksKey,
             )
             out.addRNFBConfigStrings()
@@ -2255,6 +2261,13 @@ sealed class HermesMutation {
                 "textTransform", "uppercase", "letterSpacing",
                 "marginTop", "marginHorizontal", "paddingHorizontal", "paddingTop",
                 "height", "backgroundColor", "color", "fontSize", "fontWeight", "textAlign", "center", "600",
+                "AbusiveContentPreview", "HistoryCellBottomData", "authUserId", "default", "item",
+                "pill", "saved", "mode", "vi", "p", "confirm", "bm", "b", "s", "v",
+                "String", "fromCharCode", "Number", "q", "media", "all", "from",
+                "TouchableOpacity", "activeOpacity", "hitSlop",
+                "position", "absolute", "top", "right", "flexDirection", "alignItems",
+                "gap", "paddingVertical", "borderRadius", "borderWidth", "borderColor",
+                "rgba(0, 0, 0, 0.25)", "rgba(255, 255, 255, 0.2)",
                 configKey, uidMapKey, searchConfigKey,
             )
             out.addRNFBConfigStrings()
@@ -2308,6 +2321,7 @@ sealed class HermesMutation {
                 "recipients", "preset",
                 "reactionEmoji",
                 "history", "Filter", "filter", "filteredHistory", "bookmarks", "rev",
+                "pill", "snapshots", "saved", "mode",
             )
     }
 }
