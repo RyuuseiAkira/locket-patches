@@ -2238,7 +2238,7 @@ sealed class HermesMutation {
                 "string", "JSON", "parse", "stringify",
                 "canonical_uid", "bookmark", "bookmarks", "id",
                 "Save", "d", "ic_gold_heart", "slice", "B", "ic_heart_outline", "ic_heart", "ic_search",
-                "label", "icon", "bind", "onPress", "unshift", "push", "length",
+                "label", "icon", "bind", "onPress", "push", "length",
                 "user", "thumbnail_url", "video_url", "caption", "date", "group_id", "overlays",
                 "VolumeKeyModule", "NativeModules", "addListener", "locket", ":",
                 "open", "history", "_", "filter",
@@ -2266,6 +2266,7 @@ sealed class HermesMutation {
             out.add(stringIds.getValue("HistoryShareSheet"))
             out.add(stringIds.getValue("getTiles"))
             out.add(stringIds.getValue("FloatingActionSheet"))
+            out.add(stringIds.getValue("ActionButton"))
         }
 
         override fun apply(doc: HbcDocument, stringIds: Map<String, Int>): List<AppliedSite> =

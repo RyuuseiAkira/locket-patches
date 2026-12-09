@@ -1171,25 +1171,33 @@ internal object HistorySearchAndBookmarksRewriter {
         val resumePc = inserted.origToNewPc.getValue(insertOff)
 
         val baseCache = maxOf(overflowFn.highestReadCacheIndex, HbcDecoder.maxUsedReadCacheIndex(body)) + 1
-        val asm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = body.size + 360)
+        val asm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = body.size + 640)
         asm.emitRaw(body)
 
         val trampPc = asm.pc
-        val lblEnabled = asm.createLabel("bmOvEnabled")
+        val lblBmEnabled = asm.createLabel("bmOvEnabled")
         val lblHaveMap = asm.createLabel("bmOvHaveMap")
         val lblInitEmpty = asm.createLabel("bmOvInitEmpty")
         val lblStoreMap = asm.createLabel("bmOvStoreMap")
         val lblNotSaved = asm.createLabel("bmOvNotSaved")
         val lblAfterLabel = asm.createLabel("bmOvAfterLabel")
+        val lblPushVault = asm.createLabel("bmOvPushVault")
+        val lblCheckSearch = asm.createLabel("bmOvCheckSearch")
+        val lblSearchEnabled = asm.createLabel("bmOvSearchEnabled")
+        val lblCommitGroup = asm.createLabel("bmOvCommitGroup")
         val lblResume = asm.createLabel("bmOvResume")
 
         val configKeyId = stringIds.getValue(mutation.configKey)
         val uidMapKeyId = stringIds.getValue(mutation.uidMapKey)
+        val searchConfigId = stringIds.getValue(mutation.searchConfigKey)
         val stringWordId = stringIds.getValue("string")
         val jsonId = stringIds.getValue("JSON")
         val parseId = stringIds.getValue("parse")
 
-        // Check RNFBConfigModule[configKey]; d1 holds cached constants on lblEnabled.
+        // Keep d6 live across the entire trampoline as `customGroup = []` (frameSize MUST stay 24!).
+        asm.newArray(d6, 0)
+
+        // 1. BOOKMARKS_VAULT active check -> [Bookmark/Saved, Bookmarks]
         RNFBConfigGuardRewriter.emitCachedConfigCheck(
             asm = asm,
             doc = doc,
@@ -1198,11 +1206,11 @@ internal object HistorySearchAndBookmarksRewriter {
             r1 = d1,
             r2 = d2,
             configKeyId = configKeyId,
-            onTrue = lblEnabled,
-            onFalse = lblResume,
+            onTrue = lblBmEnabled,
+            onFalse = lblCheckSearch,
         )
 
-        asm.bind(lblEnabled)
+        asm.bind(lblBmEnabled)
         // Reload globalThis explicitly (d0 is scratch on cold path).
         asm.getGlobalObject(d0)
         asm.loadConstString(d2, uidMapKeyId)
@@ -1213,13 +1221,13 @@ internal object HistorySearchAndBookmarksRewriter {
         asm.getByVal(d4, d1, d2)
         asm.jmpFalse(d4, lblInitEmpty)
         asm.typeOf(d5, d4)
-        asm.loadConstString(d6, stringWordId)
-        asm.jStrictNotEqual(d5, d6, lblInitEmpty)
+        asm.loadConstString(d0, stringWordId)
+        asm.jStrictNotEqual(d5, d0, lblInitEmpty)
         val parseHandler = asm.emitSafeJsonParse(
             rDst = d3,
             rInput = d4,
-            rTmp0 = d5,
-            rTmp1 = d6,
+            rTmp0 = d0,
+            rTmp1 = d5,
             jsonStrId = jsonId,
             parseStrId = parseId,
             onError = lblInitEmpty,
@@ -1234,55 +1242,110 @@ internal object HistorySearchAndBookmarksRewriter {
         asm.loadConstString(d2, uidMapKeyId)
         asm.putByVal(d0, d2, d3)
 
-        // Check isBookmarked = Boolean(globalThis.bookmarks[curMoment.canonical_uid]).
+        // 1a. Bookmark / Saved item (if curMoment?.canonical_uid exists).
         asm.bind(lblHaveMap)
         asm.loadFromEnv(d4, rEnv, momentEnvSlot)
-        asm.jmpFalse(d4, lblResume)
+        asm.jmpFalse(d4, lblPushVault)
         asm.getById(d4, d4, stringIds.getValue("canonical_uid"))
-        asm.jmpFalse(d4, lblResume)
+        asm.jmpFalse(d4, lblPushVault)
         asm.getByVal(d4, d3, d4) // d4 = truthy if bookmarked
 
-        // Build bookmark action object d5 = { id: "bookmark", label, icon, onPress }.
         asm.newObject(d5)
         asm.loadConstString(d2, stringIds.getValue("bookmark"))
         asm.putNewOwnById(d5, d2, stringIds.getValue("id"))
 
         asm.jmpFalse(d4, lblNotSaved)
         // Bookmarked: label = "Save" + "d" = "Saved", icon = "ic_gold_heart"
-        asm.loadConstString(d6, stringIds.getValue("Save"))
-        asm.loadConstString(d0, stringIds.getValue("d"))
-        asm.add(d6, d6, d0)
+        asm.loadConstString(d0, stringIds.getValue("Save"))
+        asm.loadConstString(d1, stringIds.getValue("d"))
+        asm.add(d0, d0, d1)
         asm.loadConstString(d2, stringIds.getValue("ic_gold_heart"))
         asm.jmp(lblAfterLabel)
 
         asm.bind(lblNotSaved)
         // Not bookmarked: label = "B" + "bookmark".slice(1) = "Bookmark", icon = "ic_heart_outline"
         asm.loadConstString(d0, stringIds.getValue("bookmark"))
-        asm.getById(d6, d0, stringIds.getValue("slice"))
+        asm.getById(d1, d0, stringIds.getValue("slice"))
         asm.loadConstInt(d3, 1)
-        asm.call2(d0, d6, d0, d3) // "ookmark"
-        asm.loadConstString(d6, stringIds.getValue("B"))
-        asm.add(d6, d6, d0) // "Bookmark"
+        asm.call2(d0, d1, d0, d3) // "ookmark"
+        asm.loadConstString(d1, stringIds.getValue("B"))
+        asm.add(d0, d1, d0) // "Bookmark"
         asm.loadConstString(d2, stringIds.getValue("ic_heart_outline"))
 
         asm.bind(lblAfterLabel)
-        asm.putNewOwnById(d5, d6, stringIds.getValue("label"))
+        asm.putNewOwnById(d5, d0, stringIds.getValue("label"))
         asm.putNewOwnById(d5, d2, stringIds.getValue("icon"))
 
         // onPress = saveOnPress.bind(1)
         asm.createClosure(d2, rEnv, saveOnPressFnIdx)
-        asm.getById(d6, d2, stringIds.getValue("bind"))
-        asm.loadConstInt(d0, 1)
-        asm.call2(d2, d6, d2, d0)
+        asm.getById(d0, d2, stringIds.getValue("bind"))
+        asm.loadConstInt(d1, 1)
+        asm.call2(d2, d0, d2, d1)
         asm.putNewOwnById(d5, d2, stringIds.getValue("onPress"))
 
-        // actionGroups[0].unshift(d5)
-        asm.loadConstOp(OP_LOAD_CONST_ZERO, d0)
-        asm.getByVal(d2, rActionGroups, d0)
-        asm.jmpFalse(d2, lblResume)
-        asm.getById(d6, d2, stringIds.getValue("unshift"))
-        asm.jmpFalse(d6, lblResume)
-        asm.call2(d0, d6, d2, d5)
+        // customGroup.push(d5)
+        asm.getById(d0, d6, stringIds.getValue("push"))
+        asm.call2(d1, d0, d6, d5)
+
+        // 1b. Bookmarks Vault item: { id: "bookmarks", label: "Bookmarks", icon: "ic_heart", onPress: saveOnPress.bind(2) }
+        asm.bind(lblPushVault)
+        asm.newObject(d5)
+        asm.loadConstString(d2, stringIds.getValue("bookmarks"))
+        asm.putNewOwnById(d5, d2, stringIds.getValue("id"))
+        asm.getById(d0, d2, stringIds.getValue("slice"))
+        asm.loadConstInt(d1, 1)
+        asm.call2(d0, d0, d2, d1) // "ookmarks"
+        asm.loadConstString(d1, stringIds.getValue("B"))
+        asm.add(d0, d1, d0) // "Bookmarks"
+        asm.putNewOwnById(d5, d0, stringIds.getValue("label"))
+        asm.loadConstString(d2, stringIds.getValue("ic_heart"))
+        asm.putNewOwnById(d5, d2, stringIds.getValue("icon"))
+        asm.createClosure(d2, rEnv, saveOnPressFnIdx)
+        asm.getById(d0, d2, stringIds.getValue("bind"))
+        asm.loadConstInt(d1, 2)
+        asm.call2(d2, d0, d2, d1)
+        asm.putNewOwnById(d5, d2, stringIds.getValue("onPress"))
+        asm.getById(d0, d6, stringIds.getValue("push"))
+        asm.call2(d1, d0, d6, d5)
+
+        // 2. HISTORY_SEARCH_FILTER active check -> [Search]
+        asm.bind(lblCheckSearch)
+        RNFBConfigGuardRewriter.emitCachedConfigCheck(
+            asm = asm,
+            doc = doc,
+            stringIds = stringIds,
+            r0 = d0,
+            r1 = d1,
+            r2 = d2,
+            configKeyId = searchConfigId,
+            onTrue = lblSearchEnabled,
+            onFalse = lblCommitGroup,
+        )
+
+        asm.bind(lblSearchEnabled)
+        asm.newObject(d5)
+        asm.loadConstString(d2, stringIds.getValue("Search"))
+        asm.putNewOwnById(d5, d2, stringIds.getValue("id"))
+        asm.putNewOwnById(d5, d2, stringIds.getValue("label"))
+        asm.loadConstString(d2, stringIds.getValue("ic_search"))
+        asm.putNewOwnById(d5, d2, stringIds.getValue("icon"))
+        asm.createClosure(d2, rEnv, saveOnPressFnIdx)
+        asm.getById(d0, d2, stringIds.getValue("bind"))
+        asm.loadConstInt(d1, 3)
+        asm.call2(d2, d0, d2, d1)
+        asm.putNewOwnById(d5, d2, stringIds.getValue("onPress"))
+        asm.getById(d0, d6, stringIds.getValue("push"))
+        asm.call2(d1, d0, d6, d5)
+
+        // 3. Only append separate trailing Custom group when customGroup.length > 0.
+        asm.bind(lblCommitGroup)
+        asm.getById(d0, d6, stringIds.getValue("length"))
+        asm.jmpFalse(d0, lblResume)
+        asm.loadConstString(d0, stringIds.getValue("Custom"))
+        asm.putNewOwnById(d6, d0, stringIds.getValue("title"))
+        asm.getById(d0, rActionGroups, stringIds.getValue("push"))
+        asm.jmpFalse(d0, lblResume)
+        asm.call2(d1, d0, rActionGroups, d6)
 
         asm.bind(lblResume)
         val backOff = asm.pc
@@ -1309,7 +1372,10 @@ internal object HistorySearchAndBookmarksRewriter {
         )
         val actionsSaveRes = patchActionsSaveCustomDispatcher(doc, stringIds, mutation)
         val tileGridRes = patchHistoryShareSheetTileGrid(doc, stringIds, mutation)
-        return RelocationResult(saveOnPressRes.sites + overflowRes.sites + actionsSaveRes.sites + tileGridRes.sites)
+        val fasHeaderRes = patchFloatingActionSheetGroupHeader(doc, stringIds, mutation)
+        return RelocationResult(
+            saveOnPressRes.sites + overflowRes.sites + actionsSaveRes.sites + tileGridRes.sites + fasHeaderRes.sites,
+        )
     }
 
     private fun emitCustomActionDispatcherPrefix(
@@ -2095,6 +2161,183 @@ internal object HistorySearchAndBookmarksRewriter {
             newHighestReadCacheIndex = maxOf(tileGridFn.highestReadCacheIndex, asm.highestReadCacheIndex),
             siteLabel = "${mutation.label}:HistoryShareSheet.TileGrid",
             explicitExceptionHandlers = remapped + listOf(tgParseHandler),
+        )
+    }
+
+    private fun patchFloatingActionSheetGroupHeader(
+        doc: HbcDocument,
+        stringIds: Map<String, Int>,
+        mutation: HermesMutation.BookmarksVault,
+    ): RelocationResult {
+        val fasFn = RNFBConfigGuardRewriter.findUniqueTarget(
+            doc = doc,
+            stringIds = stringIds,
+            functionName = "FloatingActionSheet",
+            requiredStrings = emptyList(),
+        )
+        val actionBtnFn = RNFBConfigGuardRewriter.findUniqueTarget(
+            doc = doc,
+            stringIds = stringIds,
+            functionName = "ActionButton",
+            requiredStrings = listOf("LocketText"),
+        )
+        require(actionBtnFn.index > fasFn.index) {
+            "Expected ActionButton fn#${actionBtnFn.index} after FloatingActionSheet fn#${fasFn.index}."
+        }
+
+        val sepId = stringIds.getValue("separator")
+        val childrenId = stringIds.getValue("children")
+        val groupRenderers = (fasFn.index..actionBtnFn.index).mapNotNull { idx ->
+            val meta = doc.readFunctionMeta(idx)
+            if (meta.paramCount != 3) return@mapNotNull null
+            val code = doc.copySlice(meta.codeOffset, meta.codeSize)
+            val pcs = collectInsnPcs(code)
+            val hasSep = pcs.any { HbcDecoder.decodeGetById(code, it, code.size)?.stringId == sepId }
+            val hasChildren = pcs.any { HbcDecoder.decodePutNewOwnById(code, it, code.size)?.stringId == childrenId }
+            if (hasSep && hasChildren) meta to code else null
+        }
+        require(groupRenderers.size == 1) {
+            "Expected 1 FloatingActionSheet group renderer between fn#${fasFn.index}..fn#${actionBtnFn.index}, found ${groupRenderers.size}."
+        }
+        val (groupFn, origCode) = groupRenderers.single()
+        requireSmallMutableFn(groupFn, "FloatingActionSheet.groupHeader", rejectStackTopCalls = true, code = origCode)
+
+        val abCode = doc.copySlice(actionBtnFn.codeOffset, actionBtnFn.codeSize)
+        val locketTextSlot = findEnvSlotBeforeGetById(abCode, 0, stringIds.getValue("LocketText"))
+        val jsxModSlot = findEnvSlotBeforeGetById(origCode, 0, stringIds.getValue("jsx"))
+        require(locketTextSlot >= 0 && jsxModSlot >= 0) {
+            "Could not resolve FloatingActionSheet env0 slots (LocketText=$locketTextSlot, jsx=$jsxModSlot)."
+        }
+
+        val pcs = collectInsnPcs(origCode)
+        var rGroup = -1
+        var insertOff = -1
+        var rChildren = -1
+        for (pc in pcs) {
+            if (origCode[pc] == OP_LOAD_PARAM && (origCode[pc + 2].toInt() and 0xFF) == 1 && rGroup < 0) {
+                rGroup = origCode[pc + 1].toInt() and 0xFF
+            }
+            val pno = HbcDecoder.decodePutNewOwnById(origCode, pc, origCode.size)
+            if (pno != null && pno.stringId == childrenId) {
+                insertOff = pc
+                rChildren = pno.valReg
+            }
+        }
+        require(rGroup >= 0 && insertOff > 0 && rChildren >= 0) {
+            "Could not resolve FloatingActionSheet group renderer anchors (rGroup=$rGroup, insertOff=$insertOff, rChildren=$rChildren)."
+        }
+
+        val origMaxReg = HbcDecoder.maxUsedLocalRegister(origCode)
+        val hTitle = origMaxReg + 1
+        val hEnv = origMaxReg + 2
+        val hJsx = origMaxReg + 3
+        val hLocketText = origMaxReg + 4
+        val t0 = origMaxReg + 5
+        val t1 = origMaxReg + 6
+        val t2 = origMaxReg + 7
+        val t3 = origMaxReg + 8
+        val newFrameSize = maxOf(
+            groupFn.frameSize,
+            t3 + 1 + maxOf(CALL3_OUTGOING_SLOTS, HbcOpcodes.maxFixedCallOutgoingSlots(origCode)),
+        )
+        require(newFrameSize <= MAX_SMALL_FRAME_SIZE) {
+            "FloatingActionSheet.groupHeader fn#${groupFn.index} frameSize=$newFrameSize exceeds MAX_SMALL_FRAME_SIZE."
+        }
+
+        val stub = byteArrayOf(OP_JMP_LONG, 0, 0, 0, 0)
+        val inserted = HbcRelocator.insertAndAdjustJumpsWithMap(
+            origCode = origCode,
+            insertOff = insertOff,
+            insertedBlock = stub,
+            label = "${mutation.label}:FloatingActionSheet.groupHeader",
+            redirectTargetsAtInsertOff = true,
+        )
+        val body = inserted.code
+        val stubOff = inserted.insertedAtPc
+        val resumePc = inserted.origToNewPc.getValue(insertOff)
+
+        val baseCache = maxOf(groupFn.highestReadCacheIndex, HbcDecoder.maxUsedReadCacheIndex(body)) + 1
+        val asm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = body.size + 360)
+        asm.emitRaw(body)
+
+        val trampPc = asm.pc
+        val lblResume = asm.createLabel("fasHeaderResume")
+
+        // If group.title is falsy, leave stock [separatorOrFalse, mappedButtons] untouched.
+        asm.getById(hTitle, rGroup, stringIds.getValue("title"))
+        asm.jmpFalse(hTitle, lblResume)
+
+        asm.getEnvironment(hEnv, 0)
+        asm.loadFromEnv(t0, hEnv, jsxModSlot)
+        asm.getById(hJsx, t0, stringIds.getValue("jsx"))
+        asm.loadFromEnv(t0, hEnv, locketTextSlot)
+        asm.getById(hLocketText, t0, stringIds.getValue("LocketText"))
+
+        // style = { color: "rgba(255, 255, 255, 0.5)", fontSize: 11, fontWeight: "600",
+        //           textTransform: "uppercase", letterSpacing: 1, paddingHorizontal: 16, paddingTop: 4, paddingBottom: 2 }
+        asm.newObject(t0)
+        asm.loadConstString(t1, stringIds.getValue("rgba(255, 255, 255, 0.5)"))
+        asm.putNewOwnById(t0, t1, stringIds.getValue("color"))
+        asm.loadConstInt(t1, 11)
+        asm.putNewOwnById(t0, t1, stringIds.getValue("fontSize"))
+        asm.loadConstString(t1, stringIds.getValue("600"))
+        asm.putNewOwnById(t0, t1, stringIds.getValue("fontWeight"))
+        asm.loadConstString(t1, stringIds.getValue("uppercase"))
+        asm.putNewOwnById(t0, t1, stringIds.getValue("textTransform"))
+        asm.loadConstInt(t1, 1)
+        asm.putNewOwnById(t0, t1, stringIds.getValue("letterSpacing"))
+        asm.loadConstInt(t1, 16)
+        asm.putNewOwnById(t0, t1, stringIds.getValue("paddingHorizontal"))
+        asm.loadConstInt(t1, 4)
+        asm.putNewOwnById(t0, t1, stringIds.getValue("paddingTop"))
+        asm.loadConstInt(t1, 2)
+        asm.putNewOwnById(t0, t1, stringIds.getValue("paddingBottom"))
+
+        // props = { style, children: hTitle }
+        asm.newObject(t1)
+        asm.putNewOwnById(t1, t0, stringIds.getValue("style"))
+        asm.putNewOwnById(t1, hTitle, stringIds.getValue("children"))
+
+        // t0 = jsx(hLocketText, props)
+        asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, t2)
+        asm.call3(t0, hJsx, t2, hLocketText, t1)
+
+        // Replace rChildren with [rChildren[0], headerEl, rChildren[1]]
+        asm.loadConstInt(t1, 0)
+        asm.getByVal(t2, rChildren, t1) // old[0] = separator or false
+        asm.loadConstInt(t1, 1)
+        asm.getByVal(t3, rChildren, t1) // old[1] = mapped ActionButton array
+        asm.newArray(t1, 3)
+        asm.loadConstInt(hEnv, 0)
+        asm.putByVal(t1, hEnv, t2)
+        asm.loadConstInt(hEnv, 1)
+        asm.putByVal(t1, hEnv, t0)
+        asm.loadConstInt(hEnv, 2)
+        asm.putByVal(t1, hEnv, t3)
+        asm.mov(rChildren, t1)
+
+        asm.bind(lblResume)
+        val backOff = asm.pc
+        asm.emitByte(OP_JMP_LONG)
+        asm.emitI32Le(resumePc - backOff)
+
+        val finalCode = asm.finish()
+        HbcOpcodes.writeU32Le(finalCode, stubOff + 1, (trampPc - stubOff).toLong() and 0xffffffffL)
+
+        val remapped = HbcRelocator.remapExceptionHandlers(
+            doc,
+            groupFn,
+            origToNewPc = inserted.origToNewPc,
+            origEndToNewPc = inserted.origEndToNewPc,
+        )
+        return HbcRelocator.relocateSmallFunction(
+            doc = doc,
+            orig = groupFn,
+            newCode = finalCode,
+            newFrameSize = newFrameSize,
+            newHighestReadCacheIndex = maxOf(groupFn.highestReadCacheIndex, asm.highestReadCacheIndex),
+            siteLabel = "${mutation.label}:FloatingActionSheet.groupHeader",
+            explicitExceptionHandlers = remapped,
         )
     }
 

@@ -185,6 +185,37 @@ class HistorySearchAndBookmarksPatchTest {
             "LocketBridgeDispatcher must route locket:open:bookmarks to LocketBookmarksDialog.show().",
         )
 
+        // 2d. Verify Task 2: openHistoryOverflow separate Custom group + FloatingActionSheet group header
+        val ovCode = bookmarkDoc.copySlice(patchedOverflowMeta.codeOffset, patchedOverflowMeta.codeSize)
+        val ovStrIds = bookmarkDoc.resolveStringIds(setOf("Custom", "title", "push", "unshift", "ic_heart", "ic_search"))
+        val ovFoundStrs = mutableSetOf<Int>()
+        for (pc in HbcRewriterUtils.collectInsnPcs(ovCode)) {
+            HbcDecoder.decodeGetById(ovCode, pc, ovCode.size)?.let { ovFoundStrs.add(it.stringId) }
+            HbcDecoder.decodePutNewOwnById(ovCode, pc, ovCode.size)?.let { ovFoundStrs.add(it.stringId) }
+            HbcRewriterUtils.readPutByIdStringId(ovCode, pc)?.let { ovFoundStrs.add(it) }
+            HbcRewriterUtils.readLoadConstStringId(ovCode, pc, ovCode.size)?.let { ovFoundStrs.add(it) }
+        }
+        assertTrue(ovStrIds.getValue("Custom") in ovFoundStrs, "openHistoryOverflow must label custom group with 'Custom'.")
+        assertTrue(ovStrIds.getValue("title") in ovFoundStrs, "openHistoryOverflow must set customGroup.title.")
+        assertTrue(ovStrIds.getValue("ic_heart") in ovFoundStrs, "openHistoryOverflow must include Bookmarks vault item (ic_heart).")
+        assertTrue(ovStrIds.getValue("ic_search") in ovFoundStrs, "openHistoryOverflow must include Search item (ic_search).")
+        assertTrue(ovStrIds.getValue("unshift") !in ovFoundStrs, "openHistoryOverflow must push a separate Custom group, not unshift into actionGroups[0].")
+
+        val fasHeaderSite = bookmarkSolo.appliedSites.firstOrNull { it.label.contains("FloatingActionSheet") }
+        assertNotNull(fasHeaderSite, "Expected FloatingActionSheet group header site in BookmarksVault.")
+        val fasMeta = bookmarkDoc.readFunctionMeta(fasHeaderSite.functionIndex)
+        val fasCode = bookmarkDoc.copySlice(fasMeta.codeOffset, fasMeta.codeSize)
+        val fasStrIds = bookmarkDoc.resolveStringIds(setOf("title", "LocketText", "uppercase", "letterSpacing"))
+        val fasFoundStrs = mutableSetOf<Int>()
+        for (pc in HbcRewriterUtils.collectInsnPcs(fasCode)) {
+            HbcDecoder.decodeGetById(fasCode, pc, fasCode.size)?.let { fasFoundStrs.add(it.stringId) }
+            HbcDecoder.decodePutNewOwnById(fasCode, pc, fasCode.size)?.let { fasFoundStrs.add(it.stringId) }
+            HbcRewriterUtils.readLoadConstStringId(fasCode, pc, fasCode.size)?.let { fasFoundStrs.add(it) }
+        }
+        assertTrue(fasStrIds.getValue("title") in fasFoundStrs, "FloatingActionSheet group renderer must check group.title.")
+        assertTrue(fasStrIds.getValue("LocketText") in fasFoundStrs, "FloatingActionSheet group renderer must render LocketText header.")
+        assertTrue(fasStrIds.getValue("uppercase") in fasFoundStrs, "FloatingActionSheet header must use uppercase styling.")
+
         // 3. Combined FWD & REV with all History/Feed/Overflow partners (Review Focus #4)
         val combinedBatch = listOf(
             HermesMutation.CommandChannel,
