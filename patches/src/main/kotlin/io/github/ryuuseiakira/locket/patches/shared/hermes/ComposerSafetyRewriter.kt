@@ -394,7 +394,7 @@ internal object ComposerSafetyRewriter {
         )
 
         asm.bind(lblOrig)
-        for (r in 0..2) {
+        for (r in 0 until minOf(12, orig.frameSize)) {
             asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, r)
         }
         val prefixLen = asm.pc
@@ -528,6 +528,8 @@ internal object ComposerSafetyRewriter {
         val lblIsEveryone = asm.createLabel("cfmIsEveryone")
         val lblAfterEveryone = asm.createLabel("cfmAfterEveryone")
         val lblNeedConfirm = asm.createLabel("cfmNeedConfirm")
+        val lblCheckUpper = asm.createLabel("cfmCheckUpper")
+        val lblConfirmed = asm.createLabel("cfmConfirmed")
         val lblBlockFirstTap = asm.createLabel("cfmBlockFirstTap")
         val lblAfterReset = asm.createLabel("cfmAfterReset")
         val lblTagAll = asm.createLabel("cfmTagAll")
@@ -593,12 +595,18 @@ internal object ComposerSafetyRewriter {
         asm.getByVal(s2, s0, s1) // s2 = prev timestamp
         asm.jmpFalse(s2, lblBlockFirstTap)
         asm.sub(s4, s3, s2) // s4 = now - prev
-        asm.loadConstInt(s2, CONFIRM_WINDOW_MS)
-        asm.jGreaterEqual(s4, s2, lblBlockFirstTap)
+        // Fail closed on NaN, negative skew, or elapsed >= 3000ms: only allow when 0 <= elapsed < 3000.
         asm.loadConstInt(s2, 0)
-        asm.jLess(s4, s2, lblBlockFirstTap)
+        asm.jGreaterEqual(s4, s2, lblCheckUpper)
+        asm.jmp(lblBlockFirstTap)
+        asm.bind(lblCheckUpper)
+        asm.loadConstInt(s2, CONFIRM_WINDOW_MS)
+        asm.jLess(s4, s2, lblConfirmed)
+        asm.jmp(lblBlockFirstTap)
 
         // Confirmed second tap! Reset globalThis["confirm"] = 0 and allow send.
+        asm.bind(lblConfirmed)
+        asm.loadConstInt(s2, 0)
         asm.putByVal(s0, s1, s2)
         asm.jmp(lblAllow)
 

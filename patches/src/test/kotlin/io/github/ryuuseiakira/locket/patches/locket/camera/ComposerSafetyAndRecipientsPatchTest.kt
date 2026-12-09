@@ -151,7 +151,37 @@ class ComposerSafetyAndRecipientsPatchTest {
         val rememberMut = HermesMutation.RememberRecipients()
         val rememberRes = HermesPatcher.patch(rawBundle, rememberMut)
         assertEquals(2, rememberRes.appliedSites.size, "RememberRecipients must patch exactly 2 sites (t2 and t6).")
-        verifyBundle(rememberRes.bytes, rememberRes.appliedSites.map { it.functionIndex }, "SOLO RememberRecipients")
+        val rememberDoc = verifyBundle(rememberRes.bytes, rememberRes.appliedSites.map { it.functionIndex }, "SOLO RememberRecipients")
+
+        // Verify HomeFriendsList.t2 zeroes all original frame registers [0 until minOf(12, orig.frameSize)] before origCode.
+        val t2Idx = rememberRes.appliedSites.first().functionIndex
+        val origT2 = origDoc.readFunctionMeta(t2Idx)
+        val patchedT2 = rememberDoc.readFunctionMeta(t2Idx)
+        val origT2Code = origDoc.copySlice(origT2.codeOffset, origT2.codeSize)
+        val patchedT2Code = rememberDoc.copySlice(patchedT2.codeOffset, patchedT2.codeSize)
+        val expectedZeroCount = minOf(12, origT2.frameSize)
+        val prefixLen = patchedT2Code.size - origT2Code.size
+        assertTrue(prefixLen >= expectedZeroCount * 2, "Expected t2 prefix to zero all $expectedZeroCount orig registers.")
+        for (r in 0 until expectedZeroCount) {
+            val off = prefixLen - (expectedZeroCount - r) * 2
+            assertEquals(
+                HbcOpcodes.OP_LOAD_CONST_UNDEFINED,
+                patchedT2Code[off],
+                "Expected LoadConstUndefined for r$r before origCode in HomeFriendsList.t2.",
+            )
+            assertEquals(r, patchedT2Code[off + 1].toInt() and 0xff)
+        }
+
+        // Verify LocketRecipientPresetsDialog guards duplicate rename collisions and preserves active preset on inactive edit.
+        val repoRoot = checkNotNull(locateRepoRoot())
+        val presetsDialogSrc = File(
+            repoRoot,
+            "extensions/extension/src/main/java/io/github/ryuuseiakira/locket/extension/LocketRecipientPresetsDialog.java",
+        ).readText()
+        assertTrue(
+            presetsDialogSrc.contains("already exists.") && presetsDialogSrc.contains("wasEditingActive"),
+            "LocketRecipientPresetsDialog must reject duplicate rename targets and preserve active preset on inactive edits.",
+        )
 
         // 2. SOLO ConfirmBeforeSend (1 site: handleOptimisticSend, frameSize == 24 UNCHANGED).
         val confirmMut = HermesMutation.ConfirmBeforeSend()

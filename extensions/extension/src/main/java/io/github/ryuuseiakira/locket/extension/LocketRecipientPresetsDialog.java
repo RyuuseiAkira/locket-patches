@@ -675,7 +675,21 @@ public final class LocketRecipientPresetsDialog extends Dialog {
                 errLabel.setVisibility(View.VISIBLE);
                 return;
             }
-            if (editing != null && !editing.name.equalsIgnoreCase(rawName)) {
+            boolean isRename = editing != null && !editing.name.equalsIgnoreCase(rawName);
+            if (editing == null || isRename) {
+                List<LocketRecipientStore.Preset> existingPresets = LocketRecipientStore.listPresets(hostActivity);
+                for (LocketRecipientStore.Preset p : existingPresets) {
+                    if (p.name.equalsIgnoreCase(rawName)) {
+                        errLabel.setText("A preset named \"" + p.name + "\" already exists.");
+                        errLabel.setVisibility(View.VISIBLE);
+                        return;
+                    }
+                }
+            }
+            String prevActive = LocketRecipientStore.getActivePresetName(hostActivity);
+            boolean wasEditingActive = editing != null && !prevActive.isEmpty() && editing.name.equalsIgnoreCase(prevActive);
+            boolean hadNoActive = prevActive.isEmpty();
+            if (isRename) {
                 LocketRecipientStore.deletePreset(hostActivity, editing.name);
             }
             boolean saved = LocketRecipientStore.savePreset(hostActivity, rawName, finalFriends, finalGroupId);
@@ -684,7 +698,11 @@ public final class LocketRecipientPresetsDialog extends Dialog {
                 errLabel.setVisibility(View.VISIBLE);
                 return;
             }
-            LocketRecipientStore.setActivePreset(hostActivity, rawName);
+            if (wasEditingActive || (editing == null && hadNoActive)) {
+                LocketRecipientStore.setActivePreset(hostActivity, rawName);
+            } else if (isRename && !prevActive.isEmpty()) {
+                LocketRecipientStore.setActivePreset(hostActivity, prevActive);
+            }
             modal.dismiss();
             renderContent();
             notifyChanged();
