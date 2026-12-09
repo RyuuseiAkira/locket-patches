@@ -5,10 +5,6 @@ package io.github.ryuuseiakira.locket.extension;
 
 import android.content.Context;
 
-import org.json.JSONArray;
-import org.json.JSONException;
-import org.json.JSONObject;
-
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
@@ -19,6 +15,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -82,20 +79,9 @@ public final class LocketRecipientStore {
             if (isEmpty()) {
                 return "";
             }
-            try {
-                JSONObject obj = new JSONObject();
-                JSONArray arr = new JSONArray();
-                if (groupId == null) {
-                    for (String uid : friends) {
-                        arr.put(uid);
-                    }
-                }
-                obj.put("friends", arr);
-                obj.put("groupId", groupId != null ? groupId : JSONObject.NULL);
-                return obj.toString();
-            } catch (JSONException ignored) {
-                return "";
-            }
+            StringBuilder sb = new StringBuilder(64 + friends.size() * 28);
+            appendSelectionJson(sb, this);
+            return sb.toString();
         }
     }
 
@@ -153,6 +139,15 @@ public final class LocketRecipientStore {
             activePresetName = "";
             PRESETS.clear();
             ensureLoadedLocked();
+        }
+    }
+
+    /** Package-private helper to drain async persistence writes before test teardown. */
+    static void awaitPendingIoForTest() {
+        try {
+            IO_EXECUTOR.submit(() -> {
+            }).get();
+        } catch (Exception ignored) {
         }
     }
 
@@ -376,16 +371,16 @@ public final class LocketRecipientStore {
             return;
         }
         String trimmed = rawJson.trim();
-        JSONObject root;
+        Map<String, Object> root;
         try {
-            root = new JSONObject(trimmed);
-        } catch (JSONException ex) {
+            root = LocketJsonParser.parseObject(trimmed);
+        } catch (IllegalArgumentException ex) {
             LocketPatchesLogger.warn("Recipients", "Invalid recipientPresets backup JSON: " + ex.getMessage());
             return;
         }
-        Selection importedLast = parseSelectionObject(root.optJSONObject("last"));
-        List<Preset> importedPresets = parsePresetsArray(root.optJSONArray("presets"));
-        String importedActive = cleanPresetName(root.optString("activePreset", ""));
+        Selection importedLast = parseSelectionObject(LocketJsonParser.optObject(root, "last"));
+        List<Preset> importedPresets = parsePresetsArray(LocketJsonParser.optArray(root, "presets"));
+        String importedActive = cleanPresetName(LocketJsonParser.optString(root, "activePreset", ""));
         boolean activeMatches = false;
         for (Preset p : importedPresets) {
             if (p.name.equalsIgnoreCase(importedActive)) {
@@ -487,63 +482,77 @@ public final class LocketRecipientStore {
             return;
         }
         try {
-            JSONObject root = new JSONObject(content);
-            lastSelection = parseSelectionObject(root.optJSONObject("last"));
-            PRESETS.addAll(parsePresetsArray(root.optJSONArray("presets")));
-            String rawActive = cleanPresetName(root.optString("activePreset", ""));
+            Map<String, Object> root = LocketJsonParser.parseObject(content);
+            lastSelection = parseSelectionObject(LocketJsonParser.optObject(root, "last"));
+            PRESETS.addAll(parsePresetsArray(LocketJsonParser.optArray(root, "presets")));
+            String rawActive = cleanPresetName(LocketJsonParser.optString(root, "activePreset", ""));
             if (!rawActive.isEmpty()) {
                 int idx = findPresetIndexLocked(rawActive);
                 if (idx >= 0) {
                     activePresetName = PRESETS.get(idx).name;
                 }
             }
-        } catch (JSONException ex) {
+        } catch (IllegalArgumentException ex) {
             LocketPatchesLogger.warn("Recipients", "Corrupt recipient presets JSON; resetting: " + ex.getMessage());
         }
     }
 
     private static String serializeLocked() {
-        try {
-            JSONObject root = new JSONObject();
-            if (lastSelection != null && !lastSelection.isEmpty()) {
-                root.put("last", serializeSelection(lastSelection));
-            } else {
-                root.put("last", JSONObject.NULL);
-            }
-            root.put("activePreset", activePresetName);
-            JSONArray presetsArr = new JSONArray();
-            for (Preset p : PRESETS) {
-                JSONObject item = new JSONObject();
-                item.put("name", p.name);
-                JSONArray friendsArr = new JSONArray();
-                if (p.groupId == null) {
-                    for (String uid : p.friends) {
-                        friendsArr.put(uid);
-                    }
-                }
-                item.put("friends", friendsArr);
-                item.put("groupId", p.groupId != null ? p.groupId : JSONObject.NULL);
-                presetsArr.put(item);
-            }
-            root.put("presets", presetsArr);
-            return root.toString();
-        } catch (JSONException ex) {
-            LocketPatchesLogger.warn("Recipients", "Failed serializing recipient presets: " + ex.getMessage());
-            return null;
+        StringBuilder sb = new StringBuilder(128 + PRESETS.size() * 96);
+        sb.append("{\"last\":");
+        if (lastSelection != null && !lastSelection.isEmpty()) {
+            appendSelectionJson(sb, lastSelection);
+        } else {
+            sb.append("null");
         }
+        sb.append(",\"activePreset\":");
+        LocketJsonParser.appendJsonString(sb, activePresetName);
+        sb.append(",\"presets\":[");
+        for (int i = 0; i < PRESETS.size(); i++) {
+            if (i > 0) {
+                sb.append(',');
+            }
+            Preset p = PRESETS.get(i);
+            sb.append("{\"name\":");
+            LocketJsonParser.appendJsonString(sb, p.name);
+            sb.append(",\"friends\":[");
+            if (p.groupId == null) {
+                for (int j = 0; j < p.friends.size(); j++) {
+                    if (j > 0) {
+                        sb.append(',');
+                    }
+                    LocketJsonParser.appendJsonString(sb, p.friends.get(j));
+                }
+            }
+            sb.append("],\"groupId\":");
+            if (p.groupId != null) {
+                LocketJsonParser.appendJsonString(sb, p.groupId);
+            } else {
+                sb.append("null");
+            }
+            sb.append('}');
+        }
+        sb.append("]}");
+        return sb.toString();
     }
 
-    private static JSONObject serializeSelection(Selection sel) throws JSONException {
-        JSONObject obj = new JSONObject();
-        JSONArray friendsArr = new JSONArray();
+    private static void appendSelectionJson(StringBuilder sb, Selection sel) {
+        sb.append("{\"friends\":[");
         if (sel.groupId == null) {
-            for (String uid : sel.friends) {
-                friendsArr.put(uid);
+            for (int i = 0; i < sel.friends.size(); i++) {
+                if (i > 0) {
+                    sb.append(',');
+                }
+                LocketJsonParser.appendJsonString(sb, sel.friends.get(i));
             }
         }
-        obj.put("friends", friendsArr);
-        obj.put("groupId", sel.groupId != null ? sel.groupId : JSONObject.NULL);
-        return obj;
+        sb.append("],\"groupId\":");
+        if (sel.groupId != null) {
+            LocketJsonParser.appendJsonString(sb, sel.groupId);
+        } else {
+            sb.append("null");
+        }
+        sb.append('}');
     }
 
     private static void schedulePersistAsyncLocked() {
@@ -613,39 +622,43 @@ public final class LocketRecipientStore {
         }
     }
 
-    private static Selection parseSelectionJson(String raw) {
+    static Selection parseSelectionJson(String raw) {
         if (raw == null || raw.trim().isEmpty()) {
             return null;
         }
         try {
-            return parseSelectionObject(new JSONObject(raw.trim()));
-        } catch (JSONException ignored) {
+            return parseSelectionObject(LocketJsonParser.parseObject(raw.trim()));
+        } catch (IllegalArgumentException ignored) {
             return null;
         }
     }
 
-    private static Selection parseSelectionObject(JSONObject obj) {
+    private static Selection parseSelectionObject(Map<String, Object> obj) {
         if (obj == null) {
             return null;
         }
-        String gid = obj.isNull("groupId") ? null : cleanGroupId(obj.optString("groupId", null));
-        List<String> friends = parseStringList(obj.optJSONArray("friends"));
+        String gid = LocketJsonParser.isNull(obj, "groupId")
+                ? null
+                : cleanGroupId(LocketJsonParser.optString(obj, "groupId", null));
+        List<String> friends = parseStringList(LocketJsonParser.optArray(obj, "friends"));
         Selection sel = new Selection(gid != null ? Collections.<String>emptyList() : friends, gid);
         return sel.isEmpty() ? null : sel;
     }
 
-    private static List<Preset> parsePresetsArray(JSONArray arr) {
+    @SuppressWarnings("unchecked")
+    private static List<Preset> parsePresetsArray(List<Object> arr) {
         List<Preset> out = new ArrayList<>();
         if (arr == null) {
             return out;
         }
         Set<String> seenNames = new LinkedHashSet<>();
-        for (int i = 0; i < arr.length() && out.size() < MAX_PRESETS; i++) {
-            JSONObject item = arr.optJSONObject(i);
-            if (item == null) {
+        for (int i = 0; i < arr.size() && out.size() < MAX_PRESETS; i++) {
+            Object rawItem = arr.get(i);
+            if (!(rawItem instanceof Map)) {
                 continue;
             }
-            String name = cleanPresetName(item.optString("name", ""));
+            Map<String, Object> item = (Map<String, Object>) rawItem;
+            String name = cleanPresetName(LocketJsonParser.optString(item, "name", ""));
             if (name.isEmpty()) {
                 continue;
             }
@@ -653,8 +666,12 @@ public final class LocketRecipientStore {
             if (!seenNames.add(lower)) {
                 continue;
             }
-            String gid = item.isNull("groupId") ? null : cleanGroupId(item.optString("groupId", null));
-            List<String> friends = gid != null ? Collections.<String>emptyList() : parseStringList(item.optJSONArray("friends"));
+            String gid = LocketJsonParser.isNull(item, "groupId")
+                    ? null
+                    : cleanGroupId(LocketJsonParser.optString(item, "groupId", null));
+            List<String> friends = gid != null
+                    ? Collections.<String>emptyList()
+                    : parseStringList(LocketJsonParser.optArray(item, "friends"));
             if (gid == null && friends.isEmpty()) {
                 continue;
             }
@@ -663,13 +680,13 @@ public final class LocketRecipientStore {
         return out;
     }
 
-    private static List<String> parseStringList(JSONArray arr) {
+    private static List<String> parseStringList(List<Object> arr) {
         if (arr == null) {
             return Collections.emptyList();
         }
-        List<String> raw = new ArrayList<>(arr.length());
-        for (int i = 0; i < arr.length(); i++) {
-            Object item = arr.opt(i);
+        List<String> raw = new ArrayList<>(arr.size());
+        for (int i = 0; i < arr.size(); i++) {
+            Object item = arr.get(i);
             if (item instanceof String) {
                 raw.add((String) item);
             }

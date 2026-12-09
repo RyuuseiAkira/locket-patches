@@ -15,6 +15,10 @@ import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -441,6 +445,364 @@ class LocketExtensionCoreTest {
 
         String fallbackJson = LocketHistoryFilterDialog.buildFilterJson(null, "bogus", "bogus", false, nowSec);
         assertEquals("{\"q\":\"\",\"media\":\"all\",\"from\":0,\"fromSec\":0,\"bookmark\":false,\"bookmarked\":false}", fallbackJson);
+    }
+
+    // -------------------------------------------------------------------------
+    // LocketRecipientStore — pure JVM JSON, presets lifecycle & payload export
+    // -------------------------------------------------------------------------
+
+    @Test
+    void recipientStoreSelectionSerializationAndParsingHelpers() {
+        // Empty selection returns empty payload
+        LocketRecipientStore.Selection empty = new LocketRecipientStore.Selection(Collections.emptyList(), null);
+        assertTrue(empty.isEmpty());
+        assertTrue(empty.isEveryone());
+        assertEquals("", empty.toPayloadJson());
+
+        // Deduplicates friends, trims whitespace, preserves insertion order, escapes JSON chars
+        LocketRecipientStore.Selection friendsSel = new LocketRecipientStore.Selection(
+                Arrays.asList(" uid_a ", "uid\"b\\c", "uid_a", "   ", null),
+                null
+        );
+        assertFalse(friendsSel.isEmpty());
+        assertFalse(friendsSel.isEveryone());
+        assertEquals(Arrays.asList("uid_a", "uid\"b\\c"), friendsSel.friends);
+        assertNull(friendsSel.groupId);
+        String friendsJson = friendsSel.toPayloadJson();
+        assertEquals("{\"friends\":[\"uid_a\",\"uid\\\"b\\\\c\"],\"groupId\":null}", friendsJson);
+
+        LocketRecipientStore.Selection reparsedFriends = LocketRecipientStore.parseSelectionJson(friendsJson);
+        assertEquals(Arrays.asList("uid_a", "uid\"b\\c"), reparsedFriends.friends);
+        assertNull(reparsedFriends.groupId);
+
+        // ALL_FRIENDS_SENTINEL collapses list to single sentinel and marks isEveryone()
+        LocketRecipientStore.Selection everyoneSel = new LocketRecipientStore.Selection(
+                Arrays.asList("uid_1", LocketRecipientStore.ALL_FRIENDS_SENTINEL, "uid_2"),
+                null
+        );
+        assertTrue(everyoneSel.isEveryone());
+        assertEquals(Collections.singletonList(LocketRecipientStore.ALL_FRIENDS_SENTINEL), everyoneSel.friends);
+        assertEquals("{\"friends\":[\"__ALL_FRIENDS__\"],\"groupId\":null}", everyoneSel.toPayloadJson());
+
+        // Group selection clears friends array and escapes groupId
+        LocketRecipientStore.Selection groupSel = LocketRecipientStore.parseSelectionJson(
+                "{\"friends\":[\"uid_ignored\"],\"groupId\":\"grp_1\\\"x\"}"
+        );
+        assertFalse(groupSel.isEveryone());
+        assertTrue(groupSel.friends.isEmpty());
+        assertEquals("grp_1\"x", groupSel.groupId);
+        assertEquals("{\"friends\":[],\"groupId\":\"grp_1\\\"x\"}", groupSel.toPayloadJson());
+
+        // Invalid or empty JSON payloads return null safely
+        assertNull(LocketRecipientStore.parseSelectionJson(null));
+        assertNull(LocketRecipientStore.parseSelectionJson("   "));
+        assertNull(LocketRecipientStore.parseSelectionJson("{not_json"));
+        assertNull(LocketRecipientStore.parseSelectionJson("{\"friends\":[],\"groupId\":null}"));
+    }
+
+    @Test
+    void recipientStorePresetLifecycleFallbackCapAndRoundtrip(@TempDir Path tempDir) throws IOException {
+        File dir = tempDir.toFile();
+        LocketRecipientStore.initDir(dir);
+        try {
+            assertTrue(LocketRecipientStore.listPresets(null).isEmpty());
+            assertEquals("", LocketRecipientStore.getActivePresetName(null));
+            assertEquals("", LocketRecipientStore.exportActivePayloadJsonForMode(LocketRecipientStore.MODE_REMEMBER_LAST));
+            assertEquals("", LocketRecipientStore.exportActivePayloadJsonForMode(LocketRecipientStore.MODE_ACTIVE_PRESET));
+
+            // Validation rejects blank name or empty recipients
+            assertFalse(LocketRecipientStore.savePreset(null, "   ", Collections.singletonList("u1"), null));
+            assertFalse(LocketRecipientStore.savePreset(null, "Empty", Collections.emptyList(), null));
+
+            // Create first preset -> automatically becomes active
+            assertTrue(LocketRecipientStore.savePreset(null, "Close \"Friends\"", Arrays.asList("u1", "u2", "u1"), null));
+            assertEquals("Close \"Friends\"", LocketRecipientStore.getActivePresetName(null));
+            assertEquals(1, LocketRecipientStore.listPresets(null).size());
+            assertEquals(
+                    "{\"friends\":[\"u1\",\"u2\"],\"groupId\":null}",
+                    LocketRecipientStore.exportActivePayloadJsonForMode(LocketRecipientStore.MODE_ACTIVE_PRESET)
+            );
+
+            // Case-insensitive update replaces existing preset without duplicating and preserves active
+            assertTrue(LocketRecipientStore.savePreset(null, "close \"friends\"", Collections.singletonList("u3"), null));
+            assertEquals(1, LocketRecipientStore.listPresets(null).size());
+            assertEquals("close \"friends\"", LocketRecipientStore.getActivePresetName(null));
+            assertEquals(
+                    "{\"friends\":[\"u3\"],\"groupId\":null}",
+                    LocketRecipientStore.exportActivePayloadJsonForMode(LocketRecipientStore.MODE_ACTIVE_PRESET)
+            );
+
+            // Create second (group) preset and third (everyone) preset
+            assertTrue(LocketRecipientStore.savePreset(null, "Squad", Collections.singletonList("ignored"), "grp_squad"));
+            assertTrue(LocketRecipientStore.savePreset(
+                    null, "Everyone", Collections.singletonList(LocketRecipientStore.ALL_FRIENDS_SENTINEL), null
+            ));
+            assertEquals(3, LocketRecipientStore.listPresets(null).size());
+
+            // Rename active preset (delete old + save new + restore active)
+            assertTrue(LocketRecipientStore.deletePreset(null, "close \"friends\""));
+            // Deleting active preset falls back to first remaining preset ("Squad")
+            assertEquals("Squad", LocketRecipientStore.getActivePresetName(null));
+            assertEquals(
+                    "{\"friends\":[],\"groupId\":\"grp_squad\"}",
+                    LocketRecipientStore.exportActivePayloadJsonForMode(LocketRecipientStore.MODE_ACTIVE_PRESET)
+            );
+            assertTrue(LocketRecipientStore.savePreset(null, "Besties", Collections.singletonList("u3"), null));
+            LocketRecipientStore.setActivePreset(null, "Besties");
+            assertEquals("Besties", LocketRecipientStore.getActivePresetName(null));
+
+            // Record last selection & verify MODE_REMEMBER_LAST vs MODE_ACTIVE_PRESET
+            LocketRecipientStore.recordLastRecipients(null, "{\"friends\":[\"u9\",\"u10\"],\"groupId\":null}");
+            assertEquals(
+                    "{\"friends\":[\"u9\",\"u10\"],\"groupId\":null}",
+                    LocketRecipientStore.exportActivePayloadJsonForMode(LocketRecipientStore.MODE_REMEMBER_LAST)
+            );
+            assertEquals(
+                    "{\"friends\":[\"u3\"],\"groupId\":null}",
+                    LocketRecipientStore.exportActivePayloadJsonForMode(LocketRecipientStore.MODE_ACTIVE_PRESET)
+            );
+
+            // Backup export -> synchronous import -> disk reload roundtrip
+            String rawBackup = LocketRecipientStore.exportRawJson();
+            assertTrue(rawBackup != null && rawBackup.contains("\"activePreset\":\"Besties\""));
+
+            File dir2 = tempDir.resolve("reload_dir").toFile();
+            LocketRecipientStore.initDir(dir2);
+            LocketRecipientStore.importRawJson(null, rawBackup);
+            // Re-init from disk to verify atomic write & reload
+            LocketRecipientStore.initDir(dir2);
+            assertEquals("Besties", LocketRecipientStore.getActivePresetName(null));
+            assertEquals(3, LocketRecipientStore.listPresets(null).size());
+            assertEquals(
+                    "{\"friends\":[\"u9\",\"u10\"],\"groupId\":null}",
+                    LocketRecipientStore.exportActivePayloadJsonForMode(LocketRecipientStore.MODE_REMEMBER_LAST)
+            );
+            assertEquals(
+                    "{\"friends\":[\"u3\"],\"groupId\":null}",
+                    LocketRecipientStore.exportActivePayloadJsonForMode(LocketRecipientStore.MODE_ACTIVE_PRESET)
+            );
+
+            // Deleting all presets clears activePresetName to ""
+            for (LocketRecipientStore.Preset p : LocketRecipientStore.listPresets(null)) {
+                assertTrue(LocketRecipientStore.deletePreset(null, p.name));
+            }
+            assertTrue(LocketRecipientStore.listPresets(null).isEmpty());
+            assertEquals("", LocketRecipientStore.getActivePresetName(null));
+            assertEquals("", LocketRecipientStore.exportActivePayloadJsonForMode(LocketRecipientStore.MODE_ACTIVE_PRESET));
+
+            // MAX_PRESETS cap enforced
+            for (int i = 0; i < LocketRecipientStore.MAX_PRESETS; i++) {
+                assertTrue(LocketRecipientStore.savePreset(null, "P" + i, Collections.singletonList("u" + i), null));
+            }
+            assertFalse(LocketRecipientStore.savePreset(null, "Overflow", Collections.singletonList("u99"), null));
+
+            // Corrupt JSON on disk resets cleanly without throwing
+            File corruptDir = tempDir.resolve("corrupt_dir").toFile();
+            assertTrue(corruptDir.mkdirs());
+            Files.write(new File(corruptDir, LocketRecipientStore.FILE_NAME).toPath(),
+                    "{broken json".getBytes(StandardCharsets.UTF_8));
+            LocketRecipientStore.initDir(corruptDir);
+            assertTrue(LocketRecipientStore.listPresets(null).isEmpty());
+            assertNull(LocketRecipientStore.getLastSelection(null));
+        } finally {
+            LocketRecipientStore.awaitPendingIoForTest();
+            LocketRecipientStore.initDir(null);
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // LocketShareReceiver — pure JVM payload schemas, limits & cache pruning
+    // -------------------------------------------------------------------------
+
+    @Test
+    void shareReceiverBuildsExactImageAndVideoPayloadsAndEnforcesLimits(@TempDir Path tempDir) throws IOException {
+        assertEquals(50L * 1024L * 1024L, LocketShareReceiver.MAX_SHARED_BYTES);
+        assertEquals("", LocketShareReceiver.buildImagePayloadJson(null, 1080, 1920, "hi"));
+        assertEquals("", LocketShareReceiver.buildVideoPayloadJson(null, 3.5d, 1024L, "hi"));
+
+        File imgFile = tempDir.resolve("shared_photo.jpg").toFile();
+        String imgJson = LocketShareReceiver.buildImagePayloadJson(
+                imgFile, 1080, 1440, "Hello \"Locket\" \\\nline2\t!"
+        );
+        String expectedImgUri = LocketShareReceiver.escapeJsonString("file://" + imgFile.getAbsolutePath());
+        assertEquals(
+                "{\"type\":\"cameraRollImage\",\"uri\":\"" + expectedImgUri
+                        + "\",\"width\":1080,\"height\":1440,\"crop\":null,"
+                        + "\"caption\":\"Hello \\\"Locket\\\" \\\\\\nline2\\t!\"}",
+                imgJson
+        );
+        assertFalse(imgJson.contains("draftId"), "Shared image payload must omit draftId");
+
+        // Negative image dimensions clamp to 0 and oversized captions truncate cleanly
+        String clampedImg = LocketShareReceiver.buildImagePayloadJson(imgFile, -50, -10, repeat('a', 6000));
+        assertTrue(clampedImg.contains("\"width\":0,\"height\":0,\"crop\":null"));
+        assertEquals(5000, LocketShareReceiver.sanitizeCaption(repeat('a', 6000)).length());
+
+        File vidFile = tempDir.resolve("shared_clip.mp4").toFile();
+        String vidJson = LocketShareReceiver.buildVideoPayloadJson(
+                vidFile, 4.25d, 1_234_567L, "Clip \"caption\"\n!"
+        );
+        String expectedVidPath = LocketShareReceiver.escapeJsonString(vidFile.getAbsolutePath());
+        String expectedVidUri = LocketShareReceiver.escapeJsonString("file://" + vidFile.getAbsolutePath());
+        assertEquals(
+                "{\"type\":\"capturedVideo\",\"croppedUri\":\"" + expectedVidPath
+                        + "\",\"uri\":\"" + expectedVidUri
+                        + "\",\"duration\":4.250,\"fileSize\":1234567,"
+                        + "\"caption\":\"Clip \\\"caption\\\"\\n!\"}",
+                vidJson
+        );
+        assertFalse(vidJson.contains("draftId"), "Shared video payload must omit draftId");
+
+        // Whole-number duration formats cleanly; NaN/Infinity/negative sanitize to 0
+        String wholeDur = LocketShareReceiver.buildVideoPayloadJson(vidFile, 6.0d, -99L, null);
+        assertTrue(wholeDur.contains("\"duration\":6,\"fileSize\":0,\"caption\":\"\""));
+        String nanDur = LocketShareReceiver.buildVideoPayloadJson(vidFile, Double.NaN, 512L, "");
+        assertTrue(nanDur.contains("\"duration\":0,\"fileSize\":512"));
+        String infDur = LocketShareReceiver.buildVideoPayloadJson(vidFile, Double.POSITIVE_INFINITY, 512L, "");
+        assertTrue(infDur.contains("\"duration\":0,\"fileSize\":512"));
+
+        // MIME helpers & extension resolution
+        assertTrue(LocketShareReceiver.isImageMime("image/jpeg"));
+        assertFalse(LocketShareReceiver.isImageMime("video/mp4"));
+        assertTrue(LocketShareReceiver.isVideoMime("VIDEO/MP4"));
+        assertEquals(".png", LocketShareReceiver.resolveExtensionForMime("image/png", false));
+        assertEquals(".webp", LocketShareReceiver.resolveExtensionForMime("image/webp", false));
+        assertEquals(".heic", LocketShareReceiver.resolveExtensionForMime("image/heic", false));
+        assertEquals(".jpg", LocketShareReceiver.resolveExtensionForMime("image/jpeg", false));
+        assertEquals(".webm", LocketShareReceiver.resolveExtensionForMime("video/webm", true));
+        assertEquals(".mov", LocketShareReceiver.resolveExtensionForMime("video/quicktime", true));
+        assertEquals(".mp4", LocketShareReceiver.resolveExtensionForMime("video/mp4", true));
+
+        // Cache pruning removes stale (>24h) and >5 excess files while keeping active target
+        File cacheDir = tempDir.resolve("share_cache").toFile();
+        assertTrue(cacheDir.mkdirs());
+        long now = 1_800_000_000_000L;
+        File stale = new File(cacheDir, "stale.jpg");
+        Files.write(stale.toPath(), new byte[]{1});
+        assertTrue(stale.setLastModified(now - 25L * 60L * 60L * 1000L));
+        File keep = new File(cacheDir, "keep.jpg");
+        Files.write(keep.toPath(), new byte[]{2});
+        assertTrue(keep.setLastModified(now));
+        for (int i = 0; i < 6; i++) {
+            File f = new File(cacheDir, "recent_" + i + ".jpg");
+            Files.write(f.toPath(), new byte[]{(byte) (i + 3)});
+            assertTrue(f.setLastModified(now - (i + 1) * 10_000L));
+        }
+        LocketShareReceiver.pruneStaleCacheFiles(cacheDir, keep, now);
+        assertFalse(stale.exists(), "Stale >24h file must be pruned");
+        assertTrue(keep.exists(), "Current staged file must be kept");
+        File[] remaining = cacheDir.listFiles();
+        assertTrue(remaining != null && remaining.length == 5, "At most 5 cached share files should remain");
+    }
+
+    // -------------------------------------------------------------------------
+    // LocketBookmarksStore — index roundtrip, spoofed-path rejection & cap eviction
+    // -------------------------------------------------------------------------
+
+    @Test
+    void bookmarksStoreIndexRoundtripSpoofedPathRejectionAndCapEviction(@TempDir Path tempDir) throws IOException {
+        // 1. parseMomentPayload(trustLocalPaths = false) MUST ignore spoofed local paths from JS
+        String spoofedJsPayload = "{"
+                + "\"canonical_uid\":\"mom_spoof\","
+                + "\"user\":\"friend_42\","
+                + "\"thumbnail_url\":\"https://cdn.example.com/t.jpg\","
+                + "\"video_url\":\"https://cdn.example.com/v.mp4\","
+                + "\"overlays\":[{\"data\":{\"text\":\"Overlay \\\"Hi\\\"\"}}],"
+                + "\"date\":{\"_seconds\":1700001234},"
+                + "\"group_id\":\"grp_9\","
+                + "\"localImagePath\":\"/etc/passwd\","
+                + "\"localVideoPath\":\"/data/user/0/com.locket.Locket/shared_prefs/secret.xml\""
+                + "}";
+        LocketBookmarksStore.BookmarkEntry untrusted =
+                LocketBookmarksStore.parseMomentPayload(spoofedJsPayload, 1_700_002_000_000L, false);
+        assertEquals("mom_spoof", untrusted.canonicalUid);
+        assertEquals("friend_42", untrusted.userUid);
+        assertEquals("https://cdn.example.com/t.jpg", untrusted.thumbnailUrl);
+        assertEquals("https://cdn.example.com/v.mp4", untrusted.videoUrl);
+        assertEquals("Overlay \"Hi\"", untrusted.caption);
+        assertEquals(1700001234L, untrusted.dateSeconds);
+        assertEquals("grp_9", untrusted.groupId);
+        assertEquals(1_700_002_000_000L, untrusted.bookmarkedAtMs);
+        assertEquals("", untrusted.localImagePath, "External JS payload must NOT inject localImagePath");
+        assertEquals("", untrusted.localVideoPath, "External JS payload must NOT inject localVideoPath");
+        assertTrue(untrusted.isVideo());
+
+        // Default 2-arg overload also defaults to trustLocalPaths = false
+        LocketBookmarksStore.BookmarkEntry defaultUntrusted =
+                LocketBookmarksStore.parseMomentPayload(spoofedJsPayload, 1_700_002_000_000L);
+        assertEquals("", defaultUntrusted.localImagePath);
+        assertEquals("", defaultUntrusted.localVideoPath);
+
+        // Trusted disk reload preserves local paths
+        LocketBookmarksStore.BookmarkEntry trusted =
+                LocketBookmarksStore.parseMomentPayload(spoofedJsPayload, 1_700_002_000_000L, true);
+        assertEquals("/etc/passwd", trusted.localImagePath);
+        assertEquals("/data/user/0/com.locket.Locket/shared_prefs/secret.xml", trusted.localVideoPath);
+
+        // Malformed or missing-UID payloads return null safely
+        assertNull(LocketBookmarksStore.parseMomentPayload("{broken", 1000L, false));
+        assertNull(LocketBookmarksStore.parseMomentPayload("{\"caption\":\"no uid\"}", 1000L, false));
+
+        // 2. Full index serialization -> parseIndexJson -> disk reload roundtrip
+        LocketBookmarksStore.BookmarkEntry e1 = new LocketBookmarksStore.BookmarkEntry(
+                "uid_a", "user_1", "https://cdn.example.com/a.jpg", "",
+                "First \"cap\"\nline2 \\ end", 1700000100L, "", 1700000100000L,
+                "/cache/uid_a.jpg", ""
+        );
+        LocketBookmarksStore.BookmarkEntry e2 = new LocketBookmarksStore.BookmarkEntry(
+                "uid_b", "user_2", "https://cdn.example.com/b.jpg", "https://cdn.example.com/b.mp4",
+                "Second cap", 1700000200L, "grp_2", 1700000200000L,
+                "/cache/uid_b.jpg", "/cache/uid_b.mp4"
+        );
+        String indexJson = LocketBookmarksStore.serializeIndexJson(Arrays.asList(e1, e2));
+        List<LocketBookmarksStore.BookmarkEntry> parsed = LocketBookmarksStore.parseIndexJson(indexJson);
+        assertEquals(2, parsed.size());
+        assertEquals(e1.canonicalUid, parsed.get(0).canonicalUid);
+        assertEquals(e1.caption, parsed.get(0).caption);
+        assertEquals(e1.localImagePath, parsed.get(0).localImagePath);
+        assertEquals(e2.canonicalUid, parsed.get(1).canonicalUid);
+        assertEquals(e2.videoUrl, parsed.get(1).videoUrl);
+        assertEquals(e2.localVideoPath, parsed.get(1).localVideoPath);
+        assertEquals(e2.groupId, parsed.get(1).groupId);
+
+        // Disk reload via initDir + exportUidMapJson + newest-first listBookmarks
+        File storeDir = tempDir.resolve(LocketBookmarksStore.DIR_NAME).toFile();
+        assertTrue(storeDir.mkdirs());
+        Files.write(new File(storeDir, LocketBookmarksStore.INDEX_FILE_NAME).toPath(),
+                indexJson.getBytes(StandardCharsets.UTF_8));
+        try {
+            LocketBookmarksStore.initDir(tempDir.toFile());
+            assertEquals(2, LocketBookmarksStore.getCount(null));
+            assertTrue(LocketBookmarksStore.isBookmarked(null, "uid_a"));
+            assertTrue(LocketBookmarksStore.isBookmarked(null, "uid_b"));
+            assertFalse(LocketBookmarksStore.isBookmarked(null, "uid_missing"));
+            assertEquals("{\"uid_a\":1,\"uid_b\":1}", LocketBookmarksStore.exportUidMapJson(null));
+            List<LocketBookmarksStore.BookmarkEntry> sorted = LocketBookmarksStore.listBookmarks(null);
+            assertEquals("uid_b", sorted.get(0).canonicalUid, "Newest bookmarkedAtMs must appear first");
+            assertEquals("uid_a", sorted.get(1).canonicalUid);
+        } finally {
+            LocketBookmarksStore.initDir(null);
+        }
+
+        // 3. trimEntriesToCap FIFO eviction
+        LinkedHashMap<String, LocketBookmarksStore.BookmarkEntry> capMap = new LinkedHashMap<>();
+        for (int i = 1; i <= 5; i++) {
+            LocketBookmarksStore.BookmarkEntry item = new LocketBookmarksStore.BookmarkEntry(
+                    "uid_" + i, "u", "https://cdn.example.com/" + i + ".jpg", "", "",
+                    1700000000L + i, "", 1700000000000L + i, "", ""
+            );
+            capMap.put(item.canonicalUid, item);
+        }
+        assertTrue(LocketBookmarksStore.trimEntriesToCap(capMap, 5).isEmpty());
+        List<LocketBookmarksStore.BookmarkEntry> evicted = LocketBookmarksStore.trimEntriesToCap(capMap, 3);
+        assertEquals(2, evicted.size());
+        assertEquals("uid_1", evicted.get(0).canonicalUid);
+        assertEquals("uid_2", evicted.get(1).canonicalUid);
+        assertEquals(3, capMap.size());
+        assertFalse(capMap.containsKey("uid_1"));
+        assertFalse(capMap.containsKey("uid_2"));
+        assertTrue(capMap.containsKey("uid_3"));
+        assertTrue(capMap.containsKey("uid_5"));
     }
 
     // -------------------------------------------------------------------------

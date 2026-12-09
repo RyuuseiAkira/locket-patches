@@ -18,10 +18,6 @@ import android.os.Looper;
 import android.provider.MediaStore;
 import android.widget.Toast;
 
-import org.json.JSONArray;
-import org.json.JSONException;
-import org.json.JSONObject;
-
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
@@ -605,82 +601,111 @@ public final class LocketBookmarksStore {
             return null;
         }
         try {
-            JSONObject obj = new JSONObject(json);
-            String uid = cleanUid(firstNonEmpty(
-                    obj.optString("canonical_uid", ""),
-                    obj.optString("canonicalUid", ""),
-                    obj.optString("uid", ""),
-                    obj.optString("id", "")
-            ));
-            if (uid.isEmpty()) {
-                return null;
-            }
-            String userUid = firstNonEmpty(
-                    obj.optString("user", ""),
-                    obj.optString("userUid", "")
-            );
-            String thumbUrl = sanitizeHttpsUrl(firstNonEmpty(
-                    obj.optString("thumbnail_url", ""),
-                    obj.optString("thumbnailUrl", "")
-            ));
-            String videoUrl = sanitizeHttpsUrl(firstNonEmpty(
-                    obj.optString("video_url", ""),
-                    obj.optString("videoUrl", "")
-            ));
-            String caption = extractCaptionAndOverlays(obj);
-            long dateSec = parseDateSeconds(obj);
-            String groupId = firstNonEmpty(
-                    obj.optString("group_id", ""),
-                    obj.optString("groupId", "")
-            );
-            long bookmarkedAt = obj.optLong("bookmarkedAtMs", nowMs);
-            if (bookmarkedAt <= 0L) {
-                bookmarkedAt = nowMs;
-            }
-            String localImg = trustLocalPaths ? obj.optString("localImagePath", "") : "";
-            String localVid = trustLocalPaths ? obj.optString("localVideoPath", "") : "";
-            return new BookmarkEntry(
-                    uid,
-                    userUid,
-                    thumbUrl,
-                    videoUrl,
-                    caption,
-                    dateSec,
-                    groupId,
-                    bookmarkedAt,
-                    localImg,
-                    localVid
-            );
-        } catch (JSONException ex) {
+            Map<String, Object> obj = LocketJsonParser.parseObject(json);
+            return parseMomentObject(obj, nowMs, trustLocalPaths);
+        } catch (IllegalArgumentException ex) {
             LocketPatchesLogger.warn("Bookmarks", "Malformed bookmark JSON: " + ex.getMessage());
             return null;
         }
     }
 
-    private static String extractCaptionAndOverlays(JSONObject obj) {
+    @SuppressWarnings("unchecked")
+    static List<BookmarkEntry> parseIndexJson(String json) {
+        List<BookmarkEntry> out = new ArrayList<>();
+        if (json == null || json.trim().isEmpty()) {
+            return out;
+        }
+        List<Object> arr = LocketJsonParser.parseArray(json.trim());
+        for (int i = 0; i < arr.size(); i++) {
+            Object rawItem = arr.get(i);
+            if (!(rawItem instanceof Map)) {
+                continue;
+            }
+            BookmarkEntry entry = parseMomentObject((Map<String, Object>) rawItem, 0L, true);
+            if (entry != null && !entry.canonicalUid.isEmpty()) {
+                out.add(entry);
+            }
+        }
+        return out;
+    }
+
+    private static BookmarkEntry parseMomentObject(Map<String, Object> obj, long nowMs, boolean trustLocalPaths) {
+        if (obj == null) {
+            return null;
+        }
+        String uid = cleanUid(firstNonEmpty(
+                LocketJsonParser.optString(obj, "canonical_uid", ""),
+                LocketJsonParser.optString(obj, "canonicalUid", ""),
+                LocketJsonParser.optString(obj, "uid", ""),
+                LocketJsonParser.optString(obj, "id", "")
+        ));
+        if (uid.isEmpty()) {
+            return null;
+        }
+        String userUid = firstNonEmpty(
+                LocketJsonParser.optString(obj, "user", ""),
+                LocketJsonParser.optString(obj, "userUid", "")
+        );
+        String thumbUrl = sanitizeHttpsUrl(firstNonEmpty(
+                LocketJsonParser.optString(obj, "thumbnail_url", ""),
+                LocketJsonParser.optString(obj, "thumbnailUrl", "")
+        ));
+        String videoUrl = sanitizeHttpsUrl(firstNonEmpty(
+                LocketJsonParser.optString(obj, "video_url", ""),
+                LocketJsonParser.optString(obj, "videoUrl", "")
+        ));
+        String caption = extractCaptionAndOverlays(obj);
+        long dateSec = parseDateSeconds(obj);
+        String groupId = firstNonEmpty(
+                LocketJsonParser.optString(obj, "group_id", ""),
+                LocketJsonParser.optString(obj, "groupId", "")
+        );
+        long bookmarkedAt = LocketJsonParser.optLong(obj, "bookmarkedAtMs", nowMs);
+        if (bookmarkedAt <= 0L) {
+            bookmarkedAt = nowMs;
+        }
+        String localImg = trustLocalPaths ? LocketJsonParser.optString(obj, "localImagePath", "") : "";
+        String localVid = trustLocalPaths ? LocketJsonParser.optString(obj, "localVideoPath", "") : "";
+        return new BookmarkEntry(
+                uid,
+                userUid,
+                thumbUrl,
+                videoUrl,
+                caption,
+                dateSec,
+                groupId,
+                bookmarkedAt,
+                localImg,
+                localVid
+        );
+    }
+
+    @SuppressWarnings("unchecked")
+    private static String extractCaptionAndOverlays(Map<String, Object> obj) {
         String cap = "";
-        Object rawCap = obj.opt("caption");
+        Object rawCap = obj.get("caption");
         if (rawCap instanceof String) {
             cap = ((String) rawCap).trim();
-        } else if (rawCap instanceof JSONObject) {
+        } else if (rawCap instanceof Map) {
+            Map<String, Object> capMap = (Map<String, Object>) rawCap;
             cap = firstNonEmpty(
-                    ((JSONObject) rawCap).optString("text", ""),
-                    ((JSONObject) rawCap).optString("title", "")
+                    LocketJsonParser.optString(capMap, "text", ""),
+                    LocketJsonParser.optString(capMap, "title", "")
             );
         }
         if (!cap.isEmpty()) {
             return cap;
         }
-        JSONArray overlays = obj.optJSONArray("overlays");
+        List<Object> overlays = LocketJsonParser.optArray(obj, "overlays");
         if (overlays != null) {
-            for (int i = 0; i < overlays.length(); i++) {
-                JSONObject ov = overlays.optJSONObject(i);
-                if (ov == null) {
+            for (int i = 0; i < overlays.size(); i++) {
+                Object rawOv = overlays.get(i);
+                if (!(rawOv instanceof Map)) {
                     continue;
                 }
-                JSONObject data = ov.optJSONObject("data");
+                Map<String, Object> data = LocketJsonParser.optObject((Map<String, Object>) rawOv, "data");
                 if (data != null) {
-                    String txt = data.optString("text", "").trim();
+                    String txt = LocketJsonParser.optString(data, "text", "").trim();
                     if (!txt.isEmpty() && !"null".equalsIgnoreCase(txt)) {
                         return txt;
                     }
@@ -690,19 +715,20 @@ public final class LocketBookmarksStore {
         return "";
     }
 
-    private static long parseDateSeconds(JSONObject obj) {
-        if (obj.has("dateSeconds")) {
-            long ds = obj.optLong("dateSeconds", 0L);
+    @SuppressWarnings("unchecked")
+    private static long parseDateSeconds(Map<String, Object> obj) {
+        if (obj.containsKey("dateSeconds")) {
+            long ds = LocketJsonParser.optLong(obj, "dateSeconds", 0L);
             if (ds > 0L) {
                 return ds;
             }
         }
-        Object rawDate = obj.opt("date");
-        if (rawDate instanceof JSONObject) {
-            JSONObject d = (JSONObject) rawDate;
-            long s = d.optLong("seconds", 0L);
+        Object rawDate = obj.get("date");
+        if (rawDate instanceof Map) {
+            Map<String, Object> d = (Map<String, Object>) rawDate;
+            long s = LocketJsonParser.optLong(d, "seconds", 0L);
             if (s <= 0L) {
-                s = d.optLong("_seconds", 0L);
+                s = LocketJsonParser.optLong(d, "_seconds", 0L);
             }
             return Math.max(0L, s);
         }
@@ -776,35 +802,31 @@ public final class LocketBookmarksStore {
         }
         try {
             File mediaDir = getMediaDirLocked();
-            JSONArray arr = new JSONArray(text.trim());
-            for (int i = 0; i < arr.length(); i++) {
-                JSONObject item = arr.optJSONObject(i);
-                if (item == null) {
-                    continue;
-                }
-                BookmarkEntry entry = parseMomentPayload(item.toString(), 0L, true);
-                if (entry != null && !entry.canonicalUid.isEmpty()) {
-                    ENTRIES.put(entry.canonicalUid, entry);
-                }
+            for (BookmarkEntry entry : parseIndexJson(text)) {
+                ENTRIES.put(entry.canonicalUid, entry);
             }
             List<BookmarkEntry> evicted = trimToCapLocked();
             for (BookmarkEntry ev : evicted) {
                 deleteCachedMediaAsync(ev, mediaDir);
             }
-        } catch (JSONException ex) {
+        } catch (IllegalArgumentException ex) {
             LocketPatchesLogger.warn("Bookmarks", "Corrupt bookmarks index.json; resetting: " + ex.getMessage());
             ENTRIES.clear();
         }
     }
 
     private static List<BookmarkEntry> trimToCapLocked() {
-        if (ENTRIES.size() <= MAX_BOOKMARKS) {
+        return trimEntriesToCap(ENTRIES, MAX_BOOKMARKS);
+    }
+
+    static List<BookmarkEntry> trimEntriesToCap(LinkedHashMap<String, BookmarkEntry> map, int maxCap) {
+        if (map == null || maxCap < 0 || map.size() <= maxCap) {
             return Collections.emptyList();
         }
         List<BookmarkEntry> evicted = new ArrayList<>();
-        while (ENTRIES.size() > MAX_BOOKMARKS) {
-            String firstKey = ENTRIES.keySet().iterator().next();
-            BookmarkEntry removed = ENTRIES.remove(firstKey);
+        while (map.size() > maxCap) {
+            String firstKey = map.keySet().iterator().next();
+            BookmarkEntry removed = map.remove(firstKey);
             if (removed != null) {
                 evicted.add(removed);
             }
