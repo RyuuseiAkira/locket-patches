@@ -23,10 +23,10 @@ import io.github.ryuuseiakira.locket.patches.shared.queueBundleMutations
 
 /**
  * Attachment: `ConversationsProvider` (`authUserId` sync), `conversationsStateReducer` (`syncMessages`,
- * `modifyConversations`, `deleteMessage/start`, and `deletedMessageUids` splice closures), Group Chat
- * SQLite `pageMessages` + row mapper, History `deletedMoments` reducer mutators (`setDeletedMoments` /
- * `addDeletedMoments`), `deleteMoment` self-delete passthrough, and `HistoryCell` inside
- * `assets/index.android.bundle` (HBC v96).
+ * `modifyConversations`, `deleteMessage/start`, and `deletedMessageUids` splice closures), `Conversation`
+ * `t24` (clean DM copy badge stripping), Group Chat SQLite `pageMessages` + row mapper, History
+ * `deletedMoments` reducer mutators (`setDeletedMoments` / `addDeletedMoments`), `deleteMoment`
+ * self-delete passthrough, and `HistoryCell` inside `assets/index.android.bundle` (HBC v96).
  * Mechanism: Keeps remotely unsent DM & Group Chat messages (with selectable 1-on-1 DM persistence
  * across restarts via `LocketUnsentStore`, configurable auto-delete retention interval, and optional
  * `[unsent]` badge) AND keeps cached History Locket moments visible after friends delete them with a
@@ -141,6 +141,10 @@ val antiUnsendPatch = patch(
                 defaultRetentionHours = resolvedHours,
                 retentionValueKey = "ttl",
                 vaultDataKey = "deletedMoment",
+            ),
+            HermesMutation.CleanDmCopy(
+                antiUnsendConfigKey = "deletedMessageUids",
+                badgeTextKey = "deletedAt",
             ),
             HermesMutation.KeepDeletedLockets(
                 configKey = "deletedMoments",

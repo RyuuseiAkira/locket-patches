@@ -29,6 +29,8 @@ import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_MOV
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_PUT_BY_ID
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_PUT_BY_ID_LONG
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_PUT_BY_VAL
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_RET
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcRewriterUtils.allocateFreshScratchRegs
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcRewriterUtils.findEnvSlotBeforeGetById
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcRewriterUtils.guardWithFallback
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcRewriterUtils.readLoadConstStringId
@@ -1121,9 +1123,17 @@ internal object FeedAndSocialRewriter {
     }
 
     /**
-     * Suppresses streak UI counters (`StatsFooter`, calendar streak flame, streak record fetch)
-     * in `getStreakConfig()` when both `STREAK_NUDGE_SILENCER` and `HIDE_STREAK_COUNTERS_UI`
-     * (`RNFBConfigModule["enableStreakRecord"]`) are enabled.
+     * Rewrites `getStreakConfig()` (`fn#16960`) without growing `frameSize` (preserving the
+     * stack-top `Construct` in its Catch handler):
+     * 1. When `STREAK_NUDGE_SILENCER` and `HIDE_STREAK_COUNTERS_UI` (`RNFBConfigModule["enableStreakRecord"]`)
+     *    are both enabled, returns a suppressed config (`enabled=false`, `enableStreakRecord=false`,
+     *    `minimumDisplayCount=999_999`, `calendarMinimumStreakVisualizationCount=999_999`).
+     * 2. When `STREAK_NUDGE_SILENCER` is enabled and `HIDE_STREAK_COUNTERS_UI` is `false`, runs
+     *    stock `getStreakConfig()` and hardens the JSON-parsed return object right before `Ret`
+     *    against server rollback (`widgetStreakVisibilitySettingEnabled = true`,
+     *    `calendarMinimumStreakVisualizationCount = 1`).
+     * 3. When `STREAK_NUDGE_SILENCER` is OFF / Master Pause is ON, executes stock `getStreakConfig()`
+     *    completely unmodified.
      */
     private fun patchGetStreakConfig(
         doc: HbcDocument,
@@ -1143,44 +1153,276 @@ internal object FeedAndSocialRewriter {
                 "calendarMinimumStreakVisualizationCount",
             ),
         )
+        requireSmallMutableFn(orig, "${mutation.label}:streakConfig")
+
+        val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
+        val origHandlers = HbcRelocator.readExceptionHandlers(doc, orig)
+        val minFrameSize = 6 + CALL2_OUTGOING_SLOTS
+        val newFrameSize = maxOf(orig.frameSize, minFrameSize)
+        require(newFrameSize <= MAX_SMALL_FRAME_SIZE) {
+            "getStreakConfig fn#${orig.index} frameSize ($newFrameSize) exceeds SmallFuncHeader max."
+        }
+        if (orig.frameSize < newFrameSize) {
+            require(!HbcDecoder.containsStackTopCallOp(origCode)) {
+                "Cannot grow frameSize (${orig.frameSize} -> $newFrameSize) on getStreakConfig fn#${orig.index} containing stack-top call ops."
+            }
+        }
+
+        val configKeyId = stringIds.getValue(mutation.configKey)
         val hideKeyId = stringIds.getValue(mutation.hideStreakCountersValueKey)
-        return guardWithFallback(
+        val widgetVisId = stringIds.getValue("widgetStreakVisibilitySettingEnabled")
+        val calMinId = stringIds.getValue("calendarMinimumStreakVisualizationCount")
+
+        // Locate the JSON-parsed return site (`PutNewOwnById*(objReg, ..., 'calendarMinimumStreakVisualizationCount')`
+        // immediately followed by `Ret objReg`); fall back to unique `Ret` on minimal synthetic fixtures.
+        var hardenRetPc = -1
+        var hardenRetReg = -1
+        var singleRetPc = -1
+        var singleRetReg = -1
+        var retCount = 0
+        var pos = 0
+        while (pos < origCode.size) {
+            val len = HbcOpcodes.stepInstruction(origCode, pos, origCode.size)
+            val put = HbcDecoder.decodePutNewOwnById(origCode, pos, origCode.size)
+            if (put != null && put.stringId == calMinId) {
+                val nextPc = pos + len
+                if (nextPc + 2 <= origCode.size && origCode[nextPc] == OP_RET) {
+                    val rr = origCode[nextPc + 1].toInt() and 0xff
+                    if (rr == put.objReg) {
+                        hardenRetPc = nextPc
+                        hardenRetReg = rr
+                    }
+                }
+            }
+            if (origCode[pos] == OP_RET) {
+                retCount++
+                singleRetPc = pos
+                singleRetReg = origCode[pos + 1].toInt() and 0xff
+            }
+            pos += len
+        }
+        if (hardenRetPc < 0 && retCount == 1) {
+            hardenRetPc = singleRetPc
+            hardenRetReg = singleRetReg
+        }
+        require(hardenRetPc >= 0 && hardenRetReg >= 0) {
+            "Could not locate getStreakConfig return site to harden in fn#${orig.index}."
+        }
+
+        val scratch = (0..5).filter { it != hardenRetReg }.take(4)
+        require(scratch.size == 4) {
+            "Unable to select 4 low scratch registers excluding r$hardenRetReg in getStreakConfig."
+        }
+        val (s0, s1, s2, s3) = scratch
+
+        val baseCache = maxOf(orig.highestReadCacheIndex, HbcDecoder.maxUsedReadCacheIndex(origCode)) + 1
+        val hardenAsm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = 112)
+        val lblApplyHarden = hardenAsm.createLabel("streakHarden")
+        val lblKeepStock = hardenAsm.createLabel("streakKeepStock")
+        RNFBConfigGuardRewriter.emitCachedConfigCheck(
+            asm = hardenAsm,
             doc = doc,
             stringIds = stringIds,
-            orig = orig,
-            configKey = mutation.configKey,
-            siteLabel = "${mutation.label}:streakConfig",
-            minFrameSize = 6 + CALL2_OUTGOING_SLOTS,
-        ) { asm, lblOrig ->
-            RNFBConfigGuardRewriter.emitReadConfigValue(
-                asm = asm,
-                rConst = 1,
-                rDst = 0,
-                rTmp = 2,
-                valueKeyId = hideKeyId,
-            ) { dst ->
-                asm.loadConstOp(if (mutation.hideStreakCountersDefault) OP_LOAD_CONST_TRUE else OP_LOAD_CONST_FALSE, dst)
-            }
-            asm.jmpFalse(0, lblOrig)
+            r0 = s0,
+            r1 = s1,
+            r2 = s2,
+            configKeyId = configKeyId,
+            onTrue = lblApplyHarden,
+            onFalse = lblKeepStock,
+        )
+        hardenAsm.bind(lblApplyHarden)
+        hardenAsm.loadConstOp(OP_LOAD_CONST_TRUE, s3)
+        hardenAsm.loadConstString(s2, widgetVisId)
+        hardenAsm.putByVal(hardenRetReg, s2, s3)
+        hardenAsm.loadConstInt(s3, 1)
+        hardenAsm.loadConstString(s2, calMinId)
+        hardenAsm.putByVal(hardenRetReg, s2, s3)
+        hardenAsm.bind(lblKeepStock)
 
-            asm.newObject(3)
-            asm.loadConstOp(OP_LOAD_CONST_FALSE, 4)
-            asm.loadConstOp(OP_LOAD_CONST_TRUE, 5)
+        val inserted = HbcRelocator.insertAndAdjustJumpsWithMap(
+            origCode = origCode,
+            insertOff = hardenRetPc,
+            insertedBlock = hardenAsm.finish(),
+            label = "${mutation.label}:streakConfigHarden",
+            redirectTargetsAtInsertOff = true,
+        )
+        val hardenedOrigCode = inserted.code
 
-            asm.loadConstString(2, stringIds.getValue("enabled"))
-            asm.putByVal(3, 2, 4)
-            asm.loadConstString(2, stringIds.getValue("enableStreakRecord"))
-            asm.putByVal(3, 2, 4)
-            asm.loadConstString(2, stringIds.getValue("widgetStreakVisibilitySettingEnabled"))
-            asm.putByVal(3, 2, 5)
+        val asm = HbcAssembler(
+            doc,
+            initialReadCacheIndex = maxOf(baseCache, hardenAsm.highestReadCacheIndex + 1),
+            initialCapacity = hardenedOrigCode.size + 256,
+        )
+        val lblStub = asm.createLabel("streakStub")
+        val lblOrig = asm.createLabel("streakOrig")
 
-            asm.loadConstInt(4, HIDDEN_STREAK_THRESHOLD)
-            asm.loadConstString(2, stringIds.getValue("minimumDisplayCount"))
-            asm.putByVal(3, 2, 4)
-            asm.loadConstString(2, stringIds.getValue("calendarMinimumStreakVisualizationCount"))
-            asm.putByVal(3, 2, 4)
-            asm.ret(3)
+        RNFBConfigGuardRewriter.emitCachedConfigCheck(
+            asm = asm,
+            doc = doc,
+            stringIds = stringIds,
+            r0 = 0,
+            r1 = 1,
+            r2 = 2,
+            configKeyId = configKeyId,
+            onTrue = lblStub,
+            onFalse = lblOrig,
+        )
+
+        asm.bind(lblOrig)
+        for (r in 0 until minOf(6, newFrameSize)) {
+            asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, r)
         }
+        val prefixLen = asm.pc
+        asm.emitRaw(hardenedOrigCode)
+
+        asm.bind(lblStub)
+        RNFBConfigGuardRewriter.emitReadConfigValue(
+            asm = asm,
+            rConst = 1,
+            rDst = 0,
+            rTmp = 2,
+            valueKeyId = hideKeyId,
+        ) { dst ->
+            asm.loadConstOp(if (mutation.hideStreakCountersDefault) OP_LOAD_CONST_TRUE else OP_LOAD_CONST_FALSE, dst)
+        }
+        asm.jmpFalse(0, lblOrig)
+
+        asm.newObject(3)
+        asm.loadConstOp(OP_LOAD_CONST_FALSE, 4)
+        asm.loadConstOp(OP_LOAD_CONST_TRUE, 5)
+
+        asm.loadConstString(2, stringIds.getValue("enabled"))
+        asm.putByVal(3, 2, 4)
+        asm.loadConstString(2, stringIds.getValue("enableStreakRecord"))
+        asm.putByVal(3, 2, 4)
+        asm.loadConstString(2, widgetVisId)
+        asm.putByVal(3, 2, 5)
+
+        asm.loadConstInt(4, HIDDEN_STREAK_THRESHOLD)
+        asm.loadConstString(2, stringIds.getValue("minimumDisplayCount"))
+        asm.putByVal(3, 2, 4)
+        asm.loadConstString(2, calMinId)
+        asm.putByVal(3, 2, 4)
+        asm.ret(3)
+
+        val remappedHandlers = if (origHandlers.isNotEmpty()) {
+            origHandlers.map { (start, end, target) ->
+                Triple(
+                    inserted.origToNewPc.getValue(start) + prefixLen,
+                    inserted.origEndToNewPc.getValue(end) + prefixLen,
+                    inserted.origToNewPc.getValue(target) + prefixLen,
+                )
+            }
+        } else {
+            null
+        }
+
+        return HbcRelocator.relocateSmallFunction(
+            doc = doc,
+            orig = orig,
+            newCode = asm.finish(),
+            newFrameSize = newFrameSize,
+            newHighestReadCacheIndex = maxOf(orig.highestReadCacheIndex, hardenAsm.highestReadCacheIndex, asm.highestReadCacheIndex),
+            siteLabel = "${mutation.label}:streakConfig",
+            explicitExceptionHandlers = remappedHandlers,
+        )
+    }
+
+    /**
+     * Forces `hideInviteFriends = true` inside `BannerGroup` (`fn#46484`/`46485`) right before
+     * `PutNewOwnById(obj, rHideInvite, 'hideInviteFriends')` when `RNFBConfigModule[configKey]`
+     * (`HIDE_UPSELLS`) is truthy, hiding the regular Settings Invite Friends banner even when
+     * `rewardedReferralsConfig` is nulled out.
+     */
+    fun applyHideSettingsInviteBanner(
+        doc: HbcDocument,
+        stringIds: Map<String, Int>,
+        mutation: HermesMutation.HideSettingsInviteBanner,
+    ): RelocationResult {
+        val orig = RNFBConfigGuardRewriter.findUniqueTarget(
+            doc = doc,
+            stringIds = stringIds,
+            functionName = "BannerGroup",
+            requiredStrings = listOf("hideInviteFriends", "getVisibleBannerKeys"),
+        )
+        require(orig.paramCount == 2) {
+            "BannerGroup fn#${orig.index} has unexpected paramCount=${orig.paramCount}."
+        }
+        val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
+        requireSmallMutableFn(orig, "BannerGroup", rejectStackTopCalls = true, code = origCode)
+
+        val hideInviteId = stringIds.getValue("hideInviteFriends")
+        val configKeyId = stringIds.getValue(mutation.configKey)
+
+        var putPc = -1
+        var valReg = -1
+        var matches = 0
+        var pos = 0
+        while (pos < origCode.size) {
+            val put = HbcDecoder.decodePutNewOwnById(origCode, pos, origCode.size)
+            if (put != null && put.stringId == hideInviteId) {
+                putPc = pos
+                valReg = put.valReg
+                matches++
+            }
+            pos += HbcOpcodes.stepInstruction(origCode, pos, origCode.size)
+        }
+        require(matches == 1 && putPc >= 0 && valReg >= 0) {
+            "Expected 1 PutNewOwnById(..., 'hideInviteFriends') in BannerGroup fn#${orig.index}, found $matches."
+        }
+
+        val scratch = allocateFreshScratchRegs(orig, origCode, count = 4, callSlots = CALL2_OUTGOING_SLOTS)
+        val placeholder = byteArrayOf(OP_JMP_LONG, 0, 0, 0, 0)
+        val inserted = HbcRelocator.insertAndAdjustJumpsWithMap(
+            origCode = origCode,
+            insertOff = putPc,
+            insertedBlock = placeholder,
+            label = "${mutation.label}:BannerGroup",
+            redirectTargetsAtInsertOff = true,
+        )
+        val newBody = inserted.code
+        val jmpSitePc = inserted.insertedAtPc
+        val putMovedPc = inserted.origToNewPc.getValue(putPc)
+
+        val baseCache = maxOf(orig.highestReadCacheIndex, HbcDecoder.maxUsedReadCacheIndex(newBody)) + 1
+        val asm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = newBody.size + 112)
+        asm.emitRaw(newBody)
+
+        val trampStartPc = asm.pc
+        val lblForce = asm.createLabel("hideInviteForce")
+        val lblReturn = asm.createLabel("hideInviteRet")
+
+        RNFBConfigGuardRewriter.emitCachedConfigCheck(
+            asm = asm,
+            doc = doc,
+            stringIds = stringIds,
+            r0 = scratch.r0,
+            r1 = scratch.r1,
+            r2 = scratch.r2,
+            configKeyId = configKeyId,
+            onTrue = lblForce,
+            onFalse = lblReturn,
+        )
+        asm.bind(lblForce)
+        asm.loadConstOp(OP_LOAD_CONST_TRUE, valReg)
+        asm.bind(lblReturn)
+        val backPc = asm.pc
+        asm.emitByte(OP_JMP_LONG)
+        asm.emitI32Le(putMovedPc - backPc)
+
+        val finalCode = asm.finish()
+        HbcOpcodes.writeU32Le(finalCode, jmpSitePc + 1, (trampStartPc - jmpSitePc).toLong() and 0xffffffffL)
+
+        return HbcRelocator.relocateSmallFunction(
+            doc = doc,
+            orig = orig,
+            newCode = finalCode,
+            newFrameSize = scratch.newFrameSize,
+            newHighestReadCacheIndex = maxOf(orig.highestReadCacheIndex, asm.highestReadCacheIndex),
+            siteLabel = "${mutation.label}:BannerGroup",
+            exceptionHandlerMap = inserted.origToNewPc,
+            exceptionHandlerEndMap = inserted.origEndToNewPc,
+        )
     }
 
     fun applyFriendDirectorySync(

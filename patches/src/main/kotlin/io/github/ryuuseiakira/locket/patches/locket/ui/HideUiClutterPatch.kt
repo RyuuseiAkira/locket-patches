@@ -16,8 +16,9 @@ import io.github.ryuuseiakira.locket.patches.shared.markFeatureAppliedInMainAppl
 import io.github.ryuuseiakira.locket.patches.shared.queueBundleMutations
 
 /**
- * Attachment: Hermes HBC v96 Remote Config getters for Gold upsells/referrals, Rollcall home &
- * profile promotional banners, and History friend-suggestion cards & discovery tooltips.
+ * Attachment: Hermes HBC v96 Remote Config getters for Gold upsells/referrals, Settings
+ * `BannerGroup` (`hideInviteFriends`), Rollcall home & profile promotional banners, and History
+ * friend-suggestion cards & discovery tooltips.
  * Mechanism: Consolidates `HIDE_UPSELLS`, `HIDE_ROLLCALL_BANNERS`, and `HIDE_HISTORY_FRIEND_CARD`
  * into a single Morphe patch with independent patch-time boolean options while keeping all three
  * `PatchFeatureId`s independently toggleable in Akira Patches Settings.
@@ -99,6 +100,9 @@ val hideUiClutterPatch = patch(
                         configKey = "android_subscribe_gold_button_enabled",
                         stubReturnOpcode = HbcOpcodes.OP_LOAD_CONST_FALSE,
                         requiredStrings = listOf("linkReferralsEnabled", "isPaidGoldSubscriber"),
+                    ),
+                    HermesMutation.HideSettingsInviteBanner(
+                        configKey = "android_subscribe_gold_button_enabled",
                     ),
                 ),
             )

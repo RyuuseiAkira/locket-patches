@@ -69,8 +69,8 @@ internal fun isValidCustomPresetsSpec(raw: String): Boolean {
  * Attachment:
  * - HBC v96: `androidMusicCaptionSendEnabled`, `isItemEnabled`, `useOverlays` (`fn#54438`) and
  *   its `useEffect` mount/cleanup closures (`fn#54439` / `fn#54441`), `OverlaySheet` (`fn#55354`),
- *   `getStarSignSeason()`, and 4 copy-text sites (`OverlayItem`, `Caption`, `DynamicAnimatedText`,
- *   `getBodyText`).
+ *   `getStarSignSeason()`, and 5 copy-text sites (`OverlayItem`, `Caption`, `DynamicAnimatedText`,
+ *   `getBodyText`, `ReplyMomentMessage`).
  * - DEX: `UniversalFirebaseConfigModule.getAllValuesForApp(String)Map` (`classes4.dex` via
  *   `hookRNFBGetAllValuesForCustomCaptions()`), `MainApplication.onCreate` custom preset seed,
  *   and `LocketBridgeDispatcher` (`"locket:copy:"`).

@@ -62,6 +62,8 @@ class HermesMutationContractTest {
         HermesMutation.ExactTimestamps(),
         HermesMutation.AntiUnsend(),
         HermesMutation.CopyText(),
+        HermesMutation.CleanDmCopy(),
+        HermesMutation.HideSettingsInviteBanner(),
         HermesMutation.FullResAvatarSave,
         HermesMutation.VolumeZoomAndTimer(),
         HermesMutation.StreakNudgeSilencer(),

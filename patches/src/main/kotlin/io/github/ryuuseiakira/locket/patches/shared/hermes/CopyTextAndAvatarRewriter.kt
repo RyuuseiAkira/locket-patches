@@ -17,16 +17,19 @@ import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CO
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_FROM_ENVIRONMENT
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_FROM_ENVIRONMENT_L
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_RET
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcRewriterUtils.allocateFreshScratchRegs
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcRewriterUtils.guardWithFallback
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcRewriterUtils.readGetByIdStringId
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcRewriterUtils.readPutNewOwnByIdStringId
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcRewriterUtils.requireSmallMutableFn
 
 /**
- * Hermes HBC v96 rewriter for long-press text copy and avatar save:
+ * Hermes HBC v96 rewriter for long-press text copy, clean DM copy, and avatar save:
  *
- * - [applyCopyText]: attaches `onLongPress` copy trampolines to `DynamicAnimatedText` and chat
- *   body text while suppressing copy on non-text overlays.
+ * - [applyCopyText]: attaches `onLongPress` copy trampolines to `DynamicAnimatedText`,
+ *   `ReplyMomentMessage` legacy captions, and chat body text while suppressing copy on non-text overlays.
+ * - [applyCleanDmCopy]: strips Anti-Unsend's badge prefix inside `Conversation` `t24` right before
+ *   `Clipboard.setStringAsync(...)` without touching `MessageBubble` gestures or `t25`.
  * - [applyAvatarSave]: attaches `onLongPress` avatar-save trampolines to `Avatar` `FastImage`
  *   components, forwarding image URIs to the native extension via `VolumeKeyModule`.
  */
@@ -37,12 +40,257 @@ internal object CopyTextAndAvatarRewriter {
         stringIds: Map<String, Int>,
         mutation: HermesMutation.CopyText,
     ): RelocationResult {
-        val sites = ArrayList<AppliedSite>(4)
+        val sites = ArrayList<AppliedSite>(5)
         sites.addAll(patchOverlayItemSuppressCopy(doc, stringIds, mutation).sites)
         sites.addAll(patchCaptionForwardSuppressCopy(doc, stringIds, mutation).sites)
         sites.addAll(patchDynamicAnimatedText(doc, stringIds, mutation).sites)
         sites.addAll(patchGetBodyText(doc, stringIds, mutation).sites)
+        sites.addAll(patchReplyMomentLegacyCaption(doc, stringIds, mutation).sites)
         return RelocationResult(sites)
+    }
+
+    /**
+     * Hooks `Conversation` `t24` (native DM Copy handler) right before `Clipboard.setStringAsync(msg.body)`
+     * so when Anti-Unsend is active and `RNFBConfigModule[badgeTextKey]` is a non-empty string prefix
+     * (e.g. `"[unsent] "`), that leading prefix is stripped from the clipboard text non-destructively.
+     */
+    fun applyCleanDmCopy(
+        doc: HbcDocument,
+        stringIds: Map<String, Int>,
+        mutation: HermesMutation.CleanDmCopy,
+    ): RelocationResult {
+        val orig = RNFBConfigGuardRewriter.findUniqueTarget(
+            doc = doc,
+            stringIds = stringIds,
+            functionName = "t24",
+            requiredStrings = listOf("setStringAsync", "body", "ToastAndroid", "show", "message_copied", "SHORT"),
+        )
+        require(orig.paramCount == 2) {
+            "Conversation t24 fn#${orig.index} has unexpected paramCount=${orig.paramCount}."
+        }
+        val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
+        requireSmallMutableFn(orig, "Conversation.t24", rejectStackTopCalls = true, code = origCode)
+
+        val setStringAsyncId = stringIds.getValue("setStringAsync")
+        val stringWordId = stringIds.getValue("string")
+        val startsWithId = stringIds.getValue("startsWith")
+        val sliceId = stringIds.getValue("slice")
+        val lengthId = stringIds.getValue("length")
+        val antiUnsendKeyId = stringIds.getValue(mutation.antiUnsendConfigKey)
+        val badgeTextKeyId = stringIds.getValue(mutation.badgeTextKey)
+
+        // Locate `GetById rFn, ..., 'setStringAsync'` followed by `Call2 rOut, rFn, rClipboard, rBody`.
+        var pos = 0
+        var setStringFnReg = -1
+        var callPc = -1
+        var bodyReg = -1
+        while (pos < origCode.size) {
+            val g = HbcDecoder.decodeGetById(origCode, pos, origCode.size)
+            if (g != null && g.stringId == setStringAsyncId) {
+                setStringFnReg = g.dstReg
+            } else if (setStringFnReg >= 0) {
+                val call = HbcDecoder.decodeCall(origCode, pos, origCode.size)
+                if (call != null && call.calleeReg == setStringFnReg && call.argRegs.size == 2) {
+                    callPc = pos
+                    bodyReg = call.argRegs[1]
+                    break
+                }
+            }
+            pos += HbcOpcodes.stepInstruction(origCode, pos, origCode.size)
+        }
+        require(callPc >= 0 && bodyReg >= 0) {
+            "Could not locate Clipboard.setStringAsync Call2 site in Conversation t24 fn#${orig.index}."
+        }
+
+        val scratch = allocateFreshScratchRegs(orig, origCode, count = 4, callSlots = CALL2_OUTGOING_SLOTS)
+        val placeholder = byteArrayOf(OP_JMP_LONG, 0, 0, 0, 0)
+        val inserted = HbcRelocator.insertAndAdjustJumpsWithMap(
+            origCode = origCode,
+            insertOff = callPc,
+            insertedBlock = placeholder,
+            label = "${mutation.label}:t24",
+            redirectTargetsAtInsertOff = true,
+        )
+        val newBody = inserted.code
+        val jmpSitePc = inserted.insertedAtPc
+        val callMovedPc = inserted.origToNewPc.getValue(callPc)
+
+        val baseCache = maxOf(orig.highestReadCacheIndex, HbcDecoder.maxUsedReadCacheIndex(newBody)) + 1
+        val asm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = newBody.size + 192)
+        asm.emitRaw(newBody)
+
+        val trampStartPc = asm.pc
+        val lblReadBadge = asm.createLabel("cleanDmReadBadge")
+        val lblReturn = asm.createLabel("cleanDmRet")
+
+        // Require typeof bodyReg === "string" && bodyReg (non-empty)
+        asm.typeOf(scratch.r0, bodyReg)
+        asm.loadConstString(scratch.r1, stringWordId)
+        asm.jStrictNotEqual(scratch.r0, scratch.r1, lblReturn)
+        asm.jmpFalse(bodyReg, lblReturn)
+
+        // Check RNFBConfigModule[antiUnsendConfigKey] is truthy (scratch.r1 receives cached constants)
+        RNFBConfigGuardRewriter.emitCachedConfigCheck(
+            asm = asm,
+            doc = doc,
+            stringIds = stringIds,
+            r0 = scratch.r0,
+            r1 = scratch.r1,
+            r2 = scratch.r2,
+            configKeyId = antiUnsendKeyId,
+            onTrue = lblReadBadge,
+            onFalse = lblReturn,
+        )
+
+        asm.bind(lblReadBadge)
+        // scratch.r2 = constants[badgeTextKey]; require typeof === "string" && non-empty
+        asm.loadConstString(scratch.r0, badgeTextKeyId)
+        asm.getByVal(scratch.r2, scratch.r1, scratch.r0)
+        asm.typeOf(scratch.r0, scratch.r2)
+        asm.loadConstString(scratch.r3, stringWordId)
+        asm.jStrictNotEqual(scratch.r0, scratch.r3, lblReturn)
+        asm.jmpFalse(scratch.r2, lblReturn)
+
+        // If bodyReg.startsWith(badge) -> bodyReg = bodyReg.slice(badge.length)
+        asm.getById(scratch.r0, bodyReg, startsWithId)
+        asm.jmpFalse(scratch.r0, lblReturn)
+        asm.call2(scratch.r0, scratch.r0, bodyReg, scratch.r2)
+        asm.jmpFalse(scratch.r0, lblReturn)
+        asm.getById(scratch.r0, bodyReg, sliceId)
+        asm.jmpFalse(scratch.r0, lblReturn)
+        asm.getById(scratch.r3, scratch.r2, lengthId)
+        asm.call2(bodyReg, scratch.r0, bodyReg, scratch.r3)
+
+        asm.bind(lblReturn)
+        val backPc = asm.pc
+        asm.emitByte(OP_JMP_LONG)
+        asm.emitI32Le(callMovedPc - backPc)
+
+        val finalCode = asm.finish()
+        HbcOpcodes.writeU32Le(finalCode, jmpSitePc + 1, (trampStartPc - jmpSitePc).toLong() and 0xffffffffL)
+
+        return HbcRelocator.relocateSmallFunction(
+            doc = doc,
+            orig = orig,
+            newCode = finalCode,
+            newFrameSize = scratch.newFrameSize,
+            newHighestReadCacheIndex = maxOf(orig.highestReadCacheIndex, asm.highestReadCacheIndex),
+            siteLabel = "${mutation.label}:t24",
+            exceptionHandlerMap = inserted.origToNewPc,
+            exceptionHandlerEndMap = inserted.origEndToNewPc,
+        )
+    }
+
+    /**
+     * Attaches the `VolumeKeyModule` `"locket:copy:"` long-press trampoline to the legacy caption
+     * `<Text>` element inside `ReplyMomentMessage` (`replyMomentLegacyCaption`).
+     */
+    private fun patchReplyMomentLegacyCaption(
+        doc: HbcDocument,
+        stringIds: Map<String, Int>,
+        mutation: HermesMutation.CopyText,
+    ): RelocationResult {
+        val orig = RNFBConfigGuardRewriter.findUniqueTarget(
+            doc = doc,
+            stringIds = stringIds,
+            functionName = "ReplyMomentMessage",
+            requiredStrings = listOf("replyMomentLegacyCaption", "replyMomentCaptionPositioning"),
+        )
+        require(orig.paramCount == 2) {
+            "ReplyMomentMessage fn#${orig.index} has unexpected paramCount=${orig.paramCount}."
+        }
+        val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
+        requireSmallMutableFn(orig, "ReplyMomentMessage", rejectStackTopCalls = true, code = origCode)
+
+        val legacyCaptionStyleId = stringIds.getValue("replyMomentLegacyCaption")
+        val childrenId = stringIds.getValue("children")
+
+        // Find the unique `GetById(..., 'replyMomentLegacyCaption')`, then scan forward to
+        // `PutNewOwnById*(propsReg, captionReg, 'children')` -> `Call3(..., jsx, undef, Text, propsReg)`.
+        var callPc = -1
+        var propsReg = -1
+        var captionReg = -1
+        var matchCount = 0
+        var pos = 0
+        while (pos < origCode.size) {
+            val g = HbcDecoder.decodeGetById(origCode, pos, origCode.size)
+            if (g != null && g.stringId == legacyCaptionStyleId) {
+                var scan = pos + g.len
+                var steps = 0
+                var foundProps = -1
+                var foundCaption = -1
+                while (scan < origCode.size && steps < 18) {
+                    val put = HbcDecoder.decodePutNewOwnById(origCode, scan, origCode.size)
+                    if (put != null && put.stringId == childrenId) {
+                        foundProps = put.objReg
+                        foundCaption = put.valReg
+                    } else if (foundProps >= 0) {
+                        val call = HbcDecoder.decodeCall(origCode, scan, origCode.size)
+                        if (call != null && call.argRegs.size == 3 && call.argRegs[2] == foundProps) {
+                            callPc = scan
+                            propsReg = foundProps
+                            captionReg = foundCaption
+                            matchCount++
+                            break
+                        }
+                    }
+                    if (origCode[scan] == OP_RET || HbcDecoder.decodeJump(origCode, scan, origCode.size) != null) break
+                    scan += HbcOpcodes.stepInstruction(origCode, scan, origCode.size)
+                    steps++
+                }
+            }
+            pos += HbcOpcodes.stepInstruction(origCode, pos, origCode.size)
+        }
+        require(matchCount == 1 && callPc >= 0 && propsReg >= 0 && captionReg >= 0) {
+            "Expected 1 replyMomentLegacyCaption Text jsx Call3 site in ReplyMomentMessage fn#${orig.index}, found $matchCount."
+        }
+
+        val scratch = allocateFreshScratchRegs(orig, origCode, count = 4, callSlots = CALL3_OUTGOING_SLOTS)
+        val placeholder = byteArrayOf(OP_JMP_LONG, 0, 0, 0, 0)
+        val inserted = HbcRelocator.insertAndAdjustJumpsWithMap(
+            origCode = origCode,
+            insertOff = callPc,
+            insertedBlock = placeholder,
+            label = "${mutation.label}:ReplyMomentMessage",
+        )
+        val newBody = inserted.code
+        val jmpSitePc = inserted.insertedAtPc
+        val callMovedPc = inserted.origToNewPc.getValue(callPc)
+
+        val baseCache = maxOf(orig.highestReadCacheIndex, HbcDecoder.maxUsedReadCacheIndex(newBody)) + 1
+        val asm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = newBody.size + 220)
+        asm.emitRaw(newBody)
+
+        val trampStartPc = asm.pc
+        emitAttachBridgeLongPressTrampoline(
+            asm = asm,
+            doc = doc,
+            stringIds = stringIds,
+            propsReg = propsReg,
+            payloadReg = captionReg,
+            tagStrId = stringIds.getValue("copy"),
+            requireNoExistingHandler = true,
+            suppressPropStrId = null,
+            s0 = scratch.r0,
+            s1 = scratch.r1,
+            s2 = scratch.r2,
+            s3 = scratch.r3,
+            returnPc = callMovedPc,
+        )
+
+        val finalCode = asm.finish()
+        HbcOpcodes.writeU32Le(finalCode, jmpSitePc + 1, (trampStartPc - jmpSitePc).toLong() and 0xffffffffL)
+
+        return HbcRelocator.relocateSmallFunction(
+            doc = doc,
+            orig = orig,
+            newCode = finalCode,
+            newFrameSize = scratch.newFrameSize,
+            newHighestReadCacheIndex = maxOf(orig.highestReadCacheIndex, asm.highestReadCacheIndex),
+            siteLabel = "${mutation.label}:ReplyMomentMessage",
+            exceptionHandlerMap = inserted.origToNewPc,
+            exceptionHandlerEndMap = inserted.origEndToNewPc,
+        )
     }
 
     private data class JsxComponentCallSite(

@@ -334,7 +334,7 @@ class CaptionOverlaysAndCopyPatchTest {
     }
 
     @Test
-    fun `CopyText rewrites all 4 sites safely and commutes in FWD and REV orders alongside caption mutations`() {
+    fun `CopyText rewrites all 5 sites safely and commutes in FWD and REV orders alongside caption mutations`() {
         val bundles = discoverLocalBundles()
         Assumptions.assumeTrue(bundles.isNotEmpty(), "No local Locket HBC bundles found; skipping real-bundle test.")
 
@@ -344,6 +344,7 @@ class CaptionOverlaysAndCopyPatchTest {
             ":Caption",
             ":DynamicAnimatedText",
             ":getBodyText",
+            ":ReplyMomentMessage",
         )
 
         for (bundleFile in bundles) {
@@ -372,10 +373,10 @@ class CaptionOverlaysAndCopyPatchTest {
                 return doc
             }
 
-            // 1. SOLO CopyText: 4 sites valid; OverlayItem & DynamicAnimatedText preserve exact stock frameSize.
+            // 1. SOLO CopyText: 5 sites valid; OverlayItem & DynamicAnimatedText preserve exact stock frameSize.
             val solo = HermesPatcher.patch(rawBundle, copyMutation)
             val soloCopySites = solo.appliedSites.filter { it.label.startsWith("CopyText") }
-            assertEquals(4, soloCopySites.size, "$bundleLabel SOLO: expected 4 CopyText sites.")
+            assertEquals(5, soloCopySites.size, "$bundleLabel SOLO: expected 5 CopyText sites.")
             for (suffix in expectedSuffixes) {
                 assertTrue(
                     soloCopySites.any { it.label.endsWith(suffix) },
@@ -410,7 +411,7 @@ class CaptionOverlaysAndCopyPatchTest {
 
             val fwd = HermesPatcher.patch(rawBundle, forwardBatch)
             val fwdCopySites = fwd.appliedSites.filter { it.label.startsWith("CopyText") }
-            assertEquals(4, fwdCopySites.size, "$bundleLabel FWD: expected 4 CopyText sites.")
+            assertEquals(5, fwdCopySites.size, "$bundleLabel FWD: expected 5 CopyText sites.")
             for (suffix in expectedSuffixes) {
                 assertTrue(
                     fwdCopySites.any { it.label.endsWith(suffix) },
@@ -431,7 +432,7 @@ class CaptionOverlaysAndCopyPatchTest {
 
             val rev = HermesPatcher.patch(rawBundle, reverseBatch)
             val revCopySites = rev.appliedSites.filter { it.label.startsWith("CopyText") }
-            assertEquals(4, revCopySites.size, "$bundleLabel REV: expected 4 CopyText sites.")
+            assertEquals(5, revCopySites.size, "$bundleLabel REV: expected 5 CopyText sites.")
             for (suffix in expectedSuffixes) {
                 assertTrue(
                     revCopySites.any { it.label.endsWith(suffix) },
@@ -453,7 +454,7 @@ class CaptionOverlaysAndCopyPatchTest {
             assertEquals(
                 fwdCopySites.map { it.functionIndex }.toSet(),
                 revCopySites.map { it.functionIndex }.toSet(),
-                "$bundleLabel: FWD and REV orders must patch the exact same 4 CopyText functions.",
+                "$bundleLabel: FWD and REV orders must patch the exact same 5 CopyText functions.",
             )
         }
     }

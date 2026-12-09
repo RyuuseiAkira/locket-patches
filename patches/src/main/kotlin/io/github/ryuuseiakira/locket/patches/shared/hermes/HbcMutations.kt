@@ -1035,6 +1035,7 @@ sealed class HermesMutation {
         override fun collectRequiredStrings(out: MutableSet<String>) {
             out.addAllOf(
                 "DynamicAnimatedText", "getBodyText",
+                "ReplyMomentMessage", "replyMomentLegacyCaption", "replyMomentCaptionPositioning",
                 "toBeShowedOnCaptionsSheet", "CAPTIONS_SHEET", "CAPTION_PADDING_VERTICAL",
                 "textColorOverride", "Caption", "captionContainer",
                 "captionInnerContent", "EmojiChecker",
@@ -1052,10 +1053,54 @@ sealed class HermesMutation {
             out.add(stringIds.getValue("Caption"))
             out.add(stringIds.getValue("DynamicAnimatedText"))
             out.add(stringIds.getValue("getBodyText"))
+            out.add(stringIds.getValue("ReplyMomentMessage"))
         }
 
         override fun apply(doc: HbcDocument, stringIds: Map<String, Int>): List<AppliedSite> =
             CopyTextAndAvatarRewriter.applyCopyText(doc, stringIds, this).sites
+    }
+
+    data class CleanDmCopy(
+        val antiUnsendConfigKey: String = "deletedMessageUids",
+        val badgeTextKey: String = "deletedAt",
+    ) : HermesMutation() {
+        override val label: String
+            get() = "CleanDmCopy($antiUnsendConfigKey,$badgeTextKey)"
+
+        override fun collectRequiredStrings(out: MutableSet<String>) {
+            out.addAllOf(
+                "t24", "setStringAsync", "body", "ToastAndroid", "show", "message_copied", "SHORT",
+                "string", "startsWith", "slice", "length",
+                antiUnsendConfigKey, badgeTextKey,
+            )
+            out.addRNFBConfigStrings()
+        }
+
+        override fun collectWantedFunctionNameIds(stringIds: Map<String, Int>, out: MutableSet<Int>) {
+            out.add(stringIds.getValue("t24"))
+        }
+
+        override fun apply(doc: HbcDocument, stringIds: Map<String, Int>): List<AppliedSite> =
+            CopyTextAndAvatarRewriter.applyCleanDmCopy(doc, stringIds, this).sites
+    }
+
+    data class HideSettingsInviteBanner(
+        val configKey: String = "android_subscribe_gold_button_enabled",
+    ) : HermesMutation() {
+        override val label: String
+            get() = "HideSettingsInviteBanner($configKey)"
+
+        override fun collectRequiredStrings(out: MutableSet<String>) {
+            out.addAllOf("BannerGroup", "hideInviteFriends", "getVisibleBannerKeys", configKey)
+            out.addRNFBConfigStrings()
+        }
+
+        override fun collectWantedFunctionNameIds(stringIds: Map<String, Int>, out: MutableSet<Int>) {
+            out.add(stringIds.getValue("BannerGroup"))
+        }
+
+        override fun apply(doc: HbcDocument, stringIds: Map<String, Int>): List<AppliedSite> =
+            FeedAndSocialRewriter.applyHideSettingsInviteBanner(doc, stringIds, this).sites
     }
 
     data object FullResAvatarSave : HermesMutation() {
