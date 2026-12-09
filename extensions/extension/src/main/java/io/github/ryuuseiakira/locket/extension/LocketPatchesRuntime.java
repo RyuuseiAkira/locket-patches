@@ -117,19 +117,22 @@ public final class LocketPatchesRuntime {
                     }
                     detailBuf.append("recipient=<len=").append(recipientPayload != null ? recipientPayload.length() : 0).append('>');
                 }
-            } else if (feature == LocketPatchFeature.CONFIRM_BEFORE_SEND) {
+            } else if (feature == LocketPatchFeature.CONFIRM_BEFORE_SEND && !active) {
+                // Publish saved confirmation scope even when CONFIRM_BEFORE_SEND boots OFF so
+                // enabling the LIVE toggle later immediately uses the user's configured scope
+                // without double-publishing or double-counting injectedKeys when active == true.
                 boolean everyoneOnly = "everyone_only".equals(
                         LocketPatchesSettings.getOptionString(LocketPatchOption.CONFIRM_SEND_SCOPE)
                 );
                 if (LocketPatchOption.CONFIRM_SEND_SCOPE.valueKey != null) {
                     values.put(LocketPatchOption.CONFIRM_SEND_SCOPE.valueKey, Boolean.valueOf(everyoneOnly));
                     injectedKeys++;
-                }
-                if (detailBuf != null) {
-                    if (detailBuf.length() > 0) {
-                        detailBuf.append(", ");
+                    if (detailBuf != null) {
+                        if (detailBuf.length() > 0) {
+                            detailBuf.append(", ");
+                        }
+                        detailBuf.append("everyone=").append(everyoneOnly);
                     }
-                    detailBuf.append("everyone=").append(everyoneOnly);
                 }
             } else if (feature == LocketPatchFeature.DOUBLE_TAP_QUICK_REACT && !active) {
                 // Publish default/saved reaction emoji even when DOUBLE_TAP_QUICK_REACT boots OFF so

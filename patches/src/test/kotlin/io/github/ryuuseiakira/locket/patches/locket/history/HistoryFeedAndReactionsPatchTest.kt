@@ -62,8 +62,18 @@ class HistoryFeedAndReactionsPatchTest {
         assertTrue(doubleTapEmojiOpt.validator(doubleTapEmojiOpt, null))
         assertTrue(doubleTapEmojiOpt.validator(doubleTapEmojiOpt, "❤️"))
         assertTrue(doubleTapEmojiOpt.validator(doubleTapEmojiOpt, "🔥"))
+        assertTrue(doubleTapEmojiOpt.validator(doubleTapEmojiOpt, "👨‍👩‍👧"))
+        assertTrue(doubleTapEmojiOpt.validator(doubleTapEmojiOpt, "❤️‍🔥"))
+        assertTrue(doubleTapEmojiOpt.validator(doubleTapEmojiOpt, "👍🏽"))
+        assertTrue(doubleTapEmojiOpt.validator(doubleTapEmojiOpt, "1️⃣"))
         assertFalse(doubleTapEmojiOpt.validator(doubleTapEmojiOpt, ""))
         assertFalse(doubleTapEmojiOpt.validator(doubleTapEmojiOpt, "   "))
+        assertFalse(doubleTapEmojiOpt.validator(doubleTapEmojiOpt, "abc"))
+        assertFalse(doubleTapEmojiOpt.validator(doubleTapEmojiOpt, "a"))
+        assertFalse(doubleTapEmojiOpt.validator(doubleTapEmojiOpt, "1"))
+        assertFalse(doubleTapEmojiOpt.validator(doubleTapEmojiOpt, "❤️🔥"))
+        assertFalse(doubleTapEmojiOpt.validator(doubleTapEmojiOpt, "❤️ 🔥"))
+        assertFalse(doubleTapEmojiOpt.validator(doubleTapEmojiOpt, "❤️|🔥"))
         assertFalse(doubleTapEmojiOpt.validator(doubleTapEmojiOpt, "a".repeat(17)))
     }
 

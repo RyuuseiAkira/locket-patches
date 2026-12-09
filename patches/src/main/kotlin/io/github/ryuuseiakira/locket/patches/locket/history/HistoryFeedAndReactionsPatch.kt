@@ -19,6 +19,7 @@ import io.github.ryuuseiakira.locket.patches.shared.PatchFeatureId
 import io.github.ryuuseiakira.locket.patches.shared.PatchOptionId
 import io.github.ryuuseiakira.locket.patches.shared.applyPatchDefaultInMainApplication
 import io.github.ryuuseiakira.locket.patches.shared.guardBooleanReturnEarly
+import io.github.ryuuseiakira.locket.patches.shared.hermes.FeedAndSocialRewriter
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HermesMutation
 import io.github.ryuuseiakira.locket.patches.shared.markFeatureAppliedInMainApplication
@@ -106,7 +107,7 @@ val historyFeedAndReactionsPatch = patch(
         title = "Double-tap reaction emoji",
         description = "Default emoji sent when double-tapping a History moment (enable Double-tap to quick-react in Akira Patches settings).",
         required = false,
-    ) { value -> value == null || (value.trim().isNotEmpty() && value.trim().length <= 16) }
+    ) { value -> value == null || FeedAndSocialRewriter.isValidSingleEmoji(value) }
 
     execute {
         markFeatureAppliedInMainApplication(PatchFeatureId.FIX_HISTORY_REACTIONS)
@@ -118,7 +119,10 @@ val historyFeedAndReactionsPatch = patch(
         val resolved24h = use24Hour ?: false
         val resolvedAlwaysChat = alwaysShowInChat ?: false
         val alwaysOpen = alwaysOpenFromWidget ?: false
-        val resolvedDoubleTapEmoji = defaultDoubleTapEmoji?.trim()?.takeIf { it.isNotEmpty() && it.length <= 16 } ?: "❤️"
+        val resolvedDoubleTapEmoji = defaultDoubleTapEmoji
+            ?.trim()
+            ?.takeIf { FeedAndSocialRewriter.isValidSingleEmoji(it) }
+            ?: "❤️"
 
         applyPatchDefaultInMainApplication(PatchOptionId.TIMESTAMPS_24_HOUR, resolved24h.toString())
         applyPatchDefaultInMainApplication(

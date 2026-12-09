@@ -396,18 +396,19 @@ public final class LocketRecipientStore {
         final File target;
         final String snapshot;
         final boolean empty;
+        final long gen;
         synchronized (LOCK) {
             ensureLoadedLocked();
             lastSelection = importedLast;
             PRESETS.clear();
             PRESETS.addAll(importedPresets);
             activePresetName = importedActive;
-            PERSIST_GEN.incrementAndGet();
+            gen = PERSIST_GEN.incrementAndGet();
             target = storeFile();
             empty = lastSelection == null && PRESETS.isEmpty() && activePresetName.isEmpty();
             snapshot = empty ? null : serializeLocked();
         }
-        writeSyncSnapshot(target, empty, snapshot);
+        writeSyncSnapshot(target, empty, snapshot, gen);
         pushLiveUpdate(context);
         LocketPatchesLogger.info("Recipients", "Imported recipient presets (" + importedPresets.size() + " presets)");
     }
@@ -567,15 +568,18 @@ public final class LocketRecipientStore {
             if (PERSIST_GEN.get() != gen) {
                 return;
             }
-            writeSyncSnapshot(target, empty, snapshot);
+            writeSyncSnapshot(target, empty, snapshot, gen);
         });
     }
 
-    private static void writeSyncSnapshot(File target, boolean empty, String snapshot) {
+    private static void writeSyncSnapshot(File target, boolean empty, String snapshot, long gen) {
         if (target == null) {
             return;
         }
         synchronized (IO_LOCK) {
+            if (PERSIST_GEN.get() != gen) {
+                return;
+            }
             if (empty || snapshot == null) {
                 if (target.exists() && !target.delete()) {
                     LocketPatchesLogger.debug("Recipients", "Could not remove empty store file");

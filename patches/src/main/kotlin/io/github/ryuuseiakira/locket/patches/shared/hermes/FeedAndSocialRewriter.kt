@@ -92,6 +92,38 @@ internal object FeedAndSocialRewriter {
         return emojis
     }
 
+    /**
+     * Validates that [raw] trims to exactly 1 emoji grapheme cluster (at most 16 UTF-16 code units,
+     * no whitespace/comma/pipe separators, matching `LocketEmojiParser` single-emoji bounds) and
+     * rejects plain ASCII strings or multi-emoji sequences.
+     */
+    fun isValidSingleEmoji(raw: String): Boolean {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty() || trimmed.length > 16) return false
+        if (trimmed.any { it.isWhitespace() || it == ',' || it == '|' }) return false
+        val clusters = runCatching { parseEmojiCodePoints(trimmed) }.getOrNull() ?: return false
+        if (clusters.size != 1) return false
+        return isEmojiCluster(clusters[0])
+    }
+
+    private fun isEmojiCluster(cps: IntArray): Boolean {
+        if (cps.isEmpty()) return false
+        val first = cps[0]
+        for (cp in cps) {
+            if (cp >= 0x1F000) return true
+            if (cp in 0x2600..0x27BF || cp in 0x2300..0x23FF || cp in 0x2B00..0x2BFF) return true
+            if (cp == 0x20E3 && (first in 0x30..0x39 || first == 0x23 || first == 0x2A)) return true
+            if (cp == 0x00A9 || cp == 0x00AE || cp == 0x203C || cp == 0x2049 ||
+                cp == 0x2122 || cp == 0x2139 || cp in 0x2194..0x21AA ||
+                cp in 0x25AA..0x25FE || cp == 0x3030 || cp == 0x303D ||
+                cp == 0x3297 || cp == 0x3299
+            ) {
+                return true
+            }
+        }
+        return false
+    }
+
     private fun splitGraphemeClusters(text: String): List<String> {
         val iter = BreakIterator.getCharacterInstance(Locale.ROOT)
         iter.setText(text)

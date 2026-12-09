@@ -84,6 +84,17 @@ public final class LocketShareReceiver {
         }
     }
 
+    /** Called from {@link LocketBridgeDispatcher#onAddListener(Object, String)} once the JS bridge attaches. */
+    static void onJsBridgeAttached() {
+        boolean hasPending;
+        synchronized (LOCK) {
+            hasPending = pendingPayloadJson != null;
+        }
+        if (hasPending) {
+            flushPendingIfReady(150L);
+        }
+    }
+
     /** Attempts to deliver any queued share payload if {@code Home} is ready and App Lock is unlocked. */
     public static void flushPendingIfReady() {
         flushPendingIfReady(DELIVERY_SETTLE_MS);
@@ -114,6 +125,7 @@ public final class LocketShareReceiver {
         }
         if (!LocketPatchesSettings.isApplied(LocketPatchFeature.SHARE_TO_LOCKET)
                 || !LocketPatchesSettings.isActive(LocketPatchFeature.SHARE_TO_LOCKET)) {
+            clearShareIntent(intent);
             return false;
         }
 
@@ -137,20 +149,17 @@ public final class LocketShareReceiver {
         final Context appCtx = activity.getApplicationContext() != null
                 ? activity.getApplicationContext()
                 : activity;
-        String trimmedMime = rawMime == null ? "" : rawMime.trim();
-        if (trimmedMime.isEmpty() || "*/*".equals(trimmedMime) || trimmedMime.endsWith("/*")) {
+        String resolvedFromCr = null;
+        if (needsContentResolverMimeLookup(rawMime)) {
             try {
                 ContentResolver cr = appCtx.getContentResolver();
                 if (cr != null) {
-                    String resolved = cr.getType(streamUri);
-                    if (resolved != null && !resolved.trim().isEmpty()) {
-                        trimmedMime = resolved.trim();
-                    }
+                    resolvedFromCr = cr.getType(streamUri);
                 }
             } catch (RuntimeException ignored) {
             }
         }
-        final String mimeType = trimmedMime;
+        final String mimeType = resolveEffectiveMime(rawMime, resolvedFromCr);
         final boolean isImage = isImageMime(mimeType);
         final boolean isVideo = isVideoMime(mimeType);
         if (!isImage && !isVideo) {
@@ -509,6 +518,25 @@ public final class LocketShareReceiver {
 
     static boolean isVideoMime(String mimeType) {
         return mimeType != null && mimeType.trim().toLowerCase(Locale.US).startsWith("video/");
+    }
+
+    static boolean needsContentResolverMimeLookup(String rawMime) {
+        String trimmed = rawMime == null ? "" : rawMime.trim();
+        return trimmed.isEmpty() || "*/*".equals(trimmed) || trimmed.endsWith("/*");
+    }
+
+    static String resolveEffectiveMime(String rawMime, String resolvedFromCr) {
+        String fallback = rawMime == null ? "" : rawMime.trim();
+        if (!needsContentResolverMimeLookup(fallback)) {
+            return fallback;
+        }
+        if (resolvedFromCr != null) {
+            String candidate = resolvedFromCr.trim();
+            if (isImageMime(candidate) || isVideoMime(candidate)) {
+                return candidate;
+            }
+        }
+        return fallback;
     }
 
     static String resolveExtensionForMime(String mimeType, boolean isVideo) {

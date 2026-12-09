@@ -353,7 +353,7 @@ public final class LocketHistoryFilterDialog extends Dialog {
                     LocketTheme.COLOR_WHITE,
                     () -> {
                         dismiss();
-                        LocketBookmarksDialog.show(hostActivity);
+                        LocketBookmarksDialog.show(hostActivity, onChanged);
                     }
             );
             content.addView(bmCard);

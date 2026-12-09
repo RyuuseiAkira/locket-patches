@@ -665,6 +665,13 @@ class LocketExtensionCoreTest {
         assertTrue(LocketShareReceiver.isImageMime("image/jpeg"));
         assertFalse(LocketShareReceiver.isImageMime("video/mp4"));
         assertTrue(LocketShareReceiver.isVideoMime("VIDEO/MP4"));
+        assertEquals("image/*", LocketShareReceiver.resolveEffectiveMime("image/*", "application/octet-stream"));
+        assertEquals("video/*", LocketShareReceiver.resolveEffectiveMime("video/*", "application/octet-stream"));
+        assertEquals("image/png", LocketShareReceiver.resolveEffectiveMime("image/*", "image/png"));
+        assertEquals("video/webm", LocketShareReceiver.resolveEffectiveMime("video/*", "video/webm"));
+        assertEquals("image/webp", LocketShareReceiver.resolveEffectiveMime("*/*", "image/webp"));
+        assertEquals("*/*", LocketShareReceiver.resolveEffectiveMime("*/*", "application/octet-stream"));
+        assertEquals("image/jpeg", LocketShareReceiver.resolveEffectiveMime("image/jpeg", "application/octet-stream"));
         assertEquals(".png", LocketShareReceiver.resolveExtensionForMime("image/png", false));
         assertEquals(".webp", LocketShareReceiver.resolveExtensionForMime("image/webp", false));
         assertEquals(".heic", LocketShareReceiver.resolveExtensionForMime("image/heic", false));
