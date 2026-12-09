@@ -10,6 +10,8 @@ import io.github.ryuuseiakira.locket.patches.shared.Constants
 import io.github.ryuuseiakira.locket.patches.shared.HbcTestFixtures
 import io.github.ryuuseiakira.locket.patches.shared.HbcTestFixtures.assertValidSha1Footer
 import io.github.ryuuseiakira.locket.patches.shared.HbcTestFixtures.buildBundle
+import io.github.ryuuseiakira.locket.patches.shared.PatchFeatureId
+import io.github.ryuuseiakira.locket.patches.shared.PatchOptionId
 import io.github.ryuuseiakira.locket.patches.shared.SyntheticFunction
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcDecoder
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcDocument
@@ -18,6 +20,7 @@ import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcRelocator
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcValidator
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HermesMutation
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HermesPatcher
+import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -39,7 +42,7 @@ class HistoryFeedAndReactionsPatchTest {
         assertTrue(historyFeedAndReactionsPatch.description?.contains("defaults OFF") == true)
 
         assertEquals(
-            setOf("keepReactionAnimations", "use24Hour", "alwaysShowInChat", "alwaysOpenFromWidget"),
+            setOf("keepReactionAnimations", "use24Hour", "alwaysShowInChat", "alwaysOpenFromWidget", "defaultDoubleTapEmoji"),
             historyFeedAndReactionsPatch.options.keys,
         )
         val keepAnimOpt = checkNotNull(historyFeedAndReactionsPatch.options["keepReactionAnimations"]) as Option<Boolean?>
@@ -52,6 +55,16 @@ class HistoryFeedAndReactionsPatchTest {
         assertEquals(false, historyFeedAndReactionsPatch.options["use24Hour"]?.default)
         assertEquals(false, historyFeedAndReactionsPatch.options["alwaysShowInChat"]?.default)
         assertEquals(false, historyFeedAndReactionsPatch.options["alwaysOpenFromWidget"]?.default)
+
+        val doubleTapEmojiOpt = checkNotNull(historyFeedAndReactionsPatch.options["defaultDoubleTapEmoji"]) as Option<String?>
+        assertFalse(doubleTapEmojiOpt.required)
+        assertEquals("❤️", doubleTapEmojiOpt.default)
+        assertTrue(doubleTapEmojiOpt.validator(doubleTapEmojiOpt, null))
+        assertTrue(doubleTapEmojiOpt.validator(doubleTapEmojiOpt, "❤️"))
+        assertTrue(doubleTapEmojiOpt.validator(doubleTapEmojiOpt, "🔥"))
+        assertFalse(doubleTapEmojiOpt.validator(doubleTapEmojiOpt, ""))
+        assertFalse(doubleTapEmojiOpt.validator(doubleTapEmojiOpt, "   "))
+        assertFalse(doubleTapEmojiOpt.validator(doubleTapEmojiOpt, "a".repeat(17)))
     }
 
     @Test
@@ -198,5 +211,178 @@ class HistoryFeedAndReactionsPatchTest {
                 HbcValidator.validateFunction(doc, code, meta.frameSize, meta.highestReadCacheIndex, exc)
             }
         }
+    }
+
+    @Test
+    fun `DOUBLE_TAP_QUICK_REACT defaults OFF with LIVE mode and DOUBLE_TAP_REACT_EMOJI defaults to heart in Java registry`() {
+        assertEquals("double_tap_quick_react", PatchFeatureId.DOUBLE_TAP_QUICK_REACT)
+        assertEquals("double_tap_react_emoji", PatchOptionId.DOUBLE_TAP_REACT_EMOJI)
+
+        val repoRoot = checkNotNull(locateRepoRoot()) {
+            "Could not locate repository root from user.dir=${System.getProperty("user.dir")}"
+        }
+        val extRoot = File(repoRoot, "extensions/extension/src/main/java/io/github/ryuuseiakira/locket/extension")
+        val featureJava = File(extRoot, "LocketPatchFeature.java").readText()
+        val optionJava = File(extRoot, "LocketPatchOption.java").readText()
+        val runtimeJava = File(extRoot, "LocketPatchesRuntime.java").readText()
+        val settingsJava = File(extRoot, "LocketPatchesSettings.java").readText()
+
+        assertTrue(
+            Regex(
+                """DOUBLE_TAP_QUICK_REACT\(\s*"double_tap_quick_react",\s*"[^"]+",\s*"lp_double_tap_quick_react",\s*"doubleTap",\s*false,\s*Section\.FEED_PRIVACY,\s*ToggleMode\.LIVE""",
+                RegexOption.DOT_MATCHES_ALL,
+            ).containsMatchIn(featureJava),
+            "DOUBLE_TAP_QUICK_REACT must default OFF with runtimeConfigKey='doubleTap', Section.FEED_PRIVACY, and ToggleMode.LIVE.",
+        )
+        assertTrue(
+            Regex(
+                """DOUBLE_TAP_REACT_EMOJI\(\s*"double_tap_react_emoji",\s*LocketPatchFeature\.DOUBLE_TAP_QUICK_REACT,\s*"lp_opt_double_tap_react_emoji",\s*"reactionEmoji",\s*Type\.EMOJI_TEXT,\s*1,\s*1,\s*"❤️"""",
+                RegexOption.DOT_MATCHES_ALL,
+            ).containsMatchIn(optionJava),
+            "DOUBLE_TAP_REACT_EMOJI must use Type.EMOJI_TEXT (1..1), valueKey='reactionEmoji', and default '❤️'.",
+        )
+        assertTrue(
+            runtimeJava.contains("DOUBLE_TAP_QUICK_REACT") && runtimeJava.contains("pushLiveReactionEmoji"),
+            "LocketPatchesRuntime must publish reactionEmoji even when DOUBLE_TAP_QUICK_REACT boots OFF and expose pushLiveReactionEmoji.",
+        )
+        assertTrue(
+            settingsJava.contains("DOUBLE_TAP_REACT_EMOJI") && settingsJava.contains("pushLiveReactionEmoji"),
+            "LocketPatchesSettings must push live emoji updates on toggle/option/sync changes.",
+        )
+    }
+
+    @Test
+    fun `DoubleTapQuickReact preserves ReactionSelectorWithEmojiPicker frameSize 44, 0B in Home, 0 new strings, and commutes in SOLO, FWD, and REV`() {
+        val rawBundle = HbcTestFixtures.requireRealBundle()
+        val stockDoc = HbcDocument.parse(rawBundle)
+        val homeId = stockDoc.resolveStringIds(setOf("Home")).getValue("Home")
+        stockDoc.indexWantedFunctions(setOf(homeId))
+        val stockHomeFns = stockDoc.functionsNamed(homeId)
+        assertTrue(stockHomeFns.isNotEmpty(), "Expected Home functions in real bundle.")
+
+        // 1. SOLO DoubleTapQuickReact
+        val dtMut = HermesMutation.DoubleTapQuickReact(
+            configKey = "doubleTap",
+            emojiKey = "reactionEmoji",
+        )
+        val solo = HermesPatcher.patch(rawBundle, dtMut)
+        assertValidSha1Footer(solo.bytes)
+        assertEquals(2, solo.appliedSites.size, "Expected 2 DoubleTapQuickReact sites (ReactionSelectorWithEmojiPicker + ZoomRotateSnapView).")
+
+        val soloDoc = HbcDocument.parse(solo.bytes)
+        assertEquals(stockDoc.stringCount, soloDoc.stringCount, "DoubleTapQuickReact must add 0 new HBC strings.")
+
+        val rxSite = solo.appliedSites.single { it.label.endsWith(":ReactionSelectorWithEmojiPicker") }
+        val zoomSite = solo.appliedSites.single { it.label.endsWith(":ZoomRotateSnapView") }
+
+        val stockRxMeta = stockDoc.readFunctionMeta(rxSite.functionIndex)
+        val patchedRxMeta = soloDoc.readFunctionMeta(rxSite.functionIndex)
+        assertEquals(44, stockRxMeta.frameSize, "Expected stock ReactionSelectorWithEmojiPicker frameSize == 44.")
+        assertEquals(44, patchedRxMeta.frameSize, "ReactionSelectorWithEmojiPicker frameSize MUST stay 44 (stack-top Call at +965).")
+
+        val patchedRxCode = soloDoc.copySlice(patchedRxMeta.codeOffset, patchedRxMeta.codeSize)
+        val rxSids = soloDoc.resolveStringIds(setOf("reactToMoment"))
+        assertTrue(
+            HbcDecoder.containsAllStringRefs(patchedRxCode, listOf(rxSids.getValue("reactToMoment"))),
+            "ReactionSelectorWithEmojiPicker must expose t3 onto globalThis['reactToMoment'].",
+        )
+
+        val patchedZoomMeta = soloDoc.readFunctionMeta(zoomSite.functionIndex)
+        assertTrue(
+            patchedZoomMeta.frameSize <= HbcDocument.MAX_SMALL_FRAME_SIZE,
+            "ZoomRotateSnapView frameSize=${patchedZoomMeta.frameSize} must stay within small header limit.",
+        )
+        val patchedZoomCode = soloDoc.copySlice(patchedZoomMeta.codeOffset, patchedZoomMeta.codeSize)
+        val zoomSids = soloDoc.resolveStringIds(
+            setOf("doubleTap", "reactionEmoji", "reactToMoment", "onTouchStart", "onTouchEnd", "clearTimeout", "touches", "mute"),
+        )
+        assertTrue(
+            HbcDecoder.containsAllStringRefs(patchedZoomCode, zoomSids.values.toList()),
+            "ZoomRotateSnapView must wire passive onTouchStart/onTouchEnd, doubleTap/reactionEmoji config guards, multi-touch & mute guards, and clearTimeout.",
+        )
+
+        // Verify 0 bytes modified in Home under SOLO DoubleTapQuickReact.
+        for (origHome in stockHomeFns) {
+            val afterHome = soloDoc.readFunctionMeta(origHome.index)
+            assertContentEquals(
+                stockDoc.copySlice(origHome.codeOffset, origHome.codeSize),
+                soloDoc.copySlice(afterHome.codeOffset, afterHome.codeSize),
+                "DoubleTapQuickReact must leave Home fn#${origHome.index} unmodified.",
+            )
+        }
+
+        // Validate SOLO functions.
+        for (fnIdx in solo.appliedSites.map { it.functionIndex }.distinct()) {
+            val meta = soloDoc.readFunctionMeta(fnIdx)
+            val code = soloDoc.copySlice(meta.codeOffset, meta.codeSize)
+            val exc = HbcRelocator.readExceptionHandlers(soloDoc, meta)
+            HbcValidator.validateFunction(soloDoc, code, meta.frameSize, meta.highestReadCacheIndex, exc)
+        }
+
+        // 2. Combined FWD & REV with VideoPlaybackControl, GhostMode, FixHistoryReactions, CoverScreenLayout, and CommandChannel.
+        val combined = listOf(
+            HermesMutation.CommandChannel,
+            dtMut,
+            HermesMutation.VideoPlaybackControl(),
+            HermesMutation.FixHistoryReactionPayload(),
+            HermesMutation.KeepReactionAnimations,
+            HermesMutation.GhostMomentManualView(),
+            HermesMutation.GhostReactWithoutViewing(),
+            HermesMutation.CoverScreenLayout(),
+        )
+        for (ordered in listOf(combined, combined.reversed())) {
+            val res = HermesPatcher.patch(rawBundle, ordered)
+            assertValidSha1Footer(res.bytes)
+            val doc = HbcDocument.parse(res.bytes)
+            assertEquals(stockDoc.stringCount, doc.stringCount, "Combined batch must add 0 new HBC strings.")
+
+            // ReactionSelectorWithEmojiPicker must still preserve exact frameSize == 44.
+            val combinedRxSite = res.appliedSites.single { it.label.endsWith(":ReactionSelectorWithEmojiPicker") }
+            assertEquals(44, doc.readFunctionMeta(combinedRxSite.functionIndex).frameSize)
+
+            // VideoPlaybackControl onTouchEnd must coordinate with doubleTap via setTimeout/clearTimeout/timeoutId,
+            // and onPressMute must record mute timestamp on globalThis.tap.
+            val vpTouchEndSite = res.appliedSites.single { it.label.endsWith(":onTouchEnd") }
+            val vpTouchEndMeta = doc.readFunctionMeta(vpTouchEndSite.functionIndex)
+            val vpTouchEndCode = doc.copySlice(vpTouchEndMeta.codeOffset, vpTouchEndMeta.codeSize)
+            val vpEndSids = doc.resolveStringIds(setOf("doubleTap", "tap", "timeoutId", "setTimeout", "clearTimeout", "bind"))
+            assertTrue(
+                HbcDecoder.containsAllStringRefs(vpTouchEndCode, vpEndSids.values.toList()),
+                "VideoMoment onTouchEnd must coordinate with DoubleTapQuickReact via doubleTap flag and cancelable setTimeout.",
+            )
+
+            val vpMuteSite = res.appliedSites.single { it.label.endsWith(":onPressMute") }
+            val vpMuteMeta = doc.readFunctionMeta(vpMuteSite.functionIndex)
+            val vpMuteCode = doc.copySlice(vpMuteMeta.codeOffset, vpMuteMeta.codeSize)
+            val vpMuteSids = doc.resolveStringIds(setOf("tap", "mute", "Date", "now"))
+            assertTrue(
+                HbcDecoder.containsAllStringRefs(vpMuteCode, vpMuteSids.values.toList()),
+                "VideoMoment speaker onPressMute must stamp globalThis.tap.mute = Date.now().",
+            )
+
+            for (fnIdx in res.appliedSites.map { it.functionIndex }.distinct()) {
+                val meta = doc.readFunctionMeta(fnIdx)
+                val code = doc.copySlice(meta.codeOffset, meta.codeSize)
+                val exc = HbcRelocator.readExceptionHandlers(doc, meta)
+                HbcValidator.validateFunction(doc, code, meta.frameSize, meta.highestReadCacheIndex, exc)
+            }
+        }
+    }
+
+    private fun locateRepoRoot(): File? {
+        var dir: File? = File(System.getProperty("user.dir")).canonicalFile
+        repeat(4) {
+            if (dir != null) {
+                if (File(dir, "extensions/extension/src/main/java").isDirectory) {
+                    return dir
+                }
+                val nested = File(dir, "locket-patches")
+                if (File(nested, "extensions/extension/src/main/java").isDirectory) {
+                    return nested
+                }
+            }
+            dir = dir?.parentFile
+        }
+        return null
     }
 }

@@ -1225,6 +1225,7 @@ sealed class HermesMutation {
                 "overlays", "overlay_items", "overlayItems",
                 "header", "layoutState",
                 "recipients", "preset",
+                "reactionEmoji",
             )
             out.addRNFBConfigStrings()
         }
@@ -1459,6 +1460,7 @@ sealed class HermesMutation {
         val autoplayModeValueKey: String = "autoPlay",
         val startMutedValueKey: String = "VOLUME_MUTED",
         val cellularValueKey: String = "cellular",
+        val doubleTapConfigKey: String = "doubleTap",
     ) : HermesMutation() {
         override val label: String
             get() = "VideoPlaybackControl($configKey,$autoplayModeValueKey)"
@@ -1490,7 +1492,9 @@ sealed class HermesMutation {
                 "shrunkProgress", "hideShutterView",
                 "onTouchStart", "onTouchEnd", "nativeEvent",
                 "pageX", "pageY", "locationX", "locationY",
-                "timestamp", "number",
+                "timestamp", "touches", "number",
+                "tap", "timeoutId", "mute", "ts",
+                "setTimeout", "clearTimeout", "bind", "Date", "now",
                 "Math", "abs", "round", "appWidth", "cameraWidth",
                 "always", "off",
                 "position", "absolute", "right", "bottom", "left", "top",
@@ -1505,7 +1509,7 @@ sealed class HermesMutation {
                 "transform", "rotate", "45deg", "-45deg",
                 "rgba(0, 0, 0, 0.6)", "rgba(255, 255, 255, 0.25)", "#FFFFFF",
                 configKey, autoplayModeValueKey,
-                startMutedValueKey, cellularValueKey,
+                startMutedValueKey, cellularValueKey, doubleTapConfigKey,
             )
             out.addRNFBConfigStrings()
         }
@@ -2133,6 +2137,40 @@ sealed class HermesMutation {
             ComposerSafetyRewriter.applyConfirmBeforeSend(doc, stringIds, this).sites
     }
 
+    data class DoubleTapQuickReact(
+        val configKey: String = "doubleTap",
+        val emojiKey: String = "reactionEmoji",
+    ) : HermesMutation() {
+        override val label: String
+            get() = "DoubleTapQuickReact($configKey,$emojiKey)"
+
+        override fun collectRequiredStrings(out: MutableSet<String>) {
+            out.addAllOf(
+                "ReactionSelectorWithEmojiPicker", "moment", "playReactions",
+                "useReactions", "useEmojiFrequency", "LocketEmojiPicker",
+                "canonical_uid", "user", "reactions", "bottom", "intensity",
+                "reactToMoment",
+                "ZoomRotateSnapView", "useAnimatedStyle", "isActive", "scale", "rotation", "View",
+                "c", "children",
+                "onTouchStart", "onTouchEnd", "nativeEvent", "pageX", "pageY",
+                "touches", "changedTouches", "length",
+                "tap", "startX", "startY", "startTime", "x", "y", "ts", "mute", "timeoutId",
+                "clearTimeout", "bind", "Date", "now", "Math", "abs",
+                "number", "string", "function", "String", "fromCodePoint", "concat",
+                configKey, emojiKey,
+            )
+            out.addRNFBConfigStrings()
+        }
+
+        override fun collectWantedFunctionNameIds(stringIds: Map<String, Int>, out: MutableSet<Int>) {
+            out.add(stringIds.getValue("ReactionSelectorWithEmojiPicker"))
+            out.add(stringIds.getValue("ZoomRotateSnapView"))
+        }
+
+        override fun apply(doc: HbcDocument, stringIds: Map<String, Int>): List<AppliedSite> =
+            FeedAndSocialRewriter.applyDoubleTapQuickReact(doc, stringIds, this).sites
+    }
+
     companion object {
         const val DEFAULT_VIDEO_PICKER_MAX_FILE_BYTES: Int = 536_870_912 // 512 MiB
         const val STOCK_GOLD_HEX: String = "#FFD871"
@@ -2160,12 +2198,13 @@ sealed class HermesMutation {
         internal val DEFAULT_OPTIONAL_STRINGS: Set<String> =
             setOf("__turboModuleProxy", "nativeModuleProxy", "getConstants")
 
-        /** Native strings used by CommandChannel's optional live-overlay hot-reload, cover header & recipient preset branches. */
+        /** Native strings used by CommandChannel's optional live-overlay hot-reload, cover header, recipient preset & reaction emoji branches. */
         private val COMMAND_CHANNEL_OPTIONAL_STRINGS: Set<String> =
             DEFAULT_OPTIONAL_STRINGS + setOf(
                 "overlays", "overlay_items", "overlayItems",
                 "header", "layoutState",
                 "recipients", "preset",
+                "reactionEmoji",
             )
     }
 }

@@ -345,6 +345,11 @@ public final class LocketPatchesSettings {
                     everyoneOnly
             );
         }
+        if (isApplied(LocketPatchFeature.DOUBLE_TAP_QUICK_REACT)) {
+            LocketPatchesRuntime.pushLiveReactionEmoji(
+                    getOptionString(LocketPatchOption.DOUBLE_TAP_REACT_EMOJI)
+            );
+        }
     }
 
     /** Returns {@code true} when VIP friends incoming auto-save is active under Bulk Save Moments. */
@@ -538,6 +543,10 @@ public final class LocketPatchesSettings {
                     LocketPatchOption.CONFIRM_SEND_SCOPE.valueKey,
                     everyoneOnly
             );
+        } else if (feature == LocketPatchFeature.DOUBLE_TAP_QUICK_REACT) {
+            LocketPatchesRuntime.pushLiveReactionEmoji(
+                    getOptionString(LocketPatchOption.DOUBLE_TAP_REACT_EMOJI)
+            );
         }
         if (feature.mode == LocketPatchFeature.ToggleMode.LIVE && feature.runtimeConfigKey != null) {
             LocketPatchesRuntime.pushLiveConfigFlag(feature.runtimeConfigKey, isActive(feature));
@@ -674,7 +683,7 @@ public final class LocketPatchesSettings {
         }
         if (option.type == LocketPatchOption.Type.EMOJI_TEXT) {
             try {
-                return LocketEmojiParser.toDisplayString(raw);
+                return LocketEmojiParser.toDisplayString(raw, option.minValue, option.maxValue);
             } catch (IllegalArgumentException ignored) {
                 return fallback;
             }
@@ -804,7 +813,7 @@ public final class LocketPatchesSettings {
         }
         String normalized;
         if (option.type == LocketPatchOption.Type.EMOJI_TEXT) {
-            normalized = LocketEmojiParser.toDisplayString(value);
+            normalized = LocketEmojiParser.toDisplayString(value, option.minValue, option.maxValue);
         } else if (option.type == LocketPatchOption.Type.PRESET_CHOICE) {
             normalized = resolvePresetValue(option, value);
         } else if (option.type == LocketPatchOption.Type.ZOOM_STOPS_TEXT) {
@@ -899,6 +908,8 @@ public final class LocketPatchesSettings {
         } else if (option == LocketPatchOption.CONFIRM_SEND_SCOPE && option.valueKey != null) {
             boolean everyoneOnly = "everyone_only".equals(getOptionString(option));
             LocketPatchesRuntime.pushLiveConfigFlag(option.valueKey, everyoneOnly);
+        } else if (option == LocketPatchOption.DOUBLE_TAP_REACT_EMOJI) {
+            LocketPatchesRuntime.pushLiveReactionEmoji(getOptionString(option));
         }
     }
 
@@ -935,7 +946,7 @@ public final class LocketPatchesSettings {
         String defDisplay = defRaw;
         if (option.type == LocketPatchOption.Type.EMOJI_TEXT) {
             try {
-                defDisplay = LocketEmojiParser.toDisplayString(defRaw);
+                defDisplay = LocketEmojiParser.toDisplayString(defRaw, option.minValue, option.maxValue);
             } catch (IllegalArgumentException ignored) {
                 defDisplay = defRaw;
             }
@@ -1224,6 +1235,8 @@ public final class LocketPatchesSettings {
                 return "always".equals(getOptionString(option))
                         ? "Always confirm"
                         : "Everyone only";
+            case DOUBLE_TAP_REACT_EMOJI:
+                return "React: " + getOptionString(option);
             default:
                 return stripDefaultAnnotations(formatOptionValue(option));
         }

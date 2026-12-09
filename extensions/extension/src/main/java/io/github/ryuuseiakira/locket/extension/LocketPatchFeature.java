@@ -685,7 +685,7 @@ public enum LocketPatchFeature {
             "Receive photos & videos directly from Android's Share sheet into Locket's post-capture composer"
     ),
 
-    // ── FEED & PRIVACY (21) ──────────────────────────────────────────────────────────────────────
+    // ── FEED & PRIVACY (22) ──────────────────────────────────────────────────────────────────────
 
     GHOST_MODE(
             "ghost_mode",
@@ -894,6 +894,19 @@ public enum LocketPatchFeature {
             false,
             "Fix reactions in History",
             "Fixes broken History reactions and keeps emoji rain visible even when Android animations are off — baked at patch time"
+    ),
+    DOUBLE_TAP_QUICK_REACT(
+            "double_tap_quick_react",
+            "double_tap_quick_react",
+            "lp_double_tap_quick_react",
+            "doubleTap",
+            false,
+            Section.FEED_PRIVACY,
+            ToggleMode.LIVE,
+            "ic_heart",
+            true,
+            "Double-tap to quick-react",
+            "Double-tap any History photo or video to instantly send your chosen reaction emoji"
     ),
     USERNAME_IN_FRIEND_LISTS(
             "username_in_friend_lists",

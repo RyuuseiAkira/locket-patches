@@ -9,6 +9,7 @@ package io.github.ryuuseiakira.locket.patches.locket.history
 import app.morphe.patcher.Fingerprint
 import app.morphe.patcher.patch.booleanOption
 import app.morphe.patcher.patch.patch
+import app.morphe.patcher.patch.stringOption
 import app.morphe.patches.all.misc.fix.spoofsignature.spoofSignaturePatch
 import com.android.tools.smali.dexlib2.AccessFlags
 import io.github.ryuuseiakira.locket.patches.locket.settings.locketSettingsMenuPatch
@@ -52,11 +53,14 @@ private val nativeCatchUpEnabledFingerprint = Fingerprint(
  *    `locket://widget?type=catchup` launch URI, JS Catch Up swipe deck & skeleton dismiss, Settings
  *    `"Catch-Up Preview"` row on release builds, and optional always-open widget tap (`alwaysOpenFromWidget`;
  *    defaults OFF).
+ * 5. Double-tap to quick-react (`PatchFeatureId.DOUBLE_TAP_QUICK_REACT`, default OFF, `ToggleMode.LIVE`):
+ *    double-tap any History photo or video to instantly send your chosen reaction emoji (`defaultDoubleTapEmoji`),
+ *    coordinating cleanly with `VideoPlaybackControl` single-tap play/pause and speaker mute taps.
  */
 @Suppress("unused")
 val historyFeedAndReactionsPatch = patch(
     name = "History feed, timestamps & reactions",
-    description = "Fixes History reactions (from_memory: true) and keeps emoji rain animations visible, unlocks Monthly Rewind 24/7, enables exact clock timestamps across History/Catch Up/chat (defaults OFF), and unlocks the hidden Catch Up swipe deck and Settings preview (defaults OFF). [Toggle in Settings: Restart / Patch-time for reactions]",
+    description = "Fixes History reactions (from_memory: true) and keeps emoji rain animations visible, unlocks Monthly Rewind 24/7, enables exact clock timestamps across History/Catch Up/chat (defaults OFF), unlocks the hidden Catch Up swipe deck and Settings preview (defaults OFF), and adds live Double-Tap to Quick-React on History moments (defaults OFF). [Toggle in Settings: Live / Restart / Patch-time for reactions]",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_LOCKET)
@@ -96,15 +100,25 @@ val historyFeedAndReactionsPatch = patch(
         required = false,
     ) { value -> value == null || value == true || value == false }
 
+    val defaultDoubleTapEmoji by stringOption(
+        key = "defaultDoubleTapEmoji",
+        default = "❤️",
+        title = "Double-tap reaction emoji",
+        description = "Default emoji sent when double-tapping a History moment (enable Double-tap to quick-react in Akira Patches settings).",
+        required = false,
+    ) { value -> value == null || (value.trim().isNotEmpty() && value.trim().length <= 16) }
+
     execute {
         markFeatureAppliedInMainApplication(PatchFeatureId.FIX_HISTORY_REACTIONS)
         markFeatureAppliedInMainApplication(PatchFeatureId.EXACT_TIMESTAMPS)
         markFeatureAppliedInMainApplication(PatchFeatureId.MONTHLY_REWIND_247)
         markFeatureAppliedInMainApplication(PatchFeatureId.UNLOCK_CATCH_UP)
+        markFeatureAppliedInMainApplication(PatchFeatureId.DOUBLE_TAP_QUICK_REACT)
 
         val resolved24h = use24Hour ?: false
         val resolvedAlwaysChat = alwaysShowInChat ?: false
         val alwaysOpen = alwaysOpenFromWidget ?: false
+        val resolvedDoubleTapEmoji = defaultDoubleTapEmoji?.trim()?.takeIf { it.isNotEmpty() && it.length <= 16 } ?: "❤️"
 
         applyPatchDefaultInMainApplication(PatchOptionId.TIMESTAMPS_24_HOUR, resolved24h.toString())
         applyPatchDefaultInMainApplication(
@@ -112,6 +126,7 @@ val historyFeedAndReactionsPatch = patch(
             resolvedAlwaysChat.toString(),
         )
         applyPatchDefaultInMainApplication(PatchOptionId.CATCH_UP_ALWAYS_OPEN, alwaysOpen.toString())
+        applyPatchDefaultInMainApplication(PatchOptionId.DOUBLE_TAP_REACT_EMOJI, resolvedDoubleTapEmoji)
 
         // Hook native widget/MainActivity Remote Config gate so widget taps attach locket://widget?type=catchup.
         nativeCatchUpEnabledFingerprint.method.guardBooleanReturnEarly(
@@ -163,6 +178,13 @@ val historyFeedAndReactionsPatch = patch(
                 functionName = "isCatchUpAlwaysOpenDebugActive",
                 configKey = "android_catch_up_debug_always_open",
                 stubReturnOpcode = HbcOpcodes.OP_LOAD_CONST_TRUE,
+            ),
+        )
+        mutations.add(HermesMutation.CommandChannel)
+        mutations.add(
+            HermesMutation.DoubleTapQuickReact(
+                configKey = "doubleTap",
+                emojiKey = "reactionEmoji",
             ),
         )
 

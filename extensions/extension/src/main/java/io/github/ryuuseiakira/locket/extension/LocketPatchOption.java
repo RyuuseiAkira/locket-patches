@@ -1829,6 +1829,28 @@ public enum LocketPatchOption {
                     new Preset("Always confirm", "always"),
             },
             true
+    ),
+    DOUBLE_TAP_REACT_EMOJI(
+            "double_tap_react_emoji",
+            LocketPatchFeature.DOUBLE_TAP_QUICK_REACT,
+            "lp_opt_double_tap_react_emoji",
+            "reactionEmoji",
+            Type.EMOJI_TEXT,
+            1,
+            1,
+            "❤️",
+            "",
+            "Double-tap reaction emoji",
+            "Emoji sent when double-tapping a History moment (1 emoji, live)",
+            new Preset[]{
+                    new Preset("❤️ Heart (Default)", "❤️"),
+                    new Preset("🔥 Fire", "🔥"),
+                    new Preset("😂 Laugh", "😂"),
+                    new Preset("😭 Cry", "😭"),
+                    new Preset("💀 Skull", "💀"),
+                    new Preset("🫶 Heart hands", "🫶"),
+            },
+            true
     );
 
     public enum Type {

@@ -14,6 +14,7 @@ import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_CALL3
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_GET_BY_ID
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_GET_BY_ID_LONG
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_GET_BY_ID_SHORT
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_GET_BY_VAL
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_GET_ENVIRONMENT
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_JMP_FALSE
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_JMP_FALSE_LONG
@@ -22,6 +23,7 @@ import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_JSTRICT
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_JSTRICT_NOT_EQUAL_LONG
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_FALSE
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_TRUE
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_UINT8
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_UNDEFINED
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_FROM_ENVIRONMENT
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_FROM_ENVIRONMENT_L
@@ -31,6 +33,7 @@ import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_PUT_BY_
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_PUT_BY_VAL
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_RET
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcRewriterUtils.allocateFreshScratchRegs
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcRewriterUtils.collectInsnPcs
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcRewriterUtils.findEnvSlotBeforeGetById
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcRewriterUtils.guardWithFallback
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcRewriterUtils.readLoadConstStringId
@@ -2084,5 +2087,712 @@ internal object FeedAndSocialRewriter {
             pos += len
         }
         return -1
+    }
+
+    /**
+     * Enables live-toggleable Double-Tap to Quick-React on History moments (default OFF):
+     *
+     * 1. `ReactionSelectorWithEmojiPicker` (stack-top `Call`, **`frameSize == 44` preserved!**):
+     *    publishes the active moment's `t3(emoji, intensity)` reaction handler onto
+     *    `globalThis["reactToMoment"]` right after `StoreToEnvironment(slot=8)`.
+     * 2. `ZoomRotateSnapView` (wraps both photos and videos inside `HistoryCell`):
+     *    expands React Compiler's `c(3)` memo cache to `c(4)` tracking `props.isActive`, attaches
+     *    cached passive `onTouchStart` / `onTouchEnd` handlers only on the active moment, guards
+     *    multi-touch / speaker mute cooldown (`< 350ms`) / tap slop (`<= 20px`, `0..350ms`),
+     *    detects double-taps (`0..300ms`, `<= 45px`), cancels any pending video single-tap timer
+     *    (`globalThis.tap.timeoutId`), and fires `globalThis.reactToMoment(emoji, 1)`.
+     */
+    fun applyDoubleTapQuickReact(
+        doc: HbcDocument,
+        stringIds: Map<String, Int>,
+        mutation: HermesMutation.DoubleTapQuickReact,
+    ): RelocationResult {
+        val sites = ArrayList<AppliedSite>(2)
+        sites.addAll(patchReactionSelectorExposeReactToMoment(doc, stringIds, mutation).sites)
+        sites.addAll(patchZoomRotateSnapViewDoubleTap(doc, stringIds, mutation).sites)
+        return RelocationResult(sites)
+    }
+
+    private fun patchReactionSelectorExposeReactToMoment(
+        doc: HbcDocument,
+        stringIds: Map<String, Int>,
+        mutation: HermesMutation.DoubleTapQuickReact,
+    ): RelocationResult {
+        val orig = RNFBConfigGuardRewriter.findUniqueTarget(
+            doc = doc,
+            stringIds = stringIds,
+            functionName = "ReactionSelectorWithEmojiPicker",
+            requiredStrings = listOf("moment", "playReactions", "useReactions", "useEmojiFrequency", "LocketEmojiPicker"),
+        )
+        requireSmallMutableFn(orig, "ReactionSelectorWithEmojiPicker")
+        val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
+        val insnPcs = collectInsnPcs(origCode)
+
+        val reactToMomentId = stringIds.getValue("reactToMoment")
+        val t3ReqIds = listOf(
+            stringIds.getValue("canonical_uid"),
+            stringIds.getValue("user"),
+            stringIds.getValue("reactions"),
+            stringIds.getValue("bottom"),
+            stringIds.getValue("intensity"),
+        )
+
+        var closureIdx = -1
+        for (i in insnPcs.indices) {
+            val cl = HbcDecoder.decodeCreateClosure(origCode, insnPcs[i], generatorsOnly = false) ?: continue
+            val targetMeta = doc.readFunctionMeta(cl.funcIdx)
+            if (targetMeta.paramCount == 3 && HbcDecoder.containsAllStringRefs(doc, targetMeta, t3ReqIds)) {
+                require(closureIdx < 0) {
+                    "Ambiguous t3 reaction closure in ReactionSelectorWithEmojiPicker fn#${orig.index}."
+                }
+                closureIdx = i
+            }
+        }
+        require(closureIdx >= 0) {
+            "Could not locate t3 reaction closure in ReactionSelectorWithEmojiPicker fn#${orig.index}."
+        }
+
+        // Locate StoreToEnvironment right after the memoized t3 CreateClosure block (e.g. +404 StoreToEnvironment r4, 8, r12).
+        var insertOff = -1
+        var rT3 = -1
+        for (j in (closureIdx + 1) until minOf(insnPcs.size, closureIdx + 16)) {
+            val pc = insnPcs[j]
+            val se = HbcDecoder.decodeStoreEnv(origCode, pc)
+            if (se != null) {
+                rT3 = se.valReg
+                insertOff = pc + se.len
+                break
+            }
+        }
+        require(insertOff > 0 && rT3 >= 0) {
+            "Could not locate t3 StoreToEnvironment anchor in ReactionSelectorWithEmojiPicker fn#${orig.index}."
+        }
+
+        // CRITICAL: ReactionSelectorWithEmojiPicker contains stack-top `Call` (+965), so frameSize MUST stay unchanged!
+        // Allocate 2 exception-aware dead low scratch registers strictly below the call stack-top region.
+        val excHandlers = HbcRelocator.readExceptionHandlers(doc, orig)
+        val dead = MomentSaveShareRewriter.findDeadLowRegistersAtAll(
+            code = origCode,
+            atPcs = listOf(insertOff),
+            frameSize = orig.frameSize,
+            exclude = setOf(rT3),
+            count = 2,
+            exceptionHandlers = excHandlers,
+        )
+        val s0 = dead[0]
+        val s1 = dead[1]
+
+        val asm = HbcAssembler(doc, initialReadCacheIndex = 1, initialCapacity = 24)
+        asm.getGlobalObject(s0)
+        asm.loadConstString(s1, reactToMomentId)
+        asm.putByVal(s0, s1, rT3)
+
+        val inserted = HbcRelocator.insertAndAdjustJumpsWithMap(
+            origCode = origCode,
+            insertOff = insertOff,
+            insertedBlock = asm.finish(),
+            label = "${mutation.label}:ReactionSelectorWithEmojiPicker",
+            redirectTargetsAtInsertOff = true,
+        )
+
+        return HbcRelocator.relocateSmallFunction(
+            doc = doc,
+            orig = orig,
+            newCode = inserted.code,
+            newFrameSize = orig.frameSize, // MUST preserve exact frameSize (44) for stack-top Call!
+            newHighestReadCacheIndex = orig.highestReadCacheIndex,
+            siteLabel = "${mutation.label}:ReactionSelectorWithEmojiPicker",
+            exceptionHandlerMap = inserted.origToNewPc,
+            exceptionHandlerEndMap = inserted.origEndToNewPc,
+        )
+    }
+
+    private fun patchZoomRotateSnapViewDoubleTap(
+        doc: HbcDocument,
+        stringIds: Map<String, Int>,
+        mutation: HermesMutation.DoubleTapQuickReact,
+    ): RelocationResult {
+        val orig = RNFBConfigGuardRewriter.findUniqueTarget(
+            doc = doc,
+            stringIds = stringIds,
+            functionName = "ZoomRotateSnapView",
+            requiredStrings = listOf("useAnimatedStyle", "isActive", "scale", "rotation", "View"),
+        )
+        val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
+        requireSmallMutableFn(orig, "ZoomRotateSnapView", rejectStackTopCalls = true, code = origCode)
+        require((orig.flags and 0x04) != 0) {
+            "ZoomRotateSnapView fn#${orig.index} must be strict-mode for unboxed primitive this dispatch."
+        }
+        require(HbcRelocator.readExceptionHandlers(doc, orig).isEmpty()) {
+            "ZoomRotateSnapView fn#${orig.index} unexpectedly carries exception handlers."
+        }
+        val insnPcs = collectInsnPcs(origCode)
+
+        val cId = stringIds.getValue("c")
+        val isActiveId = stringIds.getValue("isActive")
+        val childrenId = stringIds.getValue("children")
+        val onTouchStartId = stringIds.getValue("onTouchStart")
+        val onTouchEndId = stringIds.getValue("onTouchEnd")
+        val nativeEventId = stringIds.getValue("nativeEvent")
+        val pageXId = stringIds.getValue("pageX")
+        val pageYId = stringIds.getValue("pageY")
+        val touchesId = stringIds.getValue("touches")
+        val changedTouchesId = stringIds.getValue("changedTouches")
+        val lengthId = stringIds.getValue("length")
+        val tapId = stringIds.getValue("tap")
+        val startXId = stringIds.getValue("startX")
+        val startYId = stringIds.getValue("startY")
+        val startTimeId = stringIds.getValue("startTime")
+        val xId = stringIds.getValue("x")
+        val yId = stringIds.getValue("y")
+        val tsId = stringIds.getValue("ts")
+        val muteId = stringIds.getValue("mute")
+        val timeoutIdStrId = stringIds.getValue("timeoutId")
+        val clearTimeoutId = stringIds.getValue("clearTimeout")
+        val bindId = stringIds.getValue("bind")
+        val dateId = stringIds.getValue("Date")
+        val nowId = stringIds.getValue("now")
+        val mathId = stringIds.getValue("Math")
+        val absId = stringIds.getValue("abs")
+        val numberWordId = stringIds.getValue("number")
+        val stringWordId = stringIds.getValue("string")
+        val functionWordId = stringIds.getValue("function")
+        val stringCtorId = stringIds.getValue("String")
+        val fromCodePointId = stringIds.getValue("fromCodePoint")
+        val concatId = stringIds.getValue("concat")
+        val reactToMomentId = stringIds.getValue("reactToMoment")
+        val configKeyId = stringIds.getValue(mutation.configKey)
+        val emojiKeyId = stringIds.getValue(mutation.emojiKey)
+
+        // 1. Dynamically extract ZoomRotateSnapView anchors and registers.
+        var getEnvEndPc = -1
+        var rModEnv = -1
+        var cGetIdx = -1
+        var cSizePc = -1
+        var cSizeReg = -1
+        var memoSize = -1
+        var rMemo = -1
+        var isActiveEndPc = -1
+        var rIsActive = -1
+        var retPc = -1
+
+        for (i in insnPcs.indices) {
+            val pc = insnPcs[i]
+            val op = origCode[pc]
+            if (getEnvEndPc < 0 && op == OP_GET_ENVIRONMENT && (origCode[pc + 2].toInt() and 0xff) == 0) {
+                rModEnv = origCode[pc + 1].toInt() and 0xff
+                getEnvEndPc = pc + HbcOpcodes.stepInstruction(origCode, pc, origCode.size)
+            }
+            val g = HbcDecoder.decodeGetById(origCode, pc)
+            if (g != null) {
+                if (cGetIdx < 0 && g.stringId == cId) cGetIdx = i
+                if (isActiveEndPc < 0 && g.stringId == isActiveId) {
+                    rIsActive = g.dstReg
+                    isActiveEndPc = pc + g.len
+                }
+            }
+            if (op == OP_RET) {
+                retPc = pc
+            }
+        }
+        require(getEnvEndPc > 0 && rModEnv >= 0 && cGetIdx >= 0 && isActiveEndPc > 0 && rIsActive >= 0 && retPc > 0) {
+            "Could not resolve core anchors in ZoomRotateSnapView fn#${orig.index}."
+        }
+
+        // Resolve `LoadConstUInt8 cSizeReg, memoSize; Call2 rMemo, ..., cSizeReg`.
+        for (i in (cGetIdx + 1) until minOf(insnPcs.size - 1, cGetIdx + 6)) {
+            val pSize = insnPcs[i]
+            val pCall = insnPcs[i + 1]
+            if (origCode[pSize] == OP_LOAD_CONST_UINT8 && origCode[pCall] == OP_CALL2) {
+                val candReg = origCode[pSize + 1].toInt() and 0xff
+                val candSize = origCode[pSize + 2].toInt() and 0xff
+                val callArg0 = origCode[pCall + 4].toInt() and 0xff
+                if (callArg0 == candReg && candSize in 2..250) {
+                    cSizePc = pSize
+                    cSizeReg = candReg
+                    memoSize = candSize
+                    rMemo = origCode[pCall + 1].toInt() and 0xff
+                    break
+                }
+            }
+        }
+        require(cSizePc > 0 && memoSize >= 2 && rMemo >= 0) {
+            "Could not resolve React Compiler c(N) memo cache in ZoomRotateSnapView fn#${orig.index}."
+        }
+
+        // Locate memo-hit jump to retPc -> memoHitCheckPc (+119) and memoMissPc (+128).
+        var memoHitCheckPc = -1
+        var memoMissPc = -1
+        for (i in 3 until insnPcs.size) {
+            val pc = insnPcs[i]
+            val jmp = HbcDecoder.decodeJump(origCode, pc, origCode.size) ?: continue
+            if (jmp.targetRelPc != retPc) continue
+            val pSlotLoad = insnPcs[i - 2]
+            val pGet = insnPcs[i - 1]
+            val pPrevCmp = insnPcs[i - 3]
+            val prevJmp = HbcDecoder.decodeJump(origCode, pPrevCmp, origCode.size)
+            val candMissPc = pc + jmp.len
+            if (origCode[pSlotLoad] == OP_LOAD_CONST_UINT8 &&
+                (origCode[pSlotLoad + 2].toInt() and 0xff) == memoSize - 1 &&
+                origCode[pGet] == OP_GET_BY_VAL &&
+                prevJmp != null && prevJmp.targetRelPc == candMissPc
+            ) {
+                memoHitCheckPc = pSlotLoad
+                memoMissPc = candMissPc
+                break
+            }
+        }
+        require(memoHitCheckPc > 0 && memoMissPc > memoHitCheckPc) {
+            "Could not locate React Compiler memo-hit check in ZoomRotateSnapView fn#${orig.index}."
+        }
+
+        // Inside [memoMissPc..retPc), locate `PutNewOwnById(rProps, _, 'children') -> Call3(rElem, ..., rProps)`
+        // and final `PutByVal(rMemo, _, rElem)` before `Mov r0, rElem; Ret r0`.
+        var jsxCallPc = -1
+        var rProps = -1
+        var rElem = -1
+        var afterMemoStorePc = -1
+        for (i in insnPcs.indices) {
+            val pc = insnPcs[i]
+            if (pc < memoMissPc || pc >= retPc) continue
+            if (jsxCallPc < 0 && i + 1 < insnPcs.size) {
+                val put = HbcDecoder.decodePutNewOwnById(origCode, pc, origCode.size)
+                val nextPc = insnPcs[i + 1]
+                if (put != null && put.stringId == childrenId && origCode[nextPc] == OP_CALL3) {
+                    val callArg1 = origCode[nextPc + 5].toInt() and 0xff
+                    if (callArg1 == put.objReg) {
+                        rProps = put.objReg
+                        rElem = origCode[nextPc + 1].toInt() and 0xff
+                        jsxCallPc = nextPc
+                    }
+                }
+            } else if (jsxCallPc > 0 && pc > jsxCallPc && origCode[pc] == OP_PUT_BY_VAL) {
+                val arrReg = origCode[pc + 1].toInt() and 0xff
+                val valReg = origCode[pc + 3].toInt() and 0xff
+                if (arrReg == rMemo && valReg == rElem) {
+                    afterMemoStorePc = pc + HbcOpcodes.stepInstruction(origCode, pc, origCode.size)
+                }
+            }
+        }
+        require(jsxCallPc > memoMissPc && rProps >= 0 && rElem >= 0 && afterMemoStorePc > jsxCallPc) {
+            "Could not locate Animated.View jsx props / memo store anchors in ZoomRotateSnapView fn#${orig.index}."
+        }
+
+        // 2. Allocate 12 dedicated high registers strictly above stock origMaxReg (0 stock register clobber!).
+        val origMaxReg = HbcDecoder.maxUsedLocalRegister(origCode)
+        val rSavedModEnv = origMaxReg + 1
+        val rSavedActive = origMaxReg + 2
+        val rS0 = origMaxReg + 3
+        val rS1 = origMaxReg + 4
+        val rS2 = origMaxReg + 5
+        val rS3 = origMaxReg + 6
+        val rS4 = origMaxReg + 7
+        val rS5 = origMaxReg + 8
+        val rS6 = origMaxReg + 9
+        val rS7 = origMaxReg + 10
+        val rS8 = origMaxReg + 11
+        val rS9 = origMaxReg + 12
+        val newFrameSize = maxOf(
+            orig.frameSize,
+            rS9 + 1 + maxOf(CALL3_OUTGOING_SLOTS, HbcOpcodes.maxFixedCallOutgoingSlots(origCode)),
+        )
+        require(newFrameSize <= MAX_SMALL_FRAME_SIZE) {
+            "ZoomRotateSnapView fn#${orig.index} frameSize=$newFrameSize exceeds small header."
+        }
+
+        val baseCache = maxOf(orig.highestReadCacheIndex, HbcDecoder.maxUsedReadCacheIndex(origCode)) + 1
+        val asm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = origCode.size + 720)
+
+        // Pre-bind symbolic labels for every stock jump target + memoMissPc.
+        val jumpTargetLabels = HashMap<Int, HbcAssembler.Label>()
+        for (pc in insnPcs) {
+            val jmp = HbcDecoder.decodeJump(origCode, pc, origCode.size) ?: continue
+            jumpTargetLabels.getOrPut(jmp.targetRelPc) { asm.createLabel("zrsOrig_${jmp.targetRelPc}") }
+        }
+        val lblMemoMiss = jumpTargetLabels.getOrPut(memoMissPc) { asm.createLabel("zrsOrig_$memoMissPc") }
+
+        val lblTouchStart = asm.createLabel("zrsTouchStart")
+        val lblTouchEnd = asm.createLabel("zrsTouchEnd")
+        val lblHandlerRet = asm.createLabel("zrsHandlerRet")
+
+        // 3. Entry dispatch (strict mode: `this === 1` -> onTouchStart, `this === 2` -> onTouchEnd).
+        //    Normal React component render has `this === undefined` and touches ZERO stock registers!
+        asm.loadParam(rS0, 0)
+        asm.loadConstInt(rS1, 1)
+        asm.jStrictEqual(rS0, rS1, lblTouchStart)
+        asm.loadConstInt(rS1, 2)
+        asm.jStrictEqual(rS0, rS1, lblTouchEnd)
+
+        // 4. Re-emit stock ZoomRotateSnapView with c(N+1) isActive tracking + active-only touch props.
+        var cursor = 0
+        while (cursor < origCode.size) {
+            jumpTargetLabels[cursor]?.let(asm::bind)
+
+            if (cursor == getEnvEndPc) {
+                asm.mov(rSavedModEnv, rModEnv)
+            }
+            if (cursor == isActiveEndPc) {
+                asm.mov(rSavedActive, rIsActive)
+            }
+            if (cursor == memoHitCheckPc) {
+                // Invalidate React Compiler memo hit whenever props.isActive changed.
+                asm.loadConstInt(rS0, memoSize)
+                asm.getByVal(rS1, rMemo, rS0)
+                asm.jStrictNotEqual(rS1, rSavedActive, lblMemoMiss)
+            }
+            if (cursor == jsxCallPc) {
+                // Attach cached passive onTouchStart & onTouchEnd handlers ONLY when props.isActive is truthy.
+                val lblSkipTouchProps = asm.createLabel("zrsSkipTouchProps")
+                val lblHaveTapObj = asm.createLabel("zrsHaveTapObj")
+                val lblHaveStartFn = asm.createLabel("zrsHaveStartFn")
+                val lblHaveEndFn = asm.createLabel("zrsHaveEndFn")
+
+                asm.jmpFalse(rSavedActive, lblSkipTouchProps)
+                asm.getGlobalObject(rS0)
+                asm.getProp(rS1, rS0, rS2, tapId)
+                asm.jmpTrue(rS1, lblHaveTapObj)
+                asm.newObject(rS1)
+                asm.loadConstString(rS2, tapId)
+                asm.putByVal(rS0, rS2, rS1)
+
+                asm.bind(lblHaveTapObj)
+                asm.getProp(rS2, rS1, rS3, onTouchStartId)
+                asm.jmpTrue(rS2, lblHaveStartFn)
+                asm.createClosure(rS3, rSavedModEnv, orig.index)
+                asm.getProp(rS4, rS3, rS5, bindId)
+                asm.jmpFalse(rS4, lblSkipTouchProps)
+                asm.loadConstInt(rS5, 1)
+                asm.call2(rS2, rS4, rS3, rS5)
+                asm.loadConstString(rS5, onTouchStartId)
+                asm.putByVal(rS1, rS5, rS2)
+
+                asm.bind(lblHaveStartFn)
+                asm.getProp(rS3, rS1, rS4, onTouchEndId)
+                asm.jmpTrue(rS3, lblHaveEndFn)
+                asm.createClosure(rS4, rSavedModEnv, orig.index)
+                asm.getProp(rS5, rS4, rS6, bindId)
+                asm.jmpFalse(rS5, lblSkipTouchProps)
+                asm.loadConstInt(rS6, 2)
+                asm.call2(rS3, rS5, rS4, rS6)
+                asm.loadConstString(rS6, onTouchEndId)
+                asm.putByVal(rS1, rS6, rS3)
+
+                asm.bind(lblHaveEndFn)
+                asm.putNewOwnById(rProps, rS2, onTouchStartId)
+                asm.putNewOwnById(rProps, rS3, onTouchEndId)
+
+                asm.bind(lblSkipTouchProps)
+            }
+            if (cursor == afterMemoStorePc) {
+                asm.loadConstInt(rS0, memoSize)
+                asm.putByVal(rMemo, rS0, rSavedActive)
+            }
+
+            val insnLen = HbcOpcodes.stepInstruction(origCode, cursor, origCode.size)
+            if (cursor == cSizePc) {
+                asm.loadConstInt(cSizeReg, memoSize + 1)
+            } else {
+                val jmp = HbcDecoder.decodeJump(origCode, cursor, origCode.size)
+                if (jmp != null) {
+                    asm.emitReboundJump(origCode, cursor, jmp, jumpTargetLabels.getValue(jmp.targetRelPc))
+                } else {
+                    asm.emitRaw(origCode, cursor, insnLen)
+                }
+            }
+            cursor += insnLen
+        }
+
+        // 5. Passive onTouchStart(e) handler (this === 1).
+        val lblTsActive = asm.createLabel("zrsTsActive")
+        val lblTsHaveTap = asm.createLabel("zrsTsHaveTap")
+        val lblTsClearMulti = asm.createLabel("zrsTsClearMulti")
+        val lblTsSingleTouch = asm.createLabel("zrsTsSingleTouch")
+
+        asm.bind(lblTouchStart)
+        RNFBConfigGuardRewriter.emitCachedConfigCheck(
+            asm = asm,
+            doc = doc,
+            stringIds = stringIds,
+            r0 = rS0,
+            r1 = rS1,
+            r2 = rS2,
+            configKeyId = configKeyId,
+            onTrue = lblTsActive,
+            onFalse = lblHandlerRet,
+        )
+
+        asm.bind(lblTsActive)
+        asm.loadParam(rS1, 1)
+        asm.jmpFalse(rS1, lblHandlerRet)
+        asm.getProp(rS2, rS1, rS3, nativeEventId)
+        asm.jmpFalse(rS2, lblHandlerRet)
+
+        asm.getGlobalObject(rS0)
+        asm.getProp(rS3, rS0, rS4, tapId)
+        asm.jmpTrue(rS3, lblTsHaveTap)
+        asm.newObject(rS3)
+        asm.loadConstString(rS4, tapId)
+        asm.putByVal(rS0, rS4, rS3)
+
+        asm.bind(lblTsHaveTap)
+        asm.getProp(rS4, rS2, rS5, touchesId)
+        asm.jmpFalse(rS4, lblTsSingleTouch)
+        asm.getProp(rS4, rS4, rS5, lengthId)
+        asm.loadConstInt(rS5, 1)
+        asm.jGreater(rS4, rS5, lblTsClearMulti)
+        asm.jmp(lblTsSingleTouch)
+
+        asm.bind(lblTsClearMulti)
+        asm.loadConstInt(rS4, 0)
+        asm.loadConstString(rS5, startTimeId)
+        asm.putByVal(rS3, rS5, rS4)
+        asm.loadConstString(rS5, tsId)
+        asm.putByVal(rS3, rS5, rS4)
+        asm.jmp(lblHandlerRet)
+
+        asm.bind(lblTsSingleTouch)
+        asm.getProp(rS4, rS2, rS5, pageXId)
+        asm.loadConstString(rS5, startXId)
+        asm.putByVal(rS3, rS5, rS4)
+        asm.getProp(rS4, rS2, rS5, pageYId)
+        asm.loadConstString(rS5, startYId)
+        asm.putByVal(rS3, rS5, rS4)
+        asm.getProp(rS4, rS0, rS5, dateId)
+        asm.jmpFalse(rS4, lblHandlerRet)
+        asm.getProp(rS5, rS4, rS6, nowId)
+        asm.jmpFalse(rS5, lblHandlerRet)
+        asm.call1(rS4, rS5, rS4)
+        asm.loadConstString(rS5, startTimeId)
+        asm.putByVal(rS3, rS5, rS4)
+        asm.jmp(lblHandlerRet)
+
+        // 6. Passive onTouchEnd(e) handler (this === 2).
+        val lblTeActive = asm.createLabel("zrsTeActive")
+        val lblTeCheckChanged = asm.createLabel("zrsTeCheckChanged")
+        val lblTeCheckStartTime = asm.createLabel("zrsTeCheckStartTime")
+        val lblTeStOk = asm.createLabel("zrsTeStOk")
+        val lblTeDtMinOk = asm.createLabel("zrsTeDtMinOk")
+        val lblTeDtMaxOk = asm.createLabel("zrsTeDtMaxOk")
+        val lblTeMutePos = asm.createLabel("zrsTeMutePos")
+        val lblTeMuteOk = asm.createLabel("zrsTeMuteOk")
+        val lblTeDxOk = asm.createLabel("zrsTeDxOk")
+        val lblTeDyOk = asm.createLabel("zrsTeDyOk")
+        val lblTePrevTsOk = asm.createLabel("zrsTePrevTsOk")
+        val lblTeGapMinOk = asm.createLabel("zrsTeGapMinOk")
+        val lblTeGapMaxOk = asm.createLabel("zrsTeGapMaxOk")
+        val lblTeDistXOk = asm.createLabel("zrsTeDistXOk")
+        val lblTeFirstTap = asm.createLabel("zrsTeFirstTap")
+        val lblTeFireReact = asm.createLabel("zrsTeFireReact")
+        val lblTeReadEmoji = asm.createLabel("zrsTeReadEmoji")
+        val lblTeFallbackEmoji = asm.createLabel("zrsTeFallbackEmoji")
+        val lblTeCallReact = asm.createLabel("zrsTeCallReact")
+
+        asm.bind(lblTouchEnd)
+        // rS0 = globalThis, rS1 = RNFBConfigModule constants (preserved until emoji lookup!)
+        RNFBConfigGuardRewriter.emitCachedConfigCheck(
+            asm = asm,
+            doc = doc,
+            stringIds = stringIds,
+            r0 = rS0,
+            r1 = rS1,
+            r2 = rS2,
+            configKeyId = configKeyId,
+            onTrue = lblTeActive,
+            onFalse = lblHandlerRet,
+        )
+
+        asm.bind(lblTeActive)
+        asm.loadParam(rS2, 1)
+        asm.jmpFalse(rS2, lblHandlerRet)
+        asm.getProp(rS2, rS2, rS3, nativeEventId)
+        asm.jmpFalse(rS2, lblHandlerRet)
+        asm.getProp(rS3, rS0, rS4, tapId)
+        asm.jmpFalse(rS3, lblHandlerRet)
+
+        // Multi-touch guards: ignore if touches.length > 0 or changedTouches.length > 1.
+        asm.getProp(rS4, rS2, rS5, touchesId)
+        asm.jmpFalse(rS4, lblTeCheckChanged)
+        asm.getProp(rS4, rS4, rS5, lengthId)
+        asm.loadConstInt(rS5, 0)
+        asm.jGreater(rS4, rS5, lblTsClearMulti)
+
+        asm.bind(lblTeCheckChanged)
+        asm.getProp(rS4, rS2, rS5, changedTouchesId)
+        asm.jmpFalse(rS4, lblTeCheckStartTime)
+        asm.getProp(rS4, rS4, rS5, lengthId)
+        asm.loadConstInt(rS5, 1)
+        asm.jGreater(rS4, rS5, lblTsClearMulti)
+
+        // Validate & consume tap.startTime (> 0, NaN-safe positive branch).
+        asm.bind(lblTeCheckStartTime)
+        asm.getProp(rS5, rS3, rS6, startTimeId)
+        asm.typeOf(rS6, rS5)
+        asm.loadConstString(rS7, numberWordId)
+        asm.jStrictNotEqual(rS6, rS7, lblHandlerRet)
+        asm.loadConstInt(rS6, 0)
+        asm.jGreater(rS5, rS6, lblTeStOk)
+        asm.jmp(lblHandlerRet)
+
+        asm.bind(lblTeStOk)
+        asm.loadConstString(rS7, startTimeId)
+        asm.putByVal(rS3, rS7, rS6)
+
+        // rS4 = now = Date.now()
+        asm.getProp(rS6, rS0, rS7, dateId)
+        asm.jmpFalse(rS6, lblHandlerRet)
+        asm.getProp(rS7, rS6, rS8, nowId)
+        asm.jmpFalse(rS7, lblHandlerRet)
+        asm.call1(rS4, rS7, rS6)
+
+        // Tap hold guard: 0 <= (now - startTime) <= 350 (NaN & negative skew fail-closed).
+        asm.sub(rS6, rS4, rS5)
+        asm.loadConstInt(rS7, 0)
+        asm.jGreaterEqual(rS6, rS7, lblTeDtMinOk)
+        asm.jmp(lblHandlerRet)
+        asm.bind(lblTeDtMinOk)
+        asm.loadConstInt(rS7, 350)
+        asm.jLessEqual(rS6, rS7, lblTeDtMaxOk)
+        asm.jmp(lblHandlerRet)
+        asm.bind(lblTeDtMaxOk)
+
+        // Speaker mute cooldown guard: ignore if 0 <= (now - tap.mute) < 350.
+        asm.getProp(rS6, rS3, rS7, muteId)
+        asm.typeOf(rS7, rS6)
+        asm.loadConstString(rS8, numberWordId)
+        asm.jStrictNotEqual(rS7, rS8, lblTeMuteOk)
+        asm.sub(rS6, rS4, rS6)
+        asm.loadConstInt(rS7, 0)
+        asm.jGreaterEqual(rS6, rS7, lblTeMutePos)
+        asm.jmp(lblTeMuteOk)
+        asm.bind(lblTeMutePos)
+        asm.loadConstInt(rS7, 350)
+        asm.jLess(rS6, rS7, lblHandlerRet)
+        asm.bind(lblTeMuteOk)
+
+        // Load pageX (rS5), pageY (rS6), Math (rS7), Math.abs (rS8).
+        asm.getProp(rS5, rS2, rS9, pageXId)
+        asm.getProp(rS6, rS2, rS9, pageYId)
+        asm.getProp(rS7, rS0, rS9, mathId)
+        asm.jmpFalse(rS7, lblHandlerRet)
+        asm.getProp(rS8, rS7, rS9, absId)
+        asm.jmpFalse(rS8, lblHandlerRet)
+
+        // Movement slop guard: |pageX - startX| <= 20 && |pageY - startY| <= 20 (NaN-safe).
+        asm.getProp(rS9, rS3, rS2, startXId)
+        asm.sub(rS9, rS5, rS9)
+        asm.call2(rS9, rS8, rS7, rS9)
+        asm.loadConstInt(rS2, 20)
+        asm.jLessEqual(rS9, rS2, lblTeDxOk)
+        asm.jmp(lblHandlerRet)
+        asm.bind(lblTeDxOk)
+
+        asm.getProp(rS9, rS3, rS2, startYId)
+        asm.sub(rS9, rS6, rS9)
+        asm.call2(rS9, rS8, rS7, rS9)
+        asm.loadConstInt(rS2, 20)
+        asm.jLessEqual(rS9, rS2, lblTeDyOk)
+        asm.jmp(lblHandlerRet)
+        asm.bind(lblTeDyOk)
+
+        // Double-tap check: prevTs > 0 && 0 <= (now - prevTs) <= 300 && |x - prevX| <= 45 && |y - prevY| <= 45.
+        asm.getProp(rS9, rS3, rS2, tsId)
+        asm.loadConstInt(rS2, 0)
+        asm.jGreater(rS9, rS2, lblTePrevTsOk)
+        asm.jmp(lblTeFirstTap)
+        asm.bind(lblTePrevTsOk)
+
+        asm.sub(rS9, rS4, rS9)
+        asm.loadConstInt(rS2, 0)
+        asm.jGreaterEqual(rS9, rS2, lblTeGapMinOk)
+        asm.jmp(lblTeFirstTap)
+        asm.bind(lblTeGapMinOk)
+
+        asm.loadConstInt(rS2, 300)
+        asm.jLessEqual(rS9, rS2, lblTeGapMaxOk)
+        asm.jmp(lblTeFirstTap)
+        asm.bind(lblTeGapMaxOk)
+
+        asm.getProp(rS9, rS3, rS2, xId)
+        asm.sub(rS9, rS5, rS9)
+        asm.call2(rS9, rS8, rS7, rS9)
+        asm.loadConstInt(rS2, 45)
+        asm.jLessEqual(rS9, rS2, lblTeDistXOk)
+        asm.jmp(lblTeFirstTap)
+        asm.bind(lblTeDistXOk)
+
+        asm.getProp(rS9, rS3, rS2, yId)
+        asm.sub(rS9, rS6, rS9)
+        asm.call2(rS9, rS8, rS7, rS9)
+        asm.loadConstInt(rS2, 45)
+        asm.jLessEqual(rS9, rS2, lblTeFireReact)
+
+        // First tap: record (ts, x, y).
+        asm.bind(lblTeFirstTap)
+        asm.loadConstString(rS2, tsId)
+        asm.putByVal(rS3, rS2, rS4)
+        asm.loadConstString(rS2, xId)
+        asm.putByVal(rS3, rS2, rS5)
+        asm.loadConstString(rS2, yId)
+        asm.putByVal(rS3, rS2, rS6)
+        asm.jmp(lblHandlerRet)
+
+        // Double-tap confirmed: clear ts (no triple-tap double-send), cancel video single-tap timer, fire reactToMoment(emoji, 1).
+        asm.bind(lblTeFireReact)
+        asm.loadConstInt(rS2, 0)
+        asm.loadConstString(rS9, tsId)
+        asm.putByVal(rS3, rS9, rS2)
+
+        asm.getProp(rS4, rS3, rS9, timeoutIdStrId)
+        asm.jmpFalse(rS4, lblTeReadEmoji)
+        asm.loadConstString(rS9, timeoutIdStrId)
+        asm.putByVal(rS3, rS9, rS2)
+        asm.getProp(rS5, rS0, rS9, clearTimeoutId)
+        asm.jmpFalse(rS5, lblTeReadEmoji)
+        asm.call2(rS5, rS5, rS0, rS4)
+
+        asm.bind(lblTeReadEmoji)
+        asm.loadConstString(rS5, emojiKeyId)
+        asm.getByVal(rS4, rS1, rS5)
+        asm.jmpFalse(rS4, lblTeFallbackEmoji)
+        asm.typeOf(rS5, rS4)
+        asm.loadConstString(rS6, stringWordId)
+        asm.jStrictEqual(rS5, rS6, lblTeCallReact)
+
+        // Fallback emoji "❤️" via String.fromCodePoint(0x2764).concat(String.fromCodePoint(0xFE0F)).
+        asm.bind(lblTeFallbackEmoji)
+        asm.getProp(rS5, rS0, rS6, stringCtorId)
+        asm.jmpFalse(rS5, lblHandlerRet)
+        asm.getProp(rS6, rS5, rS7, fromCodePointId)
+        asm.jmpFalse(rS6, lblHandlerRet)
+        asm.loadConstInt(rS7, 0x2764)
+        asm.call2(rS4, rS6, rS5, rS7)
+        asm.loadConstInt(rS7, 0xFE0F)
+        asm.call2(rS7, rS6, rS5, rS7)
+        asm.getProp(rS8, rS4, rS9, concatId)
+        asm.jmpFalse(rS8, lblTeCallReact)
+        asm.call2(rS4, rS8, rS4, rS7)
+
+        asm.bind(lblTeCallReact)
+        asm.getProp(rS5, rS0, rS6, reactToMomentId)
+        asm.typeOf(rS6, rS5)
+        asm.loadConstString(rS7, functionWordId)
+        asm.jStrictNotEqual(rS6, rS7, lblHandlerRet)
+        asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, rS6)
+        asm.loadConstInt(rS7, 1)
+        asm.call3(rS5, rS5, rS6, rS4, rS7)
+
+        asm.bind(lblHandlerRet)
+        asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, rS0)
+        asm.ret(rS0)
+
+        return HbcRelocator.relocateSmallFunction(
+            doc = doc,
+            orig = orig,
+            newCode = asm.finish(),
+            newFrameSize = newFrameSize,
+            newHighestReadCacheIndex = maxOf(orig.highestReadCacheIndex, asm.highestReadCacheIndex),
+            siteLabel = "${mutation.label}:ZoomRotateSnapView",
+            explicitExceptionHandlers = emptyList(),
+        )
     }
 }

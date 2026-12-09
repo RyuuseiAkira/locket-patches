@@ -54,6 +54,8 @@ internal object VideoPlaybackRewriter {
 
     private const val TAP_MAX_DURATION_MS = 400
 
+    private const val DOUBLE_TAP_VIDEO_DELAY_MS = 260
+
     private const val FULL_CARD_MIN_SIZE_DP = 200
 
     private data class VideoMomentEnvLayout(
@@ -292,7 +294,7 @@ internal object VideoPlaybackRewriter {
         sites.addAll(patchVideoOnLoadClosure(doc, stringIds, vmPatch.onLoadFn, vmPatch.envLayout, mutation).sites)
         sites.addAll(patchTouchStartHandler(doc, stringIds, touchStartTarget, vmPatch.envLayout, mutation).sites)
         sites.addAll(patchTouchEndHandler(doc, stringIds, vmPatch.sourceMemoFn, vmPatch.envLayout, mutation).sites)
-        sites.addAll(patchMuteToggleHandler(doc, vmPatch.muteToggleFn, vmPatch.envLayout, mutation).sites)
+        sites.addAll(patchMuteToggleHandler(doc, stringIds, vmPatch.muteToggleFn, vmPatch.envLayout, mutation).sites)
         return RelocationResult(sites)
     }
 
@@ -1688,6 +1690,10 @@ internal object VideoPlaybackRewriter {
         requireSmallMutableFn(orig, "VideoMoment focus useEffect", rejectStackTopCalls = true, code = origCode)
         val configKeyId = stringIds.getValue(mutation.configKey)
         val startMutedKeyId = stringIds.getValue(mutation.startMutedValueKey)
+        val tapId = stringIds["tap"]
+        val timeoutIdStrId = stringIds["timeoutId"]
+        val clearTimeoutId = stringIds["clearTimeout"]
+        val hasDoubleTapTimerCancel = tapId != null && timeoutIdStrId != null && clearTimeoutId != null
 
         val maxOutgoing = HbcOpcodes.maxFixedCallOutgoingSlots(origCode).coerceAtLeast(CALL2_OUTGOING_SLOTS)
 
@@ -1697,14 +1703,16 @@ internal object VideoPlaybackRewriter {
         val s1 = maxReg + 3
         val s2 = maxReg + 4
         val s3 = maxReg + 5
-        val newFrameSize = maxOf(orig.frameSize, s3 + 1 + maxOutgoing)
+        val s4 = maxReg + 6
+        val newFrameSize = maxOf(orig.frameSize, s4 + 1 + maxOutgoing)
         require(newFrameSize <= MAX_SMALL_FRAME_SIZE) {
             "VideoMoment focus useEffect fn#${orig.index} frameSize=$newFrameSize exceeds small header."
         }
 
         val baseCache = maxOf(orig.highestReadCacheIndex, HbcDecoder.maxUsedReadCacheIndex(origCode)) + 1
-        val asm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = origCode.size + 180)
+        val asm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = origCode.size + 240)
         val lblReset = asm.createLabel("feReset")
+        val lblAfterClearTimer = if (hasDoubleTapTimerCancel) asm.createLabel("feAfterClearTimer") else null
         val lblResetMuted = asm.createLabel("feResetMuted")
         val lblMutedTrue = asm.createLabel("feMutedTrue")
         val lblCallSetMuted = asm.createLabel("feCallSetMuted")
@@ -1728,6 +1736,22 @@ internal object VideoPlaybackRewriter {
         )
 
         asm.bind(lblReset)
+        if (hasDoubleTapTimerCancel) {
+            // Cancel any pending delayed single-tap play/pause timer when this card leaves focus.
+            asm.getGlobalObject(s0)
+            asm.getProp(s2, s0, s3, tapId!!)
+            asm.jmpFalse(s2, lblAfterClearTimer!!)
+            asm.getProp(s3, s2, s4, timeoutIdStrId!!)
+            asm.jmpFalse(s3, lblAfterClearTimer)
+            asm.loadConstString(s4, timeoutIdStrId)
+            asm.loadConstInt(s0, 0)
+            asm.putByVal(s2, s4, s0)
+            asm.getGlobalObject(s0)
+            asm.getProp(s4, s0, s2, clearTimeoutId!!)
+            asm.jmpFalse(s4, lblAfterClearTimer)
+            asm.call2(s4, s4, s0, s3)
+            asm.bind(lblAfterClearTimer)
+        }
         asm.loadFromEnv(s0, sEnv, envLayout.setPlayOverrideSlot)
         asm.jmpFalse(s0, lblResetMuted)
         asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, s2)
@@ -1929,24 +1953,50 @@ internal object VideoPlaybackRewriter {
         val pageXId = stringIds.getValue("pageX")
         val pageYId = stringIds.getValue("pageY")
         val timestampId = stringIds.getValue("timestamp")
+        val touchesId = stringIds["touches"]
+        val lengthId = stringIds["length"]
         val numberWordId = stringIds.getValue("number")
         val mathId = stringIds.getValue("Math")
         val absId = stringIds.getValue("abs")
+        val tapId = stringIds["tap"]
+        val timeoutIdStrId = stringIds["timeoutId"]
+        val setTimeoutId = stringIds["setTimeout"]
+        val clearTimeoutId = stringIds["clearTimeout"]
+        val bindId = stringIds["bind"]
+        val doubleTapKeyId = stringIds[mutation.doubleTapConfigKey]
+        val hasDoubleTapCoord = tapId != null && timeoutIdStrId != null &&
+            setTimeoutId != null && clearTimeoutId != null &&
+            bindId != null && doubleTapKeyId != null
 
-        // Uses r0..r8 (9 locals) + Call2 (8 outgoing slots) = 17 <= 127.
-        val newFrameSize = maxOf(orig.frameSize, 9 + CALL2_OUTGOING_SLOTS)
-        val asm = HbcAssembler(doc, initialReadCacheIndex = 1, initialCapacity = 192)
+        // Uses r0..r8 (9 locals) + Call3 (9 outgoing slots) = 18 <= 127.
+        val newFrameSize = maxOf(orig.frameSize, 9 + CALL3_OUTGOING_SLOTS)
+        val asm = HbcAssembler(doc, initialReadCacheIndex = 1, initialCapacity = 320)
 
+        val lblNoTouches = if (touchesId != null && lengthId != null) asm.createLabel("teNoTouches") else null
         val lblXOk = asm.createLabel("teXOk")
         val lblYOk = asm.createLabel("teYOk")
         val lblDtMinOk = asm.createLabel("teDtMinOk")
         val lblDtMaxOk = asm.createLabel("teDtMaxOk")
+        val lblSync = asm.createLabel("teSync")
+        val lblDelayed = if (hasDoubleTapCoord) asm.createLabel("teDelayed") else null
+        val lblHaveTap = if (hasDoubleTapCoord) asm.createLabel("teHaveTap") else null
+        val lblSchedule = if (hasDoubleTapCoord) asm.createLabel("teSchedule") else null
         val lblRet = asm.createLabel("teRet")
 
         asm.loadParam(0, 1)
         asm.jmpFalse(0, lblRet)
         asm.getProp(1, 0, 2, nativeEventId)
         asm.jmpFalse(1, lblRet)
+
+        if (touchesId != null && lengthId != null) {
+            // Ignore multi-touch releases while another finger is still down (pinch/rotate).
+            asm.getProp(3, 1, 4, touchesId)
+            asm.jmpFalse(3, lblNoTouches!!)
+            asm.getProp(3, 3, 4, lengthId)
+            asm.loadConstInt(4, 0)
+            asm.jGreater(3, 4, lblRet)
+            asm.bind(lblNoTouches)
+        }
 
         asm.getEnvironment(2, 0)
         asm.loadFromEnv(3, 2, envLayout.touchXSlot)
@@ -1991,11 +2041,63 @@ internal object VideoPlaybackRewriter {
         asm.jmp(lblRet)
         asm.bind(lblDtMaxOk)
 
-        // Short tap on touch-catcher -> setPlayOverride(!effectiveShouldPlay).
+        // Short tap on touch-catcher -> prepare setPlayOverride (r4) and !effectiveShouldPlay (r6).
         asm.loadFromEnv(4, 2, envLayout.setPlayOverrideSlot)
         asm.jmpFalse(4, lblRet)
         asm.loadFromEnv(6, 2, envLayout.shouldPlaySlot)
         asm.emitByte(OP_NOT); asm.emitByte(6); asm.emitByte(6)
+
+        if (hasDoubleTapCoord) {
+            // When DOUBLE_TAP_QUICK_REACT is OFF (default), run immediate synchronous toggle (0ms delay).
+            // When ON, schedule a cancelable 260ms timer on globalThis.tap.timeoutId so ZoomRotateSnapView
+            // can cancel it on a 2nd tap without any pause/play flicker.
+            RNFBConfigGuardRewriter.emitCachedConfigCheck(
+                asm = asm,
+                doc = doc,
+                stringIds = stringIds,
+                r0 = 0,
+                r1 = 1,
+                r2 = 3,
+                configKeyId = doubleTapKeyId!!,
+                onTrue = lblDelayed!!,
+                onFalse = lblSync,
+            )
+
+            asm.bind(lblDelayed)
+            asm.getGlobalObject(0)
+            asm.getProp(1, 0, 3, tapId!!)
+            asm.jmpTrue(1, lblHaveTap!!)
+            asm.newObject(1)
+            asm.loadConstString(3, tapId)
+            asm.putByVal(0, 3, 1)
+
+            asm.bind(lblHaveTap)
+            asm.getProp(3, 1, 5, timeoutIdStrId!!)
+            asm.jmpFalse(3, lblSchedule!!)
+            asm.loadConstInt(5, 0)
+            asm.loadConstString(7, timeoutIdStrId)
+            asm.putByVal(1, 7, 5)
+            asm.getProp(5, 0, 7, clearTimeoutId!!)
+            asm.jmpFalse(5, lblSchedule)
+            asm.call2(5, 5, 0, 3)
+
+            asm.bind(lblSchedule)
+            // cb = setPlayOverride.bind(undefined, !effectiveShouldPlay)
+            asm.getProp(5, 4, 7, bindId!!)
+            asm.jmpFalse(5, lblSync)
+            asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, 7)
+            asm.call3(3, 5, 4, 7, 6)
+            // tid = globalThis.setTimeout(cb, 260)
+            asm.getProp(5, 0, 7, setTimeoutId!!)
+            asm.jmpFalse(5, lblSync)
+            asm.loadConstInt(7, DOUBLE_TAP_VIDEO_DELAY_MS)
+            asm.call3(3, 5, 0, 3, 7)
+            asm.loadConstString(7, timeoutIdStrId)
+            asm.putByVal(1, 7, 3)
+            asm.jmp(lblRet)
+        }
+
+        asm.bind(lblSync)
         asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, 5)
         asm.call2(0, 4, 5, 6)
 
@@ -2017,21 +2119,68 @@ internal object VideoPlaybackRewriter {
 
     /**
      * Repurposes freed `fn#33307` as `VideoMoment`'s sibling `<TouchableOpacity>` speaker mute
-     * button `onPress` handler, synchronously toggling `setMutedState(!mutedState)` without ever
-     * bubbling to the child `[2]` touch-catcher `<View>`.
+     * button `onPress` handler, stamping `globalThis.tap.mute = Date.now()` (and clearing any
+     * pending first-tap / video timer so rapid mute toggles within `< 350ms` never trigger
+     * double-tap quick-react) before toggling `setMutedState(!mutedState)`.
      */
     private fun patchMuteToggleHandler(
         doc: HbcDocument,
+        stringIds: Map<String, Int>,
         orig: FunctionMeta,
         envLayout: VideoMomentEnvLayout,
         mutation: HermesMutation.VideoPlaybackControl,
     ): RelocationResult {
         requireSmallMutableFn(orig, "speaker onPress target")
-        // Uses r0..r3 (4 locals) + Call2 (8 outgoing slots) = 12 <= 127.
-        val newFrameSize = maxOf(orig.frameSize, 4 + CALL2_OUTGOING_SLOTS)
-        val asm = HbcAssembler(doc, initialReadCacheIndex = 1, initialCapacity = 48)
+        val tapId = stringIds["tap"]
+        val tsId = stringIds["ts"]
+        val timeoutIdStrId = stringIds["timeoutId"]
+        val clearTimeoutId = stringIds["clearTimeout"]
+        val muteId = stringIds["mute"]
+        val dateId = stringIds["Date"]
+        val nowId = stringIds["now"]
+        val hasMuteStamp = tapId != null && tsId != null && timeoutIdStrId != null &&
+            clearTimeoutId != null && muteId != null && dateId != null && nowId != null
+
+        // Uses r0..r5 (6 locals) + Call2 (8 outgoing slots) = 14 <= 127.
+        val newFrameSize = maxOf(orig.frameSize, 6 + CALL2_OUTGOING_SLOTS)
+        val asm = HbcAssembler(doc, initialReadCacheIndex = 1, initialCapacity = 160)
+        val lblHaveTap = if (hasMuteStamp) asm.createLabel("mtHaveTap") else null
+        val lblStampMute = if (hasMuteStamp) asm.createLabel("mtStampMute") else null
+        val lblDoMute = if (hasMuteStamp) asm.createLabel("mtDoMute") else null
         val lblRet = asm.createLabel("mtRet")
 
+        if (hasMuteStamp) {
+            asm.getGlobalObject(0)
+            asm.getProp(1, 0, 2, tapId!!)
+            asm.jmpTrue(1, lblHaveTap!!)
+            asm.newObject(1)
+            asm.loadConstString(2, tapId)
+            asm.putByVal(0, 2, 1)
+
+            asm.bind(lblHaveTap)
+            asm.loadConstInt(2, 0)
+            asm.loadConstString(3, tsId!!)
+            asm.putByVal(1, 3, 2)
+
+            asm.getProp(3, 1, 4, timeoutIdStrId!!)
+            asm.jmpFalse(3, lblStampMute!!)
+            asm.loadConstString(4, timeoutIdStrId)
+            asm.putByVal(1, 4, 2)
+            asm.getProp(4, 0, 5, clearTimeoutId!!)
+            asm.jmpFalse(4, lblStampMute)
+            asm.call2(4, 4, 0, 3)
+
+            asm.bind(lblStampMute)
+            asm.getProp(2, 0, 3, dateId!!)
+            asm.jmpFalse(2, lblDoMute!!)
+            asm.getProp(3, 2, 4, nowId!!)
+            asm.jmpFalse(3, lblDoMute)
+            asm.call1(3, 3, 2)
+            asm.loadConstString(4, muteId!!)
+            asm.putByVal(1, 4, 3)
+
+            asm.bind(lblDoMute)
+        }
         asm.getEnvironment(0, 0)
         asm.loadFromEnv(1, 0, envLayout.setMutedSlot)
         asm.jmpFalse(1, lblRet)

@@ -98,6 +98,7 @@ class HermesMutationContractTest {
         HermesMutation.UnlockGroupsAndRollcall(),
         HermesMutation.RememberRecipients(),
         HermesMutation.ConfirmBeforeSend(),
+        HermesMutation.DoubleTapQuickReact(),
     )
 
     @Test

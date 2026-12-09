@@ -206,9 +206,12 @@ final class LocketOptionPickerDialog extends Dialog {
                     );
                 } else {
                     buildCustomEmojiSection(customCard);
+                    String emojiTitle = option.maxValue == 1
+                            ? "CUSTOM EMOJI"
+                            : ("CUSTOM EMOJIS (" + option.minValue + "–" + option.maxValue + ")");
                     ui.addSection(
                             body,
-                            "CUSTOM EMOJIS (1–9)" + activeSuffix,
+                            emojiTitle + activeSuffix,
                             customCard
                     );
                 }
@@ -474,7 +477,7 @@ final class LocketOptionPickerDialog extends Dialog {
 
         EditText input = buildStyledInput(
                 LocketPatchesSettings.getOptionString(option),
-                "e.g. ❤️ 🔥 😂 😭 💀",
+                option.maxValue == 1 ? "e.g. ❤️" : "e.g. ❤️ 🔥 😂 😭 💀",
                 InputType.TYPE_CLASS_TEXT
         );
         LinearLayout.LayoutParams inputLp = new LinearLayout.LayoutParams(
@@ -491,7 +494,7 @@ final class LocketOptionPickerDialog extends Dialog {
         container.addView(errorView);
 
         Runnable validate = () -> {
-            String err = LocketEmojiParser.validateMessage(input.getText().toString());
+            String err = LocketEmojiParser.validateMessage(input.getText().toString(), option.minValue, option.maxValue);
             if (err != null) {
                 setError(errorView, saveBtn, err);
             } else {
@@ -502,7 +505,7 @@ final class LocketOptionPickerDialog extends Dialog {
         input.addTextChangedListener(new SimpleTextWatcher(validate));
         saveBtn.setOnClickListener(v -> {
             String raw = input.getText().toString();
-            String err = LocketEmojiParser.validateMessage(raw);
+            String err = LocketEmojiParser.validateMessage(raw, option.minValue, option.maxValue);
             if (err != null) {
                 setError(errorView, saveBtn, err);
                 return;

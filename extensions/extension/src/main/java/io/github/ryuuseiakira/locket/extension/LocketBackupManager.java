@@ -1279,7 +1279,7 @@ public final class LocketBackupManager {
         }
         if (option.type == LocketPatchOption.Type.EMOJI_TEXT) {
             try {
-                return LocketEmojiParser.toDisplayString(str);
+                return LocketEmojiParser.toDisplayString(str, option.minValue, option.maxValue);
             } catch (IllegalArgumentException ignored) {
                 return null;
             }

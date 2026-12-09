@@ -32,6 +32,22 @@ public final class LocketPatchesRuntime {
         LocketJsChannel.emit("config", key, active ? 1.0d : 0.0d);
     }
 
+    /**
+     * Pushes a live double-tap quick-react emoji string update over {@link LocketJsChannel}
+     * ({@code type="reactionEmoji"}) so {@code globalThis["RNFBConfigModule"]["reactionEmoji"]}
+     * stays synced live when changed in Settings without restarting Locket.
+     */
+    public static void pushLiveReactionEmoji(String emoji) {
+        if (emoji == null) {
+            return;
+        }
+        String clean = emoji.trim();
+        if (clean.isEmpty()) {
+            return;
+        }
+        LocketJsChannel.emit("reactionEmoji", clean, 0.0d);
+    }
+
     public static void addConfigConstants(Map values) {
         if (values == null) {
             LocketPatchesLogger.warn("Runtime", "addConfigConstants called with null map");
@@ -114,6 +130,22 @@ public final class LocketPatchesRuntime {
                         detailBuf.append(", ");
                     }
                     detailBuf.append("everyone=").append(everyoneOnly);
+                }
+            } else if (feature == LocketPatchFeature.DOUBLE_TAP_QUICK_REACT && !active) {
+                // Publish default/saved reaction emoji even when DOUBLE_TAP_QUICK_REACT boots OFF so
+                // enabling the LIVE toggle later immediately uses the user's configured emoji without
+                // double-counting injectedKeys when active == true.
+                Object wireEmoji = resolveWireValue(LocketPatchOption.DOUBLE_TAP_REACT_EMOJI);
+                if (wireEmoji != null && LocketPatchOption.DOUBLE_TAP_REACT_EMOJI.valueKey != null) {
+                    values.put(LocketPatchOption.DOUBLE_TAP_REACT_EMOJI.valueKey, wireEmoji);
+                    injectedKeys++;
+                    if (detailBuf != null) {
+                        if (detailBuf.length() > 0) {
+                            detailBuf.append(", ");
+                        }
+                        detailBuf.append(LocketPatchOption.DOUBLE_TAP_REACT_EMOJI.valueKey)
+                                .append('=').append(wireEmoji);
+                    }
                 }
             }
 
@@ -286,9 +318,9 @@ public final class LocketPatchesRuntime {
             case EMOJI_TEXT: {
                 String raw = LocketPatchesSettings.getOptionString(option);
                 try {
-                    return LocketEmojiParser.toWireString(raw);
+                    return LocketEmojiParser.toWireString(raw, option.minValue, option.maxValue);
                 } catch (IllegalArgumentException ignored) {
-                    return LocketEmojiParser.toWireString(option.defaultValue);
+                    return LocketEmojiParser.toWireString(option.defaultValue, option.minValue, option.maxValue);
                 }
             }
             case ZOOM_STOPS_TEXT: {
