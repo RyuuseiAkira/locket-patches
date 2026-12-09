@@ -256,6 +256,39 @@ class LocketExtensionCoreTest {
     }
 
     @Test
+    void liveMusicReaderSelectBestItunesIndexGuardsDerivativesAndDashSplits() {
+        String[] studioTrap = {"Die For You (Remix)", "Die For You (Acoustic)", "Die For You (Live)", "Die For You"};
+        String[] studioTrapArtists = {"The Weeknd", "The Weeknd", "The Weeknd", "The Weeknd Cover Band"};
+        assertEquals(-1, LocketLiveMusicReader.selectBestItunesIndex("Die For You", "The Weeknd", studioTrap, studioTrapArtists));
+        assertEquals(0, LocketLiveMusicReader.selectBestItunesIndex("Die For You (Remix)", "The Weeknd", studioTrap, studioTrapArtists));
+
+        assertEquals(-1, LocketLiveMusicReader.selectBestItunesIndex(
+                "Ch\u1EA1y Ngay \u0110i (Sped Up Remix)",
+                "S\u01A1n T\u00F9ng M-TP",
+                new String[]{"Ch\u1EA1y Ngay \u0110i"},
+                new String[]{"S\u01A1n T\u00F9ng M-TP"}
+        ));
+        assertEquals(1, LocketLiveMusicReader.selectBestItunesIndex(
+                "S\u01A1n T\u00F9ng M-TP \u2013 Ch\u1EA1y Ngay \u0110i (Official MV)",
+                "S\u01A1n T\u00F9ng M-TP Official",
+                new String[]{"L\u1EA1c Tr\u00F4i", "Ch\u1EA1y Ngay \u0110i"},
+                new String[]{"S\u01A1n T\u00F9ng M-TP", "S\u01A1n T\u00F9ng M-TP"}
+        ));
+        assertEquals(-1, LocketLiveMusicReader.selectBestItunesIndex(
+                "Lover",
+                "Taylor Swift",
+                new String[]{"Love Story"},
+                new String[]{"Taylor Swift"}
+        ));
+        assertEquals(0, LocketLiveMusicReader.selectBestItunesIndex(
+                "Alive",
+                "Sia",
+                new String[]{"Alive"},
+                new String[]{"Sia"}
+        ));
+    }
+
+    @Test
     void musicArtUrlSanitizersEnforceHttpsAndRejectPrivateOrLocalHosts() {
         String valid = "https://is1-ssl.mzstatic.com/image/thumb/Music/cover.jpg";
         assertEquals(valid, LocketBackupManager.sanitizeSpoofMusicArtUrl(valid));
