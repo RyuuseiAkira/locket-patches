@@ -1,3 +1,9 @@
+## [2.0.0-dev.5](https://github.com/RyuuseiAkira/locket-patches/compare/v2.0.0-dev.4...v2.0.0-dev.5) (2026-12-09)
+
+### 🐛 Bug Fixes
+
+* **pill:** load HistoryCell action pill components from react-native instead of Reanimated ([c0d7c09](https://github.com/RyuuseiAkira/locket-patches/commit/c0d7c0965fe2441fefad832fee7ea01390c94021))
+
 ## [2.0.0-dev.4](https://github.com/RyuuseiAkira/locket-patches/compare/v2.0.0-dev.3...v2.0.0-dev.4) (2026-12-09)
 
 ### ✨ New Features
