@@ -1,3 +1,9 @@
+## [2.0.0-dev.6](https://github.com/RyuuseiAkira/locket-patches/compare/v2.0.0-dev.5...v2.0.0-dev.6) (2026-12-09)
+
+### ✨ New Features
+
+* **pill:** move quick-action pill under Friends header with native vector icons and hold-to-view gestures ([12bdaeb](https://github.com/RyuuseiAkira/locket-patches/commit/12bdaeb023f35b75eee75148bf4204c53f4210c6))
+
 ## [2.0.0-dev.5](https://github.com/RyuuseiAkira/locket-patches/compare/v2.0.0-dev.4...v2.0.0-dev.5) (2026-12-09)
 
 ### 🐛 Bug Fixes
