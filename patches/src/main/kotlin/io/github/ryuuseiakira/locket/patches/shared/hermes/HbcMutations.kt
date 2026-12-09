@@ -1508,7 +1508,7 @@ sealed class HermesMutation {
                 "borderLeftColor", "borderRightColor",
                 "borderTopColor", "borderBottomColor", "transparent",
                 "transform", "rotate", "45deg", "-45deg",
-                "rgba(0, 0, 0, 0.6)", "rgba(255, 255, 255, 0.25)", "#FFFFFF",
+                "rgba(0, 0, 0, 0.25)", "rgba(255, 255, 255, 0.2)", "#FFFFFF",
                 configKey, autoplayModeValueKey,
                 startMutedValueKey, cellularValueKey, doubleTapConfigKey,
             )

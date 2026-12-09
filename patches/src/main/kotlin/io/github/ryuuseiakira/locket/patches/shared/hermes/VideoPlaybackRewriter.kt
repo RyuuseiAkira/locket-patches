@@ -1227,8 +1227,8 @@ internal object VideoPlaybackRewriter {
     }
 
     /**
-     * Emits index `3` of `VideoMoment`'s root `<View>` children array: a frosted bottom-right
-     * `36x36` circular play badge (`right: 20, bottom: 20`, clearing Locket's rounded card corner)
+     * Emits index `3` of `VideoMoment`'s root `<View>` children array: a translucent bottom-left
+     * `36x36` circular play badge (`left: 16, bottom: 16`, keeping bottom-right free for the mute button)
      * whenever a full-size video card (`resolvedSize >= 200`, covering History, Catch Up, Pager,
      * and chat replies while excluding 3-column grid thumbnails) is paused, or `null` while playing / disabled.
      */
@@ -1257,7 +1257,7 @@ internal object VideoPlaybackRewriter {
         val noneId = stringIds.getValue("none")
         val positionId = stringIds.getValue("position")
         val absoluteId = stringIds.getValue("absolute")
-        val rightId = stringIds.getValue("right")
+        val leftId = stringIds.getValue("left")
         val bottomId = stringIds.getValue("bottom")
         val widthId = stringIds.getValue("width")
         val heightId = stringIds.getValue("height")
@@ -1278,8 +1278,8 @@ internal object VideoPlaybackRewriter {
         val borderTopColorId = stringIds.getValue("borderTopColor")
         val borderBottomColorId = stringIds.getValue("borderBottomColor")
         val transparentId = stringIds.getValue("transparent")
-        val pillBgId = stringIds.getValue("rgba(0, 0, 0, 0.6)")
-        val pillBorderId = stringIds.getValue("rgba(255, 255, 255, 0.25)")
+        val pillBgId = stringIds.getValue("rgba(0, 0, 0, 0.25)")
+        val pillBorderId = stringIds.getValue("rgba(255, 255, 255, 0.2)")
         val whiteHexId = stringIds.getValue("#FFFFFF")
 
         val lblSizeOk = asm.createLabel("vmBadgeSizeOk")
@@ -1338,12 +1338,12 @@ internal object VideoPlaybackRewriter {
         asm.putNewOwnById(rS2, rS3, styleId)
         asm.call3(rS4, rS0, undefReg, rootViewCompReg, rS2)
 
-        // Outer circular frosted pill: <View pointerEvents="none" style={...}>{triangle}</View>
+        // Outer circular translucent pill: <View pointerEvents="none" style={...}>{triangle}</View>
         asm.newObject(rS3)
         asm.loadConstString(rS1, absoluteId)
         asm.putNewOwnById(rS3, rS1, positionId)
-        asm.loadConstInt(rS1, 20)
-        asm.putNewOwnById(rS3, rS1, rightId)
+        asm.loadConstInt(rS1, 16)
+        asm.putNewOwnById(rS3, rS1, leftId)
         asm.putNewOwnById(rS3, rS1, bottomId)
         asm.loadConstInt(rS1, 36)
         asm.putNewOwnById(rS3, rS1, widthId)
@@ -1376,8 +1376,8 @@ internal object VideoPlaybackRewriter {
     }
 
     /**
-     * Emits index `4` of `VideoMoment`'s root `<View>` children array: a frosted top-right
-     * `36x36` circular `<TouchableOpacity>` speaker mute/unmute button (`right: 16, top: 16`,
+     * Emits index `4` of `VideoMoment`'s root `<View>` children array: a translucent bottom-right
+     * `36x36` circular `<TouchableOpacity>` speaker mute/unmute button (`right: 16, bottom: 16`,
      * `activeOpacity={0.7}`, `hitSlop={{ top: 16, right: 16, bottom: 16, left: 16 }}`,
      * `onPress={fn#33307}`, and NO `pointerEvents="none"`) on full-size audio cards
      * (`rEnabled && resolvedSize >= 200 && hasAudio`), containing a pure-RN monochrome `#FFFFFF`
@@ -1444,8 +1444,8 @@ internal object VideoPlaybackRewriter {
         val rotateId = stringIds.getValue("rotate")
         val deg45Id = stringIds.getValue("45deg") // StringKind::String — LoadConstString only!
         val negDeg45Id = stringIds.getValue("-45deg") // StringKind::String — LoadConstString only!
-        val pillBgId = stringIds.getValue("rgba(0, 0, 0, 0.6)")
-        val pillBorderId = stringIds.getValue("rgba(255, 255, 255, 0.25)")
+        val pillBgId = stringIds.getValue("rgba(0, 0, 0, 0.25)")
+        val pillBorderId = stringIds.getValue("rgba(255, 255, 255, 0.2)")
         val whiteHexId = stringIds.getValue("#FFFFFF")
 
         val lblSizeOk = asm.createLabel("vmSpkSizeOk")
@@ -1619,14 +1619,14 @@ internal object VideoPlaybackRewriter {
         asm.putNewOwnById(rS2, rS5, childrenId)
         asm.call3(rS4, rS6, undefReg, rootViewCompReg, rS2)
 
-        // Outer top-right circular frosted TouchableOpacity: right: 16, top: 16, 36x36,
+        // Outer bottom-right circular translucent TouchableOpacity: right: 16, bottom: 16, 36x36,
         // activeOpacity={0.7}, hitSlop={16 all sides}, onPress={muteToggleFn}, NO pointerEvents="none".
         asm.newObject(rS3)
         asm.loadConstString(rS1, absoluteId)
         asm.putNewOwnById(rS3, rS1, positionId)
         asm.loadConstInt(rS1, 16)
         asm.putNewOwnById(rS3, rS1, rightId)
-        asm.putNewOwnById(rS3, rS1, topId)
+        asm.putNewOwnById(rS3, rS1, bottomId)
         asm.loadConstInt(rS1, 36)
         asm.putNewOwnById(rS3, rS1, widthId)
         asm.putNewOwnById(rS3, rS1, heightId)

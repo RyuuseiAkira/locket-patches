@@ -3062,7 +3062,7 @@ class HermesHbc96Test {
             "borderLeftWidth", "borderRightWidth", "borderTopWidth", "borderBottomWidth",
             "borderLeftColor", "borderRightColor", "borderTopColor", "borderBottomColor", "transparent",
             "transform", "rotate", "45deg", "-45deg",
-            "rgba(0, 0, 0, 0.6)", "rgba(255, 255, 255, 0.25)", "#FFFFFF",
+            "rgba(0, 0, 0, 0.25)", "rgba(255, 255, 255, 0.2)", "#FFFFFF",
             "nativeEvent", "pageX", "pageY", "locationX", "locationY", "timestamp", "number",
             "Date", "now", "Math", "abs", "round",
             "videoPlaybackEnabled", "autoPlay", "VOLUME_MUTED", "cellular", "always", "off",
@@ -3238,7 +3238,7 @@ class HermesHbc96Test {
         val bundle = buildBundle(
             strings = strings,
             nonIdentifierStrings = setOf(
-                "RNFBConfigModule", "always", "off", "rgba(0, 0, 0, 0.6)", "rgba(255, 255, 255, 0.25)",
+                "RNFBConfigModule", "always", "off", "rgba(0, 0, 0, 0.25)", "rgba(255, 255, 255, 0.2)",
                 "#FFFFFF", "45deg", "-45deg", "transparent",
             ),
             functions = listOf(
