@@ -43,6 +43,23 @@ internal fun MutableMethod.localRegisterCount(): Int {
     return (impl.registerCount - parameterWordCount()).coerceAtLeast(0)
 }
 
+/** Returns `true` iff parameter slot [paramSlot] (`0` for `p0`) is never overwritten by a narrow or wide instruction. */
+internal fun MutableMethod.isParamIntact(paramSlot: Int): Boolean {
+    val impl = implementation ?: return false
+    val paramWords = parameterWordCount()
+    if (paramSlot !in 0 until paramWords) return false
+    val targetReg = impl.registerCount - paramWords + paramSlot
+    return impl.instructions.none { ins ->
+        ins is OneRegisterInstruction && (
+            (ins.opcode.setsRegister() && ins.registerA == targetReg) ||
+                (ins.opcode.setsWideRegister() && ins.registerA + 1 == targetReg)
+            )
+    }
+}
+
+private val SMALI_PARAM_REG_REGEX = Regex("""\bp(\d+)\b""")
+private val SMALI_NON_OPERAND_REGEX = Regex("""#.*|L[^;\s]+;|->[^\r\n]*""")
+
 /** Formats a raw Dalvik register index (`0 until registerCount`) into its exact smali name (`vN` or `pN`). */
 internal fun MutableMethod.smaliRegisterName(rawReg: Int): String {
     val locals = localRegisterCount()
@@ -441,9 +458,28 @@ internal fun MutableMethod.hookBeforeAllReturns(
     if (returnIndices.isEmpty()) {
         throw PatchException("Expected ${returnOpcode.name} in $definingClass->$name.")
     }
+    // Check pre-hook D8/R8 parameter clobbering once before mutating instructions on void returns.
+    val clobberedParams = if (returnOpcode == Opcode.RETURN_VOID) {
+        (0 until parameterWordCount()).filterNot { isParamIntact(it) }.toSet()
+    } else {
+        emptySet()
+    }
     for (retIdx in returnIndices) {
         val retInsn = instructions[retIdx]
         val smali = smaliProvider(retIdx, retInsn)
+        if (clobberedParams.isNotEmpty()) {
+            for (line in smali.lineSequence()) {
+                val trimmed = line.trim()
+                if (trimmed.isEmpty() || trimmed.startsWith(":") || trimmed.startsWith("#")) continue
+                val operandsOnly = SMALI_NON_OPERAND_REGEX.replace(trimmed, " ")
+                for (m in SMALI_PARAM_REG_REGEX.findAll(operandsOnly)) {
+                    val slot = m.groupValues[1].toInt()
+                    if (slot in clobberedParams) {
+                        throw PatchException("Parameter p$slot is clobbered in $definingClass->$name before return-void hook.")
+                    }
+                }
+            }
+        }
         hookBeforeInstructionPreservingLabels(retIdx, smali)
     }
     return returnIndices
