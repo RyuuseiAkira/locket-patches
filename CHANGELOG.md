@@ -1,3 +1,23 @@
+## [2.0.0-dev.2](https://github.com/RyuuseiAkira/locket-patches/compare/v2.0.0-dev.1...v2.0.0-dev.2) (2026-12-09)
+
+### ✨ New Features
+
+* **camera:** add Composer recipients & send guard patch ([#1](https://github.com/RyuuseiAkira/locket-patches/issues/1), [#2](https://github.com/RyuuseiAkira/locket-patches/issues/2), default OFF) ([0947f15](https://github.com/RyuuseiAkira/locket-patches/commit/0947f15e5adee77402e924c0654959568d71ecf5))
+* **history:** add Double-Tap to Quick-React with video tap coordination ([#6](https://github.com/RyuuseiAkira/locket-patches/issues/6), default OFF) ([a8b8a54](https://github.com/RyuuseiAkira/locket-patches/commit/a8b8a54c370c9900ba2929f4dce273af2a2904f4))
+* **history:** add History search, filters & Bookmarks Vault patch ([#7](https://github.com/RyuuseiAkira/locket-patches/issues/7), [#8](https://github.com/RyuuseiAkira/locket-patches/issues/8)) ([055f8a9](https://github.com/RyuuseiAkira/locket-patches/commit/055f8a936467195fdc5d3a79e3cda804ccaf09f8))
+* **patches:** add clean DM copy, native rich group/rollcall notifications, and streak/invite QoL guards ([ccfcce0](https://github.com/RyuuseiAkira/locket-patches/commit/ccfcce0242bf749d772003d5bba3a9fd6590b2ee))
+* **share:** add Share to Locket (ACTION_SEND) patch with standalone drafts bridge ([#3](https://github.com/RyuuseiAkira/locket-patches/issues/3)) ([c78750b](https://github.com/RyuuseiAkira/locket-patches/commit/c78750b93334c71548794d6c52240f52c926a79b))
+
+### 🐛 Bug Fixes
+
+* **bookmarks:** guard nullable icon placeholder, catch gallery RuntimeException, and confine cache deletions ([af9846a](https://github.com/RyuuseiAkira/locket-patches/commit/af9846a011acdc80caafe3dbefd468e7c5b10850))
+* **camera:** zero all t2 orig regs, fail-closed NaN confirm guard, and prevent preset rename overwrite ([97c1d20](https://github.com/RyuuseiAkira/locket-patches/commit/97c1d206d25b94d5b187ff15427d87cd0debead2))
+* **hermes:** use exception-aware liveness in getStreakConfig and post-put PutByVal in BannerGroup ([c86b2d7](https://github.com/RyuuseiAkira/locket-patches/commit/c86b2d7fce731e898619a3d0e214eb1796594fc2))
+* **history:** reload globalThis on onTouchEnd cold path and clear reactToMoment on own moments ([cf0b06d](https://github.com/RyuuseiAkira/locket-patches/commit/cf0b06d123f7f070d167f7a167f0f459e8fac090))
+* **patches:** regenerate patches-list.json with kotlin-reflect types and dedupe appendJsonString ([98d8ba6](https://github.com/RyuuseiAkira/locket-patches/commit/98d8ba60a0117797f40e4b05d253606064cefa38))
+* **qol:** resolve final-review share lifecycle, async UI, persist race, and emoji validation ([4810778](https://github.com/RyuuseiAkira/locket-patches/commit/4810778c81e6da435fd715d6437e03172200a47f))
+* **share:** ignore Recents relaunch and recreated-Activity ACTION_SEND replays ([e9aa875](https://github.com/RyuuseiAkira/locket-patches/commit/e9aa875d6ff900012272ef482dc5ed9f90eee38e))
+
 ## [2.0.0-dev.1](https://github.com/RyuuseiAkira/locket-patches/compare/v1.6.0...v2.0.0-dev.1) (2026-12-09)
 
 ### ⚠ BREAKING CHANGES
