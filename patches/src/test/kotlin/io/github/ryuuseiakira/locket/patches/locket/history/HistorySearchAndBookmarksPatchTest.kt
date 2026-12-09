@@ -648,7 +648,45 @@ class HistorySearchAndBookmarksPatchTest {
             if (openUrlId != null) {
                 assertFalse(openUrlId in foundAll, "$name HistoryCell.pill must NEVER use Linking.openURL.")
             }
+
+            // Regression check: HistoryCell.pill must load react-native directly (not Animated .default),
+            // so TouchableOpacity / Text / View resolve to real RN components instead of undefined.
+            val origHcCode = origDoc.copySlice(origHcMeta.codeOffset, origHcMeta.codeSize)
+            val viewAndDefault = origDoc.resolveStringIds(setOf("View", "Text", "TouchableOpacity", "default"))
+            val directRnSlot = findDirectLoadEnvSlotBeforeGetById(origHcCode, viewAndDefault.getValue("View"))
+            assertTrue(directRnSlot >= 0, "$name expected direct LoadEnv -> GetById('View') in stock HistoryCell.")
+            assertFalse(
+                viewAndDefault.getValue("default") in idOpStrings,
+                "$name HistoryCell.pill must NOT dereference .default (Reanimated Animated lacks TouchableOpacity).",
+            )
+            assertEquals(
+                directRnSlot,
+                findDirectLoadEnvSlotBeforeGetById(pillCode, sids.getValue("TouchableOpacity")),
+                "$name HistoryCell.pill must load TouchableOpacity from direct react-native env slot.",
+            )
         }
+    }
+
+    private fun findDirectLoadEnvSlotBeforeGetById(code: ByteArray, stringId: Int): Int {
+        val regEnvSlot = HashMap<Int, Int>()
+        for (pc in HbcRewriterUtils.collectInsnPcs(code)) {
+            val le = HbcDecoder.decodeLoadFromEnvironment(code, pc, code.size)
+            if (le != null) {
+                regEnvSlot[le.dstReg] = le.slot
+                continue
+            }
+            val g = HbcDecoder.decodeGetById(code, pc, code.size)
+            if (g != null) {
+                if (g.stringId == stringId) {
+                    regEnvSlot[g.objReg]?.let { return it }
+                }
+                regEnvSlot.remove(g.dstReg)
+                continue
+            }
+            val access = HbcOpcodes.instructionRegAccess(code, pc, code.size)
+            for (w in access.writes) regEnvSlot.remove(w)
+        }
+        return -1
     }
 
     private fun collectAllReferencedStrings(code: ByteArray): Set<Int> {

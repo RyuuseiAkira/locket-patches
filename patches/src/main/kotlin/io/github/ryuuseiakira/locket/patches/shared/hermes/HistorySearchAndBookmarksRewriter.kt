@@ -1872,6 +1872,13 @@ internal object HistorySearchAndBookmarksRewriter {
 
             asm.bind(lblBuildPills)
             asm.loadFromEnv(rRnMod, rSavedModEnv, slotRn)
+            asm.jmpFalse(rRnMod, lblResumeRet)
+            asm.getById(t0, rRnMod, viewId)
+            asm.jmpFalse(t0, lblResumeRet)
+            asm.getById(t0, rRnMod, textId)
+            asm.jmpFalse(t0, lblResumeRet)
+            asm.getById(t0, rRnMod, touchableOpacityId)
+            asm.jmpFalse(t0, lblResumeRet)
             asm.loadFromEnv(t0, rSavedModEnv, slotJsx)
             asm.getById(rJsxFn, t0, jsxId)
             asm.getById(rJsxsFn, t0, jsxsId)
@@ -3470,7 +3477,6 @@ internal object HistorySearchAndBookmarksRewriter {
         val childrenId = stringIds.getValue("children")
         val itemId = stringIds.getValue("item")
         val authUserIdId = stringIds.getValue("authUserId")
-        val defaultId = stringIds.getValue("default")
         val viewId = stringIds.getValue("View")
         val jsxId = stringIds.getValue("jsx")
 
@@ -3504,19 +3510,8 @@ internal object HistorySearchAndBookmarksRewriter {
         }
 
         val slotJsx = findEnvSlotBeforeGetById(hcCode, envLevel = 0, targetStringId = jsxId)
-        var slotRn = -1
-        for (i in 2 until insns.size) {
-            val gView = HbcDecoder.decodeGetById(hcCode, insns[i], hcCode.size) ?: continue
-            if (gView.stringId != viewId) continue
-            val prevDef = HbcDecoder.decodeGetById(hcCode, insns[i - 1], hcCode.size) ?: continue
-            val prevLoad = HbcDecoder.decodeLoadFromEnvironment(hcCode, insns[i - 2], hcCode.size) ?: continue
-            if (prevDef.stringId == defaultId && prevDef.dstReg == gView.objReg &&
-                prevLoad.envReg == modEnvReg && prevLoad.dstReg == prevDef.objReg
-            ) {
-                slotRn = prevLoad.slot
-                break
-            }
-        }
+        // HistoryCell imports react-native directly (without .default) at modEnv[4]; modEnv[6].default is Reanimated.
+        val slotRn = findEnvSlotBeforeGetById(hcCode, envLevel = 0, targetStringId = viewId)
 
         require(
             momentReg >= 0 && modEnvReg >= 0 && authUserIdReg >= 0 && authInsertPc > 0 &&
@@ -3842,7 +3837,6 @@ internal object HistorySearchAndBookmarksRewriter {
         val authUserIdId = stringIds.getValue("authUserId")
         val canonicalUidId = stringIds.getValue("canonical_uid")
         val userId = stringIds.getValue("user")
-        val defaultId = stringIds.getValue("default")
         val jsxId = stringIds.getValue("jsx")
         val viewId = stringIds.getValue("View")
         val textId = stringIds.getValue("Text")
@@ -3999,10 +3993,13 @@ internal object HistorySearchAndBookmarksRewriter {
         asm.getEnvironment(rModEnv, 0)
         asm.loadFromEnv(t0, rModEnv, slotJsx)
         asm.getById(rJsxFn, t0, jsxId)
-        asm.loadFromEnv(t0, rModEnv, slotRn)
-        asm.getById(rRnMod, t0, defaultId)
+        asm.jmpFalse(rJsxFn, lblRetUndef)
+        asm.loadFromEnv(rRnMod, rModEnv, slotRn)
+        asm.jmpFalse(rRnMod, lblRetUndef)
         asm.getById(rTouch, rRnMod, touchableOpacityId)
+        asm.jmpFalse(rTouch, lblRetUndef)
         asm.getById(rText, rRnMod, textId)
+        asm.jmpFalse(rText, lblRetUndef)
 
         asm.createClosure(rSelfFn, rModEnv, orig.index)
         asm.getById(rBindFn, rSelfFn, bindId)
@@ -4185,6 +4182,7 @@ internal object HistorySearchAndBookmarksRewriter {
         asm.putNewOwnById(t1, t0, styleId)
         asm.putNewOwnById(t1, rBtns, childrenId)
         asm.getById(t2, rRnMod, viewId)
+        asm.jmpFalse(t2, lblRetUndef)
         asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, t3)
         asm.loadConstString(t4, pillKeyId)
         asm.call4(t0, rJsxFn, t3, t2, t1, t4)
