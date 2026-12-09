@@ -50,6 +50,32 @@ class VideoPlaybackControlPatchTest {
 
         val startMutedOpt = videoPlaybackControlPatch.options["startMuted"] as Option<Boolean>
         assertEquals(false, startMutedOpt.default)
+
+        val expectedDesc = checkNotNull(videoPlaybackControlPatch.description)
+        val repoRoot = checkNotNull(locateRepoRoot()) {
+            "Could not locate repository root from user.dir=${System.getProperty("user.dir")}"
+        }
+        val patchesListJson = File(repoRoot, "patches-list.json").readText()
+        val entryMatch = Regex(
+            """"name"\s*:\s*"Video autoplay & data saver"\s*,\s*"description"\s*:\s*"((?:\\.|[^"\\])*)"""",
+        ).find(patchesListJson)
+        assertTrue(entryMatch != null, "Expected 'Video autoplay & data saver' entry in patches-list.json.")
+        assertEquals(
+            expectedDesc,
+            entryMatch.groupValues[1],
+            "patches-list.json description for 'Video autoplay & data saver' must match VideoPlaybackControlPatch.kt verbatim.",
+        )
+
+        val patchesMd = File(repoRoot, "PATCHES.md").readText()
+        val mdRowMatch = Regex(
+            """(?m)^\|\s*\*\*Video autoplay (?:&|&amp;) data saver\*\*\s*\|\s*([^\r\n|<]+?)(?:<br>|\s*\|)""",
+        ).find(patchesMd)
+        assertTrue(mdRowMatch != null, "Expected '**Video autoplay & data saver**' row in PATCHES.md.")
+        assertEquals(
+            expectedDesc,
+            mdRowMatch.groupValues[1].trim().replace("&amp;", "&"),
+            "PATCHES.md row for 'Video autoplay & data saver' must match VideoPlaybackControlPatch.kt verbatim.",
+        )
     }
 
     @Test

@@ -331,7 +331,7 @@ public enum LocketPatchFeature {
             "ic_videocam",
             false,
             "Video autoplay & data saver",
-            "Play full-screen videos with sound, top-right speaker toggle, tap-to-play/pause, and autoplay / data-saver controls"
+            "Play full-screen videos with sound, bottom-right mute toggle, tap-to-play/pause, and autoplay / data-saver controls"
     ),
     NO_CROP_GALLERY_FIT(
             "no_crop_gallery_fit",
