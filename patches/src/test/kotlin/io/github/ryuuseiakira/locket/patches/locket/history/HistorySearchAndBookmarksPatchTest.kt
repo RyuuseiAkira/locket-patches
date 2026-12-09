@@ -532,7 +532,7 @@ class HistorySearchAndBookmarksPatchTest {
             val hopMeta = doc.readFunctionMeta(hdrOnPressSite.functionIndex)
             val hopCode = doc.copySlice(hopMeta.codeOffset, hopMeta.codeSize)
             assertFalse(HbcDecoder.containsStackTopCallOp(hopCode), "$name HistoryHeader.onPress must remain stackTop=false.")
-            val hopStrs = doc.resolveStringIds(setOf("Linking", "openURL", "locket", ":", "open", "clear", "_", "bookmarks", "search"))
+            val hopStrs = doc.resolveStringIds(setOf("VolumeKeyModule", "addListener", "locket", ":", "open", "clear", "_", "bookmarks", "search"))
             val hopFound = collectAllReferencedStrings(hopCode)
             for ((k, sid) in hopStrs) {
                 assertTrue(sid in hopFound, "$name HistoryHeader.onPress must reference '$k'.")

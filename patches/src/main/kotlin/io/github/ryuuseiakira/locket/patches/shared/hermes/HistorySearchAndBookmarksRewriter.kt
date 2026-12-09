@@ -125,7 +125,7 @@ internal object HistorySearchAndBookmarksRewriter {
         // Sites 1e & 1f: Friends Filter Modal ListHeaderComponent + backdrop onPress bridge dispatch.
         sites.addAll(patchFriendsFilterModalSearchButton(doc, stringIds, mutation).sites)
 
-        // Sites 1g & 1h: HistoryHeader translucent mode indicator bar + Linking.openURL clear bridge.
+        // Sites 1g & 1h: HistoryHeader translucent mode indicator bar + VolumeKeyModule.addListener clear bridge.
         sites.addAll(patchHistoryHeaderModeIndicators(doc, stringIds, mutation).sites)
 
         return RelocationResult(sites)
@@ -311,6 +311,7 @@ internal object HistorySearchAndBookmarksRewriter {
         var fastPathPc = -1
         var sortByPc = -1
         var rArr = -1
+        var sortByArrReg = -1
         val lastInsnPc = insnPcs.last()
 
         for (i in insnPcs.indices) {
@@ -343,13 +344,21 @@ internal object HistorySearchAndBookmarksRewriter {
                 require(i >= 1 && HbcDecoder.decodeLoadFromEnvironment(origCode, insnPcs[i - 1], origCode.size) != null) {
                     "Expected LoadFromEnvironment immediately before GetById('sortBy') in FilterEffect fn#${filterEffectFn.index}."
                 }
+                require(i + 3 < insnPcs.size && origCode[insnPcs[i + 3]] == OP_CALL3) {
+                    "Expected Call3 after GetById('sortBy') in FilterEffect fn#${filterEffectFn.index}."
+                }
+                val sortCall = HbcDecoder.decodeCall(origCode, insnPcs[i + 3], origCode.size)
+                require(sortCall != null && sortCall.calleeReg == get.dstReg) {
+                    "Expected sortBy Call3 callee to match GetById('sortBy') dst in FilterEffect fn#${filterEffectFn.index}."
+                }
                 sortByPc = insnPcs[i - 1]
+                sortByArrReg = sortCall.argRegs[1]
             }
         }
 
-        require(rEnv0 >= 0 && fastPathPc > 0 && sortByPc > fastPathPc && rArr >= 0) {
+        require(rEnv0 >= 0 && fastPathPc > 0 && sortByPc > fastPathPc && rArr >= 0 && sortByArrReg == rArr) {
             "Could not resolve FilterEffect anchors in fn#${filterEffectFn.index} " +
-                "(rEnv0=$rEnv0, fastPathPc=$fastPathPc, sortByPc=$sortByPc, rArr=$rArr)."
+                "(rEnv0=$rEnv0, fastPathPc=$fastPathPc, sortByPc=$sortByPc, rArr=$rArr, sortByArrReg=$sortByArrReg)."
         }
 
         val excHandlers = HbcRelocator.readExceptionHandlers(doc, filterEffectFn)
@@ -1596,12 +1605,11 @@ internal object HistorySearchAndBookmarksRewriter {
         }
         val prologueInsertOff = maxOf(createEnvEnd, getModEnvEnd)
 
-        // 1. Patch bridge child closure (fn#52207 / fn#52209) with Linking.openURL clear handlers.
+        // 1. Patch bridge child closure (fn#52207 / fn#52209) with VolumeKeyModule.addListener clear handlers.
         val bridgeRes = patchHistoryHeaderBridgeClosure(
             doc = doc,
             stringIds = stringIds,
             orig = bridgeChildFn,
-            slotRn = slotRn,
             mutation = mutation,
         )
 
@@ -1972,7 +1980,6 @@ internal object HistorySearchAndBookmarksRewriter {
         doc: HbcDocument,
         stringIds: Map<String, Int>,
         orig: FunctionMeta,
-        slotRn: Int,
         mutation: HermesMutation.HistorySearchFilter,
     ): RelocationResult {
         val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
@@ -1995,21 +2002,11 @@ internal object HistorySearchAndBookmarksRewriter {
         }
 
         val baseCache = maxOf(orig.highestReadCacheIndex, HbcDecoder.maxUsedReadCacheIndex(origCode)) + 1
-        val asm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = origCode.size + 180)
+        val asm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = origCode.size + 220)
         val lblClearBookmarks = asm.createLabel("hdrClearBm")
         val lblClearSearch = asm.createLabel("hdrClearSearch")
-        val lblOpenUrl = asm.createLabel("hdrOpenUrl")
         val lblRetUndef = asm.createLabel("hdrBridgeRet")
         val lblOrig = asm.createLabel("hdrBridgeOrig")
-
-        fun emitConcatUri(dst: Int, tmp: Int, suffixParts: List<String>) {
-            val allParts = listOf("locket", ":", "open", ":", "clear", "_") + suffixParts
-            asm.loadConstString(dst, stringIds.getValue(allParts[0]))
-            for (i in 1 until allParts.size) {
-                asm.loadConstString(tmp, stringIds.getValue(allParts[i]))
-                asm.add(dst, dst, tmp)
-            }
-        }
 
         asm.loadParam(s0, 0)
         asm.loadConstInt(s1, 1)
@@ -2019,21 +2016,29 @@ internal object HistorySearchAndBookmarksRewriter {
         asm.jmp(lblOrig)
 
         asm.bind(lblClearBookmarks)
-        emitConcatUri(s2, s3, listOf("bookmarks"))
-        asm.jmp(lblOpenUrl)
+        CommandChannelRewriter.emitVolumeBridgeSignal(
+            asm = asm,
+            doc = doc,
+            stringIds = stringIds,
+            rMod = s0,
+            rTmp0 = s1,
+            rTmp1 = s2,
+            rTmp2 = s3,
+            parts = listOf("locket", ":", "open", ":", "clear", "_", "bookmarks"),
+        )
+        asm.jmp(lblRetUndef)
 
         asm.bind(lblClearSearch)
-        emitConcatUri(s2, s3, listOf("search"))
-
-        asm.bind(lblOpenUrl)
-        asm.getEnvironment(s0, 1)
-        asm.loadFromEnv(s0, s0, slotRn)
-        asm.jmpFalse(s0, lblRetUndef)
-        asm.getById(s1, s0, stringIds.getValue("Linking"))
-        asm.jmpFalse(s1, lblRetUndef)
-        asm.getById(s0, s1, stringIds.getValue("openURL"))
-        asm.jmpFalse(s0, lblRetUndef)
-        asm.call2(s0, s0, s1, s2)
+        CommandChannelRewriter.emitVolumeBridgeSignal(
+            asm = asm,
+            doc = doc,
+            stringIds = stringIds,
+            rMod = s0,
+            rTmp0 = s1,
+            rTmp1 = s2,
+            rTmp2 = s3,
+            parts = listOf("locket", ":", "open", ":", "clear", "_", "search"),
+        )
 
         asm.bind(lblRetUndef)
         asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, s0)

@@ -2209,7 +2209,7 @@ sealed class HermesMutation {
                 "marginHorizontal", "marginBottom", "gap", "ListHeaderComponent",
                 "VolumeKeyModule", "addListener", "locket", ":", "open", "history", "_",
                 "snapshots", "Array", "isArray", "Number",
-                "mode", "Linking", "openURL", "TouchableOpacity", "View",
+                "mode", "TouchableOpacity", "View",
                 "activeOpacity", "hitSlop", "marginTop", "borderWidth", "borderColor",
                 "rgba(0, 0, 0, 0.25)", "rgba(255, 255, 255, 0.2)",
                 "String", "fromCharCode", "B", "all", "clear", "search",
