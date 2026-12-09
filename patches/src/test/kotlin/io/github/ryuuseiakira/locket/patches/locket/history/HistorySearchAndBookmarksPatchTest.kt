@@ -11,6 +11,7 @@ import io.github.ryuuseiakira.locket.patches.shared.HbcTestFixtures.assertValidS
 import io.github.ryuuseiakira.locket.patches.shared.PatchFeatureId
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcDecoder
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcDocument
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcRelocator
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcRewriterUtils
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcValidator
@@ -41,6 +42,11 @@ class HistorySearchAndBookmarksPatchTest {
 
         assertTrue(spoofSignaturePatch in historySearchAndBookmarksPatch.dependencies)
         assertTrue(locketSettingsMenuPatch in historySearchAndBookmarksPatch.dependencies)
+
+        assertEquals(
+            "BookmarksVault(bookmark,bookmarks,filteredHistory)",
+            HermesMutation.BookmarksVault().label,
+        )
     }
 
     @Test
@@ -134,6 +140,8 @@ class HistorySearchAndBookmarksPatchTest {
         val actionsSaveSite = bookmarkSolo.appliedSites.firstOrNull { it.label.contains("actionsSave") }
         assertNotNull(actionsSaveSite, "Expected actions.save custom dispatcher site in BookmarksVault.")
 
+        val origTgMeta = origDoc.readFunctionMeta(tileGridSite.functionIndex)
+        val origTgCode = origDoc.copySlice(origTgMeta.codeOffset, origTgMeta.codeSize)
         val tgMeta = bookmarkDoc.readFunctionMeta(tileGridSite.functionIndex)
         val tgCode = bookmarkDoc.copySlice(tgMeta.codeOffset, tgMeta.codeSize)
         val tgStrIds = bookmarkDoc.resolveStringIds(
@@ -145,13 +153,28 @@ class HistorySearchAndBookmarksPatchTest {
                 "ic_heart_outline",
                 "ic_search",
                 "RNFBConfigModule",
+                "paddingTop",
+                "paddingBottom",
+                "children",
+                "slice",
             ),
         )
+        var tgRowsReg = -1
+        for (pc in HbcRewriterUtils.collectInsnPcs(origTgCode)) {
+            val pno = HbcDecoder.decodePutNewOwnById(origTgCode, pc, origTgCode.size)
+            if (pno != null && pno.stringId == tgStrIds.getValue("children")) {
+                tgRowsReg = pno.valReg
+            }
+        }
+        assertTrue(tgRowsReg >= 0, "Could not resolve TileGrid rRowsArray register in original bundle.")
+
         val tgPcs = HbcRewriterUtils.collectInsnPcs(tgCode)
         var hookMomentPc = -1
         var hookActionsPc = -1
         var firstConfigPc = -1
+        var tgSliceCallPc = -1
         val foundStrs = mutableSetOf<Int>()
+        val tgPutProps = mutableSetOf<Int>()
         for (pc in tgPcs) {
             val g = HbcDecoder.decodeGetById(tgCode, pc, tgCode.size)
             if (g != null) {
@@ -160,10 +183,20 @@ class HistorySearchAndBookmarksPatchTest {
                 if (g.stringId == tgStrIds.getValue("useHistoryMomentActions") && hookActionsPc < 0) hookActionsPc = pc
                 if (g.stringId == tgStrIds.getValue("RNFBConfigModule") && firstConfigPc < 0) firstConfigPc = pc
             }
+            val pno = HbcDecoder.decodePutNewOwnById(tgCode, pc, tgCode.size)
+            if (pno != null) {
+                tgPutProps.add(pno.stringId)
+            }
             val lcs = HbcRewriterUtils.readLoadConstStringId(tgCode, pc, tgCode.size)
             if (lcs != null) {
                 foundStrs.add(lcs)
                 if (lcs == tgStrIds.getValue("RNFBConfigModule") && firstConfigPc < 0) firstConfigPc = pc
+            }
+            if (tgCode[pc] == HbcOpcodes.OP_CALL1 &&
+                (tgCode[pc + 1].toInt() and 0xFF) == tgRowsReg &&
+                (tgCode[pc + 3].toInt() and 0xFF) == tgRowsReg
+            ) {
+                tgSliceCallPc = pc
             }
         }
         assertTrue(hookMomentPc >= 0, "TileGrid must invoke useCurrentHistoryMoment.")
@@ -173,6 +206,19 @@ class HistorySearchAndBookmarksPatchTest {
         assertTrue(tgStrIds.getValue("ic_gold_heart") in foundStrs, "TileGrid must reference ic_gold_heart.")
         assertTrue(tgStrIds.getValue("ic_heart_outline") in foundStrs, "TileGrid must reference ic_heart_outline.")
         assertTrue(tgStrIds.getValue("ic_search") in foundStrs, "TileGrid must reference ic_search.")
+        assertTrue(tgStrIds.getValue("paddingTop") in tgPutProps, "TileGrid Custom header style must set paddingTop.")
+        assertTrue(tgStrIds.getValue("paddingBottom") in tgPutProps, "TileGrid Custom header style must set paddingBottom.")
+        assertTrue(tgSliceCallPc >= 0, "TileGrid must clone rRowsArray via slice() before pushing Custom wrapper.")
+        val rowsPushCount = tgPcs.count { pc ->
+            pc > tgSliceCallPc &&
+                tgCode[pc] == HbcOpcodes.OP_CALL2 &&
+                (tgCode[pc + 3].toInt() and 0xFF) == tgRowsReg
+        }
+        assertEquals(
+            1,
+            rowsPushCount,
+            "TileGrid must push exactly 1 single <View key=\"Custom\"> wrapper onto rRowsArray after slice().",
+        )
 
         // 2c. Verify Java bridge routes locket:open:bookmarks gated on BOOKMARKS_VAULT
         val repoRoot = checkNotNull(locateRepoRoot())
@@ -221,14 +267,31 @@ class HistorySearchAndBookmarksPatchTest {
         val fasCode = bookmarkDoc.copySlice(fasMeta.codeOffset, fasMeta.codeSize)
         val fasStrIds = bookmarkDoc.resolveStringIds(setOf("title", "LocketText", "uppercase", "letterSpacing"))
         val fasFoundStrs = mutableSetOf<Int>()
-        for (pc in HbcRewriterUtils.collectInsnPcs(fasCode)) {
-            HbcDecoder.decodeGetById(fasCode, pc, fasCode.size)?.let { fasFoundStrs.add(it.stringId) }
+        var fasTitleReg = -1
+        var fasLocketTextReg = -1
+        val fasPcs = HbcRewriterUtils.collectInsnPcs(fasCode)
+        for (pc in fasPcs) {
+            HbcDecoder.decodeGetById(fasCode, pc, fasCode.size)?.let {
+                fasFoundStrs.add(it.stringId)
+                if (it.stringId == fasStrIds.getValue("title")) fasTitleReg = it.dstReg
+                if (it.stringId == fasStrIds.getValue("LocketText")) fasLocketTextReg = it.dstReg
+            }
             HbcDecoder.decodePutNewOwnById(fasCode, pc, fasCode.size)?.let { fasFoundStrs.add(it.stringId) }
             HbcRewriterUtils.readLoadConstStringId(fasCode, pc, fasCode.size)?.let { fasFoundStrs.add(it) }
         }
         assertTrue(fasStrIds.getValue("title") in fasFoundStrs, "FloatingActionSheet group renderer must check group.title.")
         assertTrue(fasStrIds.getValue("LocketText") in fasFoundStrs, "FloatingActionSheet group renderer must render LocketText header.")
         assertTrue(fasStrIds.getValue("uppercase") in fasFoundStrs, "FloatingActionSheet header must use uppercase styling.")
+        assertTrue(fasTitleReg >= 0 && fasLocketTextReg >= 0, "Expected hTitle and hLocketText registers in FloatingActionSheet group renderer.")
+        val fasHeaderHasKeyCall4 = fasPcs.any { pc ->
+            fasCode[pc] == HbcOpcodes.OP_CALL4 &&
+                (fasCode[pc + 4].toInt() and 0xFF) == fasLocketTextReg &&
+                (fasCode[pc + 6].toInt() and 0xFF) == fasTitleReg
+        }
+        assertTrue(
+            fasHeaderHasKeyCall4,
+            "FloatingActionSheet LocketText header must be emitted via OP_CALL4 jsx(hLocketText, props, hTitle) with stable React key.",
+        )
 
         // 3. Combined FWD & REV with all History/Feed/Overflow partners (Review Focus #4)
         val combinedBatch = listOf(

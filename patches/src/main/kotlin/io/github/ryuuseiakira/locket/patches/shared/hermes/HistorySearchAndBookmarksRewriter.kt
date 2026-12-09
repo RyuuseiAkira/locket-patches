@@ -2087,23 +2087,21 @@ internal object HistorySearchAndBookmarksRewriter {
             rScr3 = t7,
         )
 
-        // 3. Emit CUSTOM category divider + header + row ONLY when hCustomEls.length > 0.
-        // Clone rRowsArray via slice() first so React Compiler memo slots are never mutated in place.
+        // 3. Emit CUSTOM category as a single <View key="Custom"> wrapper containing [divider, header, row]
+        // ONLY when hCustomEls.length > 0, so styles.grid (gap: 16) does not insert 16px gaps above and below
+        // the "Custom" header text. Clone rRowsArray via slice() first so React Compiler memo slots are never mutated in place.
         asm.bind(lblEmitCategory)
         asm.getById(t0, hCustomEls, stringIds.getValue("length"))
         asm.jmpFalse(t0, lblResume2)
-
-        asm.getById(t0, rRowsArray, stringIds.getValue("slice"))
-        asm.call1(rRowsArray, t0, rRowsArray)
 
         asm.loadFromEnv(t0, rModEnv, viewModSlot)
         asm.getById(t1, t0, stringIds.getValue("View"))
         asm.getById(t2, t0, stringIds.getValue("Text"))
         asm.loadFromEnv(t3, rModEnv, stylesSlot)
         asm.getById(t3, t3, stringIds.getValue("row"))
-        asm.getById(t7, rRowsArray, stringIds.getValue("push"))
+        asm.newArray(t7, 3)
 
-        // 3a. Divider <View style={{ height: 1, backgroundColor: "rgba(255, 255, 255, 0.12)", marginHorizontal: 16, marginTop: 4 }} key="separator" />
+        // 3a. wrapperKids[0] = Divider <View style={{ height: 1, backgroundColor: "rgba(255, 255, 255, 0.12)", marginHorizontal: 16, marginTop: 4 }} key="separator" />
         asm.newObject(t4)
         asm.loadConstInt(t5, 1)
         asm.putNewOwnById(t4, t5, stringIds.getValue("height"))
@@ -2118,9 +2116,10 @@ internal object HistorySearchAndBookmarksRewriter {
         asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, t4)
         asm.loadConstString(t6, stringIds.getValue("separator"))
         asm.call4(t4, hJsx, t4, t1, t5, t6)
-        asm.call2(t5, t7, rRowsArray, t4)
+        asm.loadConstInt(t5, 0)
+        asm.putByVal(t7, t5, t4)
 
-        // 3b. Header <Text style={{ color: "rgba(255, 255, 255, 0.5)", fontSize: 11, fontWeight: "600", textTransform: "uppercase", letterSpacing: 1, textAlign: "center" }} key="Custom">Custom</Text>
+        // 3b. wrapperKids[1] = Header <Text style={{ color: "rgba(255, 255, 255, 0.5)", fontSize: 11, fontWeight: "600", textTransform: "uppercase", letterSpacing: 1, textAlign: "center", paddingTop: 10, paddingBottom: 8 }} key="Custom">Custom</Text>
         asm.newObject(t4)
         asm.loadConstString(t5, stringIds.getValue("rgba(255, 255, 255, 0.5)"))
         asm.putNewOwnById(t4, t5, stringIds.getValue("color"))
@@ -2134,22 +2133,40 @@ internal object HistorySearchAndBookmarksRewriter {
         asm.putNewOwnById(t4, t5, stringIds.getValue("letterSpacing"))
         asm.loadConstString(t5, stringIds.getValue("center"))
         asm.putNewOwnById(t4, t5, stringIds.getValue("textAlign"))
+        asm.loadConstInt(t5, 10)
+        asm.putNewOwnById(t4, t5, stringIds.getValue("paddingTop"))
+        asm.loadConstInt(t5, 8)
+        asm.putNewOwnById(t4, t5, stringIds.getValue("paddingBottom"))
         asm.newObject(t5)
         asm.putNewOwnById(t5, t4, stringIds.getValue("style"))
         asm.loadConstString(t6, stringIds.getValue("Custom"))
         asm.putNewOwnById(t5, t6, stringIds.getValue("children"))
         asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, t4)
         asm.call4(t4, hJsx, t4, t2, t5, t6)
-        asm.call2(t5, t7, rRowsArray, t4)
+        asm.loadConstInt(t5, 1)
+        asm.putByVal(t7, t5, t4)
 
-        // 3c. Custom tiles row <View style={styles.row} key="row">{hCustomEls}</View>
+        // 3c. wrapperKids[2] = Custom tiles row <View style={styles.row} key="row">{hCustomEls}</View>
         asm.newObject(t5)
         asm.putNewOwnById(t5, t3, stringIds.getValue("style"))
         asm.putNewOwnById(t5, hCustomEls, stringIds.getValue("children"))
         asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, t4)
         asm.loadConstString(t6, stringIds.getValue("row"))
         asm.call4(t4, hJsx, t4, t1, t5, t6)
-        asm.call2(t5, t7, rRowsArray, t4)
+        asm.loadConstInt(t5, 2)
+        asm.putByVal(t7, t5, t4)
+
+        // 3d. Wrap [divider, header, customRow] in single <View key="Custom">{wrapperKids}</View>,
+        // clone rRowsArray via slice(), and push the single wrapper onto rRowsArray.
+        asm.newObject(t5)
+        asm.putNewOwnById(t5, t7, stringIds.getValue("children"))
+        asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, t4)
+        asm.loadConstString(t6, stringIds.getValue("Custom"))
+        asm.call4(t4, hJsx, t4, t1, t5, t6)
+        asm.getById(t0, rRowsArray, stringIds.getValue("slice"))
+        asm.call1(rRowsArray, t0, rRowsArray)
+        asm.getById(t5, rRowsArray, stringIds.getValue("push"))
+        asm.call2(t6, t5, rRowsArray, t4)
 
         asm.bind(lblResume2)
         val back2Off = asm.pc
@@ -2338,7 +2355,7 @@ internal object HistorySearchAndBookmarksRewriter {
         val t3 = origMaxReg + 8
         val newFrameSize = maxOf(
             groupFn.frameSize,
-            t3 + 1 + maxOf(CALL3_OUTGOING_SLOTS, HbcOpcodes.maxFixedCallOutgoingSlots(origCode)),
+            t3 + 1 + maxOf(CALL4_OUTGOING_SLOTS, HbcOpcodes.maxFixedCallOutgoingSlots(origCode)),
         )
         require(newFrameSize <= MAX_SMALL_FRAME_SIZE) {
             "FloatingActionSheet.groupHeader fn#${groupFn.index} frameSize=$newFrameSize exceeds MAX_SMALL_FRAME_SIZE."
@@ -2398,9 +2415,9 @@ internal object HistorySearchAndBookmarksRewriter {
         asm.putNewOwnById(t1, t0, stringIds.getValue("style"))
         asm.putNewOwnById(t1, hTitle, stringIds.getValue("children"))
 
-        // t0 = jsx(hLocketText, props)
+        // t0 = jsx(hLocketText, props, hTitle)
         asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, t2)
-        asm.call3(t0, hJsx, t2, hLocketText, t1)
+        asm.call4(t0, hJsx, t2, hLocketText, t1, hTitle)
 
         // Replace rChildren with [rChildren[0], headerEl, rChildren[1]]
         asm.loadConstInt(t1, 0)

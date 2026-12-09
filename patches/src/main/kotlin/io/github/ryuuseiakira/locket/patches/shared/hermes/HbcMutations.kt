@@ -2228,7 +2228,7 @@ sealed class HermesMutation {
         val searchConfigKey: String = "filteredHistory",
     ) : HermesMutation() {
         override val label: String
-            get() = "BookmarksVault($configKey,$uidMapKey)"
+            get() = "BookmarksVault($configKey,$uidMapKey,$searchConfigKey)"
 
         override fun collectRequiredStrings(out: MutableSet<String>) {
             out.addAllOf(
