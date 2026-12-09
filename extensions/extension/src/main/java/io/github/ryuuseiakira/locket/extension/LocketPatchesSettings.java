@@ -253,6 +253,19 @@ public final class LocketPatchesSettings {
         }
     }
 
+    static void setAppliedForTest(LocketPatchFeature feature, boolean applied) {
+        if (feature == null) {
+            return;
+        }
+        synchronized (APPLIED) {
+            if (applied) {
+                APPLIED.add(feature);
+            } else {
+                APPLIED.remove(feature);
+            }
+        }
+    }
+
     public static boolean isPaused() {
         SharedPreferences prefs = preferences();
         return prefs != null && prefs.getBoolean(KEY_PAUSED, false);

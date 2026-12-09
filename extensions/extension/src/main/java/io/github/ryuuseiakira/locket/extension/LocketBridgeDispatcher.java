@@ -586,12 +586,16 @@ public final class LocketBridgeDispatcher {
     private static Handler resolveMainHandler() {
         Handler h = mainHandler;
         if (h == null) {
-            Looper looper = Looper.getMainLooper();
-            if (looper == null) {
+            try {
+                Looper looper = Looper.getMainLooper();
+                if (looper == null) {
+                    return null;
+                }
+                h = new Handler(looper);
+                mainHandler = h;
+            } catch (RuntimeException ignored) {
                 return null;
             }
-            h = new Handler(looper);
-            mainHandler = h;
         }
         return h;
     }

@@ -817,12 +817,39 @@ class LocketExtensionCoreTest {
     // -------------------------------------------------------------------------
 
     @Test
-    void bridgeDispatcherConsumesBookmarksAndFilterCommandsSafely() {
-        assertTrue(LocketBridgeDispatcher.dispatch("locket:open:bookmarks"));
-        assertTrue(LocketBridgeDispatcher.dispatch("locket:open:history_filter"));
-        assertTrue(LocketBridgeDispatcher.dispatch("locket:bookmark:{}"));
+    void bridgeDispatcherConsumesBookmarksAndFilterCommandsSafely(@TempDir Path tempDir) {
+        // 1. Unrelated / null inputs return false
         assertFalse(LocketBridgeDispatcher.dispatch("unrelated_event"));
         assertFalse(LocketBridgeDispatcher.dispatch(null));
+
+        // 2. Unapplied feature routes consume locket: prefix cleanly without touching store or MainLooper
+        LocketPatchesSettings.setAppliedForTest(LocketPatchFeature.BOOKMARKS_VAULT, false);
+        LocketPatchesSettings.setAppliedForTest(LocketPatchFeature.HISTORY_SEARCH_FILTER, false);
+        try {
+            LocketBookmarksStore.initDir(tempDir.toFile());
+            String payload = "{\"canonical_uid\":\"mom_bridge_1\",\"caption\":\"Bridge cap\",\"date\":{\"_seconds\":1700000100}}";
+            assertTrue(LocketBridgeDispatcher.dispatch("locket:open:bookmarks"));
+            assertTrue(LocketBridgeDispatcher.dispatch("locket:open:history_filter"));
+            assertTrue(LocketBridgeDispatcher.dispatch("locket:bookmark:" + payload));
+            assertFalse(LocketBookmarksStore.isBookmarked(null, "mom_bridge_1"),
+                    "Unapplied BOOKMARKS_VAULT must not mutate bookmarks store");
+
+            // 3. Applied routes toggle bookmarks and dispatch open:* commands safely on pure JVM
+            LocketPatchesSettings.setAppliedForTest(LocketPatchFeature.BOOKMARKS_VAULT, true);
+            LocketPatchesSettings.setAppliedForTest(LocketPatchFeature.HISTORY_SEARCH_FILTER, true);
+
+            assertTrue(LocketBridgeDispatcher.dispatch("locket:bookmark:" + payload));
+            assertTrue(LocketBookmarksStore.isBookmarked(null, "mom_bridge_1"));
+            assertTrue(LocketBridgeDispatcher.dispatch("locket:bookmark:" + payload));
+            assertFalse(LocketBookmarksStore.isBookmarked(null, "mom_bridge_1"));
+
+            assertTrue(LocketBridgeDispatcher.dispatch("locket:open:bookmarks"));
+            assertTrue(LocketBridgeDispatcher.dispatch("locket:open:history_filter"));
+        } finally {
+            LocketPatchesSettings.setAppliedForTest(LocketPatchFeature.BOOKMARKS_VAULT, false);
+            LocketPatchesSettings.setAppliedForTest(LocketPatchFeature.HISTORY_SEARCH_FILTER, false);
+            LocketBookmarksStore.initDir(null);
+        }
     }
 
     // -------------------------------------------------------------------------

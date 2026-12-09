@@ -66,6 +66,17 @@ class HistorySearchAndBookmarksPatchTest {
             entryMatch.groupValues[1],
             "patches-list.json description for 'History search, filters & bookmarks' must match HistorySearchAndBookmarksPatch.kt verbatim.",
         )
+
+        val patchesMd = File(repoRoot, "PATCHES.md").readText()
+        val mdRowMatch = Regex(
+            """(?m)^\|\s*\*\*History search, filters (?:&|&amp;) bookmarks\*\*\s*\|\s*([^\r\n|]+?)\s*\|""",
+        ).find(patchesMd)
+        assertNotNull(mdRowMatch, "Expected '**History search, filters & bookmarks**' row in PATCHES.md.")
+        assertEquals(
+            expectedDesc,
+            mdRowMatch.groupValues[1].trim().replace("&amp;", "&"),
+            "PATCHES.md row for 'History search, filters & bookmarks' must match HistorySearchAndBookmarksPatch.kt verbatim.",
+        )
     }
 
     @Test
@@ -176,6 +187,9 @@ class HistorySearchAndBookmarksPatchTest {
                 "paddingBottom",
                 "children",
                 "slice",
+                "push",
+                "separator",
+                "row",
             ),
         )
         var tgRowsReg = -1
@@ -194,7 +208,9 @@ class HistorySearchAndBookmarksPatchTest {
         var tgSliceCallPc = -1
         val foundStrs = mutableSetOf<Int>()
         val tgPutProps = mutableSetOf<Int>()
-        for (pc in tgPcs) {
+        val sliceStrId = tgStrIds.getValue("slice")
+        val pushStrId = tgStrIds.getValue("push")
+        for ((idx, pc) in tgPcs.withIndex()) {
             val g = HbcDecoder.decodeGetById(tgCode, pc, tgCode.size)
             if (g != null) {
                 foundStrs.add(g.stringId)
@@ -211,11 +227,19 @@ class HistorySearchAndBookmarksPatchTest {
                 foundStrs.add(lcs)
                 if (lcs == tgStrIds.getValue("RNFBConfigModule") && firstConfigPc < 0) firstConfigPc = pc
             }
-            if (tgCode[pc] == HbcOpcodes.OP_CALL1 &&
+            if (idx > 0 &&
+                tgCode[pc] == HbcOpcodes.OP_CALL1 &&
                 (tgCode[pc + 1].toInt() and 0xFF) == tgRowsReg &&
                 (tgCode[pc + 3].toInt() and 0xFF) == tgRowsReg
             ) {
-                tgSliceCallPc = pc
+                val prevGet = HbcDecoder.decodeGetById(tgCode, tgPcs[idx - 1], tgCode.size)
+                if (prevGet != null &&
+                    prevGet.objReg == tgRowsReg &&
+                    prevGet.stringId == sliceStrId &&
+                    prevGet.dstReg == (tgCode[pc + 2].toInt() and 0xFF)
+                ) {
+                    tgSliceCallPc = pc
+                }
             }
         }
         assertTrue(hookMomentPc >= 0, "TileGrid must invoke useCurrentHistoryMoment.")
@@ -225,18 +249,26 @@ class HistorySearchAndBookmarksPatchTest {
         assertTrue(tgStrIds.getValue("ic_gold_heart") in foundStrs, "TileGrid must reference ic_gold_heart.")
         assertTrue(tgStrIds.getValue("ic_heart_outline") in foundStrs, "TileGrid must reference ic_heart_outline.")
         assertTrue(tgStrIds.getValue("ic_search") in foundStrs, "TileGrid must reference ic_search.")
+        assertTrue(tgStrIds.getValue("separator") in foundStrs, "TileGrid Custom wrapper must key divider with 'separator'.")
+        assertTrue(tgStrIds.getValue("row") in foundStrs, "TileGrid Custom wrapper must key tiles row with 'row'.")
         assertTrue(tgStrIds.getValue("paddingTop") in tgPutProps, "TileGrid Custom header style must set paddingTop.")
         assertTrue(tgStrIds.getValue("paddingBottom") in tgPutProps, "TileGrid Custom header style must set paddingBottom.")
         assertTrue(tgSliceCallPc >= 0, "TileGrid must clone rRowsArray via slice() before pushing Custom wrapper.")
-        val rowsPushCount = tgPcs.count { pc ->
-            pc > tgSliceCallPc &&
+        val rowsPushCount = tgPcs.withIndex().count { (idx, pc) ->
+            idx > 0 &&
+                pc > tgSliceCallPc &&
                 tgCode[pc] == HbcOpcodes.OP_CALL2 &&
-                (tgCode[pc + 3].toInt() and 0xFF) == tgRowsReg
+                (tgCode[pc + 3].toInt() and 0xFF) == tgRowsReg &&
+                HbcDecoder.decodeGetById(tgCode, tgPcs[idx - 1], tgCode.size)?.let { prevGet ->
+                    prevGet.objReg == tgRowsReg &&
+                        prevGet.stringId == pushStrId &&
+                        prevGet.dstReg == (tgCode[pc + 2].toInt() and 0xFF)
+                } == true
         }
         assertEquals(
             1,
             rowsPushCount,
-            "TileGrid must push exactly 1 single <View key=\"Custom\"> wrapper onto rRowsArray after slice().",
+            "TileGrid must push exactly 1 single <View key=\"Custom\"> wrapper onto rRowsArray via push() after slice().",
         )
 
         // 2c. Verify Java bridge routes locket:open:bookmarks gated on BOOKMARKS_VAULT

@@ -41,6 +41,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -192,6 +193,12 @@ public final class LocketBookmarksStore {
             loaded = false;
             ENTRIES.clear();
             ensureLoadedLocked();
+        }
+        if (filesDir == null) {
+            try {
+                IO_EXECUTOR.submit(() -> { }).get(5L, TimeUnit.SECONDS);
+            } catch (Exception ignored) {
+            }
         }
     }
 
