@@ -5,7 +5,8 @@ package io.github.ryuuseiakira.locket.patches.shared.hermes
 
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcDocument.Companion.FLAG_HAS_DEBUG_INFO
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.CALL2_OUTGOING_SLOTS
-import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.CALL_HEADER_SLOTS
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.CALL3_OUTGOING_SLOTS
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.CALL4_OUTGOING_SLOTS
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_CALL3
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_CALL4
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_CREATE_CLOSURE
@@ -13,6 +14,7 @@ import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_CREATE_
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_DEFINE_OWN_BY_INDEX
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_GET_ENVIRONMENT
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_JMP_LONG
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_JSTRICT_EQUAL
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_JSTRICT_EQUAL_LONG
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_FALSE
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_NULL
@@ -53,9 +55,6 @@ import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcDocument.Companion
  */
 internal object ChatGhostRewriter {
 
-    private const val CALL3_OUTGOING_SLOTS: Int = CALL_HEADER_SLOTS + 3
-    private const val CALL4_OUTGOING_SLOTS: Int = CALL_HEADER_SLOTS + 4
-    private const val OP_JSTRICT_EQUAL: Byte = 0xbc.toByte()
     private const val OP_DEL_BY_VAL: Byte = 0x4b
     private const val MAX_MOMENT_SETTER_ENTRIES: Int = 64
 
@@ -178,7 +177,7 @@ internal object ChatGhostRewriter {
      * `MODE_MOMENT_VIEWED`) with `{ id: moment.canonical_uid }` to mark it as viewed.
      *
      * When `reactUnseenConfigKey` is ON (default) or `ghostMomentsConfigKey` is OFF, both hooks are
-     * no-ops so reacting keeps the moment unviewed. Leaves `fn#50216` (`FixHistoryReactionsPatch`),
+     * no-ops so reacting keeps the moment unviewed. Leaves `fn#50216` (`HistoryFeedAndReactionsPatch`),
      * Poll votes (`fn#51738`), and own-moment `markReactionAsViewed` (`fn#51717`) completely untouched.
      */
     fun applyGhostReactWithoutViewing(
@@ -2116,7 +2115,7 @@ internal object ChatGhostRewriter {
      *
      * Preserves `orig.frameSize` (`59`, required because `HistoryCell` contains `CallBuiltin`) by
      * reusing a provably dead low register at `CreateClosure(metaFnIdx)`, and composes cleanly in
-     * both `FWD` and `REV` orders with `Wave5Stage2Rewriter.patchHistoryCellVideoFocus`.
+     * both `FWD` and `REV` orders with `VideoPlaybackRewriter.patchHistoryCellVideoFocus`.
      */
     private fun patchHistoryCellMetadataDeps(
         doc: HbcDocument,

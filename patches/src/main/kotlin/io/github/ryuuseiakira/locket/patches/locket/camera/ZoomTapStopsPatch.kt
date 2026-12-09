@@ -20,7 +20,7 @@ import io.github.ryuuseiakira.locket.patches.shared.PatchFeatureId
 import io.github.ryuuseiakira.locket.patches.shared.PatchOptionId
 import io.github.ryuuseiakira.locket.patches.shared.applyPatchDefaultInMainApplication
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HermesMutation
-import io.github.ryuuseiakira.locket.patches.shared.hermes.Wave4HermesRewriter
+import io.github.ryuuseiakira.locket.patches.shared.hermes.CameraControlsRewriter
 import io.github.ryuuseiakira.locket.patches.shared.localRegisterCount
 import io.github.ryuuseiakira.locket.patches.shared.markFeatureAppliedInMainApplication
 import io.github.ryuuseiakira.locket.patches.shared.queueBundleMutations
@@ -66,7 +66,7 @@ val zoomTapStopsPatch = patch(
         description = "Comma- or space-separated list of 2-8 zoom multipliers between 0.5x and 10x (also customizable in Akira Patches settings).",
         required = false,
     ) { value ->
-        value == null || runCatching { Wave4HermesRewriter.parseZoomStops(value) }.isSuccess
+        value == null || runCatching { CameraControlsRewriter.parseZoomStops(value) }.isSuccess
     }
 
     val alwaysShowZoomButton by booleanOption(
@@ -80,8 +80,8 @@ val zoomTapStopsPatch = patch(
     execute {
         markFeatureAppliedInMainApplication(PatchFeatureId.ZOOM_TAP_STOPS)
 
-        val parsedStops = Wave4HermesRewriter.parseZoomStops(zoomStops ?: "0.5, 1, 2, 3")
-        val canonicalEditable = Wave4HermesRewriter.formatZoomStopsEditable(parsedStops)
+        val parsedStops = CameraControlsRewriter.parseZoomStops(zoomStops ?: "0.5, 1, 2, 3")
+        val canonicalEditable = CameraControlsRewriter.formatZoomStopsEditable(parsedStops)
         applyPatchDefaultInMainApplication(PatchOptionId.ZOOM_TAP_STOPS_LIST, canonicalEditable)
 
         // 1. DEX safety clamp on HybridCameraController.setZoom(D) -> clamp p1..p2 to [minZoom, maxZoom].

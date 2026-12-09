@@ -49,7 +49,7 @@ val musicCaptionSpooferPatch = patch(
     compatibleWith(COMPATIBILITY_LOCKET)
     category(CATEGORY_CAPTIONS)
 
-    dependsOn(spoofSignaturePatch, locketSettingsMenuPatch, unlockOverlaysPatch)
+    dependsOn(spoofSignaturePatch, locketSettingsMenuPatch, captionOverlaysAndCopyPatch)
 
     val autoSyncLiveMusic by booleanOption(
         key = "autoSyncLiveMusic",

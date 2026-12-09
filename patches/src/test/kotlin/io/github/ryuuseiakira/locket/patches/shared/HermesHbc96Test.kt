@@ -22,8 +22,8 @@ import io.github.ryuuseiakira.locket.patches.shared.hermes.RNFBConfigGuardRewrit
 import io.github.ryuuseiakira.locket.patches.shared.hermes.RelocationResult
 import io.github.ryuuseiakira.locket.patches.shared.hermes.TaggedMutation
 import io.github.ryuuseiakira.locket.patches.shared.hermes.UnsendDeleteRewriter
-import io.github.ryuuseiakira.locket.patches.shared.hermes.Wave2FeaturesRewriter
-import io.github.ryuuseiakira.locket.patches.shared.hermes.Wave5Stage2Rewriter
+import io.github.ryuuseiakira.locket.patches.shared.hermes.FeedAndSocialRewriter
+import io.github.ryuuseiakira.locket.patches.shared.hermes.VideoPlaybackRewriter
 import java.io.File
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
@@ -813,7 +813,7 @@ class HermesHbc96Test {
             HermesMutation.GuardWithRNFBConfig("isCatchUpAlwaysOpenDebugActive", "android_catch_up_debug_always_open", HbcOpcodes.OP_LOAD_CONST_TRUE),
             HermesMutation.CustomQuickReactions(
                 configKey = "quick_reaction_params",
-                emojiCodePoints = Wave2FeaturesRewriter.parseEmojiCodePoints("❤️ 🔥 😂 😭 💀"),
+                emojiCodePoints = FeedAndSocialRewriter.parseEmojiCodePoints("❤️ 🔥 😂 😭 💀"),
                 pinOrder = true,
             ),
             HermesMutation.GuardWithRNFBConfig("androidUserDataExportEnabled", "android_user_data_export_enabled", HbcOpcodes.OP_LOAD_CONST_TRUE),
@@ -952,7 +952,7 @@ class HermesHbc96Test {
                 HermesMutation.UnlockUnlimitedCaptions("MULTILINE_MAX_CHARS", 12, 1000, 240, uncapHistoryLines = false),
                 HermesMutation.CustomQuickReactions(
                     configKey = "quick_reaction_params",
-                    emojiCodePoints = Wave2FeaturesRewriter.parseEmojiCodePoints("👨‍👩‍👧‍👦 🫶 💯"),
+                    emojiCodePoints = FeedAndSocialRewriter.parseEmojiCodePoints("👨‍👩‍👧‍👦 🫶 💯"),
                     pinOrder = false,
                 ),
             ),
@@ -1123,24 +1123,24 @@ class HermesHbc96Test {
     @Test
     fun `parseEmojiCodePoints segments variation selectors, ZWJ clusters, and contiguous emojis`() {
         // Space-separated with VS-16 ("❤️" = U+2764 U+FE0F) and supplementary planes
-        val classic = Wave2FeaturesRewriter.parseEmojiCodePoints("❤️ 🔥 😂 😭 💀")
+        val classic = FeedAndSocialRewriter.parseEmojiCodePoints("❤️ 🔥 😂 😭 💀")
         assertEquals(5, classic.size)
         assertEquals(listOf(0x2764, 0xFE0F), classic[0].toList())
         assertEquals(listOf(0x1F525), classic[1].toList())
         assertEquals(listOf(0x1F602), classic[2].toList())
 
         // Contiguous + comma-separated + multi-codepoint ZWJ sequence ("👨‍💻" = Man + ZWJ + Laptop)
-        val contiguousAndZwj = Wave2FeaturesRewriter.parseEmojiCodePoints("🔥💀,👨‍💻")
+        val contiguousAndZwj = FeedAndSocialRewriter.parseEmojiCodePoints("🔥💀,👨‍💻")
         assertEquals(3, contiguousAndZwj.size)
         assertEquals(listOf(0x1F525), contiguousAndZwj[0].toList())
         assertEquals(listOf(0x1F480), contiguousAndZwj[1].toList())
         assertEquals(listOf(0x1F468, 0x200D, 0x1F4BB), contiguousAndZwj[2].toList())
 
         assertFailsWith<IllegalArgumentException> {
-            Wave2FeaturesRewriter.parseEmojiCodePoints(" ,  ")
+            FeedAndSocialRewriter.parseEmojiCodePoints(" ,  ")
         }
         assertFailsWith<IllegalArgumentException> {
-            Wave2FeaturesRewriter.parseEmojiCodePoints("1 2 3 4 5 6 7 8 9 10")
+            FeedAndSocialRewriter.parseEmojiCodePoints("1 2 3 4 5 6 7 8 9 10")
         }
     }
 
@@ -2780,7 +2780,7 @@ class HermesHbc96Test {
         )
         patchMetaProps.isAccessible = true
 
-        val patchVideoFocus = Wave5Stage2Rewriter::class.java.getDeclaredMethod(
+        val patchVideoFocus = VideoPlaybackRewriter::class.java.getDeclaredMethod(
             "patchHistoryCellVideoFocus",
             HbcDocument::class.java,
             Map::class.java,
@@ -2795,9 +2795,9 @@ class HermesHbc96Test {
             doc.indexWantedFunctions(setOf(sids.getValue(""), sids.getValue("dispatchFn")))
             if (order == "FWD") {
                 patchMetaProps.invoke(ChatGhostRewriter, doc, sids, "GhostTest")
-                patchVideoFocus.invoke(Wave5Stage2Rewriter, doc, sids, HermesMutation.VideoPlaybackControl())
+                patchVideoFocus.invoke(VideoPlaybackRewriter, doc, sids, HermesMutation.VideoPlaybackControl())
             } else {
-                patchVideoFocus.invoke(Wave5Stage2Rewriter, doc, sids, HermesMutation.VideoPlaybackControl())
+                patchVideoFocus.invoke(VideoPlaybackRewriter, doc, sids, HermesMutation.VideoPlaybackControl())
                 patchMetaProps.invoke(ChatGhostRewriter, doc, sids, "GhostTest")
             }
 
@@ -3259,14 +3259,14 @@ class HermesHbc96Test {
         val doc = HbcDocument.parse(bundle)
         val sids = doc.resolveStringIds(strings.toSet())
         doc.indexWantedFunctions(setOf(sids.getValue("")))
-        val patchVmMod = Wave5Stage2Rewriter::class.java.getDeclaredMethod(
+        val patchVmMod = VideoPlaybackRewriter::class.java.getDeclaredMethod(
             "patchVideoMomentSuite",
             HbcDocument::class.java,
             Map::class.java,
             HermesMutation.VideoPlaybackControl::class.java,
         )
         patchVmMod.isAccessible = true
-        val reloc = patchVmMod.invoke(Wave5Stage2Rewriter, doc, sids, HermesMutation.VideoPlaybackControl()) as RelocationResult
+        val reloc = patchVmMod.invoke(VideoPlaybackRewriter, doc, sids, HermesMutation.VideoPlaybackControl()) as RelocationResult
         assertEquals(7, reloc.sites.size, "patchVideoMomentModule must patch 7 sites including onPressMute.")
         assertTrue(reloc.sites.any { it.label.endsWith(":onPressMute") }, "Expected :onPressMute site.")
 
@@ -3537,7 +3537,7 @@ class HermesHbc96Test {
             Map::class.java,
             String::class.java,
         ).apply { isAccessible = true }
-        val patchVideoFocus = Wave5Stage2Rewriter::class.java.getDeclaredMethod(
+        val patchVideoFocus = VideoPlaybackRewriter::class.java.getDeclaredMethod(
             "patchHistoryCellVideoFocus",
             HbcDocument::class.java,
             Map::class.java,
@@ -3552,9 +3552,9 @@ class HermesHbc96Test {
             if (order == "FWD") {
                 CommunityEnhancementsRewriter.applyKeepDeletedLockets(compDoc, compSids, HermesMutation.KeepDeletedLockets())
                 patchMetaProps.invoke(ChatGhostRewriter, compDoc, compSids, "GhostTest")
-                patchVideoFocus.invoke(Wave5Stage2Rewriter, compDoc, compSids, HermesMutation.VideoPlaybackControl())
+                patchVideoFocus.invoke(VideoPlaybackRewriter, compDoc, compSids, HermesMutation.VideoPlaybackControl())
             } else {
-                patchVideoFocus.invoke(Wave5Stage2Rewriter, compDoc, compSids, HermesMutation.VideoPlaybackControl())
+                patchVideoFocus.invoke(VideoPlaybackRewriter, compDoc, compSids, HermesMutation.VideoPlaybackControl())
                 patchMetaProps.invoke(ChatGhostRewriter, compDoc, compSids, "GhostTest")
                 CommunityEnhancementsRewriter.applyKeepDeletedLockets(compDoc, compSids, HermesMutation.KeepDeletedLockets())
             }
@@ -3621,7 +3621,7 @@ class HermesHbc96Test {
             ),
         )
 
-        // Queue TWICE via patchTagged (mirroring UnlockOverlaysPatch + WeatherLocationSpooferPatch) with NO SettingsMenu patch!
+        // Queue TWICE via patchTagged (mirroring CaptionOverlaysAndCopyPatch + FixWeatherLocationOverlaysPatch) with NO SettingsMenu patch!
         val res = HermesPatcher.patchTagged(
             bundle,
             listOf(

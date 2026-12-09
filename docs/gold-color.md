@@ -1,6 +1,6 @@
 # Gold colour
 
-**Patch name:** `Gold colour` · **Default:** `OFF` · **In-App Settings:** `Patch-time` (status indicator under **APPEARANCE**)
+**Part of patch:** `Locket Gold & cosmetics` · **Default:** `ON` (`goldColor` defaults to stock `#FFD871` no-op until customized) · **In-App Settings:** `Patch-time` (status indicator under **APPEARANCE**)
 
 Changes Locket Gold's `#FFD871` theme, badge, and profile accent colour to another built-in colour from Locket's own palette.
 

@@ -25,9 +25,14 @@ import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CO
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_UNDEFINED
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_FROM_ENVIRONMENT
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_FROM_ENVIRONMENT_L
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_NOT
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_PUT_NEW_OWN_BY_ID
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_PUT_NEW_OWN_BY_ID_LONG
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_PUT_NEW_OWN_BY_ID_SHORT
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_STORE_NP_TO_ENVIRONMENT
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_STORE_NP_TO_ENVIRONMENT_L
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_STORE_TO_ENVIRONMENT
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_STORE_TO_ENVIRONMENT_L
 
 /**
  * Unlocks Unsend & Delete capabilities across all three Locket surfaces behind `RNFBConfigModule[configKey]`:
@@ -46,13 +51,8 @@ import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_PUT_NEW
  */
 internal object UnsendDeleteRewriter {
 
-    private const val OP_NOT: Byte = 0x0b
     private const val OP_JNOT_GREATER: Byte = 0xaa.toByte()
     private const val OP_JNOT_GREATER_LONG: Byte = 0xab.toByte()
-    private const val OP_STORE_TO_ENV: Byte = 0x2a.toByte()
-    private const val OP_STORE_TO_ENV_L: Byte = 0x2b.toByte()
-    private const val OP_STORE_NP_TO_ENV: Byte = 0x2c.toByte()
-    private const val OP_STORE_NP_TO_ENV_L: Byte = 0x2d.toByte()
 
     fun applyUnlockUnsendAndDelete(
         doc: HbcDocument,
@@ -1070,15 +1070,18 @@ internal object UnsendDeleteRewriter {
     }
 
     private fun isStoreToEnv(op: Byte): Boolean =
-        op == OP_STORE_TO_ENV || op == OP_STORE_TO_ENV_L || op == OP_STORE_NP_TO_ENV || op == OP_STORE_NP_TO_ENV_L
+        op == OP_STORE_TO_ENVIRONMENT ||
+            op == OP_STORE_TO_ENVIRONMENT_L ||
+            op == OP_STORE_NP_TO_ENVIRONMENT ||
+            op == OP_STORE_NP_TO_ENVIRONMENT_L
 
     private fun readEnvSlot(code: ByteArray, pos: Int): Int {
         val op = code[pos]
         return when (op) {
             OP_LOAD_FROM_ENVIRONMENT -> code[pos + 3].toInt() and 0xff
             OP_LOAD_FROM_ENVIRONMENT_L -> HbcOpcodes.readU16Le(code, pos + 3)
-            OP_STORE_TO_ENV, OP_STORE_NP_TO_ENV -> code[pos + 2].toInt() and 0xff
-            OP_STORE_TO_ENV_L, OP_STORE_NP_TO_ENV_L -> HbcOpcodes.readU16Le(code, pos + 2)
+            OP_STORE_TO_ENVIRONMENT, OP_STORE_NP_TO_ENVIRONMENT -> code[pos + 2].toInt() and 0xff
+            OP_STORE_TO_ENVIRONMENT_L, OP_STORE_NP_TO_ENVIRONMENT_L -> HbcOpcodes.readU16Le(code, pos + 2)
             else -> error("Not an environment load/store opcode at +$pos.")
         }
     }

@@ -60,8 +60,8 @@ private val editedMediaItemJsonFingerprint = Fingerprint(
 )
 
 /**
- * Idempotent DEX hook installer shared by `HighQualityMediaPatch`, `VideoPassthroughPatch`,
- * `VideoUploadPatch`, and `NoCropGalleryFitPatch`:
+ * Idempotent DEX hook installer shared by `HighQualityMediaPatch`,
+ * `VideoToolkitPatch`, and `NoCropGalleryFitPatch`:
  *
  * 1. Hooks `VideoTransformer.cropVideo` right after `File.createTempFile` + both `DOUBLE_TO_INT`
  *    conversions to call `LocketVideoHelper.tryPassthroughOrPrepareTranscode(...)` (returning early

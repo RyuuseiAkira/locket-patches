@@ -25,7 +25,7 @@ class ReviewFixesRegressionTest {
     @Test
     fun `optional patch options accept null reset without failing validation`() {
         val allPatches = ExtensionSyncTest.ALL_PATCHES
-        assertEquals(80, allPatches.size, "Expected all 80 Locket patches for runtime null-option validation.")
+        assertEquals(58, allPatches.size, "Expected all 58 Locket patches for runtime null-option validation.")
 
         var validatedOptionalOptions = 0
         for (patch in allPatches) {
@@ -44,7 +44,7 @@ class ReviewFixesRegressionTest {
                 }
             }
         }
-        assertTrue(validatedOptionalOptions >= 55, "Expected at least 55 optional patch-time options validated across all 80 patches, got $validatedOptionalOptions.")
+        assertTrue(validatedOptionalOptions >= 55, "Expected at least 55 optional patch-time options validated across all 58 patches, got $validatedOptionalOptions.")
 
         val repoRoot = checkNotNull(locateRepoRoot()) {
             "Could not locate repository root from user.dir=${System.getProperty("user.dir")}"
@@ -293,6 +293,10 @@ class ReviewFixesRegressionTest {
         val repoRoot = checkNotNull(locateRepoRoot()) {
             "Could not locate repository root from user.dir=${System.getProperty("user.dir")}"
         }
+        val dexRegisterUtils = File(
+            repoRoot,
+            "patches/src/main/kotlin/io/github/ryuuseiakira/locket/patches/shared/DexRegisterUtils.kt",
+        ).readText()
         val dexHookEngine = File(
             repoRoot,
             "patches/src/main/kotlin/io/github/ryuuseiakira/locket/patches/shared/DexHookEngine.kt",
@@ -319,7 +323,7 @@ class ReviewFixesRegressionTest {
         }
 
         val helperBody = extractFunctionBody(
-            dexHookEngine,
+            dexRegisterUtils,
             "internal fun MutableMethod.replaceAndShiftPreservingLabels(",
         )
         assertTrue(
@@ -669,26 +673,26 @@ class ReviewFixesRegressionTest {
             "LocketPatchesLogger must expose package-private isInitialized() (P1 #8).",
         )
 
-        // P1 #9: RemoveShareWatermarksPatch must not hardcode obfuscated Lcom/jimmydaddy/imagemarker/a;
-        val watermarkPatch = File(patchesRoot, "share/RemoveShareWatermarksPatch.kt").readText()
+        // P1 #9: MomentSaveSharePatch (merged RemoveShareWatermarks) must not hardcode obfuscated Lcom/jimmydaddy/imagemarker/a;
+        val watermarkPatch = File(patchesRoot, "share/MomentSaveSharePatch.kt").readText()
         assertFalse(
             watermarkPatch.contains("Lcom/jimmydaddy/imagemarker/a;"),
-            "RemoveShareWatermarksPatch must not hardcode obfuscated class Lcom/jimmydaddy/imagemarker/a; (P1 #9).",
+            "MomentSaveSharePatch must not hardcode obfuscated class Lcom/jimmydaddy/imagemarker/a; (P1 #9).",
         )
         assertTrue(
             watermarkPatch.contains("Watermark bitmap at index ") &&
                 watermarkPatch.contains("startsWith(\"Lcom/jimmydaddy/imagemarker/\")"),
-            "RemoveShareWatermarksPatch must match structurally via string + package prefix (P1 #9).",
+            "MomentSaveSharePatch must match structurally via string + package prefix (P1 #9).",
         )
 
-        // P1 #10: FriendNotificationMutePatch resolves getTitle via gcm.n.title -> IPUT_OBJECT -> IGET_OBJECT (no blind fallback).
-        val friendMutePatch = File(patchesRoot, "privacy/FriendNotificationMutePatch.kt").readText()
+        // P1 #10: FriendMutePatch (merged FriendNotificationMute) resolves getTitle via gcm.n.title -> IPUT_OBJECT -> IGET_OBJECT (no blind fallback).
+        val friendMutePatch = File(patchesRoot, "privacy/FriendMutePatch.kt").readText()
         assertTrue(
             friendMutePatch.contains("gcm.n.title") &&
                 friendMutePatch.contains("Opcode.IPUT_OBJECT") &&
                 friendMutePatch.contains("Opcode.IGET_OBJECT") &&
                 friendMutePatch.contains("PatchException"),
-            "FriendNotificationMutePatch must resolve getTitle structurally via gcm.n.title -> IPUT_OBJECT -> IGET_OBJECT (P1 #10).",
+            "FriendMutePatch must resolve getTitle structurally via gcm.n.title -> IPUT_OBJECT -> IGET_OBJECT (P1 #10).",
         )
 
         // P1 #11: UsernameLookupBypassPatch does not exclude Lcom/google/firebase/functions/ and uses singleOrNull().
