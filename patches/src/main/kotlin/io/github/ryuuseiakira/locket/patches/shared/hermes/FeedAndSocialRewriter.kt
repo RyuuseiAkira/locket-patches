@@ -22,6 +22,7 @@ import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_JMP_LON
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_JSTRICT_NOT_EQUAL
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_JSTRICT_NOT_EQUAL_LONG
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_FALSE
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_NULL
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_TRUE
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_UINT8
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_UNDEFINED
@@ -2093,13 +2094,18 @@ internal object FeedAndSocialRewriter {
      * Enables live-toggleable Double-Tap to Quick-React on History moments (default OFF):
      *
      * 1. `ReactionSelectorWithEmojiPicker` (stack-top `Call`, **`frameSize == 44` preserved!**):
-     *    publishes the active moment's `t3(emoji, intensity)` reaction handler onto
+     *    publishes the active friend moment's `t3(emoji, intensity)` reaction handler onto
      *    `globalThis["reactToMoment"]` right after `StoreToEnvironment(slot=8)`.
-     * 2. `ZoomRotateSnapView` (wraps both photos and videos inside `HistoryCell`):
+     * 2. `ActivityPill` (`targetMomentUid` truthy iff viewing user's own moment):
+     *    clears `globalThis["reactToMoment"] = null` and sets `globalThis.tap.disabled = true`
+     *    when an own moment is active (and `false` on friends' moments) so double-tapping an own
+     *    moment never fires a stale friend's `t3` closure.
+     * 3. `ZoomRotateSnapView` (wraps both photos and videos inside `HistoryCell`):
      *    expands React Compiler's `c(3)` memo cache to `c(4)` tracking `props.isActive`, attaches
-     *    cached passive `onTouchStart` / `onTouchEnd` handlers only on the active moment, guards
-     *    multi-touch / speaker mute cooldown (`< 350ms`) / tap slop (`<= 20px`, `0..350ms`),
-     *    detects double-taps (`0..300ms`, `<= 45px`), cancels any pending video single-tap timer
+     *    cached passive `onTouchStart` / `onTouchEnd` handlers only on the active moment, reloads
+     *    `globalThis` on cold/warm `onTouchEnd` entry, guards own-moment / multi-touch / speaker
+     *    mute cooldown (`< 350ms`) / tap slop (`<= 20px`, `0..350ms`), detects double-taps
+     *    (`0..300ms`, `<= 45px`), cancels any pending video single-tap timer
      *    (`globalThis.tap.timeoutId`), and fires `globalThis.reactToMoment(emoji, 1)`.
      */
     fun applyDoubleTapQuickReact(
@@ -2107,8 +2113,9 @@ internal object FeedAndSocialRewriter {
         stringIds: Map<String, Int>,
         mutation: HermesMutation.DoubleTapQuickReact,
     ): RelocationResult {
-        val sites = ArrayList<AppliedSite>(2)
+        val sites = ArrayList<AppliedSite>(3)
         sites.addAll(patchReactionSelectorExposeReactToMoment(doc, stringIds, mutation).sites)
+        sites.addAll(patchActivityPillClearOwnMomentReact(doc, stringIds, mutation).sites)
         sites.addAll(patchZoomRotateSnapViewDoubleTap(doc, stringIds, mutation).sites)
         return RelocationResult(sites)
     }
@@ -2138,6 +2145,7 @@ internal object FeedAndSocialRewriter {
         )
 
         var closureIdx = -1
+        var closureDstReg = -1
         for (i in insnPcs.indices) {
             val cl = HbcDecoder.decodeCreateClosure(origCode, insnPcs[i], generatorsOnly = false) ?: continue
             val targetMeta = doc.readFunctionMeta(cl.funcIdx)
@@ -2146,19 +2154,31 @@ internal object FeedAndSocialRewriter {
                     "Ambiguous t3 reaction closure in ReactionSelectorWithEmojiPicker fn#${orig.index}."
                 }
                 closureIdx = i
+                closureDstReg = cl.dstReg
             }
         }
-        require(closureIdx >= 0) {
+        require(closureIdx >= 0 && closureDstReg >= 0) {
             "Could not locate t3 reaction closure in ReactionSelectorWithEmojiPicker fn#${orig.index}."
         }
 
-        // Locate StoreToEnvironment right after the memoized t3 CreateClosure block (e.g. +404 StoreToEnvironment r4, 8, r12).
+        // Locate StoreToEnvironment storing the t3 closure (tracking Mov chains from CreateClosure dstReg).
         var insertOff = -1
         var rT3 = -1
+        val t3Regs = HashSet<Int>(4).apply { add(closureDstReg) }
         for (j in (closureIdx + 1) until minOf(insnPcs.size, closureIdx + 16)) {
             val pc = insnPcs[j]
+            if (origCode[pc] == OP_MOV) {
+                val dst = origCode[pc + 1].toInt() and 0xff
+                val src = origCode[pc + 2].toInt() and 0xff
+                if (src in t3Regs) {
+                    t3Regs.add(dst)
+                } else {
+                    t3Regs.remove(dst)
+                }
+                continue
+            }
             val se = HbcDecoder.decodeStoreEnv(origCode, pc)
-            if (se != null) {
+            if (se != null && se.valReg in t3Regs) {
                 rT3 = se.valReg
                 insertOff = pc + se.len
                 break
@@ -2182,6 +2202,8 @@ internal object FeedAndSocialRewriter {
         val s0 = dead[0]
         val s1 = dead[1]
 
+        // Expose t3 onto globalThis["reactToMoment"] using 0 read-cache slots, 0 calls,
+        // and strictly the 2 dead low registers -> frameSize stays 44!
         val asm = HbcAssembler(doc, initialReadCacheIndex = 1, initialCapacity = 24)
         asm.getGlobalObject(s0)
         asm.loadConstString(s1, reactToMomentId)
@@ -2204,6 +2226,92 @@ internal object FeedAndSocialRewriter {
             siteLabel = "${mutation.label}:ReactionSelectorWithEmojiPicker",
             exceptionHandlerMap = inserted.origToNewPc,
             exceptionHandlerEndMap = inserted.origEndToNewPc,
+        )
+    }
+
+    /**
+     * Prepends an own-moment guard onto `ActivityPill` (`fn#51621` on 1.247.2 / `fn#51623` on
+     * 1.247.3): History passes `targetMomentUid = isOwnMoment ? currentMoment.canonical_uid : null`.
+     * Whenever `props?.targetMomentUid` is truthy, clears `globalThis["reactToMoment"] = null` and
+     * sets `globalThis.tap.disabled = true` so double-tapping the user's own moment can never fire
+     * a stale friend's `t3` closure; clears `globalThis.tap.disabled = false` on friends' moments.
+     */
+    private fun patchActivityPillClearOwnMomentReact(
+        doc: HbcDocument,
+        stringIds: Map<String, Int>,
+        mutation: HermesMutation.DoubleTapQuickReact,
+    ): RelocationResult {
+        val orig = RNFBConfigGuardRewriter.findUniqueTarget(
+            doc = doc,
+            stringIds = stringIds,
+            functionName = "ActivityPill",
+            requiredStrings = listOf("targetMomentUid", "activeReactionsToPlay", "activitySheetVisible"),
+        )
+        val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
+        requireSmallMutableFn(orig, "ActivityPill", rejectStackTopCalls = true, code = origCode)
+
+        val tapId = stringIds.getValue("tap")
+        val targetMomentUidId = stringIds.getValue("targetMomentUid")
+        val reactToMomentId = stringIds.getValue("reactToMoment")
+        val disabledId = stringIds.getValue("disabled")
+
+        val origMaxReg = HbcDecoder.maxUsedLocalRegister(origCode)
+        val s0 = origMaxReg + 1
+        val s1 = origMaxReg + 2
+        val s2 = origMaxReg + 3
+        val s3 = origMaxReg + 4
+        val newFrameSize = maxOf(orig.frameSize, s3 + 1 + HbcOpcodes.maxFixedCallOutgoingSlots(origCode))
+        require(newFrameSize <= MAX_SMALL_FRAME_SIZE) {
+            "ActivityPill fn#${orig.index} frameSize=$newFrameSize exceeds small header."
+        }
+
+        // Uses 0 read-cache slots, 0 calls, and strictly high registers disjoint from stock r0..origMaxReg.
+        val asm = HbcAssembler(doc, initialReadCacheIndex = 1, initialCapacity = origCode.size + 96)
+        val lblHaveTap = asm.createLabel("apHaveTap")
+        val lblNotOwn = asm.createLabel("apNotOwn")
+        val lblStock = asm.createLabel("apStock")
+
+        asm.getGlobalObject(s0)
+        asm.loadConstString(s2, tapId)
+        asm.getByVal(s1, s0, s2)
+        asm.jmpTrue(s1, lblHaveTap)
+        asm.newObject(s1)
+        asm.putByVal(s0, s2, s1)
+
+        asm.bind(lblHaveTap)
+        asm.loadParam(s2, 1)
+        asm.jmpFalse(s2, lblNotOwn)
+        asm.loadConstString(s3, targetMomentUidId)
+        asm.getByVal(s2, s2, s3)
+        asm.jmpFalse(s2, lblNotOwn)
+
+        // Own moment active: wipe stale reactToMoment and disable double-tap react.
+        asm.loadConstString(s2, reactToMomentId)
+        asm.loadConstOp(OP_LOAD_CONST_NULL, s3)
+        asm.putByVal(s0, s2, s3)
+        asm.loadConstString(s2, disabledId)
+        asm.loadConstOp(OP_LOAD_CONST_TRUE, s3)
+        asm.putByVal(s1, s2, s3)
+        asm.jmp(lblStock)
+
+        // Friend moment active: re-enable double-tap react.
+        asm.bind(lblNotOwn)
+        asm.loadConstString(s2, disabledId)
+        asm.loadConstOp(OP_LOAD_CONST_FALSE, s3)
+        asm.putByVal(s1, s2, s3)
+
+        asm.bind(lblStock)
+        val prefixLen = asm.pc
+        asm.emitRaw(origCode)
+
+        return HbcRelocator.relocateSmallFunction(
+            doc = doc,
+            orig = orig,
+            newCode = asm.finish(),
+            newFrameSize = newFrameSize,
+            newHighestReadCacheIndex = orig.highestReadCacheIndex,
+            siteLabel = "${mutation.label}:ActivityPill",
+            exceptionHandlerDelta = prefixLen,
         )
     }
 
@@ -2247,6 +2355,7 @@ internal object FeedAndSocialRewriter {
         val yId = stringIds.getValue("y")
         val tsId = stringIds.getValue("ts")
         val muteId = stringIds.getValue("mute")
+        val disabledId = stringIds.getValue("disabled")
         val timeoutIdStrId = stringIds.getValue("timeoutId")
         val clearTimeoutId = stringIds.getValue("clearTimeout")
         val bindId = stringIds.getValue("bind")
@@ -2602,12 +2711,18 @@ internal object FeedAndSocialRewriter {
         )
 
         asm.bind(lblTeActive)
+        // Reload globalThis into rS0 explicitly: emitLoadConfigObject overwrites r0 on its cold path.
+        asm.getGlobalObject(rS0)
         asm.loadParam(rS2, 1)
         asm.jmpFalse(rS2, lblHandlerRet)
         asm.getProp(rS2, rS2, rS3, nativeEventId)
         asm.jmpFalse(rS2, lblHandlerRet)
         asm.getProp(rS3, rS0, rS4, tapId)
         asm.jmpFalse(rS3, lblHandlerRet)
+
+        // Own-moment guard: never quick-react (or cancel own video tap) while ActivityPill owns the active moment.
+        asm.getProp(rS4, rS3, rS5, disabledId)
+        asm.jmpTrue(rS4, lblHandlerRet)
 
         // Multi-touch guards: ignore if touches.length > 0 or changedTouches.length > 1.
         asm.getProp(rS4, rS2, rS5, touchesId)

@@ -2150,6 +2150,7 @@ sealed class HermesMutation {
                 "useReactions", "useEmojiFrequency", "LocketEmojiPicker",
                 "canonical_uid", "user", "reactions", "bottom", "intensity",
                 "reactToMoment",
+                "ActivityPill", "targetMomentUid", "activeReactionsToPlay", "activitySheetVisible", "disabled",
                 "ZoomRotateSnapView", "useAnimatedStyle", "isActive", "scale", "rotation", "View",
                 "c", "children",
                 "onTouchStart", "onTouchEnd", "nativeEvent", "pageX", "pageY",
@@ -2164,6 +2165,7 @@ sealed class HermesMutation {
 
         override fun collectWantedFunctionNameIds(stringIds: Map<String, Int>, out: MutableSet<Int>) {
             out.add(stringIds.getValue("ReactionSelectorWithEmojiPicker"))
+            out.add(stringIds.getValue("ActivityPill"))
             out.add(stringIds.getValue("ZoomRotateSnapView"))
         }
 

@@ -267,12 +267,13 @@ class HistoryFeedAndReactionsPatchTest {
         )
         val solo = HermesPatcher.patch(rawBundle, dtMut)
         assertValidSha1Footer(solo.bytes)
-        assertEquals(2, solo.appliedSites.size, "Expected 2 DoubleTapQuickReact sites (ReactionSelectorWithEmojiPicker + ZoomRotateSnapView).")
+        assertEquals(3, solo.appliedSites.size, "Expected 3 DoubleTapQuickReact sites (ReactionSelectorWithEmojiPicker + ActivityPill + ZoomRotateSnapView).")
 
         val soloDoc = HbcDocument.parse(solo.bytes)
         assertEquals(stockDoc.stringCount, soloDoc.stringCount, "DoubleTapQuickReact must add 0 new HBC strings.")
 
         val rxSite = solo.appliedSites.single { it.label.endsWith(":ReactionSelectorWithEmojiPicker") }
+        val apSite = solo.appliedSites.single { it.label.endsWith(":ActivityPill") }
         val zoomSite = solo.appliedSites.single { it.label.endsWith(":ZoomRotateSnapView") }
 
         val stockRxMeta = stockDoc.readFunctionMeta(rxSite.functionIndex)
@@ -283,8 +284,20 @@ class HistoryFeedAndReactionsPatchTest {
         val patchedRxCode = soloDoc.copySlice(patchedRxMeta.codeOffset, patchedRxMeta.codeSize)
         val rxSids = soloDoc.resolveStringIds(setOf("reactToMoment"))
         assertTrue(
-            HbcDecoder.containsAllStringRefs(patchedRxCode, listOf(rxSids.getValue("reactToMoment"))),
+            HbcDecoder.containsAllStringRefs(patchedRxCode, rxSids.values.toList()),
             "ReactionSelectorWithEmojiPicker must expose t3 onto globalThis['reactToMoment'].",
+        )
+
+        val patchedApMeta = soloDoc.readFunctionMeta(apSite.functionIndex)
+        assertTrue(
+            patchedApMeta.frameSize <= HbcDocument.MAX_SMALL_FRAME_SIZE,
+            "ActivityPill frameSize=${patchedApMeta.frameSize} must stay within small header limit.",
+        )
+        val patchedApCode = soloDoc.copySlice(patchedApMeta.codeOffset, patchedApMeta.codeSize)
+        val apSids = soloDoc.resolveStringIds(setOf("targetMomentUid", "reactToMoment", "tap", "disabled"))
+        assertTrue(
+            HbcDecoder.containsAllStringRefs(patchedApCode, apSids.values.toList()),
+            "ActivityPill must clear globalThis['reactToMoment'] and toggle globalThis.tap.disabled on own moments.",
         )
 
         val patchedZoomMeta = soloDoc.readFunctionMeta(zoomSite.functionIndex)
@@ -294,12 +307,48 @@ class HistoryFeedAndReactionsPatchTest {
         )
         val patchedZoomCode = soloDoc.copySlice(patchedZoomMeta.codeOffset, patchedZoomMeta.codeSize)
         val zoomSids = soloDoc.resolveStringIds(
-            setOf("doubleTap", "reactionEmoji", "reactToMoment", "onTouchStart", "onTouchEnd", "clearTimeout", "touches", "mute"),
+            setOf("doubleTap", "reactionEmoji", "reactToMoment", "onTouchStart", "onTouchEnd", "clearTimeout", "touches", "mute", "disabled"),
         )
         assertTrue(
             HbcDecoder.containsAllStringRefs(patchedZoomCode, zoomSids.values.toList()),
-            "ZoomRotateSnapView must wire passive onTouchStart/onTouchEnd, doubleTap/reactionEmoji config guards, multi-touch & mute guards, and clearTimeout.",
+            "ZoomRotateSnapView must wire passive onTouchStart/onTouchEnd, doubleTap/reactionEmoji config guards, own-moment disabled guard, multi-touch & mute guards, and clearTimeout.",
         )
+
+        // Verify cold-path register contract fix: every `LoadConstString(_, 'doubleTap') -> GetByVal -> JmpTrueLong`
+        // in ZoomRotateSnapView (both onTouchStart and onTouchEnd) lands on an active block that reloads globalThis
+        // via OP_GET_GLOBAL_OBJECT before reading globalThis.tap!
+        val doubleTapSid = zoomSids.getValue("doubleTap")
+        var checkedDoubleTapChecks = 0
+        var scanPc = 0
+        while (scanPc < patchedZoomCode.size) {
+            val len = HbcOpcodes.stepInstruction(patchedZoomCode, scanPc, patchedZoomCode.size)
+            if (HbcDecoder.matchLoadConstString(patchedZoomCode, scanPc, doubleTapSid) != null) {
+                val pGet = scanPc + len
+                val getLen = HbcOpcodes.stepInstruction(patchedZoomCode, pGet, patchedZoomCode.size)
+                val pJmp = pGet + getLen
+                val jmp = HbcDecoder.decodeJump(patchedZoomCode, pJmp, patchedZoomCode.size)
+                if (jmp != null && patchedZoomCode[pJmp] == HbcOpcodes.OP_JMP_TRUE_LONG) {
+                    var targetPc = jmp.targetRelPc
+                    var foundGetGlobal = false
+                    var steps = 0
+                    while (targetPc < patchedZoomCode.size && steps < 12) {
+                        if (patchedZoomCode[targetPc] == HbcOpcodes.OP_GET_GLOBAL_OBJECT) {
+                            foundGetGlobal = true
+                            break
+                        }
+                        targetPc += HbcOpcodes.stepInstruction(patchedZoomCode, targetPc, patchedZoomCode.size)
+                        steps++
+                    }
+                    assertTrue(
+                        foundGetGlobal,
+                        "doubleTap active branch at +${jmp.targetRelPc} must reload globalThis via GetGlobalObject after emitCachedConfigCheck.",
+                    )
+                    checkedDoubleTapChecks++
+                }
+            }
+            scanPc += len
+        }
+        assertEquals(2, checkedDoubleTapChecks, "Expected 2 doubleTap config guards in ZoomRotateSnapView (onTouchStart + onTouchEnd).")
 
         // Verify 0 bytes modified in Home under SOLO DoubleTapQuickReact.
         for (origHome in stockHomeFns) {
