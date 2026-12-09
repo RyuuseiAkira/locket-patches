@@ -19,6 +19,7 @@ import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CO
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_ZERO
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_PARAM
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_NEW_ARRAY
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_RET
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcRewriterUtils.collectClosures
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcRewriterUtils.collectInsnPcs
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcRewriterUtils.findEnvSlotBeforeGetById
@@ -43,13 +44,20 @@ import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcRewriterUtils.requ
  *      the RN modal and emits `"locket:open:history_filter"` over `VolumeKeyModule.addListener`.
  *
  * 2. [applyBookmarksVault] (`HermesMutation.BookmarksVault`):
+ *    - `HistoryShareSheet.TileGrid` (`fn#51204`/`51206`): runs `useCurrentHistoryMoment()` and
+ *      `useHistoryMomentActions()` unconditionally at top of `TileGrid`, then appends a sorted
+ *      `Custom` category (divider + uppercase header + `[Bookmark/Saved, Bookmarks, Search]` row)
+ *      onto a shallow copy of `rRowsArray` whenever at least one custom action is active.
+ *    - `useHistoryMomentActions` `actions.save` (`fn#38431`/`38432`) & `download_photo` `onPress`
+ *      (`fn#38435`/`38436`): share strict-mode `this === 1/2/3` dispatch (`1` -> serialize moment
+ *      to `"locket:bookmark:" + json`, `2` -> `"locket:open:bookmarks"`, `3` -> `"locket:open:history_filter"`).
  *    - `openHistoryOverflow` (`fn#38433`/`38434`, `stackTop = true`, `frameSize == 24` preserved):
- *      lazily hydrates `globalThis["bookmarks"]` from `RNFBConfigModule["bookmarks"]` and unshifts
- *      `{ id: "bookmark", label: isBookmarked ? "Saved" : "Bookmark", icon: isBookmarked ? "ic_gold_heart" : "ic_heart_outline", onPress }`
- *      into `actionGroups[0]`.
- *    - `download_photo` `onPress` (`fn#38435`/`38436`): strict-mode `this === 1` dispatch serializes
- *      the active moment `{ canonical_uid, user, thumbnail_url, video_url, caption, date, group_id, overlays }`
- *      and emits `"locket:bookmark:" + json` over `VolumeKeyModule.addListener`.
+ *      lazily hydrates `globalThis["bookmarks"]` from `RNFBConfigModule["bookmarks"]` and pushes a
+ *      separate trailing `customGroup` (`title = "Custom"`, `[Bookmark/Saved, Bookmarks, Search]`)
+ *      onto `actionGroups` when non-empty.
+ *    - `openHistoryOverflow` blur group mapper (`fn#38438`/`38439`): copies `group.title` onto
+ *      the mapped array before returning so `FloatingActionSheet._temp3` (`fn#55749`/`55751`)
+ *      renders the uppercase `LocketText` `"Custom"` header.
  */
 internal object HistorySearchAndBookmarksRewriter {
 
@@ -1370,11 +1378,13 @@ internal object HistorySearchAndBookmarksRewriter {
             siteLabel = "${mutation.label}:openHistoryOverflow",
             explicitExceptionHandlers = remapped + listOf(parseHandler),
         )
+        val blurMapperRes = patchOverflowBlurGroupMapper(doc, stringIds, origCode, insertOff, mutation)
         val actionsSaveRes = patchActionsSaveCustomDispatcher(doc, stringIds, mutation)
         val tileGridRes = patchHistoryShareSheetTileGrid(doc, stringIds, mutation)
         val fasHeaderRes = patchFloatingActionSheetGroupHeader(doc, stringIds, mutation)
         return RelocationResult(
-            saveOnPressRes.sites + overflowRes.sites + actionsSaveRes.sites + tileGridRes.sites + fasHeaderRes.sites,
+            saveOnPressRes.sites + overflowRes.sites + blurMapperRes.sites +
+                actionsSaveRes.sites + tileGridRes.sites + fasHeaderRes.sites,
         )
     }
 
@@ -1739,6 +1749,7 @@ internal object HistorySearchAndBookmarksRewriter {
         var rModEnv = -1
         var entryInsertOff = -1
         var rRowsArray = -1
+        var childrenPutPc = -1
         val childrenId = stringIds.getValue("children")
         for (i in pcs.indices) {
             val pc = pcs[i]
@@ -1753,14 +1764,16 @@ internal object HistorySearchAndBookmarksRewriter {
             val pno = HbcDecoder.decodePutNewOwnById(origCode, pc, origCode.size)
             if (pno != null && pno.stringId == childrenId) {
                 rRowsArray = pno.valReg
+                childrenPutPc = pc
             }
         }
-        require(rProps >= 0 && rModEnv >= 0 && entryInsertOff > 0 && rRowsArray >= 0) {
-            "Could not resolve TileGrid registers (rProps=$rProps, rModEnv=$rModEnv, entryOff=$entryInsertOff, rRows=$rRowsArray)."
+        require(rProps >= 0 && rModEnv >= 0 && entryInsertOff > 0 && rRowsArray >= 0 && childrenPutPc > entryInsertOff) {
+            "Could not resolve TileGrid registers (rProps=$rProps, rModEnv=$rModEnv, entryOff=$entryInsertOff, rRows=$rRowsArray, childrenPc=$childrenPutPc)."
         }
         var rowsInsertOff = -1
         for (i in pcs.indices) {
             val pc = pcs[i]
+            if (pc >= childrenPutPc) break
             if (origCode[pc] == OP_CALL2 && (origCode[pc + 1].toInt() and 0xFF) == rRowsArray && i + 1 < pcs.size) {
                 rowsInsertOff = pcs[i + 1]
             }
@@ -2161,6 +2174,93 @@ internal object HistorySearchAndBookmarksRewriter {
             newHighestReadCacheIndex = maxOf(tileGridFn.highestReadCacheIndex, asm.highestReadCacheIndex),
             siteLabel = "${mutation.label}:HistoryShareSheet.TileGrid",
             explicitExceptionHandlers = remapped + listOf(tgParseHandler),
+        )
+    }
+
+    /**
+     * Preserves `group.title` across `openHistoryOverflow`'s background-blur `actionGroups.map(...)`
+     * callback (`group => group.map(innerFn)`), which otherwise allocates a fresh Array without `.title`
+     * and causes `FloatingActionSheet._temp3` to skip rendering the `"Custom"` category header.
+     */
+    private fun patchOverflowBlurGroupMapper(
+        doc: HbcDocument,
+        stringIds: Map<String, Int>,
+        overflowOrigCode: ByteArray,
+        insertOff: Int,
+        mutation: HermesMutation.BookmarksVault,
+    ): RelocationResult {
+        val mapId = stringIds.getValue("map")
+        val titleId = stringIds.getValue("title")
+        val candidates = ArrayList<Pair<FunctionMeta, ByteArray>>(2)
+        val seen = HashSet<Int>()
+        for (pc in collectInsnPcs(overflowOrigCode)) {
+            if (pc <= insertOff) continue
+            val cc = HbcDecoder.decodeCreateClosure(overflowOrigCode, pc, overflowOrigCode.size) ?: continue
+            if (!seen.add(cc.funcIdx)) continue
+            val cm = doc.readFunctionMeta(cc.funcIdx)
+            if (cm.paramCount != 2) continue
+            val cbc = doc.copySlice(cm.codeOffset, cm.codeSize)
+            val cPcs = collectInsnPcs(cbc)
+            val hasMapGet = cPcs.any { HbcDecoder.decodeGetById(cbc, it, cbc.size)?.stringId == mapId }
+            val hasInnerClosure = cPcs.any { HbcDecoder.decodeCreateClosure(cbc, it, cbc.size) != null }
+            val hasCall2 = cPcs.any { cbc[it] == OP_CALL2 }
+            if (hasMapGet && hasInnerClosure && hasCall2) {
+                candidates.add(cm to cbc)
+            }
+        }
+        require(candidates.size == 1) {
+            "Expected 1 openHistoryOverflow blur group mapper closure after +$insertOff, found ${candidates.size}."
+        }
+        val (mapperFn, origCode) = candidates.single()
+        requireSmallMutableFn(mapperFn, "openHistoryOverflow.groupMapper", rejectStackTopCalls = true, code = origCode)
+
+        val pcs = collectInsnPcs(origCode)
+        var rGroup = -1
+        var retPc = -1
+        var rRet = -1
+        for (pc in pcs) {
+            if (origCode[pc] == OP_LOAD_PARAM && (origCode[pc + 2].toInt() and 0xFF) == 1 && rGroup < 0) {
+                rGroup = origCode[pc + 1].toInt() and 0xFF
+            }
+            if (origCode[pc] == OP_RET) {
+                require(retPc < 0) {
+                    "Expected single Ret in openHistoryOverflow blur group mapper fn#${mapperFn.index}."
+                }
+                retPc = pc
+                rRet = origCode[pc + 1].toInt() and 0xFF
+            }
+        }
+        require(rGroup >= 0 && retPc > 0 && rRet >= 0 && retPc == pcs.last()) {
+            "Could not resolve blur group mapper anchors in fn#${mapperFn.index} (rGroup=$rGroup, retPc=$retPc, rRet=$rRet)."
+        }
+
+        val origMaxReg = HbcDecoder.maxUsedLocalRegister(origCode)
+        val rTitle = origMaxReg + 1
+        val newFrameSize = maxOf(
+            mapperFn.frameSize,
+            rTitle + 1 + HbcOpcodes.maxFixedCallOutgoingSlots(origCode),
+        )
+        require(newFrameSize <= MAX_SMALL_FRAME_SIZE) {
+            "openHistoryOverflow blur group mapper fn#${mapperFn.index} frameSize=$newFrameSize exceeds MAX_SMALL_FRAME_SIZE."
+        }
+
+        val baseCache = maxOf(mapperFn.highestReadCacheIndex, HbcDecoder.maxUsedReadCacheIndex(origCode)) + 1
+        val asm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = origCode.size + 48)
+        asm.emitRaw(origCode.copyOfRange(0, retPc))
+        val lblRet = asm.createLabel("bmMapperRet")
+        asm.getById(rTitle, rGroup, titleId)
+        asm.jmpFalse(rTitle, lblRet)
+        asm.putNewOwnById(rRet, rTitle, titleId)
+        asm.bind(lblRet)
+        asm.ret(rRet)
+
+        return HbcRelocator.relocateSmallFunction(
+            doc = doc,
+            orig = mapperFn,
+            newCode = asm.finish(),
+            newFrameSize = newFrameSize,
+            newHighestReadCacheIndex = maxOf(mapperFn.highestReadCacheIndex, asm.highestReadCacheIndex),
+            siteLabel = "${mutation.label}:overflowGroupMapper",
         )
     }
 

@@ -263,7 +263,7 @@ public final class LocketBookmarksDialog extends Dialog {
         if (filtered.isEmpty()) {
             TextView empty = new TextView(hostActivity);
             empty.setText(allEntries.isEmpty()
-                    ? "No bookmarked moments yet.\nOpen any moment's \u22EF menu in History and tap Bookmark."
+                    ? "No bookmarked moments yet.\nOpen any moment's Share menu in History and tap Bookmark."
                     : "No bookmarks match \"" + currentQuery + "\".");
             empty.setTextColor(LocketTheme.COLOR_WHITE_60);
             empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);

@@ -201,6 +201,20 @@ class HistorySearchAndBookmarksPatchTest {
         assertTrue(ovStrIds.getValue("ic_search") in ovFoundStrs, "openHistoryOverflow must include Search item (ic_search).")
         assertTrue(ovStrIds.getValue("unshift") !in ovFoundStrs, "openHistoryOverflow must push a separate Custom group, not unshift into actionGroups[0].")
 
+        val mapperSite = bookmarkSolo.appliedSites.firstOrNull { it.label.contains("overflowGroupMapper") }
+        assertNotNull(mapperSite, "Expected openHistoryOverflow blur group mapper site in BookmarksVault.")
+        val mapperMeta = bookmarkDoc.readFunctionMeta(mapperSite.functionIndex)
+        val mapperCode = bookmarkDoc.copySlice(mapperMeta.codeOffset, mapperMeta.codeSize)
+        val titleStrId = bookmarkDoc.resolveStringIds(setOf("title")).getValue("title")
+        val mapperReadsTitle = HbcRewriterUtils.collectInsnPcs(mapperCode)
+            .any { HbcDecoder.decodeGetById(mapperCode, it, mapperCode.size)?.stringId == titleStrId }
+        val mapperWritesTitle = HbcRewriterUtils.collectInsnPcs(mapperCode).any { pc ->
+            HbcDecoder.decodePutNewOwnById(mapperCode, pc, mapperCode.size)?.stringId == titleStrId ||
+                HbcRewriterUtils.readPutByIdStringId(mapperCode, pc) == titleStrId
+        }
+        assertTrue(mapperReadsTitle, "Blur group mapper must read group.title before returning mapped array.")
+        assertTrue(mapperWritesTitle, "Blur group mapper must copy group.title onto mapped array.")
+
         val fasHeaderSite = bookmarkSolo.appliedSites.firstOrNull { it.label.contains("FloatingActionSheet") }
         assertNotNull(fasHeaderSite, "Expected FloatingActionSheet group header site in BookmarksVault.")
         val fasMeta = bookmarkDoc.readFunctionMeta(fasHeaderSite.functionIndex)

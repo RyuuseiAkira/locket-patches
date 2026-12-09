@@ -2238,7 +2238,7 @@ sealed class HermesMutation {
                 "string", "JSON", "parse", "stringify",
                 "canonical_uid", "bookmark", "bookmarks", "id",
                 "Save", "d", "ic_gold_heart", "slice", "B", "ic_heart_outline", "ic_heart", "ic_search",
-                "label", "icon", "bind", "onPress", "push", "length",
+                "label", "icon", "bind", "onPress", "push", "length", "map",
                 "user", "thumbnail_url", "video_url", "caption", "date", "group_id", "overlays",
                 "VolumeKeyModule", "NativeModules", "addListener", "locket", ":",
                 "open", "history", "_", "filter",
