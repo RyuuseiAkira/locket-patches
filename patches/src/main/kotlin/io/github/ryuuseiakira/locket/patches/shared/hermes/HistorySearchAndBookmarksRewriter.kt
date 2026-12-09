@@ -7,6 +7,7 @@ import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcDocument.Companion
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcDocument.Companion.MAX_SMALL_FRAME_SIZE
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.CALL2_OUTGOING_SLOTS
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.CALL3_OUTGOING_SLOTS
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.CALL4_OUTGOING_SLOTS
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_CALL2
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_CALL3
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_CREATE_ENVIRONMENT
@@ -16,9 +17,12 @@ import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_JMP_LON
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_FALSE
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_UNDEFINED
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_ZERO
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_PARAM
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_NEW_ARRAY
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcRewriterUtils.collectClosures
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcRewriterUtils.collectInsnPcs
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcRewriterUtils.findEnvSlotBeforeGetById
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcRewriterUtils.insertMultipleAndAdjustJumps
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcRewriterUtils.readLoadConstStringId
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcRewriterUtils.requireSmallMutableFn
 
@@ -1303,7 +1307,123 @@ internal object HistorySearchAndBookmarksRewriter {
             siteLabel = "${mutation.label}:openHistoryOverflow",
             explicitExceptionHandlers = remapped + listOf(parseHandler),
         )
-        return RelocationResult(saveOnPressRes.sites + overflowRes.sites)
+        val actionsSaveRes = patchActionsSaveCustomDispatcher(doc, stringIds, mutation)
+        val tileGridRes = patchHistoryShareSheetTileGrid(doc, stringIds, mutation)
+        return RelocationResult(saveOnPressRes.sites + overflowRes.sites + actionsSaveRes.sites + tileGridRes.sites)
+    }
+
+    private fun emitCustomActionDispatcherPrefix(
+        asm: HbcAssembler,
+        stringIds: Map<String, Int>,
+        momentFromParam1: Boolean,
+        momentEnvSlot: Int,
+        s0: Int,
+        s1: Int,
+        s2: Int,
+        s3: Int,
+        s4: Int,
+        s5: Int,
+        s6: Int,
+        s7: Int,
+        lblOrig: HbcAssembler.Label,
+    ) {
+        val lblCheck2 = asm.createLabel("customActCheck2")
+        val lblCheck3 = asm.createLabel("customActCheck3")
+        val lblRet = asm.createLabel("customActRet")
+
+        // Strict mode: `this === 1` -> serialize moment & emit "locket:bookmark:" + json.
+        asm.loadParam(s0, 0)
+        asm.loadConstInt(s1, 1)
+        asm.jStrictNotEqual(s0, s1, lblCheck2)
+
+        if (momentFromParam1) {
+            asm.loadParam(s0, 1)
+        } else {
+            asm.getEnvironment(s0, 0)
+            asm.loadFromEnv(s0, s0, momentEnvSlot)
+        }
+        asm.jmpFalse(s0, lblRet)
+
+        asm.newObject(s1)
+        val fields = listOf(
+            "canonical_uid",
+            "user",
+            "thumbnail_url",
+            "video_url",
+            "caption",
+            "date",
+            "group_id",
+            "overlays",
+        )
+        for (field in fields) {
+            val fid = stringIds.getValue(field)
+            asm.getById(s2, s0, fid)
+            asm.putNewOwnById(s1, s2, fid)
+        }
+
+        asm.getGlobalObject(s3)
+        asm.getById(s4, s3, stringIds.getValue("JSON"))
+        asm.jmpFalse(s4, lblRet)
+        asm.getById(s5, s4, stringIds.getValue("stringify"))
+        asm.jmpFalse(s5, lblRet)
+        asm.call2(s2, s5, s4, s1)
+        asm.jmpFalse(s2, lblRet)
+
+        asm.loadConstString(s3, stringIds.getValue("bookmark"))
+        CommandChannelRewriter.emitVolumeBridgeTaggedPayload(
+            asm = asm,
+            stringIds = stringIds,
+            rTagStr = s3,
+            rPayloadStr = s2,
+            rMod = s4,
+            rTmp0 = s5,
+            rTmp1 = s6,
+            rTmp2 = s7,
+        )
+        asm.jmp(lblRet)
+
+        // Strict mode: `this === 2` -> emit "locket:open:bookmarks".
+        asm.bind(lblCheck2)
+        asm.loadConstInt(s1, 2)
+        asm.jStrictNotEqual(s0, s1, lblCheck3)
+        asm.loadConstString(s3, stringIds.getValue("open"))
+        asm.loadConstString(s2, stringIds.getValue("bookmarks"))
+        CommandChannelRewriter.emitVolumeBridgeTaggedPayload(
+            asm = asm,
+            stringIds = stringIds,
+            rTagStr = s3,
+            rPayloadStr = s2,
+            rMod = s4,
+            rTmp0 = s5,
+            rTmp1 = s6,
+            rTmp2 = s7,
+        )
+        asm.jmp(lblRet)
+
+        // Strict mode: `this === 3` -> emit "locket:open:history_filter".
+        asm.bind(lblCheck3)
+        asm.loadConstInt(s1, 3)
+        asm.jStrictNotEqual(s0, s1, lblOrig)
+        asm.loadConstString(s3, stringIds.getValue("open"))
+        asm.loadConstString(s2, stringIds.getValue("history"))
+        asm.loadConstString(s1, stringIds.getValue("_"))
+        asm.add(s2, s2, s1)
+        asm.loadConstString(s1, stringIds.getValue("filter"))
+        asm.add(s2, s2, s1)
+        CommandChannelRewriter.emitVolumeBridgeTaggedPayload(
+            asm = asm,
+            stringIds = stringIds,
+            rTagStr = s3,
+            rPayloadStr = s2,
+            rMod = s4,
+            rTmp0 = s5,
+            rTmp1 = s6,
+            rTmp2 = s7,
+        )
+
+        asm.bind(lblRet)
+        asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, s0)
+        asm.ret(s0)
     }
 
     private fun patchSaveOnPressForBookmark(
@@ -1316,7 +1436,7 @@ internal object HistorySearchAndBookmarksRewriter {
         val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
         requireSmallMutableFn(orig, "openHistoryOverflow.saveOnPress", rejectStackTopCalls = true, code = origCode)
         require((orig.flags and FLAG_STRICT_MODE) != 0) {
-            "openHistoryOverflow.saveOnPress fn#${orig.index} must be strict mode for unboxed `this === 1` dispatch."
+            "openHistoryOverflow.saveOnPress fn#${orig.index} must be strict mode for unboxed `this === 1/2/3` dispatch."
         }
 
         val origMaxReg = HbcDecoder.maxUsedLocalRegister(origCode)
@@ -1337,62 +1457,24 @@ internal object HistorySearchAndBookmarksRewriter {
         }
 
         val baseCache = maxOf(orig.highestReadCacheIndex, HbcDecoder.maxUsedReadCacheIndex(origCode)) + 1
-        val asm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = origCode.size + 260)
+        val asm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = origCode.size + 360)
         val lblOrig = asm.createLabel("bmSaveOrig")
-        val lblRet = asm.createLabel("bmSaveRet")
 
-        // Strict mode: `this === 1` -> serialize moment & emit "locket:bookmark:" + json.
-        asm.loadParam(s0, 0)
-        asm.loadConstInt(s1, 1)
-        asm.jStrictNotEqual(s0, s1, lblOrig)
-
-        asm.getEnvironment(s0, 0)
-        asm.loadFromEnv(s0, s0, momentEnvSlot) // s0 = curMoment
-        asm.jmpFalse(s0, lblRet)
-
-        // Build lean payload object s1.
-        asm.newObject(s1)
-        val fields = listOf(
-            "canonical_uid",
-            "user",
-            "thumbnail_url",
-            "video_url",
-            "caption",
-            "date",
-            "group_id",
-            "overlays",
-        )
-        for (field in fields) {
-            val fid = stringIds.getValue(field)
-            asm.getById(s2, s0, fid)
-            asm.putNewOwnById(s1, s2, fid)
-        }
-
-        // s2 = JSON.stringify(s1)
-        asm.getGlobalObject(s3)
-        asm.getById(s4, s3, stringIds.getValue("JSON"))
-        asm.jmpFalse(s4, lblRet)
-        asm.getById(s5, s4, stringIds.getValue("stringify"))
-        asm.jmpFalse(s5, lblRet)
-        asm.call2(s2, s5, s4, s1)
-        asm.jmpFalse(s2, lblRet)
-
-        // Emit "locket:bookmark:" + s2 via VolumeKeyModule.addListener.
-        asm.loadConstString(s3, stringIds.getValue("bookmark"))
-        CommandChannelRewriter.emitVolumeBridgeTaggedPayload(
+        emitCustomActionDispatcherPrefix(
             asm = asm,
             stringIds = stringIds,
-            rTagStr = s3,
-            rPayloadStr = s2,
-            rMod = s4,
-            rTmp0 = s5,
-            rTmp1 = s6,
-            rTmp2 = s7,
+            momentFromParam1 = false,
+            momentEnvSlot = momentEnvSlot,
+            s0 = s0,
+            s1 = s1,
+            s2 = s2,
+            s3 = s3,
+            s4 = s4,
+            s5 = s5,
+            s6 = s6,
+            s7 = s7,
+            lblOrig = lblOrig,
         )
-
-        asm.bind(lblRet)
-        asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, s0)
-        asm.ret(s0)
 
         asm.bind(lblOrig)
         val prefixLen = asm.pc
@@ -1406,6 +1488,613 @@ internal object HistorySearchAndBookmarksRewriter {
             newHighestReadCacheIndex = maxOf(orig.highestReadCacheIndex, asm.highestReadCacheIndex),
             siteLabel = "${mutation.label}:bookmarkOnPress",
             exceptionHandlerDelta = prefixLen,
+        )
+    }
+
+    private fun patchActionsSaveCustomDispatcher(
+        doc: HbcDocument,
+        stringIds: Map<String, Int>,
+        mutation: HermesMutation.BookmarksVault,
+    ): RelocationResult {
+        val saveId = stringIds.getValue("save")
+        val shareToAppId = stringIds.getValue("shareToApp")
+        val confirmDeleteId = stringIds.getValue("confirmDelete")
+        val confirmReportId = stringIds.getValue("confirmReport")
+
+        val matches = mutableListOf<Int>()
+        for (i in 0 until doc.functionCount) {
+            val f = doc.readFunctionMeta(i)
+            if (f.overflowed || f.codeSize > 1000) continue
+            val cc = doc.copySlice(f.codeOffset, f.codeSize)
+            val pcs = collectInsnPcs(cc)
+            var hasShareToApp = false
+            var hasSave = false
+            var hasDelete = false
+            var hasReport = false
+            var lastCl = -1
+            var saveFnIdx = -1
+            for (pc in pcs) {
+                val cl = HbcDecoder.decodeCreateClosure(cc, pc, cc.size)
+                if (cl != null) lastCl = cl.funcIdx
+                val pno = HbcDecoder.decodePutNewOwnById(cc, pc, cc.size) ?: continue
+                when (pno.stringId) {
+                    shareToAppId -> hasShareToApp = true
+                    saveId -> {
+                        hasSave = true
+                        if (lastCl >= 0) saveFnIdx = lastCl
+                    }
+                    confirmDeleteId -> hasDelete = true
+                    confirmReportId -> hasReport = true
+                }
+            }
+            if (hasShareToApp && hasSave && hasDelete && hasReport && saveFnIdx >= 0) {
+                matches.add(saveFnIdx)
+            }
+        }
+        require(matches.size == 1) {
+            "Expected 1 unique actions.save target via {shareToApp,save,confirmDelete,confirmReport}, found ${matches.size}."
+        }
+        val orig = doc.readFunctionMeta(matches.single())
+        val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
+        requireSmallMutableFn(orig, "actions.save", rejectStackTopCalls = true, code = origCode)
+        require((orig.flags and FLAG_STRICT_MODE) != 0 && orig.paramCount >= 2) {
+            "actions.save fn#${orig.index} must be strict mode with >= 2 params (flags=0x${orig.flags.toString(16)}, p=${orig.paramCount})."
+        }
+
+        val origMaxReg = HbcDecoder.maxUsedLocalRegister(origCode)
+        val s0 = origMaxReg + 1
+        val s1 = origMaxReg + 2
+        val s2 = origMaxReg + 3
+        val s3 = origMaxReg + 4
+        val s4 = origMaxReg + 5
+        val s5 = origMaxReg + 6
+        val s6 = origMaxReg + 7
+        val s7 = origMaxReg + 8
+        val newFrameSize = maxOf(
+            orig.frameSize,
+            s7 + 1 + maxOf(CALL2_OUTGOING_SLOTS, HbcOpcodes.maxFixedCallOutgoingSlots(origCode)),
+        )
+        require(newFrameSize <= MAX_SMALL_FRAME_SIZE) {
+            "actions.save fn#${orig.index} frameSize=$newFrameSize exceeds MAX_SMALL_FRAME_SIZE."
+        }
+
+        val baseCache = maxOf(orig.highestReadCacheIndex, HbcDecoder.maxUsedReadCacheIndex(origCode)) + 1
+        val asm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = origCode.size + 360)
+        val lblOrig = asm.createLabel("actSaveOrig")
+
+        emitCustomActionDispatcherPrefix(
+            asm = asm,
+            stringIds = stringIds,
+            momentFromParam1 = true,
+            momentEnvSlot = -1,
+            s0 = s0,
+            s1 = s1,
+            s2 = s2,
+            s3 = s3,
+            s4 = s4,
+            s5 = s5,
+            s6 = s6,
+            s7 = s7,
+            lblOrig = lblOrig,
+        )
+
+        asm.bind(lblOrig)
+        val prefixLen = asm.pc
+        asm.emitRaw(origCode)
+
+        return HbcRelocator.relocateSmallFunction(
+            doc = doc,
+            orig = orig,
+            newCode = asm.finish(),
+            newFrameSize = newFrameSize,
+            newHighestReadCacheIndex = maxOf(orig.highestReadCacheIndex, asm.highestReadCacheIndex),
+            siteLabel = "${mutation.label}:actionsSave",
+            exceptionHandlerDelta = prefixLen,
+        )
+    }
+
+    private fun patchHistoryShareSheetTileGrid(
+        doc: HbcDocument,
+        stringIds: Map<String, Int>,
+        mutation: HermesMutation.BookmarksVault,
+    ): RelocationResult {
+        val tileGridFn = RNFBConfigGuardRewriter.findUniqueTarget(
+            doc = doc,
+            stringIds = stringIds,
+            functionName = "TileGrid",
+            requiredStrings = listOf("tiles", "onTilePress", "paddingBottom"),
+        )
+        val hssFn = RNFBConfigGuardRewriter.findUniqueTarget(
+            doc = doc,
+            stringIds = stringIds,
+            functionName = "HistoryShareSheet",
+            requiredStrings = listOf("useCurrentHistoryMoment", "useHistoryMomentActions"),
+        )
+        val getTilesFn = RNFBConfigGuardRewriter.findUniqueTarget(
+            doc = doc,
+            stringIds = stringIds,
+            functionName = "getTiles",
+            requiredStrings = listOf("save"),
+        )
+        val origCode = doc.copySlice(tileGridFn.codeOffset, tileGridFn.codeSize)
+        requireSmallMutableFn(tileGridFn, "HistoryShareSheet.TileGrid", rejectStackTopCalls = true, code = origCode)
+
+        val hssCode = doc.copySlice(hssFn.codeOffset, hssFn.codeSize)
+        val getTilesCode = doc.copySlice(getTilesFn.codeOffset, getTilesFn.codeSize)
+
+        // Locate TileGrid.tileMapper to resolve ShareSheetTile env0 slot.
+        val shareSheetTileId = stringIds.getValue("ShareSheetTile")
+        var tileMapperCode: ByteArray? = null
+        for (rowMapperIdx in collectClosures(origCode)) {
+            val rmMeta = doc.readFunctionMeta(rowMapperIdx)
+            val rmCode = doc.copySlice(rmMeta.codeOffset, rmMeta.codeSize)
+            for (tmIdx in collectClosures(rmCode)) {
+                val tmMeta = doc.readFunctionMeta(tmIdx)
+                val tmCode = doc.copySlice(tmMeta.codeOffset, tmMeta.codeSize)
+                if (collectInsnPcs(tmCode).any { HbcDecoder.decodeGetById(tmCode, it, tmCode.size)?.stringId == shareSheetTileId }) {
+                    tileMapperCode = tmCode
+                    break
+                }
+            }
+            if (tileMapperCode != null) break
+        }
+        val resolvedTileMapperCode = requireNotNull(tileMapperCode) {
+            "Could not locate TileGrid tileMapper closure referencing ShareSheetTile."
+        }
+
+        // Resolve env0 module slots dynamically across 1.247.1 / 1.247.2 / 1.247.3.
+        val viewModSlot = findEnvSlotBeforeGetById(origCode, 0, stringIds.getValue("View"))
+        val jsxModSlot = findEnvSlotBeforeGetById(origCode, 0, stringIds.getValue("jsx"))
+        val stylesSlot = findEnvSlotBeforeGetById(origCode, 0, stringIds.getValue("grid"))
+        val useCurrentMomentSlot = findEnvSlotBeforeGetById(hssCode, 0, stringIds.getValue("useCurrentHistoryMoment"))
+        val useActionsSlot = findEnvSlotBeforeGetById(hssCode, 0, stringIds.getValue("useHistoryMomentActions"))
+        val blurEnabledSlot = findEnvSlotBeforeGetById(hssCode, 0, stringIds.getValue("androidBackgroundBlurEnabled"))
+        val frostedSlot = findEnvSlotBeforeGetById(hssCode, 0, stringIds.getValue("FrostedSurface"))
+        val actionIconSlot = findEnvSlotBeforeGetById(getTilesCode, 0, stringIds.getValue("ShareSheetActionIcon"))
+        val shareSheetTileSlot = findEnvSlotBeforeGetById(resolvedTileMapperCode, 2, shareSheetTileId)
+            .let { if (it >= 0) it else findEnvSlotBeforeGetById(resolvedTileMapperCode, 1, shareSheetTileId) }
+        require(
+            viewModSlot >= 0 && jsxModSlot >= 0 && stylesSlot >= 0 &&
+                useCurrentMomentSlot >= 0 && useActionsSlot >= 0 &&
+                blurEnabledSlot >= 0 && frostedSlot >= 0 &&
+                actionIconSlot >= 0 && shareSheetTileSlot >= 0,
+        ) {
+            "Could not resolve TileGrid env0 slots " +
+                "(view=$viewModSlot, jsx=$jsxModSlot, styles=$stylesSlot, curMom=$useCurrentMomentSlot, " +
+                "actions=$useActionsSlot, blur=$blurEnabledSlot, frosted=$frostedSlot, " +
+                "actionIcon=$actionIconSlot, tile=$shareSheetTileSlot)."
+        }
+
+        // Resolve TileGrid internal registers & insertion anchors:
+        //   entryInsertOff: immediately after `GetEnvironment rModEnv, 0` (for unconditional React hooks)
+        //   rowsInsertOff: immediately after `rows.map(...)` Call2 storing `rRowsArray` (before React Compiler cache check)
+        val pcs = collectInsnPcs(origCode)
+        var rProps = -1
+        var rModEnv = -1
+        var entryInsertOff = -1
+        var rRowsArray = -1
+        val childrenId = stringIds.getValue("children")
+        for (i in pcs.indices) {
+            val pc = pcs[i]
+            val op = origCode[pc]
+            if (op == OP_LOAD_PARAM && (origCode[pc + 2].toInt() and 0xFF) == 1 && rProps < 0) {
+                rProps = origCode[pc + 1].toInt() and 0xFF
+            }
+            if (op == OP_GET_ENVIRONMENT && (origCode[pc + 2].toInt() and 0xFF) == 0 && rModEnv < 0) {
+                rModEnv = origCode[pc + 1].toInt() and 0xFF
+                if (i + 1 < pcs.size) entryInsertOff = pcs[i + 1]
+            }
+            val pno = HbcDecoder.decodePutNewOwnById(origCode, pc, origCode.size)
+            if (pno != null && pno.stringId == childrenId) {
+                rRowsArray = pno.valReg
+            }
+        }
+        require(rProps >= 0 && rModEnv >= 0 && entryInsertOff > 0 && rRowsArray >= 0) {
+            "Could not resolve TileGrid registers (rProps=$rProps, rModEnv=$rModEnv, entryOff=$entryInsertOff, rRows=$rRowsArray)."
+        }
+        var rowsInsertOff = -1
+        for (i in pcs.indices) {
+            val pc = pcs[i]
+            if (origCode[pc] == OP_CALL2 && (origCode[pc + 1].toInt() and 0xFF) == rRowsArray && i + 1 < pcs.size) {
+                rowsInsertOff = pcs[i + 1]
+            }
+        }
+        require(rowsInsertOff > entryInsertOff) {
+            "Could not locate rows.map() Call2 writing r$rRowsArray in TileGrid fn#${tileGridFn.index}."
+        }
+
+        val origMaxReg = HbcDecoder.maxUsedLocalRegister(origCode)
+        val hMoment = origMaxReg + 1
+        val hActions = origMaxReg + 2
+        val hOnTilePress = origMaxReg + 3
+        val hCustomEls = origMaxReg + 4
+        val hBlurBg = origMaxReg + 5
+        val hJsx = origMaxReg + 6
+        val hActionIcon = origMaxReg + 7
+        val hTileComp = origMaxReg + 8
+        val t0 = origMaxReg + 9
+        val t1 = origMaxReg + 10
+        val t2 = origMaxReg + 11
+        val t3 = origMaxReg + 12
+        val t4 = origMaxReg + 13
+        val t5 = origMaxReg + 14
+        val t6 = origMaxReg + 15
+        val t7 = origMaxReg + 16
+        val newFrameSize = maxOf(
+            tileGridFn.frameSize,
+            t7 + 1 + maxOf(CALL4_OUTGOING_SLOTS, HbcOpcodes.maxFixedCallOutgoingSlots(origCode)),
+        )
+        require(newFrameSize <= MAX_SMALL_FRAME_SIZE) {
+            "TileGrid fn#${tileGridFn.index} frameSize=$newFrameSize exceeds MAX_SMALL_FRAME_SIZE."
+        }
+
+        val stub1 = byteArrayOf(OP_JMP_LONG, 0, 0, 0, 0)
+        val stub2 = byteArrayOf(OP_JMP_LONG, 0, 0, 0, 0)
+        val inserted = insertMultipleAndAdjustJumps(
+            origCode = origCode,
+            insertions = listOf(
+                InsertionSite(entryInsertOff, stub1),
+                InsertionSite(rowsInsertOff, stub2),
+            ),
+            label = "${mutation.label}:TileGrid",
+        )
+        val body = inserted.code
+        val stub1Off = inserted.insertedAtPc.getValue(entryInsertOff)
+        val stub2Off = inserted.insertedAtPc.getValue(rowsInsertOff)
+        val resume1Pc = inserted.origToNewPc.getValue(entryInsertOff)
+        val resume2Pc = inserted.origToNewPc.getValue(rowsInsertOff)
+
+        val baseCache = maxOf(tileGridFn.highestReadCacheIndex, HbcDecoder.maxUsedReadCacheIndex(body)) + 1
+        val asm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = body.size + 1400)
+        asm.emitRaw(body)
+
+        // ---- Trampoline 1: Unconditional React Hooks (strictly obeys Rules of Hooks) ----
+        val tramp1Pc = asm.pc
+        asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, t0)
+        asm.loadFromEnv(t1, rModEnv, useCurrentMomentSlot)
+        asm.getById(t1, t1, stringIds.getValue("useCurrentHistoryMoment"))
+        asm.call1(hMoment, t1, t0)
+
+        asm.loadFromEnv(t1, rModEnv, useActionsSlot)
+        asm.getById(t1, t1, stringIds.getValue("useHistoryMomentActions"))
+        asm.call1(hActions, t1, t0)
+
+        asm.getById(hOnTilePress, rProps, stringIds.getValue("onTilePress"))
+
+        val back1Off = asm.pc
+        asm.emitByte(OP_JMP_LONG)
+        asm.emitI32Le(resume1Pc - back1Off)
+
+        // ---- Trampoline 2: Sorted CUSTOM category appended onto rRowsArray ----
+        val tramp2Pc = asm.pc
+        val lblAfterBlur = asm.createLabel("tgAfterBlur")
+        val lblBmEnabled = asm.createLabel("tgBmEnabled")
+        val lblBmHaveMap = asm.createLabel("tgBmHaveMap")
+        val lblBmInitEmpty = asm.createLabel("tgBmInitEmpty")
+        val lblBmStoreMap = asm.createLabel("tgBmStoreMap")
+        val lblBmNotSaved = asm.createLabel("tgBmNotSaved")
+        val lblBmBuildTile = asm.createLabel("tgBmBuildTile")
+        val lblBmVaultTile = asm.createLabel("tgBmVaultTile")
+        val lblCheckSearch = asm.createLabel("tgCheckSearch")
+        val lblSearchEnabled = asm.createLabel("tgSearchEnabled")
+        val lblEmitCategory = asm.createLabel("tgEmitCategory")
+        val lblResume2 = asm.createLabel("tgResume2")
+
+        // Guard: require hActions?.save and hOnTilePress
+        asm.jmpFalse(hActions, lblResume2)
+        asm.getById(t0, hActions, stringIds.getValue("save"))
+        asm.jmpFalse(t0, lblResume2)
+        asm.jmpFalse(hOnTilePress, lblResume2)
+
+        // Load jsx, ShareSheetActionIcon, ShareSheetTile, and optional strong FrostedSurface blur backdrop.
+        asm.loadFromEnv(t0, rModEnv, jsxModSlot)
+        asm.getById(hJsx, t0, stringIds.getValue("jsx"))
+        asm.loadFromEnv(t0, rModEnv, actionIconSlot)
+        asm.getById(hActionIcon, t0, stringIds.getValue("ShareSheetActionIcon"))
+        asm.loadFromEnv(t0, rModEnv, shareSheetTileSlot)
+        asm.getById(hTileComp, t0, stringIds.getValue("ShareSheetTile"))
+
+        asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, hBlurBg)
+        asm.loadFromEnv(t0, rModEnv, blurEnabledSlot)
+        asm.getById(t0, t0, stringIds.getValue("androidBackgroundBlurEnabled"))
+        asm.call1(t1, t0, hBlurBg)
+        asm.jmpFalse(t1, lblAfterBlur)
+        asm.loadFromEnv(t0, rModEnv, frostedSlot)
+        asm.getById(t0, t0, stringIds.getValue("FrostedSurface"))
+        asm.newObject(t1)
+        asm.loadConstString(t2, stringIds.getValue("strong"))
+        asm.putNewOwnById(t1, t2, stringIds.getValue("variant"))
+        asm.call3(hBlurBg, hJsx, hBlurBg, t0, t1)
+
+        asm.bind(lblAfterBlur)
+        asm.newArray(hCustomEls, 0)
+
+        // Helper emitter: pushes a <ShareSheetTile> built from (rKey, rLabel, rIconName, rTintHex, actionCode, pos) onto hCustomEls.
+        fun emitPushCustomTile(
+            rKey: Int,
+            rLabel: Int,
+            rIconName: Int,
+            rTintHex: Int,
+            actionCode: Int,
+            pos: Int,
+            rScr0: Int,
+            rScr1: Int,
+            rScr2: Int,
+            rScr3: Int,
+        ) {
+            // rScr0 = tileObj = { key, label, onPress: hActions.save.bind(actionCode) }
+            asm.newObject(rScr0)
+            asm.putNewOwnById(rScr0, rKey, stringIds.getValue("key"))
+            asm.putNewOwnById(rScr0, rLabel, stringIds.getValue("label"))
+            asm.getById(rScr1, hActions, stringIds.getValue("save"))
+            asm.getById(rScr2, rScr1, stringIds.getValue("bind"))
+            asm.loadConstInt(rScr3, actionCode)
+            asm.call2(rScr1, rScr2, rScr1, rScr3)
+            asm.putNewOwnById(rScr0, rScr1, stringIds.getValue("onPress"))
+
+            // rScr1 = iconEl = jsx(hActionIcon, { icon, tintColor, background: hBlurBg })
+            asm.newObject(rScr1)
+            asm.putNewOwnById(rScr1, rIconName, stringIds.getValue("icon"))
+            asm.putNewOwnById(rScr1, rTintHex, stringIds.getValue("tintColor"))
+            asm.putNewOwnById(rScr1, hBlurBg, stringIds.getValue("background"))
+            asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, rScr2)
+            asm.call3(rScr1, hJsx, rScr2, hActionIcon, rScr1)
+
+            // rScr0 = boundOnPress = hOnTilePress.bind(undefined, tileObj, pos)
+            asm.getById(rScr2, hOnTilePress, stringIds.getValue("bind"))
+            asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, rScr3)
+            // Use rIconName (dead after iconEl) to hold pos
+            asm.loadConstInt(rIconName, pos)
+            asm.call4(rScr0, rScr2, hOnTilePress, rScr3, rScr0, rIconName)
+
+            // rScr2 = tileProps = { label, onPress: boundOnPress, children: iconEl }
+            asm.newObject(rScr2)
+            asm.putNewOwnById(rScr2, rLabel, stringIds.getValue("label"))
+            asm.putNewOwnById(rScr2, rScr0, stringIds.getValue("onPress"))
+            asm.putNewOwnById(rScr2, rScr1, stringIds.getValue("children"))
+
+            // rScr0 = jsx(hTileComp, tileProps, rKey)
+            asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, rScr3)
+            asm.call4(rScr0, hJsx, rScr3, hTileComp, rScr2, rKey)
+
+            // hCustomEls.push(rScr0)
+            asm.getById(rScr1, hCustomEls, stringIds.getValue("push"))
+            asm.call2(rScr2, rScr1, hCustomEls, rScr0)
+        }
+
+        // 1. BOOKMARKS_VAULT active check -> Tile 1 (Bookmark / Saved) + Tile 2 (Bookmarks Vault)
+        val bmConfigId = stringIds.getValue(mutation.configKey)
+        val uidMapKeyId = stringIds.getValue(mutation.uidMapKey)
+        val searchConfigId = stringIds.getValue(mutation.searchConfigKey)
+        RNFBConfigGuardRewriter.emitCachedConfigCheck(
+            asm = asm,
+            doc = doc,
+            stringIds = stringIds,
+            r0 = t0,
+            r1 = t1,
+            r2 = t2,
+            configKeyId = bmConfigId,
+            onTrue = lblBmEnabled,
+            onFalse = lblCheckSearch,
+        )
+
+        asm.bind(lblBmEnabled)
+        // Reload globalThis explicitly (t0 is scratch on cold path; t1 holds RNFBConfigModule constants).
+        asm.getGlobalObject(t0)
+        asm.loadConstString(t2, uidMapKeyId)
+        asm.getByVal(t3, t0, t2) // t3 = globalThis["bookmarks"]
+        asm.jmpTrue(t3, lblBmHaveMap)
+
+        asm.getByVal(t4, t1, t2)
+        asm.jmpFalse(t4, lblBmInitEmpty)
+        asm.typeOf(t5, t4)
+        asm.loadConstString(t6, stringIds.getValue("string"))
+        asm.jStrictNotEqual(t5, t6, lblBmInitEmpty)
+        val tgParseHandler = asm.emitSafeJsonParse(
+            rDst = t3,
+            rInput = t4,
+            rTmp0 = t5,
+            rTmp1 = t6,
+            jsonStrId = stringIds.getValue("JSON"),
+            parseStrId = stringIds.getValue("parse"),
+            onError = lblBmInitEmpty,
+        )
+        asm.jmpTrue(t3, lblBmStoreMap)
+
+        asm.bind(lblBmInitEmpty)
+        asm.newObject(t3)
+
+        asm.bind(lblBmStoreMap)
+        asm.getGlobalObject(t0)
+        asm.loadConstString(t2, uidMapKeyId)
+        asm.putByVal(t0, t2, t3)
+
+        // Tile 1: Bookmark / Saved (only if currentMoment?.moment?.canonical_uid exists)
+        asm.bind(lblBmHaveMap)
+        asm.jmpFalse(hMoment, lblBmVaultTile)
+        asm.getById(t4, hMoment, stringIds.getValue("moment"))
+        asm.jmpFalse(t4, lblBmVaultTile)
+        asm.getById(t4, t4, stringIds.getValue("canonical_uid"))
+        asm.jmpFalse(t4, lblBmVaultTile)
+        asm.getByVal(t4, t3, t4) // truthy if bookmarked
+
+        asm.loadConstString(t0, stringIds.getValue("bookmark")) // key = "bookmark"
+        asm.jmpFalse(t4, lblBmNotSaved)
+        // Bookmarked -> label = "Saved", icon = "ic_gold_heart", tint = "#FFD700"
+        asm.loadConstString(t1, stringIds.getValue("Save"))
+        asm.loadConstString(t2, stringIds.getValue("d"))
+        asm.add(t1, t1, t2)
+        asm.loadConstString(t2, stringIds.getValue("ic_gold_heart"))
+        asm.loadConstString(t3, stringIds.getValue("#FFD700"))
+        asm.jmp(lblBmBuildTile)
+
+        asm.bind(lblBmNotSaved)
+        // Not bookmarked -> label = "Bookmark", icon = "ic_heart_outline", tint = "#FFFFFF"
+        asm.loadConstString(t1, stringIds.getValue("bookmark"))
+        asm.getById(t2, t1, stringIds.getValue("slice"))
+        asm.loadConstInt(t3, 1)
+        asm.call2(t1, t2, t1, t3)
+        asm.loadConstString(t2, stringIds.getValue("B"))
+        asm.add(t1, t2, t1)
+        asm.loadConstString(t2, stringIds.getValue("ic_heart_outline"))
+        asm.loadConstString(t3, stringIds.getValue("#FFFFFF"))
+
+        asm.bind(lblBmBuildTile)
+        emitPushCustomTile(
+            rKey = t0,
+            rLabel = t1,
+            rIconName = t2,
+            rTintHex = t3,
+            actionCode = 1,
+            pos = 99,
+            rScr0 = t4,
+            rScr1 = t5,
+            rScr2 = t6,
+            rScr3 = t7,
+        )
+
+        // Tile 2: Bookmarks Vault shortcut -> label = "B" + "bookmarks".slice(1) = "Bookmarks", icon = "ic_heart"
+        asm.bind(lblBmVaultTile)
+        asm.loadConstString(t0, stringIds.getValue("bookmarks")) // key = "bookmarks"
+        asm.getById(t2, t0, stringIds.getValue("slice"))
+        asm.loadConstInt(t3, 1)
+        asm.call2(t1, t2, t0, t3)
+        asm.loadConstString(t2, stringIds.getValue("B"))
+        asm.add(t1, t2, t1) // "Bookmarks"
+        asm.loadConstString(t2, stringIds.getValue("ic_heart"))
+        asm.loadConstString(t3, stringIds.getValue("#FFFFFF"))
+        emitPushCustomTile(
+            rKey = t0,
+            rLabel = t1,
+            rIconName = t2,
+            rTintHex = t3,
+            actionCode = 2,
+            pos = 100,
+            rScr0 = t4,
+            rScr1 = t5,
+            rScr2 = t6,
+            rScr3 = t7,
+        )
+
+        // 2. HISTORY_SEARCH_FILTER active check -> Tile 3 (Search)
+        asm.bind(lblCheckSearch)
+        RNFBConfigGuardRewriter.emitCachedConfigCheck(
+            asm = asm,
+            doc = doc,
+            stringIds = stringIds,
+            r0 = t0,
+            r1 = t1,
+            r2 = t2,
+            configKeyId = searchConfigId,
+            onTrue = lblSearchEnabled,
+            onFalse = lblEmitCategory,
+        )
+
+        asm.bind(lblSearchEnabled)
+        asm.loadConstString(t0, stringIds.getValue("Search"))
+        asm.mov(t1, t0)
+        asm.loadConstString(t2, stringIds.getValue("ic_search"))
+        asm.loadConstString(t3, stringIds.getValue("#FFFFFF"))
+        emitPushCustomTile(
+            rKey = t0,
+            rLabel = t1,
+            rIconName = t2,
+            rTintHex = t3,
+            actionCode = 3,
+            pos = 101,
+            rScr0 = t4,
+            rScr1 = t5,
+            rScr2 = t6,
+            rScr3 = t7,
+        )
+
+        // 3. Emit CUSTOM category divider + header + row ONLY when hCustomEls.length > 0.
+        // Clone rRowsArray via slice() first so React Compiler memo slots are never mutated in place.
+        asm.bind(lblEmitCategory)
+        asm.getById(t0, hCustomEls, stringIds.getValue("length"))
+        asm.jmpFalse(t0, lblResume2)
+
+        asm.getById(t0, rRowsArray, stringIds.getValue("slice"))
+        asm.call1(rRowsArray, t0, rRowsArray)
+
+        asm.loadFromEnv(t0, rModEnv, viewModSlot)
+        asm.getById(t1, t0, stringIds.getValue("View"))
+        asm.getById(t2, t0, stringIds.getValue("Text"))
+        asm.loadFromEnv(t3, rModEnv, stylesSlot)
+        asm.getById(t3, t3, stringIds.getValue("row"))
+        asm.getById(t7, rRowsArray, stringIds.getValue("push"))
+
+        // 3a. Divider <View style={{ height: 1, backgroundColor: "rgba(255, 255, 255, 0.12)", marginHorizontal: 16, marginTop: 4 }} key="separator" />
+        asm.newObject(t4)
+        asm.loadConstInt(t5, 1)
+        asm.putNewOwnById(t4, t5, stringIds.getValue("height"))
+        asm.loadConstString(t5, stringIds.getValue("rgba(255, 255, 255, 0.12)"))
+        asm.putNewOwnById(t4, t5, stringIds.getValue("backgroundColor"))
+        asm.loadConstInt(t5, 16)
+        asm.putNewOwnById(t4, t5, stringIds.getValue("marginHorizontal"))
+        asm.loadConstInt(t5, 4)
+        asm.putNewOwnById(t4, t5, stringIds.getValue("marginTop"))
+        asm.newObject(t5)
+        asm.putNewOwnById(t5, t4, stringIds.getValue("style"))
+        asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, t4)
+        asm.loadConstString(t6, stringIds.getValue("separator"))
+        asm.call4(t4, hJsx, t4, t1, t5, t6)
+        asm.call2(t5, t7, rRowsArray, t4)
+
+        // 3b. Header <Text style={{ color: "rgba(255, 255, 255, 0.5)", fontSize: 11, fontWeight: "600", textTransform: "uppercase", letterSpacing: 1, textAlign: "center" }} key="Custom">Custom</Text>
+        asm.newObject(t4)
+        asm.loadConstString(t5, stringIds.getValue("rgba(255, 255, 255, 0.5)"))
+        asm.putNewOwnById(t4, t5, stringIds.getValue("color"))
+        asm.loadConstInt(t5, 11)
+        asm.putNewOwnById(t4, t5, stringIds.getValue("fontSize"))
+        asm.loadConstString(t5, stringIds.getValue("600"))
+        asm.putNewOwnById(t4, t5, stringIds.getValue("fontWeight"))
+        asm.loadConstString(t5, stringIds.getValue("uppercase"))
+        asm.putNewOwnById(t4, t5, stringIds.getValue("textTransform"))
+        asm.loadConstInt(t5, 1)
+        asm.putNewOwnById(t4, t5, stringIds.getValue("letterSpacing"))
+        asm.loadConstString(t5, stringIds.getValue("center"))
+        asm.putNewOwnById(t4, t5, stringIds.getValue("textAlign"))
+        asm.newObject(t5)
+        asm.putNewOwnById(t5, t4, stringIds.getValue("style"))
+        asm.loadConstString(t6, stringIds.getValue("Custom"))
+        asm.putNewOwnById(t5, t6, stringIds.getValue("children"))
+        asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, t4)
+        asm.call4(t4, hJsx, t4, t2, t5, t6)
+        asm.call2(t5, t7, rRowsArray, t4)
+
+        // 3c. Custom tiles row <View style={styles.row} key="row">{hCustomEls}</View>
+        asm.newObject(t5)
+        asm.putNewOwnById(t5, t3, stringIds.getValue("style"))
+        asm.putNewOwnById(t5, hCustomEls, stringIds.getValue("children"))
+        asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, t4)
+        asm.loadConstString(t6, stringIds.getValue("row"))
+        asm.call4(t4, hJsx, t4, t1, t5, t6)
+        asm.call2(t5, t7, rRowsArray, t4)
+
+        asm.bind(lblResume2)
+        val back2Off = asm.pc
+        asm.emitByte(OP_JMP_LONG)
+        asm.emitI32Le(resume2Pc - back2Off)
+
+        val finalCode = asm.finish()
+        HbcOpcodes.writeU32Le(finalCode, stub1Off + 1, (tramp1Pc - stub1Off).toLong() and 0xffffffffL)
+        HbcOpcodes.writeU32Le(finalCode, stub2Off + 1, (tramp2Pc - stub2Off).toLong() and 0xffffffffL)
+
+        val remapped = HbcRelocator.remapExceptionHandlers(
+            doc,
+            tileGridFn,
+            origToNewPc = inserted.origToNewPc,
+            origEndToNewPc = inserted.origEndToNewPc,
+        )
+        return HbcRelocator.relocateSmallFunction(
+            doc = doc,
+            orig = tileGridFn,
+            newCode = finalCode,
+            newFrameSize = newFrameSize,
+            newHighestReadCacheIndex = maxOf(tileGridFn.highestReadCacheIndex, asm.highestReadCacheIndex),
+            siteLabel = "${mutation.label}:HistoryShareSheet.TileGrid",
+            explicitExceptionHandlers = remapped + listOf(tgParseHandler),
         )
     }
 

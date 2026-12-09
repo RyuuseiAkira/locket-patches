@@ -9,8 +9,10 @@ import io.github.ryuuseiakira.locket.patches.shared.Constants
 import io.github.ryuuseiakira.locket.patches.shared.HbcTestFixtures
 import io.github.ryuuseiakira.locket.patches.shared.HbcTestFixtures.assertValidSha1Footer
 import io.github.ryuuseiakira.locket.patches.shared.PatchFeatureId
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcDecoder
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcDocument
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcRelocator
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcRewriterUtils
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcValidator
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HermesMutation
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HermesPatcher
@@ -125,6 +127,63 @@ class HistorySearchAndBookmarksPatchTest {
         val patchedOverflowMeta = bookmarkDoc.readFunctionMeta(overflowSite.functionIndex)
         assertEquals(24, origOverflowMeta.frameSize, "Expected stock openHistoryOverflow frameSize == 24.")
         assertEquals(24, patchedOverflowMeta.frameSize, "openHistoryOverflow MUST keep frameSize == 24 unchanged (CallBuiltin stackTop=true).")
+
+        // 2b. Verify HistoryShareSheet TileGrid + actions.save custom category sites (Task 1)
+        val tileGridSite = bookmarkSolo.appliedSites.firstOrNull { it.label.contains("TileGrid") }
+        assertNotNull(tileGridSite, "Expected HistoryShareSheet.TileGrid site in BookmarksVault.")
+        val actionsSaveSite = bookmarkSolo.appliedSites.firstOrNull { it.label.contains("actionsSave") }
+        assertNotNull(actionsSaveSite, "Expected actions.save custom dispatcher site in BookmarksVault.")
+
+        val tgMeta = bookmarkDoc.readFunctionMeta(tileGridSite.functionIndex)
+        val tgCode = bookmarkDoc.copySlice(tgMeta.codeOffset, tgMeta.codeSize)
+        val tgStrIds = bookmarkDoc.resolveStringIds(
+            setOf(
+                "useCurrentHistoryMoment",
+                "useHistoryMomentActions",
+                "Custom",
+                "ic_gold_heart",
+                "ic_heart_outline",
+                "ic_search",
+                "RNFBConfigModule",
+            ),
+        )
+        val tgPcs = HbcRewriterUtils.collectInsnPcs(tgCode)
+        var hookMomentPc = -1
+        var hookActionsPc = -1
+        var firstConfigPc = -1
+        val foundStrs = mutableSetOf<Int>()
+        for (pc in tgPcs) {
+            val g = HbcDecoder.decodeGetById(tgCode, pc, tgCode.size)
+            if (g != null) {
+                foundStrs.add(g.stringId)
+                if (g.stringId == tgStrIds.getValue("useCurrentHistoryMoment") && hookMomentPc < 0) hookMomentPc = pc
+                if (g.stringId == tgStrIds.getValue("useHistoryMomentActions") && hookActionsPc < 0) hookActionsPc = pc
+                if (g.stringId == tgStrIds.getValue("RNFBConfigModule") && firstConfigPc < 0) firstConfigPc = pc
+            }
+            val lcs = HbcRewriterUtils.readLoadConstStringId(tgCode, pc, tgCode.size)
+            if (lcs != null) {
+                foundStrs.add(lcs)
+                if (lcs == tgStrIds.getValue("RNFBConfigModule") && firstConfigPc < 0) firstConfigPc = pc
+            }
+        }
+        assertTrue(hookMomentPc >= 0, "TileGrid must invoke useCurrentHistoryMoment.")
+        assertTrue(hookActionsPc >= 0, "TileGrid must invoke useHistoryMomentActions.")
+        assertTrue(firstConfigPc > hookMomentPc && firstConfigPc > hookActionsPc, "React hooks in TileGrid MUST run unconditionally before RNFBConfigModule checks.")
+        assertTrue(tgStrIds.getValue("Custom") in foundStrs, "TileGrid must render Custom category label.")
+        assertTrue(tgStrIds.getValue("ic_gold_heart") in foundStrs, "TileGrid must reference ic_gold_heart.")
+        assertTrue(tgStrIds.getValue("ic_heart_outline") in foundStrs, "TileGrid must reference ic_heart_outline.")
+        assertTrue(tgStrIds.getValue("ic_search") in foundStrs, "TileGrid must reference ic_search.")
+
+        // 2c. Verify Java bridge routes locket:open:bookmarks gated on BOOKMARKS_VAULT
+        val repoRoot = checkNotNull(locateRepoRoot())
+        val bridgeJava = File(
+            repoRoot,
+            "extensions/extension/src/main/java/io/github/ryuuseiakira/locket/extension/LocketBridgeDispatcher.java",
+        ).readText()
+        assertTrue(
+            bridgeJava.contains("\"bookmarks\".equals(target)") && bridgeJava.contains("LocketBookmarksDialog.show("),
+            "LocketBridgeDispatcher must route locket:open:bookmarks to LocketBookmarksDialog.show().",
+        )
 
         // 3. Combined FWD & REV with all History/Feed/Overflow partners (Review Focus #4)
         val combinedBatch = listOf(

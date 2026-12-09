@@ -2225,6 +2225,7 @@ sealed class HermesMutation {
     data class BookmarksVault(
         val configKey: String = "bookmark",
         val uidMapKey: String = "bookmarks",
+        val searchConfigKey: String = "filteredHistory",
     ) : HermesMutation() {
         override val label: String
             get() = "BookmarksVault($configKey,$uidMapKey)"
@@ -2235,18 +2236,36 @@ sealed class HermesMutation {
                 "androidBackgroundBlurEnabled", "isOwnMoment", "canShare",
                 "moment", "flat",
                 "string", "JSON", "parse", "stringify",
-                "canonical_uid", "bookmark", "id",
-                "Save", "d", "ic_gold_heart", "slice", "B", "ic_heart_outline",
-                "label", "icon", "bind", "onPress", "unshift",
+                "canonical_uid", "bookmark", "bookmarks", "id",
+                "Save", "d", "ic_gold_heart", "slice", "B", "ic_heart_outline", "ic_heart", "ic_search",
+                "label", "icon", "bind", "onPress", "unshift", "push", "length",
                 "user", "thumbnail_url", "video_url", "caption", "date", "group_id", "overlays",
                 "VolumeKeyModule", "NativeModules", "addListener", "locket", ":",
-                configKey, uidMapKey,
+                "open", "history", "_", "filter",
+                "TileGrid", "HistoryShareSheet", "getTiles", "FloatingActionSheet",
+                "useCurrentHistoryMoment", "useHistoryMomentActions",
+                "FrostedSurface", "ShareSheetActionIcon", "ShareSheetTile",
+                "View", "Text", "LocketText", "jsx", "jsxs", "separator", "ActionButton",
+                "tiles", "onTilePress", "paddingBottom", "grid", "row",
+                "style", "children", "key", "title", "Custom", "Search",
+                "variant", "strong", "tintColor", "background",
+                "shareToApp", "confirmDelete", "confirmReport", "save",
+                "#FFD700", "#FFFFFF",
+                "rgba(255, 255, 255, 0.12)", "rgba(255, 255, 255, 0.5)",
+                "textTransform", "uppercase", "letterSpacing",
+                "marginTop", "marginHorizontal", "paddingHorizontal", "paddingTop",
+                "height", "backgroundColor", "color", "fontSize", "fontWeight", "textAlign", "center", "600",
+                configKey, uidMapKey, searchConfigKey,
             )
             out.addRNFBConfigStrings()
         }
 
         override fun collectWantedFunctionNameIds(stringIds: Map<String, Int>, out: MutableSet<Int>) {
             out.add(stringIds.getValue(""))
+            out.add(stringIds.getValue("TileGrid"))
+            out.add(stringIds.getValue("HistoryShareSheet"))
+            out.add(stringIds.getValue("getTiles"))
+            out.add(stringIds.getValue("FloatingActionSheet"))
         }
 
         override fun apply(doc: HbcDocument, stringIds: Map<String, Int>): List<AppliedSite> =

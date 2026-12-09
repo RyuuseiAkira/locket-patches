@@ -17,8 +17,9 @@ import io.github.ryuuseiakira.locket.patches.shared.queueBundleMutations
 val historySearchAndBookmarksPatch = patch(
     name = "History search, filters & bookmarks",
     description = "Adds live History search & filters (caption/overlay text, media type, date range, bookmarks) " +
-        "affecting both vertical History and 3-column Grid, plus a Bookmarks Vault in the History overflow menu " +
-        "with offline cached photo & video backups. [Toggle in Settings: Restart]",
+        "affecting both vertical History and 3-column Grid, plus a Bookmarks Vault and sorted Custom category " +
+        "(Bookmark/Saved, Bookmarks Vault, Search) in the History Share & overflow menus with offline cached photo & video backups. " +
+        "[Toggle in Settings: Restart]",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_LOCKET)
@@ -40,6 +41,7 @@ val historySearchAndBookmarksPatch = patch(
             HermesMutation.BookmarksVault(
                 configKey = "bookmark",
                 uidMapKey = "bookmarks",
+                searchConfigKey = "filteredHistory",
             ),
         )
     }

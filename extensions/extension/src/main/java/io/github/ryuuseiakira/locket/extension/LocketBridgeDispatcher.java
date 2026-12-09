@@ -341,6 +341,19 @@ public final class LocketBridgeDispatcher {
                         }
                     });
                 }
+            } else if ("bookmarks".equals(target)) {
+                if (LocketPatchesSettings.isApplied(LocketPatchFeature.BOOKMARKS_VAULT)
+                        && LocketPatchesSettings.isActive(LocketPatchFeature.BOOKMARKS_VAULT)) {
+                    postMain(() -> {
+                        Activity act = LocketPatchesEntry.getCurrentActivity();
+                        if (act == null) {
+                            act = LocketLifecycle.getResumedActivity();
+                        }
+                        if (act != null) {
+                            LocketBookmarksDialog.show(act);
+                        }
+                    });
+                }
             }
             return true;
         }
