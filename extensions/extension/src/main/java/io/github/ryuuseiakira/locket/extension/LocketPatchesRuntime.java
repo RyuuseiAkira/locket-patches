@@ -219,6 +219,18 @@ public final class LocketPatchesRuntime {
                     detailBuf.append("RewindScheduleJsonCodec=<len=").append(rewindScheduleJson.length()).append('>');
                 }
             }
+            if (feature == LocketPatchFeature.BOOKMARKS_VAULT) {
+                String bookmarksUidJson = LocketBookmarksStore.exportUidMapJson(LocketPatchesSettings.getAppContext());
+                String safeJson = bookmarksUidJson != null ? bookmarksUidJson : "{}";
+                values.put("bookmarks", safeJson);
+                injectedKeys++;
+                if (detailBuf != null) {
+                    if (detailBuf.length() > 0) {
+                        detailBuf.append(", ");
+                    }
+                    detailBuf.append("bookmarks=<len=").append(safeJson.length()).append('>');
+                }
+            }
             List<LocketPatchOption> options = LocketPatchOption.forFeature(feature);
             for (LocketPatchOption option : options) {
                 if (option.valueKey == null) {

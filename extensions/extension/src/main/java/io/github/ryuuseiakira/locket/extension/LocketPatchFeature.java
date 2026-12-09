@@ -1222,6 +1222,32 @@ public enum LocketPatchFeature {
             true,
             "Unlock Groups, Rollcall & Birthday",
             "Unlocks Groups chat & creation, Rollcall, Birthday profile frame & higher group/friend caps"
+    ),
+    HISTORY_SEARCH_FILTER(
+            "history_search_filter",
+            "history_search_filter",
+            "lp_history_search_filter",
+            "filteredHistory",
+            true,
+            Section.FEED_PRIVACY,
+            ToggleMode.RESTART,
+            "ic_search",
+            true,
+            "History search & filters",
+            "Search History captions & overlay text and filter by media type, date range, or bookmarks"
+    ),
+    BOOKMARKS_VAULT(
+            "bookmarks_vault",
+            "bookmarks_vault",
+            "lp_bookmarks_vault",
+            "bookmark",
+            true,
+            Section.FEED_PRIVACY,
+            ToggleMode.RESTART,
+            "ic_heart",
+            true,
+            "Bookmarks & favorites vault",
+            "Bookmark any History moment from its menu with offline cached photo & video backup"
     );
 
     public enum Section {

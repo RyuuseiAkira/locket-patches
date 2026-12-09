@@ -1,0 +1,172 @@
+// patches/src/test/kotlin/io/github/ryuuseiakira/locket/patches/locket/history/HistorySearchAndBookmarksPatchTest.kt
+// Kotlin / kotlin.test + JUnit (JVM 11) / Unit & real-bundle tests for HistorySearchAndBookmarksPatch (#7, #8)
+
+package io.github.ryuuseiakira.locket.patches.locket.history
+
+import app.morphe.patches.all.misc.fix.spoofsignature.spoofSignaturePatch
+import io.github.ryuuseiakira.locket.patches.locket.settings.locketSettingsMenuPatch
+import io.github.ryuuseiakira.locket.patches.shared.Constants
+import io.github.ryuuseiakira.locket.patches.shared.HbcTestFixtures
+import io.github.ryuuseiakira.locket.patches.shared.HbcTestFixtures.assertValidSha1Footer
+import io.github.ryuuseiakira.locket.patches.shared.PatchFeatureId
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcDocument
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcRelocator
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcValidator
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HermesMutation
+import io.github.ryuuseiakira.locket.patches.shared.hermes.HermesPatcher
+import java.io.File
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+class HistorySearchAndBookmarksPatchTest {
+
+    @Test
+    fun `patch metadata, category, compatibility, and dependencies are configured properly`() {
+        assertEquals("History search, filters & bookmarks", historySearchAndBookmarksPatch.name)
+        assertFalse(historySearchAndBookmarksPatch.description.isNullOrBlank())
+        assertTrue(historySearchAndBookmarksPatch.default, "History search, filters & bookmarks patch must default ON.")
+        assertEquals(Constants.CATEGORY_FEED_PRIVACY, historySearchAndBookmarksPatch.category)
+
+        val compat = historySearchAndBookmarksPatch.compatibility?.singleOrNull()
+        assertEquals("com.locket.Locket", compat?.packageName)
+        assertTrue(compat?.targets?.any { it.version == "1.247.3" } == true)
+        assertTrue(compat?.targets?.any { it.version == "1.247.2" } == true)
+        assertTrue(compat?.targets?.any { it.version == "1.247.1" } == true)
+
+        assertTrue(spoofSignaturePatch in historySearchAndBookmarksPatch.dependencies)
+        assertTrue(locketSettingsMenuPatch in historySearchAndBookmarksPatch.dependencies)
+    }
+
+    @Test
+    fun `feature IDs and default-ON in-app registry contract stay locked`() {
+        assertEquals("history_search_filter", PatchFeatureId.HISTORY_SEARCH_FILTER)
+        assertEquals("bookmarks_vault", PatchFeatureId.BOOKMARKS_VAULT)
+
+        val repoRoot = checkNotNull(locateRepoRoot()) {
+            "Could not locate repo root from user.dir=${System.getProperty("user.dir")}"
+        }
+        val featJava = File(
+            repoRoot,
+            "extensions/extension/src/main/java/io/github/ryuuseiakira/locket/extension/LocketPatchFeature.java",
+        ).readText()
+
+        val searchMatch = Regex(
+            """HISTORY_SEARCH_FILTER\(\s*"history_search_filter",\s*"[^"]+",\s*"lp_history_search_filter",\s*"filteredHistory",\s*(true|false),\s*Section\.FEED_PRIVACY,\s*ToggleMode\.RESTART""",
+            RegexOption.DOT_MATCHES_ALL,
+        ).find(featJava)
+        assertNotNull(searchMatch, "HISTORY_SEARCH_FILTER must be declared in Section.FEED_PRIVACY with ToggleMode.RESTART.")
+        assertEquals("true", searchMatch.groupValues[1], "HISTORY_SEARCH_FILTER must default ON (true) in-app.")
+
+        val bookmarkMatch = Regex(
+            """BOOKMARKS_VAULT\(\s*"bookmarks_vault",\s*"[^"]+",\s*"lp_bookmarks_vault",\s*"bookmark",\s*(true|false),\s*Section\.FEED_PRIVACY,\s*ToggleMode\.RESTART""",
+            RegexOption.DOT_MATCHES_ALL,
+        ).find(featJava)
+        assertNotNull(bookmarkMatch, "BOOKMARKS_VAULT must be declared in Section.FEED_PRIVACY with ToggleMode.RESTART.")
+        assertEquals("true", bookmarkMatch.groupValues[1], "BOOKMARKS_VAULT must default ON (true) in-app.")
+    }
+
+    @Test
+    fun `HistorySearchFilter and BookmarksVault validate cleanly in SOLO, FWD, and REV with openHistoryOverflow frameSize 24 and Home untouched`() {
+        val rawBundle = HbcTestFixtures.requireRealBundle()
+        val origDoc = HbcDocument.parse(rawBundle)
+        val homeId = origDoc.resolveStringIds(setOf("Home")).getValue("Home")
+        origDoc.indexWantedFunctions(setOf(homeId))
+        val origHomeFns = origDoc.functionsNamed(homeId)
+        assertTrue(origHomeFns.isNotEmpty(), "Expected Home functions in real bundle.")
+
+        fun verifyBundle(bytes: ByteArray, siteFns: List<Int>, label: String): HbcDocument {
+            assertValidSha1Footer(bytes)
+            val doc = HbcDocument.parse(bytes)
+            assertEquals(origDoc.stringCount, doc.stringCount, "$label must add 0 new HBC strings.")
+            for (fnIdx in siteFns.distinct()) {
+                val meta = doc.readFunctionMeta(fnIdx)
+                if (!meta.overflowed) {
+                    assertTrue(
+                        meta.frameSize <= HbcDocument.MAX_SMALL_FRAME_SIZE,
+                        "$label fn#$fnIdx frameSize=${meta.frameSize} exceeds MAX_SMALL_FRAME_SIZE.",
+                    )
+                }
+                val code = doc.copySlice(meta.codeOffset, meta.codeSize)
+                val exc = HbcRelocator.readExceptionHandlers(doc, meta)
+                HbcValidator.validateFunction(
+                    doc = doc,
+                    code = code,
+                    frameSize = meta.frameSize,
+                    highestReadCacheIndex = meta.highestReadCacheIndex,
+                    exceptionHandlers = exc,
+                )
+            }
+            for (origHome in origHomeFns) {
+                val curHome = doc.readFunctionMeta(origHome.index)
+                assertContentEquals(
+                    origDoc.copySlice(origHome.codeOffset, origHome.codeSize),
+                    doc.copySlice(curHome.codeOffset, curHome.codeSize),
+                    "$label must leave Home fn#${origHome.index} unmodified (0 bytes changed).",
+                )
+            }
+            return doc
+        }
+
+        // 1. SOLO: HistorySearchFilter
+        val searchSolo = HermesPatcher.patch(rawBundle, HermesMutation.HistorySearchFilter())
+        val searchDoc = verifyBundle(searchSolo.bytes, searchSolo.appliedSites.map { it.functionIndex }, "HistorySearchFilter SOLO")
+        assertTrue(searchSolo.appliedSites.size >= 5, "Expected >= 5 sites for HistorySearchFilter, got ${searchSolo.appliedSites.size}")
+
+        // 2. SOLO: BookmarksVault
+        val bookmarkSolo = HermesPatcher.patch(rawBundle, HermesMutation.BookmarksVault())
+        val bookmarkDoc = verifyBundle(bookmarkSolo.bytes, bookmarkSolo.appliedSites.map { it.functionIndex }, "BookmarksVault SOLO")
+        val overflowSite = bookmarkSolo.appliedSites.firstOrNull { it.label.contains("openHistoryOverflow") }
+        assertNotNull(overflowSite, "Expected openHistoryOverflow site in BookmarksVault.")
+        val origOverflowMeta = origDoc.readFunctionMeta(overflowSite.functionIndex)
+        val patchedOverflowMeta = bookmarkDoc.readFunctionMeta(overflowSite.functionIndex)
+        assertEquals(24, origOverflowMeta.frameSize, "Expected stock openHistoryOverflow frameSize == 24.")
+        assertEquals(24, patchedOverflowMeta.frameSize, "openHistoryOverflow MUST keep frameSize == 24 unchanged (CallBuiltin stackTop=true).")
+
+        // 3. Combined FWD & REV with all History/Feed/Overflow partners (Review Focus #4)
+        val combinedBatch = listOf(
+            HermesMutation.CommandChannel,
+            HermesMutation.FriendDirectorySync,
+            HermesMutation.HistorySearchFilter(),
+            HermesMutation.BookmarksVault(),
+            HermesMutation.LocalFriendMute(),
+            HermesMutation.BulkSaveMoments,
+            HermesMutation.GhostMomentManualView(),
+            HermesMutation.UnlockUnsendAndDelete(),
+            HermesMutation.DoubleTapQuickReact(),
+            HermesMutation.CoverScreenLayout(),
+        )
+        val fwd = HermesPatcher.patch(rawBundle, combinedBatch)
+        val rev = HermesPatcher.patch(rawBundle, combinedBatch.reversed())
+        val fwdDoc = verifyBundle(fwd.bytes, fwd.appliedSites.map { it.functionIndex }, "Combined FWD")
+        val revDoc = verifyBundle(rev.bytes, rev.appliedSites.map { it.functionIndex }, "Combined REV")
+
+        assertEquals(
+            fwd.appliedSites.map { it.functionIndex }.toSet(),
+            rev.appliedSites.map { it.functionIndex }.toSet(),
+            "FWD and REV batches must touch the exact same set of functions.",
+        )
+        assertEquals(24, fwdDoc.readFunctionMeta(overflowSite.functionIndex).frameSize, "FWD openHistoryOverflow must keep frameSize == 24.")
+        assertEquals(24, revDoc.readFunctionMeta(overflowSite.functionIndex).frameSize, "REV openHistoryOverflow must keep frameSize == 24.")
+        // Verify HistoryProvider itself has frameSize <= 127 in both FWD & REV
+        val hpSite = searchSolo.appliedSites.first { it.label.contains("HistoryProvider") }
+        assertTrue(fwdDoc.readFunctionMeta(hpSite.functionIndex).frameSize <= 127)
+        assertTrue(revDoc.readFunctionMeta(hpSite.functionIndex).frameSize <= 127)
+        assertTrue(searchDoc.readFunctionMeta(hpSite.functionIndex).frameSize <= 127)
+    }
+
+    private fun locateRepoRoot(): File? {
+        var cur: File? = File(System.getProperty("user.dir")).absoluteFile
+        repeat(6) {
+            val candidate = cur ?: return null
+            if (File(candidate, "extensions/extension").isDirectory && File(candidate, "patches").isDirectory) {
+                return candidate
+            }
+            cur = candidate.parentFile
+        }
+        return null
+    }
+}

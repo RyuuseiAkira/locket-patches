@@ -178,6 +178,10 @@ final class LocketPatchesDialog extends Dialog {
     private TextView savedDraftsSubtitle;
     private TextView recipientPresetsSubtitle;
     private TextView recipientPresetsOptionChip;
+    private TextView historyFilterSubtitle;
+    private TextView historyFilterOptionChip;
+    private TextView bookmarksVaultSubtitle;
+    private TextView bookmarksVaultOptionChip;
     private TextView bulkSaveSubtitle;
     private TextView chatExportSubtitle;
     private TextView vipAutoSaveSubtitle;
@@ -705,13 +709,63 @@ final class LocketPatchesDialog extends Dialog {
         }
 
         // 1c. Friends & Chats
+        boolean hasHistoryFilter = LocketPatchesSettings.isApplied(LocketPatchFeature.HISTORY_SEARCH_FILTER);
+        boolean hasBookmarksVault = LocketPatchesSettings.isApplied(LocketPatchFeature.BOOKMARKS_VAULT);
         boolean hasChatExport = LocketPatchesSettings.isApplied(LocketPatchFeature.CHAT_EXPORT);
         boolean hasFriendMute = LocketPatchesSettings.isApplied(LocketPatchFeature.LOCAL_FRIEND_MUTE)
                 || LocketPatchesSettings.isApplied(LocketPatchFeature.FRIEND_NOTIF_MUTE);
         boolean hasAntiUnsend = LocketPatchesSettings.isApplied(LocketPatchFeature.ANTI_UNSEND);
-        if (hasChatExport || hasFriendMute || hasAntiUnsend) {
+        if (hasHistoryFilter || hasBookmarksVault || hasChatExport || hasFriendMute || hasAntiUnsend) {
             View subHeader = ui.addSubGroupHeader(toolsCard, "FRIENDS & CHATS");
             List<View> groupRows = new ArrayList<>();
+            if (hasHistoryFilter) {
+                historyFilterSubtitle = ui.addActionRow(
+                        toolsCard,
+                        "ic_search",
+                        LocketTheme.COLOR_GOLD,
+                        LocketTheme.COLOR_GOLD_TINT,
+                        "Search & Filter History",
+                        LocketHistoryFilterDialog.getActiveFilterSummary(),
+                        LocketTheme.COLOR_WHITE,
+                        this::openHistoryFilterDialog
+                );
+                View historyFilterRow = (View) historyFilterSubtitle.getParent().getParent();
+                groupRows.add(historyFilterRow);
+                registerSearchEntry(
+                        historyFilterRow,
+                        null,
+                        "tools friends chats history search filter caption overlay media photo video date range bookmarked",
+                        "",
+                        this::isHistoryFilterLauncherActive,
+                        FilterCategory.TOOLS,
+                        null,
+                        null
+                );
+            }
+            if (hasBookmarksVault) {
+                bookmarksVaultSubtitle = ui.addActionRow(
+                        toolsCard,
+                        "ic_heart",
+                        LocketTheme.COLOR_GOLD,
+                        LocketTheme.COLOR_GOLD_TINT,
+                        "Bookmarks Vault",
+                        buildBookmarksVaultSubtitle(hostActivity),
+                        LocketTheme.COLOR_WHITE,
+                        this::openBookmarksVaultDialog
+                );
+                View bookmarksVaultRow = (View) bookmarksVaultSubtitle.getParent().getParent();
+                groupRows.add(bookmarksVaultRow);
+                registerSearchEntry(
+                        bookmarksVaultRow,
+                        null,
+                        "tools friends chats bookmarks vault favorites saved moments offline backup gallery",
+                        "",
+                        this::isBookmarksVaultLauncherActive,
+                        FilterCategory.TOOLS,
+                        null,
+                        null
+                );
+            }
             if (hasChatExport) {
                 chatExportSubtitle = ui.addActionRow(
                         toolsCard,
@@ -1009,7 +1063,9 @@ final class LocketPatchesDialog extends Dialog {
                                     || currentFeature == LocketPatchFeature.UNLOCK_OVERLAYS
                                     || currentFeature == LocketPatchFeature.ANTI_UNSEND
                                     || currentFeature == LocketPatchFeature.REMOTE_CONFIG_EXPLORER
-                                    || currentFeature == LocketPatchFeature.MOMENT_DRAFTS) {
+                                    || currentFeature == LocketPatchFeature.MOMENT_DRAFTS
+                                    || currentFeature == LocketPatchFeature.HISTORY_SEARCH_FILTER
+                                    || currentFeature == LocketPatchFeature.BOOKMARKS_VAULT) {
                                 if (currentFeature == LocketPatchFeature.WEATHER_LOCATION_SPOOFER
                                         && spooferStudioSubtitle != null) {
                                     spooferStudioSubtitle.setText(buildSpooferStudioSubtitle());
@@ -1065,13 +1121,23 @@ final class LocketPatchesDialog extends Dialog {
                         options.add(opt);
                     }
                 }
-                if (!options.isEmpty()) {
+                boolean hasCustomActionTray = currentFeature == LocketPatchFeature.HISTORY_SEARCH_FILTER
+                        || currentFeature == LocketPatchFeature.BOOKMARKS_VAULT;
+                if (!options.isEmpty() || hasCustomActionTray) {
                     // Tighten parent bottom padding so the nested summary strip groups cleanly with its owner.
                     row.setPadding(theme.dp(14), theme.dp(13), theme.dp(14), theme.dp(8));
 
+                    String summaryText;
+                    if (!options.isEmpty()) {
+                        summaryText = LocketPatchesSettings.formatFeatureOptionsSummary(currentFeature);
+                    } else if (currentFeature == LocketPatchFeature.HISTORY_SEARCH_FILTER) {
+                        summaryText = "Search & Filter History";
+                    } else {
+                        summaryText = "Bookmarks Vault";
+                    }
                     final LocketSheetComponents.OptionGroupViews createdGroup = ui.addCollapsibleOptionGroup(
                             card,
-                            LocketPatchesSettings.formatFeatureOptionsSummary(currentFeature)
+                            summaryText
                     );
                     group = createdGroup;
                     for (final LocketPatchOption option : options) {
@@ -2230,6 +2296,22 @@ final class LocketPatchesDialog extends Dialog {
                     false,
                     this::openRecipientPresetsDialog
             );
+        } else if (currentFeature == LocketPatchFeature.HISTORY_SEARCH_FILTER) {
+            historyFilterOptionChip = ui.addOptionValueRow(
+                    createdGroup.trayContainer,
+                    "Search & Filter History",
+                    LocketHistoryFilterDialog.getActiveFilterSummary(),
+                    false,
+                    this::openHistoryFilterDialog
+            );
+        } else if (currentFeature == LocketPatchFeature.BOOKMARKS_VAULT) {
+            bookmarksVaultOptionChip = ui.addOptionValueRow(
+                    createdGroup.trayContainer,
+                    "Bookmarks Vault",
+                    buildBookmarksVaultChipLabel(hostActivity),
+                    false,
+                    this::openBookmarksVaultDialog
+            );
         }
     }
 
@@ -2384,6 +2466,54 @@ final class LocketPatchesDialog extends Dialog {
     private boolean isRecipientPresetsLauncherActive() {
         return LocketPatchesSettings.isApplied(LocketPatchFeature.REMEMBER_RECIPIENTS)
                 && !LocketPatchesSettings.isPaused();
+    }
+
+    private boolean isHistoryFilterLauncherActive() {
+        return LocketPatchesSettings.isApplied(LocketPatchFeature.HISTORY_SEARCH_FILTER)
+                && LocketPatchesSettings.isActive(LocketPatchFeature.HISTORY_SEARCH_FILTER);
+    }
+
+    private boolean isBookmarksVaultLauncherActive() {
+        return LocketPatchesSettings.isApplied(LocketPatchFeature.BOOKMARKS_VAULT)
+                && LocketPatchesSettings.isActive(LocketPatchFeature.BOOKMARKS_VAULT);
+    }
+
+    private String buildBookmarksVaultSubtitle(Context ctx) {
+        int count = LocketBookmarksStore.getCount(ctx);
+        if (count == 0) {
+            return "No bookmarked moments yet — bookmark any moment from History";
+        }
+        return count == 1
+                ? "1 saved moment cached offline"
+                : count + " saved moments cached offline";
+    }
+
+    private String buildBookmarksVaultChipLabel(Context ctx) {
+        int count = LocketBookmarksStore.getCount(ctx);
+        return count > 0 ? (count + " saved") : "Open";
+    }
+
+    private void openHistoryFilterDialog() {
+        LocketHistoryFilterDialog.show(hostActivity, () -> {
+            String summary = LocketHistoryFilterDialog.getActiveFilterSummary();
+            if (historyFilterSubtitle != null) {
+                historyFilterSubtitle.setText(summary);
+            }
+            if (historyFilterOptionChip != null) {
+                historyFilterOptionChip.setText(summary);
+            }
+        });
+    }
+
+    private void openBookmarksVaultDialog() {
+        LocketBookmarksDialog.show(hostActivity, () -> {
+            if (bookmarksVaultSubtitle != null) {
+                bookmarksVaultSubtitle.setText(buildBookmarksVaultSubtitle(hostActivity));
+            }
+            if (bookmarksVaultOptionChip != null) {
+                bookmarksVaultOptionChip.setText(buildBookmarksVaultChipLabel(hostActivity));
+            }
+        });
     }
 
     private void openRecipientPresetsDialog() {

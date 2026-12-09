@@ -49,6 +49,7 @@ public final class LocketBridgeDispatcher {
     public static final String TAG_DRAFT = "locket:draft:";
     public static final String TAG_RECIPIENTS = "locket:recipients:";
     public static final String TAG_CONFIRM = "locket:confirm:";
+    public static final String TAG_BOOKMARK = "locket:bookmark:";
 
     public static final String VOLUME_MODE_ZOOM_STOPS = "zoom_stops";
     public static final String VOLUME_MODE_ZOOM_SMOOTH = "zoom_smooth";
@@ -326,6 +327,19 @@ public final class LocketBridgeDispatcher {
                         }
                     });
                 }
+            } else if ("history_filter".equals(target)) {
+                if (LocketPatchesSettings.isApplied(LocketPatchFeature.HISTORY_SEARCH_FILTER)
+                        && LocketPatchesSettings.isActive(LocketPatchFeature.HISTORY_SEARCH_FILTER)) {
+                    postMain(() -> {
+                        Activity act = LocketPatchesEntry.getCurrentActivity();
+                        if (act == null) {
+                            act = LocketLifecycle.getResumedActivity();
+                        }
+                        if (act != null) {
+                            LocketHistoryFilterDialog.show(act);
+                        }
+                    });
+                }
             }
             return true;
         }
@@ -372,6 +386,20 @@ public final class LocketBridgeDispatcher {
                         ? "Tap Send again to send to Everyone"
                         : "Tap Send again to confirm send";
                 postMain(() -> showAppToast(msg));
+            }
+            return true;
+        }
+        if (raw.startsWith(TAG_BOOKMARK)) {
+            if (LocketPatchesSettings.isApplied(LocketPatchFeature.BOOKMARKS_VAULT)
+                    && LocketPatchesSettings.isActive(LocketPatchFeature.BOOKMARKS_VAULT)) {
+                String payload = raw.substring(TAG_BOOKMARK.length()).trim();
+                if (!payload.isEmpty()) {
+                    Context ctx = resolveAppContext();
+                    if (ctx == null) {
+                        ctx = LocketPatchesSettings.getAppContext();
+                    }
+                    LocketBookmarksStore.toggleBookmark(ctx, payload);
+                }
             }
             return true;
         }

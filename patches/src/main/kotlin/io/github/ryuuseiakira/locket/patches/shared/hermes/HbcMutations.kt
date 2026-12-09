@@ -1226,6 +1226,7 @@ sealed class HermesMutation {
                 "header", "layoutState",
                 "recipients", "preset",
                 "reactionEmoji",
+                "history", "Filter", "filter", "filteredHistory", "bookmarks", "rev",
             )
             out.addRNFBConfigStrings()
         }
@@ -2173,6 +2174,85 @@ sealed class HermesMutation {
             FeedAndSocialRewriter.applyDoubleTapQuickReact(doc, stringIds, this).sites
     }
 
+    data class HistorySearchFilter(
+        val configKey: String = "filteredHistory",
+        val bookmarksKey: String = "bookmarks",
+    ) : HermesMutation() {
+        override val label: String
+            get() = "HistorySearchFilter($configKey,$bookmarksKey)"
+
+        override fun collectRequiredStrings(out: MutableSet<String>) {
+            out.addAllOf(
+                "", "HistoryProvider", "UserOrPlaceholderAvatar",
+                "useAuthState", "authUserId", "moments", "filteredAndSorted",
+                "useEffect", "useState", "filteredHistory",
+                "forEach", "sorted", "canonical_uid", "slice", "Object", "values",
+                "filter", "unshift", "sortBy", "reverse",
+                "push", "group_id", "areGroupMomentsVisible",
+                "upload_status", "pending_deletion",
+                "q", "media", "from", "bookmark", "photo", "video",
+                "caption", "overlays", "data", "text",
+                "toLowerCase", "includes", "length", "string",
+                "video_url", "date", "seconds", "_seconds",
+                "JSON", "parse",
+                "LocketVectorDrawable", "personIcon", "peopleIcon",
+                "friendFilterModalVisible", "setFriendFilterModalVisible",
+                "FlatList", "dismissableModalBackground", "Modal",
+                "jsx", "jsxs", "Pressable", "Text", "renderItem", "onPress",
+                "ic_search", "resourceName", "width", "height", "#FFD700", "tintColor", "style",
+                "#FFFFFF", "color", "fontSize", "600", "fontWeight",
+                "Search", " ", "&", "Filter", "children", "bind",
+                "row", "flexDirection", "center", "alignItems", "justifyContent",
+                "rgba(255, 255, 255, 0.12)", "backgroundColor",
+                "borderRadius", "paddingHorizontal", "paddingVertical",
+                "marginHorizontal", "marginBottom", "gap", "ListHeaderComponent",
+                "VolumeKeyModule", "addListener", "locket", ":", "open", "history", "_",
+                configKey, bookmarksKey,
+            )
+            out.addRNFBConfigStrings()
+        }
+
+        override fun collectWantedFunctionNameIds(stringIds: Map<String, Int>, out: MutableSet<Int>) {
+            out.add(stringIds.getValue("HistoryProvider"))
+            out.add(stringIds.getValue("UserOrPlaceholderAvatar"))
+            out.add(stringIds.getValue(""))
+        }
+
+        override fun apply(doc: HbcDocument, stringIds: Map<String, Int>): List<AppliedSite> =
+            HistorySearchAndBookmarksRewriter.applyHistorySearchFilter(doc, stringIds, this).sites
+    }
+
+    data class BookmarksVault(
+        val configKey: String = "bookmark",
+        val uidMapKey: String = "bookmarks",
+    ) : HermesMutation() {
+        override val label: String
+            get() = "BookmarksVault($configKey,$uidMapKey)"
+
+        override fun collectRequiredStrings(out: MutableSet<String>) {
+            out.addAllOf(
+                "", "download_photo", "delete_photo", "report_photo",
+                "androidBackgroundBlurEnabled", "isOwnMoment", "canShare",
+                "moment", "flat",
+                "string", "JSON", "parse", "stringify",
+                "canonical_uid", "bookmark", "id",
+                "Save", "d", "ic_gold_heart", "slice", "B", "ic_heart_outline",
+                "label", "icon", "bind", "onPress", "unshift",
+                "user", "thumbnail_url", "video_url", "caption", "date", "group_id", "overlays",
+                "VolumeKeyModule", "NativeModules", "addListener", "locket", ":",
+                configKey, uidMapKey,
+            )
+            out.addRNFBConfigStrings()
+        }
+
+        override fun collectWantedFunctionNameIds(stringIds: Map<String, Int>, out: MutableSet<Int>) {
+            out.add(stringIds.getValue(""))
+        }
+
+        override fun apply(doc: HbcDocument, stringIds: Map<String, Int>): List<AppliedSite> =
+            HistorySearchAndBookmarksRewriter.applyBookmarksVault(doc, stringIds, this).sites
+    }
+
     companion object {
         const val DEFAULT_VIDEO_PICKER_MAX_FILE_BYTES: Int = 536_870_912 // 512 MiB
         const val STOCK_GOLD_HEX: String = "#FFD871"
@@ -2207,6 +2287,7 @@ sealed class HermesMutation {
                 "header", "layoutState",
                 "recipients", "preset",
                 "reactionEmoji",
+                "history", "Filter", "filter", "filteredHistory", "bookmarks", "rev",
             )
     }
 }

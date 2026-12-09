@@ -29,6 +29,7 @@ import io.github.ryuuseiakira.locket.patches.locket.camera.zoomTapStopsPatch
 import io.github.ryuuseiakira.locket.patches.locket.gold.locketGoldPatch
 import io.github.ryuuseiakira.locket.patches.locket.history.customQuickReactionsPatch
 import io.github.ryuuseiakira.locket.patches.locket.history.historyFeedAndReactionsPatch
+import io.github.ryuuseiakira.locket.patches.locket.history.historySearchAndBookmarksPatch
 import io.github.ryuuseiakira.locket.patches.locket.history.historySpeedBoostPatch
 import io.github.ryuuseiakira.locket.patches.locket.misc.remoteConfigExplorerPatch
 import io.github.ryuuseiakira.locket.patches.locket.misc.showEmailLoginPatch
@@ -134,6 +135,7 @@ class ExtensionSyncTest {
             unlockGroupsAndRollcallPatch,
             composerSafetyAndRecipientsPatch,
             shareToLocketPatch,
+            historySearchAndBookmarksPatch,
         )
     }
 
@@ -150,7 +152,7 @@ class ExtensionSyncTest {
             Constants.CATEGORY_WIDGETS_SYSTEM,
         )
         val optInPatchNames = setOf("Disable Play Store auto-updates")
-        assertEquals(60, allPatches.size)
+        assertEquals(61, allPatches.size)
         for (patch in allPatches) {
             assertFalse(patch.name.isNullOrBlank(), "Patch name must not be blank.")
             assertFalse(patch.description.isNullOrBlank(), "Patch ${patch.name} missing description.")
@@ -188,7 +190,7 @@ class ExtensionSyncTest {
             .filter { it.isFile && it.extension == "kt" }
             .map { it.name to it.readText() }
             .toList()
-        assertEquals(60, patchSources.size, "Expected 60 Kotlin patch files.")
+        assertEquals(61, patchSources.size, "Expected 61 Kotlin patch files.")
 
         // 1. Parse all enum feature IDs, prefKeys, runtimeConfigKeys, and Sections from LocketPatchFeature.java.
         val enumEntryRegex = Regex(
@@ -202,13 +204,13 @@ class ExtensionSyncTest {
         val javaFeaturePrefKeys = javaFeaturePrefKeysList.toSet()
         val javaConfigKeys = javaFeatureEntries.mapNotNull { it.groupValues[5].takeIf(String::isNotEmpty) }.toSet()
         val javaSectionByConst = javaFeatureEntries.associate { it.groupValues[1] to it.groupValues[7] }
-        assertEquals(92, javaFeatureIds.size, "Expected 92 feature entries in LocketPatchFeature.java.")
+        assertEquals(94, javaFeatureIds.size, "Expected 94 feature entries in LocketPatchFeature.java.")
         assertEquals(javaFeaturePrefKeysList.size, javaFeaturePrefKeys.size, "Feature SharedPreferences keys must be unique.")
         assertTrue(
             javaFeaturePrefKeys.all { it.startsWith("lp_") },
             "Every non-null LocketPatchFeature prefKey must start with lp_.",
         )
-        assertEquals(92, javaSectionByConst.size, "Expected 92 Section mappings in LocketPatchFeature.java.")
+        assertEquals(94, javaSectionByConst.size, "Expected 94 Section mappings in LocketPatchFeature.java.")
 
         // 2. Every generated PatchFeatureId.* constant matches LocketPatchFeature (name -> id) 1-to-1.
         val javaFeatureMap = javaFeatureEntries.associate { it.groupValues[1] to it.groupValues[2] }
@@ -229,7 +231,7 @@ class ExtensionSyncTest {
         assertEquals(
             javaFeatureConsts,
             markedConsts,
-            "All 92 LocketPatchFeature enum entries must be wired by at least one of the 60 patches with zero orphaned IDs.",
+            "All 94 LocketPatchFeature enum entries must be wired by at least one of the 61 patches with zero orphaned IDs.",
         )
 
         val sectionToCategory = mapOf(
@@ -278,7 +280,7 @@ class ExtensionSyncTest {
             }
         }
         assertTrue(verifiedSettingsPatch, "Expected to verify LocketSettingsMenuPatch.kt category alignment.")
-        assertEquals(59, verifiedFeaturePatches, "Expected 59 feature patches to align 1:1 with Java LocketPatchFeature.Section.")
+        assertEquals(60, verifiedFeaturePatches, "Expected 60 feature patches to align 1:1 with Java LocketPatchFeature.Section.")
 
         // 4. Every configKey used in runtime-guarded Hermes mutations is declared in LocketPatchFeature or LocketPatchOption.
         val optionEntryRegex = Regex(
@@ -323,7 +325,7 @@ class ExtensionSyncTest {
         )
 
         val guardKeyRegex = Regex(
-            """(?:GuardWithRNFBConfig|GuardIntWithRNFBConfig|GuardDoubleWithRNFBConfig|UpgradeCameraQualityAndVideoConfig|UnlockAllCaptionOverlays|UnlockQrCode|UnlockMomentSavingAndSharing|CustomQuickReactions|GuardChatReadReceipts|GhostMomentManualView|UnlockUnsendAndDelete|UnlockUnlimitedCaptions|UnmirrorFrontCameraSelfie|ForceGoldAvatarRing|ForceSelfGoldBadge|BypassCaptureMethodTakePhoto|GuardInitialCameraFacing|FilterSnapshotFallbackCatch|UnlockCatchUpPreview|ZoomTapStops|ExactTimestamps|AntiUnsend|CopyText|HideSettingsInviteBanner|StreakNudgeSilencer|DefaultStartTab|SelfieScreenFlash|AlwaysOnTorch|LocalFriendMute|VideoPlaybackControl|UnlockMonthlyRewind247|FasterPhotoFallback|KeepDeletedLockets|KeepHolidayCaptions|ShowEmailLogin|AlwaysShowZoomButton|SpoofMusicCaption|SpoofZodiacSeason|MomentDrafts|CoverScreenLayout|UnlockGroupsAndRollcall|RememberRecipients|ConfirmBeforeSend|DoubleTapQuickReact)\([^)]*configKey\s*=\s*"([^"]+)"""",
+            """(?:GuardWithRNFBConfig|GuardIntWithRNFBConfig|GuardDoubleWithRNFBConfig|UpgradeCameraQualityAndVideoConfig|UnlockAllCaptionOverlays|UnlockQrCode|UnlockMomentSavingAndSharing|CustomQuickReactions|GuardChatReadReceipts|GhostMomentManualView|UnlockUnsendAndDelete|UnlockUnlimitedCaptions|UnmirrorFrontCameraSelfie|ForceGoldAvatarRing|ForceSelfGoldBadge|BypassCaptureMethodTakePhoto|GuardInitialCameraFacing|FilterSnapshotFallbackCatch|UnlockCatchUpPreview|ZoomTapStops|ExactTimestamps|AntiUnsend|CopyText|HideSettingsInviteBanner|StreakNudgeSilencer|DefaultStartTab|SelfieScreenFlash|AlwaysOnTorch|LocalFriendMute|VideoPlaybackControl|UnlockMonthlyRewind247|FasterPhotoFallback|KeepDeletedLockets|KeepHolidayCaptions|ShowEmailLogin|AlwaysShowZoomButton|SpoofMusicCaption|SpoofZodiacSeason|MomentDrafts|CoverScreenLayout|UnlockGroupsAndRollcall|RememberRecipients|ConfirmBeforeSend|DoubleTapQuickReact|HistorySearchFilter|BookmarksVault)\([^)]*configKey\s*=\s*"([^"]+)"""",
             RegexOption.DOT_MATCHES_ALL,
         )
         val ghostReactKeyRegex = Regex(
@@ -430,6 +432,8 @@ class ExtensionSyncTest {
         assertEquals(false, defaultsById["confirm_before_send"], "Confirm before sending must default OFF in Settings.")
         assertEquals(true, defaultsById["share_to_locket"], "Share to Locket must default ON in Settings.")
         assertEquals(false, defaultsById["double_tap_quick_react"], "Double-tap to quick-react must default OFF in Settings.")
+        assertEquals(true, defaultsById["history_search_filter"], "History search & filters must default ON in Settings.")
+        assertEquals(true, defaultsById["bookmarks_vault"], "Bookmarks & favorites vault must default ON in Settings.")
         // Item 1 + M9: Volume rocker action exact 8th constructor argument (defaultValue) is "shutter"
         assertTrue(
             Regex(
@@ -563,7 +567,8 @@ class ExtensionSyncTest {
             )
             if (dialogFile.name == "LocketFriendMuteDialog.java" ||
                 dialogFile.name == "LocketRemoteConfigDialog.java" ||
-                dialogFile.name == "LocketRecipientPresetsDialog.java"
+                dialogFile.name == "LocketRecipientPresetsDialog.java" ||
+                dialogFile.name == "LocketBookmarksDialog.java"
             ) {
                 assertTrue(
                     showBodies.size >= 2,

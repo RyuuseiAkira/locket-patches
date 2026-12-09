@@ -364,6 +364,76 @@ class LocketExtensionCoreTest {
     }
 
     // -------------------------------------------------------------------------
+    // LocketBookmarksStore & LocketHistoryFilterDialog — pure JVM JSON & sanitizers
+    // -------------------------------------------------------------------------
+
+    @Test
+    void bookmarksStorePureJsonAndSanitizerHelpers() {
+        assertEquals("{}", LocketBookmarksStore.buildUidMapJson(null));
+        assertEquals("{}", LocketBookmarksStore.buildUidMapJson(java.util.Collections.emptyList()));
+        assertEquals(
+                "{\"uid_1\":1,\"uid\\\"2\":1}",
+                LocketBookmarksStore.buildUidMapJson(java.util.Arrays.asList("uid_1", "   ", "uid\"2"))
+        );
+
+        assertTrue(LocketBookmarksStore.isSafeHttpsUrl("https://firebasestorage.googleapis.com/v0/b/a.jpg"));
+        assertFalse(LocketBookmarksStore.isSafeHttpsUrl(null));
+        assertFalse(LocketBookmarksStore.isSafeHttpsUrl("http://example.com/a.jpg"));
+        assertFalse(LocketBookmarksStore.isSafeHttpsUrl("file:///etc/passwd"));
+        assertFalse(LocketBookmarksStore.isSafeHttpsUrl("javascript:alert(1)"));
+        assertFalse(LocketBookmarksStore.isSafeHttpsUrl("https://example.com/a\nb.jpg"));
+
+        assertEquals("abc_123-XYZ", LocketBookmarksStore.sanitizeFileStem("abc_123-XYZ"));
+        assertEquals(".._.._etc_passwd".replace('.', '_'), LocketBookmarksStore.sanitizeFileStem("../../etc/passwd"));
+        assertEquals("bookmark", LocketBookmarksStore.sanitizeFileStem(null));
+        assertEquals(64, LocketBookmarksStore.sanitizeFileStem(repeat('z', 100)).length());
+
+        LocketBookmarksStore.BookmarkEntry entry = new LocketBookmarksStore.BookmarkEntry(
+                "mom_1",
+                "user_1",
+                "https://cdn.example.com/thumb.jpg",
+                "http://insecure.example.com/vid.mp4",
+                "hello \"world\"\nline2",
+                1700000000L,
+                "grp_1",
+                1700000005000L,
+                "/data/thumb.jpg",
+                ""
+        );
+        assertFalse(entry.isVideo(), "Insecure http:// video URL must be stripped");
+        String serialized = LocketBookmarksStore.serializeIndexJson(java.util.Collections.singletonList(entry));
+        assertTrue(serialized.contains("\"canonicalUid\":\"mom_1\""));
+        assertTrue(serialized.contains("\"caption\":\"hello \\\"world\\\"\\nline2\""));
+        assertTrue(serialized.contains("\"videoUrl\":\"\""));
+    }
+
+    @Test
+    void historyFilterDialogPureJsonAndDateRangeHelpers() {
+        long nowSec = 1_750_000_000L;
+        assertEquals(0L, LocketHistoryFilterDialog.resolveFromSeconds(LocketHistoryFilterDialog.RANGE_ANY, nowSec));
+        assertEquals(nowSec - 86_400L, LocketHistoryFilterDialog.resolveFromSeconds(LocketHistoryFilterDialog.RANGE_TODAY, nowSec));
+        assertEquals(nowSec - 7L * 86_400L, LocketHistoryFilterDialog.resolveFromSeconds(LocketHistoryFilterDialog.RANGE_7D, nowSec));
+        assertEquals(nowSec - 30L * 86_400L, LocketHistoryFilterDialog.resolveFromSeconds(LocketHistoryFilterDialog.RANGE_30D, nowSec));
+
+        String json = LocketHistoryFilterDialog.buildFilterJson(
+                "  coffee \"latte\"  ",
+                LocketHistoryFilterDialog.MEDIA_VIDEO,
+                LocketHistoryFilterDialog.RANGE_7D,
+                true,
+                nowSec
+        );
+        assertTrue(json.contains("\"q\":\"coffee \\\"latte\\\"\""));
+        assertTrue(json.contains("\"media\":\"video\""));
+        assertTrue(json.contains("\"from\":" + (nowSec - 7L * 86_400L)));
+        assertTrue(json.contains("\"fromSec\":" + (nowSec - 7L * 86_400L)));
+        assertTrue(json.contains("\"bookmark\":true"));
+        assertTrue(json.contains("\"bookmarked\":true"));
+
+        String fallbackJson = LocketHistoryFilterDialog.buildFilterJson(null, "bogus", "bogus", false, nowSec);
+        assertEquals("{\"q\":\"\",\"media\":\"all\",\"from\":0,\"fromSec\":0,\"bookmark\":false,\"bookmarked\":false}", fallbackJson);
+    }
+
+    // -------------------------------------------------------------------------
     // Binary fixture helpers
     // -------------------------------------------------------------------------
 

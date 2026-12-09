@@ -99,6 +99,8 @@ class HermesMutationContractTest {
         HermesMutation.RememberRecipients(),
         HermesMutation.ConfirmBeforeSend(),
         HermesMutation.DoubleTapQuickReact(),
+        HermesMutation.HistorySearchFilter(),
+        HermesMutation.BookmarksVault(),
     )
 
     @Test
