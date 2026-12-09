@@ -9,6 +9,14 @@ import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
+import android.graphics.Matrix;
+import android.graphics.Paint;
+import android.graphics.RectF;
+import android.graphics.Typeface;
+import android.media.ExifInterface;
 import android.media.MediaScannerConnection;
 import android.net.Uri;
 import android.os.Build;
@@ -16,8 +24,13 @@ import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.MediaStore;
+import android.text.Layout;
+import android.text.StaticLayout;
+import android.text.TextPaint;
+import android.text.TextUtils;
 import android.widget.Toast;
 
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
@@ -36,9 +49,11 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -61,6 +76,11 @@ public final class LocketBookmarksStore {
     public static final String INDEX_FILE_NAME = "index.json";
     public static final int MAX_BOOKMARKS = 1000;
     private static final int MAX_UID_LENGTH = 128;
+    private static final int MAX_OVERLAYS_JSON_BYTES = 16 * 1024;
+    private static final int MAX_OVERLAY_ITEMS = 32;
+    private static final int MAX_OVERLAY_DEPTH = 6;
+    private static final int MAX_OVERLAY_STRING_LEN = 2048;
+    private static final int MAX_EXPORT_BITMAP_DIM = 2160;
     private static final long MAX_INDEX_FILE_BYTES = 8L * 1024L * 1024L;
     private static final long MAX_IMAGE_BYTES = 25L * 1024L * 1024L;
     private static final long MAX_VIDEO_BYTES = 100L * 1024L * 1024L;
@@ -120,6 +140,7 @@ public final class LocketBookmarksStore {
         public final long bookmarkedAtMs;
         public final String localImagePath;
         public final String localVideoPath;
+        public final String overlaysJson;
 
         public BookmarkEntry(
                 String canonicalUid,
@@ -133,6 +154,23 @@ public final class LocketBookmarksStore {
                 String localImagePath,
                 String localVideoPath
         ) {
+            this(canonicalUid, userUid, thumbnailUrl, videoUrl, caption,
+                    dateSeconds, groupId, bookmarkedAtMs, localImagePath, localVideoPath, "");
+        }
+
+        public BookmarkEntry(
+                String canonicalUid,
+                String userUid,
+                String thumbnailUrl,
+                String videoUrl,
+                String caption,
+                long dateSeconds,
+                String groupId,
+                long bookmarkedAtMs,
+                String localImagePath,
+                String localVideoPath,
+                String overlaysJson
+        ) {
             this.canonicalUid = safeTrim(canonicalUid);
             this.userUid = safeTrim(userUid);
             this.thumbnailUrl = sanitizeHttpsUrl(thumbnailUrl);
@@ -143,6 +181,7 @@ public final class LocketBookmarksStore {
             this.bookmarkedAtMs = Math.max(0L, bookmarkedAtMs);
             this.localImagePath = safeTrim(localImagePath);
             this.localVideoPath = safeTrim(localVideoPath);
+            this.overlaysJson = sanitizeOverlaysJson(overlaysJson);
         }
 
         public boolean isVideo() {
@@ -160,7 +199,8 @@ public final class LocketBookmarksStore {
                     groupId,
                     bookmarkedAtMs,
                     newImagePath != null ? newImagePath : localImagePath,
-                    newVideoPath != null ? newVideoPath : localVideoPath
+                    newVideoPath != null ? newVideoPath : localVideoPath,
+                    overlaysJson
             );
         }
     }
@@ -258,6 +298,7 @@ public final class LocketBookmarksStore {
         }
 
         pushLiveUidMap(context);
+        pushLiveSnapshots(context);
         return added;
     }
 
@@ -330,6 +371,7 @@ public final class LocketBookmarksStore {
         }
         deleteCachedMediaAsync(removed, mediaDir);
         pushLiveUidMap(context);
+        pushLiveSnapshots(context);
         LocketPatchesLogger.info("Bookmarks", "Removed bookmark uid=" + clean);
         return true;
     }
@@ -351,6 +393,63 @@ public final class LocketBookmarksStore {
     /** Emits updated bookmark UID map over {@link LocketJsChannel} ({@code type="bookmarks"}). */
     public static boolean pushLiveUidMap(Context context) {
         return LocketJsChannel.emitJson("bookmarks", exportUidMapJson(context));
+    }
+
+    /**
+     * Exports bookmarked moments as a compact JSON array of Locket-compatible moment objects
+     * ({@code canonical_uid}, {@code user}, {@code thumbnail_url}, {@code video_url},
+     * {@code caption}, {@code overlays}, {@code date: {seconds}}, {@code group_id}) upgrading cached
+     * local media files to {@code file://} URLs for offline History feed playback.
+     */
+    public static String exportSnapshotsJson(Context context) {
+        List<BookmarkEntry> entries = listBookmarks(context);
+        if (entries.isEmpty()) {
+            return "[]";
+        }
+        StringBuilder sb = new StringBuilder(entries.size() * 256 + 4);
+        sb.append('[');
+        boolean first = true;
+        for (BookmarkEntry e : entries) {
+            if (e == null || e.canonicalUid.isEmpty()) {
+                continue;
+            }
+            if (!first) {
+                sb.append(',');
+            }
+            first = false;
+            File localImg = resolveExistingLocalFile(e.localImagePath);
+            String thumb = localImg != null ? ("file://" + localImg.getAbsolutePath()) : e.thumbnailUrl;
+            File localVid = resolveExistingLocalFile(e.localVideoPath);
+            String vid = localVid != null ? ("file://" + localVid.getAbsolutePath()) : e.videoUrl;
+            String ovArr = e.overlaysJson.isEmpty() ? "[]" : sanitizeOverlaysJson(e.overlaysJson);
+            if (ovArr.isEmpty()) {
+                ovArr = "[]";
+            }
+
+            sb.append('{');
+            sb.append("\"canonical_uid\":");
+            appendJsonString(sb, e.canonicalUid);
+            sb.append(",\"user\":");
+            appendJsonString(sb, e.userUid);
+            sb.append(",\"thumbnail_url\":");
+            appendJsonString(sb, thumb);
+            sb.append(",\"video_url\":");
+            appendJsonString(sb, vid);
+            sb.append(",\"caption\":");
+            appendJsonString(sb, e.caption);
+            sb.append(",\"overlays\":").append(ovArr);
+            sb.append(",\"date\":{\"seconds\":").append(e.dateSeconds).append('}');
+            sb.append(",\"group_id\":");
+            appendJsonString(sb, e.groupId);
+            sb.append('}');
+        }
+        sb.append(']');
+        return sb.toString();
+    }
+
+    /** Emits updated bookmark snapshot array over {@link LocketJsChannel} ({@code type="snapshots"}). */
+    public static boolean pushLiveSnapshots(Context context) {
+        return LocketJsChannel.emitJson("snapshots", exportSnapshotsJson(context));
     }
 
     /**
@@ -410,8 +509,17 @@ public final class LocketBookmarksStore {
 
                 boolean saved;
                 if (localFile != null) {
-                    try (FileInputStream fis = new FileInputStream(localFile)) {
-                        saved = writeStreamToGallery(appCtx, fis, fileName, mime, isVideo, tsMs);
+                    byte[] rendered = (!isVideo && !entry.caption.isEmpty())
+                            ? renderPhotoWithCaptionPill(localFile, entry.caption)
+                            : null;
+                    if (rendered != null && rendered.length > 0) {
+                        try (ByteArrayInputStream bais = new ByteArrayInputStream(rendered)) {
+                            saved = writeStreamToGallery(appCtx, bais, fileName, mime, false, tsMs);
+                        }
+                    } else {
+                        try (FileInputStream fis = new FileInputStream(localFile)) {
+                            saved = writeStreamToGallery(appCtx, fis, fileName, mime, isVideo, tsMs);
+                        }
                     }
                 } else {
                     String remoteUrl = isVideo ? entry.videoUrl : entry.thumbnailUrl;
@@ -419,7 +527,8 @@ public final class LocketBookmarksStore {
                         deliverSaveCallback(callback, false, "Media not available offline");
                         return;
                     }
-                    saved = downloadHttpsToGallery(appCtx, remoteUrl, fileName, mime, isVideo, tsMs);
+                    String exportCaption = !isVideo ? entry.caption : "";
+                    saved = downloadHttpsToGallery(appCtx, remoteUrl, fileName, mime, isVideo, tsMs, exportCaption);
                 }
                 deliverSaveCallback(
                         callback,
@@ -499,6 +608,8 @@ public final class LocketBookmarksStore {
             appendJsonString(sb, e.localImagePath);
             sb.append(",\"localVideoPath\":");
             appendJsonString(sb, e.localVideoPath);
+            sb.append(",\"overlaysJson\":");
+            appendJsonString(sb, e.overlaysJson);
             sb.append('}');
         }
         sb.append(']');
@@ -637,6 +748,8 @@ public final class LocketBookmarksStore {
         }
         String localImg = trustLocalPaths ? LocketJsonParser.optString(obj, "localImagePath", "") : "";
         String localVid = trustLocalPaths ? LocketJsonParser.optString(obj, "localVideoPath", "") : "";
+        Object rawOverlays = obj.containsKey("overlays") ? obj.get("overlays") : obj.get("overlaysJson");
+        String overlaysJson = sanitizeOverlaysJson(rawOverlays);
         return new BookmarkEntry(
                 uid,
                 userUid,
@@ -647,26 +760,237 @@ public final class LocketBookmarksStore {
                 groupId,
                 bookmarkedAt,
                 localImg,
-                localVid
+                localVid,
+                overlaysJson
         );
+    }
+
+    /**
+     * Safely validates and re-serializes a moment's {@code overlays} list (or JSON array string)
+     * via {@link LocketJsonParser#appendJsonString}, stripping spoofable local paths/URLs and
+     * enforcing a 16 KB UTF-8 cap. Returns {@code ""} when empty or malformed.
+     */
+    public static String sanitizeOverlaysJson(Object rawOverlays) {
+        if (rawOverlays == null) {
+            return "";
+        }
+        List<?> rawList;
+        if (rawOverlays instanceof List) {
+            rawList = (List<?>) rawOverlays;
+        } else if (rawOverlays instanceof String) {
+            String trimmed = ((String) rawOverlays).trim();
+            if (trimmed.isEmpty() || "[]".equals(trimmed)) {
+                return "";
+            }
+            if (trimmed.length() > MAX_OVERLAYS_JSON_BYTES * 4) {
+                trimmed = trimmed.substring(0, MAX_OVERLAYS_JSON_BYTES * 4);
+            }
+            try {
+                rawList = LocketJsonParser.parseArray(trimmed);
+            } catch (IllegalArgumentException ex) {
+                return "";
+            }
+        } else {
+            return "";
+        }
+        if (rawList.isEmpty()) {
+            return "";
+        }
+        StringBuilder out = new StringBuilder(Math.min(1024, rawList.size() * 128 + 2));
+        out.append('[');
+        int writtenBytes = 2; // '[' and ']'
+        int added = 0;
+        for (int i = 0; i < rawList.size() && added < MAX_OVERLAY_ITEMS; i++) {
+            Object item = rawList.get(i);
+            if (!(item instanceof Map)) {
+                continue;
+            }
+            Map<String, Object> cleanMap = sanitizeOverlayMap((Map<?, ?>) item, 0);
+            if (cleanMap.isEmpty()) {
+                continue;
+            }
+            StringBuilder itemBuf = new StringBuilder(128);
+            appendSanitizedJsonValue(itemBuf, cleanMap);
+            String itemStr = itemBuf.toString();
+            int itemUtf8 = itemStr.getBytes(StandardCharsets.UTF_8).length;
+            int sepBytes = added > 0 ? 1 : 0;
+            if (writtenBytes + sepBytes + itemUtf8 > MAX_OVERLAYS_JSON_BYTES) {
+                break;
+            }
+            if (added > 0) {
+                out.append(',');
+            }
+            out.append(itemStr);
+            writtenBytes += sepBytes + itemUtf8;
+            added++;
+        }
+        if (added == 0) {
+            return "";
+        }
+        out.append(']');
+        return out.toString();
+    }
+
+    private static Map<String, Object> sanitizeOverlayMap(Map<?, ?> src, int depth) {
+        LinkedHashMap<String, Object> clean = new LinkedHashMap<>();
+        if (src == null || depth >= MAX_OVERLAY_DEPTH) {
+            return clean;
+        }
+        int count = 0;
+        for (Map.Entry<?, ?> entry : src.entrySet()) {
+            if (count >= MAX_OVERLAY_ITEMS) {
+                break;
+            }
+            Object rawKey = entry.getKey();
+            if (!(rawKey instanceof String)) {
+                continue;
+            }
+            String key = ((String) rawKey).trim();
+            if (key.isEmpty() || key.length() > 64 || isForbiddenOverlayKey(key)) {
+                continue;
+            }
+            Object cleanVal = sanitizeOverlayValue(entry.getValue(), depth + 1);
+            if (cleanVal != null) {
+                clean.put(key, cleanVal);
+                count++;
+            }
+        }
+        return clean;
+    }
+
+    private static Object sanitizeOverlayValue(Object val, int depth) {
+        if (val == null || depth > MAX_OVERLAY_DEPTH) {
+            return null;
+        }
+        if (val instanceof String) {
+            String s = ((String) val).replace("\0", "");
+            String lower = s.trim().toLowerCase(Locale.US);
+            if (lower.startsWith("file://")
+                    || lower.startsWith("javascript:")
+                    || lower.startsWith("content:")
+                    || lower.startsWith("data:")) {
+                return null;
+            }
+            if (s.length() > MAX_OVERLAY_STRING_LEN) {
+                s = s.substring(0, MAX_OVERLAY_STRING_LEN);
+            }
+            return s;
+        }
+        if (val instanceof Boolean) {
+            return val;
+        }
+        if (val instanceof Number) {
+            double d = ((Number) val).doubleValue();
+            if (Double.isNaN(d) || Double.isInfinite(d)) {
+                return null;
+            }
+            return val;
+        }
+        if (val instanceof Map) {
+            Map<String, Object> sub = sanitizeOverlayMap((Map<?, ?>) val, depth);
+            return sub.isEmpty() ? null : sub;
+        }
+        if (val instanceof List) {
+            List<?> rawArr = (List<?>) val;
+            List<Object> cleanArr = new ArrayList<>(Math.min(rawArr.size(), MAX_OVERLAY_ITEMS));
+            for (int i = 0; i < rawArr.size() && cleanArr.size() < MAX_OVERLAY_ITEMS; i++) {
+                Object cleanElem = sanitizeOverlayValue(rawArr.get(i), depth + 1);
+                if (cleanElem != null) {
+                    cleanArr.add(cleanElem);
+                }
+            }
+            return cleanArr;
+        }
+        return null;
+    }
+
+    private static boolean isForbiddenOverlayKey(String key) {
+        String lower = key.toLowerCase(Locale.US);
+        return "localimagepath".equals(lower)
+                || "localvideopath".equals(lower)
+                || "localpath".equals(lower)
+                || "filepath".equals(lower);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void appendSanitizedJsonValue(StringBuilder sb, Object val) {
+        if (val == null) {
+            sb.append("null");
+        } else if (val instanceof String) {
+            appendJsonString(sb, (String) val);
+        } else if (val instanceof Boolean) {
+            sb.append(((Boolean) val).booleanValue() ? "true" : "false");
+        } else if (val instanceof Number) {
+            if (val instanceof Long || val instanceof Integer || val instanceof Short || val instanceof Byte) {
+                sb.append(((Number) val).longValue());
+            } else {
+                double d = ((Number) val).doubleValue();
+                if (Double.isNaN(d) || Double.isInfinite(d)) {
+                    sb.append("0");
+                } else {
+                    sb.append(d);
+                }
+            }
+        } else if (val instanceof Map) {
+            sb.append('{');
+            boolean first = true;
+            for (Map.Entry<String, Object> e : ((Map<String, Object>) val).entrySet()) {
+                if (!first) {
+                    sb.append(',');
+                }
+                first = false;
+                appendJsonString(sb, e.getKey());
+                sb.append(':');
+                appendSanitizedJsonValue(sb, e.getValue());
+            }
+            sb.append('}');
+        } else if (val instanceof List) {
+            sb.append('[');
+            List<Object> list = (List<Object>) val;
+            for (int i = 0; i < list.size(); i++) {
+                if (i > 0) {
+                    sb.append(',');
+                }
+                appendSanitizedJsonValue(sb, list.get(i));
+            }
+            sb.append(']');
+        } else {
+            sb.append("null");
+        }
     }
 
     @SuppressWarnings("unchecked")
     private static String extractCaptionAndOverlays(Map<String, Object> obj) {
-        String cap = "";
+        List<String> parts = new ArrayList<>();
+        Set<String> seenLower = new LinkedHashSet<>();
+
         Object rawCap = obj.get("caption");
+        String cap = "";
         if (rawCap instanceof String) {
             cap = ((String) rawCap).trim();
+            if ("null".equalsIgnoreCase(cap)) {
+                cap = "";
+            }
         } else if (rawCap instanceof Map) {
             Map<String, Object> capMap = (Map<String, Object>) rawCap;
             cap = firstNonEmpty(
                     LocketJsonParser.optString(capMap, "text", ""),
-                    LocketJsonParser.optString(capMap, "title", "")
+                    LocketJsonParser.optString(capMap, "title", ""),
+                    LocketJsonParser.optString(capMap, "caption", "")
             );
         }
         if (!cap.isEmpty()) {
-            return cap;
+            addUniqueCaptionPart(parts, seenLower, cap);
+            // Seed existing segments so re-parsing exported snapshots does not duplicate joined parts.
+            String[] segments = cap.split(" \u00B7 ");
+            for (String seg : segments) {
+                String t = seg.trim();
+                if (!t.isEmpty()) {
+                    seenLower.add(t.toLowerCase(Locale.US));
+                }
+            }
         }
+
         List<Object> overlays = LocketJsonParser.optArray(obj, "overlays");
         if (overlays != null) {
             for (int i = 0; i < overlays.size(); i++) {
@@ -674,16 +998,44 @@ public final class LocketBookmarksStore {
                 if (!(rawOv instanceof Map)) {
                     continue;
                 }
-                Map<String, Object> data = LocketJsonParser.optObject((Map<String, Object>) rawOv, "data");
+                Map<String, Object> ovMap = (Map<String, Object>) rawOv;
+                Map<String, Object> data = LocketJsonParser.optObject(ovMap, "data");
                 if (data != null) {
-                    String txt = LocketJsonParser.optString(data, "text", "").trim();
-                    if (!txt.isEmpty() && !"null".equalsIgnoreCase(txt)) {
-                        return txt;
-                    }
+                    addUniqueCaptionPart(parts, seenLower, LocketJsonParser.optString(data, "text", ""));
+                    addUniqueCaptionPart(parts, seenLower, LocketJsonParser.optString(data, "title", ""));
+                    addUniqueCaptionPart(parts, seenLower, LocketJsonParser.optString(data, "caption", ""));
+                    addUniqueCaptionPart(parts, seenLower, LocketJsonParser.optString(data, "alt_text", ""));
                 }
+                addUniqueCaptionPart(parts, seenLower, LocketJsonParser.optString(ovMap, "alt_text", ""));
             }
         }
-        return "";
+        addUniqueCaptionPart(parts, seenLower, LocketJsonParser.optString(obj, "alt_text", ""));
+
+        if (parts.isEmpty()) {
+            return "";
+        }
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < parts.size(); i++) {
+            if (i > 0) {
+                sb.append(" \u00B7 ");
+            }
+            sb.append(parts.get(i));
+        }
+        return sb.toString();
+    }
+
+    private static void addUniqueCaptionPart(List<String> parts, Set<String> seenLower, String raw) {
+        if (raw == null) {
+            return;
+        }
+        String trimmed = raw.trim();
+        if (trimmed.isEmpty() || "null".equalsIgnoreCase(trimmed)) {
+            return;
+        }
+        String key = trimmed.toLowerCase(Locale.US);
+        if (seenLower.add(key)) {
+            parts.add(trimmed);
+        }
     }
 
     @SuppressWarnings("unchecked")
@@ -899,6 +1251,7 @@ public final class LocketBookmarksStore {
             }
 
             boolean stillBookmarked;
+            boolean changed = false;
             synchronized (LOCK) {
                 BookmarkEntry cur = ENTRIES.get(entry.canonicalUid);
                 if (cur != null) {
@@ -906,10 +1259,14 @@ public final class LocketBookmarksStore {
                     if (!savedImagePath.equals(cur.localImagePath) || !savedVideoPath.equals(cur.localVideoPath)) {
                         ENTRIES.put(entry.canonicalUid, cur.withLocalPaths(savedImagePath, savedVideoPath));
                         schedulePersistLocked();
+                        changed = true;
                     }
                 } else {
                     stillBookmarked = false;
                 }
+            }
+            if (changed) {
+                pushLiveSnapshots(LocketPatchesSettings.getAppContext());
             }
             if (!stillBookmarked) {
                 deleteConfinedFileQuietly(resolveExistingLocalFile(savedImagePath), mediaDir);
@@ -1049,15 +1406,169 @@ public final class LocketBookmarksStore {
     // API 26–35 Gallery Export Helpers
     // -------------------------------------------------------------------------
 
+    /**
+     * Decodes a photo bookmark, renders a centered rounded dark caption pill ({@code 0x8C000000})
+     * near the bottom edge with crisp white bold text, and compresses as JPEG q=94.
+     * Returns {@code null} on invalid input, decode failure, or OOM so callers fall back safely.
+     */
+    static byte[] renderPhotoWithCaptionPill(File srcFile, String caption) {
+        if (srcFile == null || !srcFile.isFile() || caption == null || caption.trim().isEmpty()) {
+            return null;
+        }
+        String cleanCaption = caption.trim();
+        Bitmap decoded = null;
+        Bitmap oriented = null;
+        Bitmap mutable = null;
+        try {
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            BitmapFactory.decodeFile(srcFile.getAbsolutePath(), bounds);
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+                return null;
+            }
+            int sample = 1;
+            int maxDim = Math.max(bounds.outWidth, bounds.outHeight);
+            while ((maxDim / sample) > MAX_EXPORT_BITMAP_DIM) {
+                sample *= 2;
+            }
+            BitmapFactory.Options decodeOpts = new BitmapFactory.Options();
+            decodeOpts.inSampleSize = sample;
+            decodeOpts.inMutable = true;
+            decoded = BitmapFactory.decodeFile(srcFile.getAbsolutePath(), decodeOpts);
+            if (decoded == null) {
+                return null;
+            }
+
+            int rotationDeg = readExifRotationDegrees(srcFile);
+            if (rotationDeg != 0) {
+                Matrix matrix = new Matrix();
+                matrix.postRotate(rotationDeg);
+                oriented = Bitmap.createBitmap(decoded, 0, 0, decoded.getWidth(), decoded.getHeight(), matrix, true);
+                if (oriented != decoded) {
+                    decoded.recycle();
+                    decoded = null;
+                }
+            } else {
+                oriented = decoded;
+                decoded = null;
+            }
+
+            if (oriented.isMutable() && oriented.getConfig() == Bitmap.Config.ARGB_8888) {
+                mutable = oriented;
+                oriented = null;
+            } else {
+                mutable = oriented.copy(Bitmap.Config.ARGB_8888, true);
+                oriented.recycle();
+                oriented = null;
+                if (mutable == null) {
+                    return null;
+                }
+            }
+
+            int w = mutable.getWidth();
+            int h = mutable.getHeight();
+            int minDim = Math.min(w, h);
+            float textSize = Math.max(20f, Math.min(54f, minDim * 0.042f));
+
+            TextPaint tp = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+            tp.setColor(0xFFFFFFFF);
+            tp.setTextSize(textSize);
+            tp.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
+
+            float hPad = Math.max(18f, textSize * 0.72f);
+            float vPad = Math.max(12f, textSize * 0.44f);
+            float outerMarginH = Math.max(20f, w * 0.06f);
+            int maxTextW = Math.max(80, (int) Math.floor(w - 2f * outerMarginH - 2f * hPad));
+
+            StaticLayout layout = StaticLayout.Builder
+                    .obtain(cleanCaption, 0, cleanCaption.length(), tp, maxTextW)
+                    .setAlignment(Layout.Alignment.ALIGN_CENTER)
+                    .setIncludePad(false)
+                    .setMaxLines(4)
+                    .setEllipsize(TextUtils.TruncateAt.END)
+                    .build();
+
+            float maxLineW = 0f;
+            for (int i = 0; i < layout.getLineCount(); i++) {
+                float lw = layout.getLineWidth(i);
+                if (lw > maxLineW) {
+                    maxLineW = lw;
+                }
+            }
+            float pillW = Math.min(w - 2f * outerMarginH, Math.max(1f, maxLineW) + 2f * hPad);
+            float pillH = layout.getHeight() + 2f * vPad;
+            float bottomMargin = Math.max(20f, h * 0.045f);
+            float pillLeft = (w - pillW) * 0.5f;
+            float pillBottom = h - bottomMargin;
+            float pillTop = Math.max(bottomMargin, pillBottom - pillH);
+            float pillRight = pillLeft + pillW;
+            float radius = Math.min(pillH * 0.5f, Math.max(20f, textSize * 0.95f));
+
+            Paint bgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            bgPaint.setColor(0x8C000000);
+            bgPaint.setStyle(Paint.Style.FILL);
+
+            Canvas canvas = new Canvas(mutable);
+            RectF pillRect = new RectF(pillLeft, pillTop, pillRight, pillTop + pillH);
+            canvas.drawRoundRect(pillRect, radius, radius, bgPaint);
+            canvas.save();
+            canvas.translate((w - layout.getWidth()) * 0.5f, pillTop + vPad);
+            layout.draw(canvas);
+            canvas.restore();
+
+            ByteArrayOutputStream baos = new ByteArrayOutputStream(64 * 1024);
+            if (!mutable.compress(Bitmap.CompressFormat.JPEG, 94, baos)) {
+                return null;
+            }
+            return baos.toByteArray();
+        } catch (Throwable ignored) {
+            return null;
+        } finally {
+            if (decoded != null && !decoded.isRecycled()) {
+                decoded.recycle();
+            }
+            if (oriented != null && !oriented.isRecycled()) {
+                oriented.recycle();
+            }
+            if (mutable != null && !mutable.isRecycled()) {
+                mutable.recycle();
+            }
+        }
+    }
+
+    private static int readExifRotationDegrees(File file) {
+        try {
+            ExifInterface exif = new ExifInterface(file.getAbsolutePath());
+            int orientation = exif.getAttributeInt(
+                    ExifInterface.TAG_ORIENTATION,
+                    ExifInterface.ORIENTATION_NORMAL
+            );
+            switch (orientation) {
+                case ExifInterface.ORIENTATION_ROTATE_90:
+                    return 90;
+                case ExifInterface.ORIENTATION_ROTATE_180:
+                    return 180;
+                case ExifInterface.ORIENTATION_ROTATE_270:
+                    return 270;
+                default:
+                    return 0;
+            }
+        } catch (Throwable ignored) {
+            return 0;
+        }
+    }
+
     private static boolean downloadHttpsToGallery(
             Context context,
             String urlStr,
             String fileName,
             String mimeType,
             boolean isVideo,
-            long timestampMs
+            long timestampMs,
+            String caption
     ) throws IOException {
         HttpURLConnection conn = null;
+        File tempPhoto = null;
         try {
             conn = openHttpsConnectionWithRedirects(urlStr);
             if (conn == null) {
@@ -1067,10 +1578,36 @@ public final class LocketBookmarksStore {
             if (status < 200 || status >= 300) {
                 return false;
             }
+            if (!isVideo && caption != null && !caption.trim().isEmpty()) {
+                File cacheDir = context.getCacheDir();
+                if (cacheDir != null && (cacheDir.exists() || cacheDir.mkdirs())) {
+                    tempPhoto = File.createTempFile("locket_bm_export_", ".jpg", cacheDir);
+                    try (InputStream in = conn.getInputStream();
+                         FileOutputStream fos = new FileOutputStream(tempPhoto, false)) {
+                        if (!copyBounded(in, fos, MAX_IMAGE_BYTES)) {
+                            return false;
+                        }
+                        fos.flush();
+                    }
+                    byte[] rendered = renderPhotoWithCaptionPill(tempPhoto, caption);
+                    if (rendered != null && rendered.length > 0) {
+                        try (ByteArrayInputStream bais = new ByteArrayInputStream(rendered)) {
+                            return writeStreamToGallery(context, bais, fileName, mimeType, false, timestampMs);
+                        }
+                    }
+                    try (FileInputStream fis = new FileInputStream(tempPhoto)) {
+                        return writeStreamToGallery(context, fis, fileName, mimeType, false, timestampMs);
+                    }
+                }
+            }
             try (InputStream in = conn.getInputStream()) {
                 return writeStreamToGallery(context, in, fileName, mimeType, isVideo, timestampMs);
             }
         } finally {
+            if (tempPhoto != null && tempPhoto.exists()) {
+                //noinspection ResultOfMethodCallIgnored
+                tempPhoto.delete();
+            }
             if (conn != null) {
                 try {
                     conn.disconnect();

@@ -812,6 +812,151 @@ class LocketExtensionCoreTest {
         assertTrue(capMap.containsKey("uid_5"));
     }
 
+    @Test
+    void bookmarksStoreCombinesCaptionsOverlaysSanitizesAndExportsSnapshots(@TempDir Path tempDir) throws IOException {
+        // 1. Combines caption + multi-overlay texts (data.text, data.title, data.caption, alt_text), deduplicated
+        String multiOverlayPayload = "{"
+                + "\"canonical_uid\":\"mom_multi_1\","
+                + "\"user\":\"friend_7\","
+                + "\"thumbnail_url\":\"https://cdn.example.com/multi.jpg\","
+                + "\"caption\":\"Morning coffee\","
+                + "\"overlays\":["
+                + "{\"type\":\"text\",\"data\":{\"text\":\"Morning coffee\",\"caption\":\"Latte art\"},\"localImagePath\":\"/etc/passwd\"},"
+                + "{\"type\":\"weather\",\"alt_text\":\"22C Sunny\",\"data\":{\"title\":\"Tokyo\",\"text\":\"22C Sunny\",\"filePath\":\"/etc/shadow\"}},"
+                + "{\"type\":\"music\",\"data\":{\"text\":\"latte art\",\"caption\":\"Now Playing\"}}"
+                + "],"
+                + "\"date\":{\"seconds\":1700005555},"
+                + "\"group_id\":\"grp_coffee\""
+                + "}";
+        LocketBookmarksStore.BookmarkEntry parsed =
+                LocketBookmarksStore.parseMomentPayload(multiOverlayPayload, 1_700_006_000_000L, false);
+        assertEquals("Morning coffee · Latte art · 22C Sunny · Tokyo · Now Playing", parsed.caption);
+        assertFalse(parsed.overlaysJson.isEmpty(), "overlaysJson must be persisted");
+        assertFalse(parsed.overlaysJson.contains("/etc/passwd"), "Spoofable localImagePath must be stripped from overlaysJson");
+        assertFalse(parsed.overlaysJson.contains("/etc/shadow"), "Spoofable filePath must be stripped from overlaysJson");
+
+        // 2. Roundtrip overlaysJson through serializeIndexJson / parseIndexJson & backward compatibility when absent
+        String indexJson = LocketBookmarksStore.serializeIndexJson(Collections.singletonList(parsed));
+        assertTrue(indexJson.contains("\"overlaysJson\":"), "serializeIndexJson must persist overlaysJson");
+        List<LocketBookmarksStore.BookmarkEntry> reloaded = LocketBookmarksStore.parseIndexJson(indexJson);
+        assertEquals(1, reloaded.size());
+        assertEquals(parsed.caption, reloaded.get(0).caption);
+        assertEquals(parsed.overlaysJson, reloaded.get(0).overlaysJson);
+
+        // Old index.json without overlaysJson falls back cleanly to ""
+        String legacyIndexJson = "[{"
+                + "\"canonicalUid\":\"mom_legacy\","
+                + "\"userUid\":\"u_legacy\","
+                + "\"thumbnailUrl\":\"https://cdn.example.com/leg.jpg\","
+                + "\"videoUrl\":\"\","
+                + "\"caption\":\"Legacy cap\","
+                + "\"dateSeconds\":1700001000,"
+                + "\"groupId\":\"\","
+                + "\"bookmarkedAtMs\":1700001001000,"
+                + "\"localImagePath\":\"\","
+                + "\"localVideoPath\":\"\""
+                + "}]";
+        List<LocketBookmarksStore.BookmarkEntry> legacyReloaded = LocketBookmarksStore.parseIndexJson(legacyIndexJson);
+        assertEquals(1, legacyReloaded.size());
+        assertEquals("", legacyReloaded.get(0).overlaysJson);
+
+        // sanitizeOverlaysJson rejects malformed strings and spoofed URLs
+        assertEquals("", LocketBookmarksStore.sanitizeOverlaysJson("not-json-array"));
+        assertEquals("", LocketBookmarksStore.sanitizeOverlaysJson("[]"));
+        String sanitizedStr = LocketBookmarksStore.sanitizeOverlaysJson("[{\"type\":\"tag\",\"data\":{\"text\":\"Safe\",\"url\":\"file:///etc/passwd\"}}]");
+        assertTrue(sanitizedStr.contains("\"Safe\""));
+        assertFalse(sanitizedStr.contains("file:///etc/passwd"));
+
+        // 3. exportSnapshotsJson emits compact JSON array with file:// upgrade when cached image exists
+        File localPhoto = tempDir.resolve("cached_photo.jpg").toFile();
+        Files.write(localPhoto.toPath(), new byte[]{1, 2, 3, 4});
+        LocketBookmarksStore.BookmarkEntry withLocal = parsed.withLocalPaths(localPhoto.getAbsolutePath(), "");
+        assertEquals(parsed.overlaysJson, withLocal.overlaysJson, "withLocalPaths must preserve overlaysJson");
+
+        File storeDir = tempDir.resolve(LocketBookmarksStore.DIR_NAME).toFile();
+        assertTrue(storeDir.mkdirs());
+        Files.write(
+                new File(storeDir, LocketBookmarksStore.INDEX_FILE_NAME).toPath(),
+                LocketBookmarksStore.serializeIndexJson(Arrays.asList(withLocal, legacyReloaded.get(0))).getBytes(StandardCharsets.UTF_8)
+        );
+        try {
+            LocketBookmarksStore.initDir(tempDir.toFile());
+            String snapshotsJson = LocketBookmarksStore.exportSnapshotsJson(null);
+            List<Object> snapshots = LocketJsonParser.parseArray(snapshotsJson);
+            assertEquals(2, snapshots.size());
+            @SuppressWarnings("unchecked")
+            java.util.Map<String, Object> first = (java.util.Map<String, Object>) snapshots.get(0);
+            assertEquals("mom_multi_1", first.get("canonical_uid"));
+            assertEquals("friend_7", first.get("user"));
+            assertEquals("file://" + localPhoto.getAbsolutePath(), first.get("thumbnail_url"));
+            assertEquals(parsed.caption, first.get("caption"));
+            assertEquals("grp_coffee", first.get("group_id"));
+            assertTrue(first.get("overlays") instanceof List);
+            assertEquals(3, ((List<?>) first.get("overlays")).size());
+            @SuppressWarnings("unchecked")
+            java.util.Map<String, Object> firstDate = (java.util.Map<String, Object>) first.get("date");
+            assertEquals(1700005555L, ((Number) firstDate.get("seconds")).longValue());
+
+            @SuppressWarnings("unchecked")
+            java.util.Map<String, Object> second = (java.util.Map<String, Object>) snapshots.get(1);
+            assertEquals("mom_legacy", second.get("canonical_uid"));
+            assertEquals("https://cdn.example.com/leg.jpg", second.get("thumbnail_url"));
+            assertTrue(second.get("overlays") instanceof List);
+            assertEquals(0, ((List<?>) second.get("overlays")).size());
+        } finally {
+            LocketBookmarksStore.initDir(null);
+        }
+    }
+
+    @Test
+    void pillConfigVipMapAndHistoryFilterModeHelpersWorkOnHeadlessJvm() {
+        // 1. Pill config JSON reflects defaults (all true when active)
+        String pillJson = LocketPatchesSettings.buildPillConfigJson();
+        java.util.Map<String, Object> pillMap = LocketJsonParser.parseObject(pillJson);
+        assertEquals(Boolean.TRUE, pillMap.get("pill"));
+        assertEquals(Boolean.TRUE, pillMap.get("bm"));
+        assertEquals(Boolean.TRUE, pillMap.get("b"));
+        assertEquals(Boolean.TRUE, pillMap.get("s"));
+        assertEquals(Boolean.TRUE, pillMap.get("v"));
+
+        // 2. VIP map export
+        LocketVipStore.resetForTesting();
+        try {
+            assertEquals("{}", LocketVipStore.exportVipMapJson());
+            LocketVipStore.setVip(null, "friend_1", true);
+            LocketVipStore.setVip(null, "friend\"2", true);
+            String vipMapJson = LocketVipStore.exportVipMapJson();
+            java.util.Map<String, Object> vipMap = LocketJsonParser.parseObject(vipMapJson);
+            assertEquals(2, vipMap.size());
+            assertEquals(1L, ((Number) vipMap.get("friend_1")).longValue());
+            assertEquals(1L, ((Number) vipMap.get("friend\"2")).longValue());
+            assertEquals("saved", LocketVipStore.VIP_MAP_KEY);
+        } finally {
+            LocketVipStore.resetForTesting();
+        }
+
+        // 3. HistoryFilterDialog mode helpers
+        try {
+            LocketHistoryFilterDialog.clearBookmarksMode(null);
+            LocketHistoryFilterDialog.clearSearchMode(null);
+            assertFalse(LocketHistoryFilterDialog.isBookmarksModeActive());
+            assertFalse(LocketHistoryFilterDialog.isSearchModeActive());
+
+            LocketHistoryFilterDialog.toggleBookmarksFeedMode(null);
+            assertTrue(LocketHistoryFilterDialog.isBookmarksModeActive());
+            LocketHistoryFilterDialog.toggleBookmarksFeedMode(null);
+            assertFalse(LocketHistoryFilterDialog.isBookmarksModeActive());
+
+            LocketHistoryFilterDialog.setBookmarksFeedMode(null, true);
+            assertTrue(LocketHistoryFilterDialog.isBookmarksModeActive());
+            LocketHistoryFilterDialog.clearBookmarksMode(null);
+            assertFalse(LocketHistoryFilterDialog.isBookmarksModeActive());
+        } finally {
+            LocketHistoryFilterDialog.clearBookmarksMode(null);
+            LocketHistoryFilterDialog.clearSearchMode(null);
+        }
+    }
+
     // -------------------------------------------------------------------------
     // LocketBridgeDispatcher — headless pure-JVM route classification
     // -------------------------------------------------------------------------
@@ -825,14 +970,23 @@ class LocketExtensionCoreTest {
         // 2. Unapplied feature routes consume locket: prefix cleanly without touching store or MainLooper
         LocketPatchesSettings.setAppliedForTest(LocketPatchFeature.BOOKMARKS_VAULT, false);
         LocketPatchesSettings.setAppliedForTest(LocketPatchFeature.HISTORY_SEARCH_FILTER, false);
+        LocketPatchesSettings.setAppliedForTest(LocketPatchFeature.BULK_SAVE_MOMENTS, false);
+        LocketHistoryFilterDialog.clearBookmarksMode(null);
+        LocketHistoryFilterDialog.clearSearchMode(null);
         try {
             LocketBookmarksStore.initDir(tempDir.toFile());
             String payload = "{\"canonical_uid\":\"mom_bridge_1\",\"caption\":\"Bridge cap\",\"date\":{\"_seconds\":1700000100}}";
             assertTrue(LocketBridgeDispatcher.dispatch("locket:open:bookmarks"));
             assertTrue(LocketBridgeDispatcher.dispatch("locket:open:history_filter"));
+            assertTrue(LocketBridgeDispatcher.dispatch("locket:open:bookmarks_mode"));
+            assertTrue(LocketBridgeDispatcher.dispatch("locket:open:clear_bookmarks"));
+            assertTrue(LocketBridgeDispatcher.dispatch("locket:open:clear_search"));
+            assertTrue(LocketBridgeDispatcher.dispatch("locket:open:vip_confirm:friend_42"));
             assertTrue(LocketBridgeDispatcher.dispatch("locket:bookmark:" + payload));
             assertFalse(LocketBookmarksStore.isBookmarked(null, "mom_bridge_1"),
                     "Unapplied BOOKMARKS_VAULT must not mutate bookmarks store");
+            assertFalse(LocketHistoryFilterDialog.isBookmarksModeActive(),
+                    "Unapplied BOOKMARKS_VAULT must not toggle bookmarks feed mode");
 
             // 3. Applied routes toggle bookmarks and dispatch open:* commands safely on pure JVM
             LocketPatchesSettings.setAppliedForTest(LocketPatchFeature.BOOKMARKS_VAULT, true);
@@ -845,9 +999,19 @@ class LocketExtensionCoreTest {
 
             assertTrue(LocketBridgeDispatcher.dispatch("locket:open:bookmarks"));
             assertTrue(LocketBridgeDispatcher.dispatch("locket:open:history_filter"));
+            assertTrue(LocketBridgeDispatcher.dispatch("locket:open:bookmarks_mode"));
+            assertTrue(LocketHistoryFilterDialog.isBookmarksModeActive());
+            assertTrue(LocketBridgeDispatcher.dispatch("locket:open:clear_bookmarks"));
+            assertFalse(LocketHistoryFilterDialog.isBookmarksModeActive());
+            assertTrue(LocketBridgeDispatcher.dispatch("locket:open:clear_search"));
+            assertTrue(LocketBridgeDispatcher.dispatch("locket:open:vip_confirm:friend_42"));
+            assertTrue(LocketBridgeDispatcher.dispatch("locket:open:vip_confirm:"));
         } finally {
+            LocketHistoryFilterDialog.clearBookmarksMode(null);
+            LocketHistoryFilterDialog.clearSearchMode(null);
             LocketPatchesSettings.setAppliedForTest(LocketPatchFeature.BOOKMARKS_VAULT, false);
             LocketPatchesSettings.setAppliedForTest(LocketPatchFeature.HISTORY_SEARCH_FILTER, false);
+            LocketPatchesSettings.setAppliedForTest(LocketPatchFeature.BULK_SAVE_MOMENTS, false);
             LocketBookmarksStore.initDir(null);
         }
     }

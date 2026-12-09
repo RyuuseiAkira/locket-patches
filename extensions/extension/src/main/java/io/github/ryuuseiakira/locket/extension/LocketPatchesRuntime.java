@@ -64,6 +64,7 @@ public final class LocketPatchesRuntime {
             snapshot.append("paused=").append(paused);
         }
         StringBuilder detailBuf = detailed ? new StringBuilder(384) : null;
+        boolean publishedVipMap = false;
 
         for (LocketPatchFeature feature : LocketPatchFeature.values()) {
             boolean applied = LocketPatchesSettings.isApplied(feature);
@@ -223,15 +224,44 @@ public final class LocketPatchesRuntime {
                 }
             }
             if (feature == LocketPatchFeature.BOOKMARKS_VAULT) {
-                String bookmarksUidJson = LocketBookmarksStore.exportUidMapJson(LocketPatchesSettings.getAppContext());
+                android.content.Context appCtx = LocketPatchesSettings.getAppContext();
+                String bookmarksUidJson = LocketBookmarksStore.exportUidMapJson(appCtx);
                 String safeJson = bookmarksUidJson != null ? bookmarksUidJson : "{}";
                 values.put("bookmarks", safeJson);
+                injectedKeys++;
+
+                String snapshotsJson = LocketBookmarksStore.exportSnapshotsJson(appCtx);
+                String safeSnapshots = snapshotsJson != null ? snapshotsJson : "[]";
+                values.put("snapshots", safeSnapshots);
+                injectedKeys++;
+
+                String pillJson = LocketPatchesSettings.buildPillConfigJson();
+                String safePill = pillJson != null ? pillJson : "{}";
+                values.put("pill", safePill);
+                injectedKeys++;
+
+                if (detailBuf != null) {
+                    if (detailBuf.length() > 0) {
+                        detailBuf.append(", ");
+                    }
+                    detailBuf.append("bookmarks=<len=").append(safeJson.length()).append('>')
+                            .append(", snapshots=<len=").append(safeSnapshots.length()).append('>')
+                            .append(", pill=").append(safePill);
+                }
+            }
+            if ((feature == LocketPatchFeature.BOOKMARKS_VAULT
+                    || feature == LocketPatchFeature.BULK_SAVE_MOMENTS)
+                    && !publishedVipMap) {
+                publishedVipMap = true;
+                String vipMapJson = LocketVipStore.exportVipMapJson();
+                String safeVip = vipMapJson != null ? vipMapJson : "{}";
+                values.put(LocketVipStore.VIP_MAP_KEY, safeVip);
                 injectedKeys++;
                 if (detailBuf != null) {
                     if (detailBuf.length() > 0) {
                         detailBuf.append(", ");
                     }
-                    detailBuf.append("bookmarks=<len=").append(safeJson.length()).append('>');
+                    detailBuf.append(LocketVipStore.VIP_MAP_KEY).append("=<len=").append(safeVip.length()).append('>');
                 }
             }
             List<LocketPatchOption> options = LocketPatchOption.forFeature(feature);

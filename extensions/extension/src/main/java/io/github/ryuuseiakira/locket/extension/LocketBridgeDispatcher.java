@@ -354,6 +354,56 @@ public final class LocketBridgeDispatcher {
                         }
                     });
                 }
+            } else if ("bookmarks_mode".equals(target)) {
+                if (LocketPatchesSettings.isApplied(LocketPatchFeature.BOOKMARKS_VAULT)
+                        && LocketPatchesSettings.isActive(LocketPatchFeature.BOOKMARKS_VAULT)) {
+                    Context ctx = resolveAppContext();
+                    if (ctx == null) {
+                        ctx = LocketPatchesSettings.getAppContext();
+                    }
+                    LocketHistoryFilterDialog.toggleBookmarksFeedMode(ctx);
+                    final String msg = LocketHistoryFilterDialog.isBookmarksModeActive()
+                            ? "Bookmarks feed"
+                            : "Showing all History";
+                    postMain(() -> showAppToast(msg));
+                }
+            } else if ("clear_bookmarks".equals(target)) {
+                if (LocketPatchesSettings.isApplied(LocketPatchFeature.BOOKMARKS_VAULT)
+                        && LocketPatchesSettings.isActive(LocketPatchFeature.BOOKMARKS_VAULT)) {
+                    Context ctx = resolveAppContext();
+                    if (ctx == null) {
+                        ctx = LocketPatchesSettings.getAppContext();
+                    }
+                    LocketHistoryFilterDialog.clearBookmarksMode(ctx);
+                }
+            } else if ("clear_search".equals(target)) {
+                if (LocketPatchesSettings.isApplied(LocketPatchFeature.HISTORY_SEARCH_FILTER)
+                        && LocketPatchesSettings.isActive(LocketPatchFeature.HISTORY_SEARCH_FILTER)) {
+                    Context ctx = resolveAppContext();
+                    if (ctx == null) {
+                        ctx = LocketPatchesSettings.getAppContext();
+                    }
+                    LocketHistoryFilterDialog.clearSearchMode(ctx);
+                }
+            } else if (target.startsWith("vip_confirm:")) {
+                boolean vipRouteActive = (LocketPatchesSettings.isApplied(LocketPatchFeature.BOOKMARKS_VAULT)
+                        && LocketPatchesSettings.isActive(LocketPatchFeature.BOOKMARKS_VAULT))
+                        || (LocketPatchesSettings.isApplied(LocketPatchFeature.BULK_SAVE_MOMENTS)
+                        && LocketPatchesSettings.isActive(LocketPatchFeature.BULK_SAVE_MOMENTS));
+                if (vipRouteActive) {
+                    final String uid = LocketVipStore.sanitizeVipUid(target.substring("vip_confirm:".length()));
+                    if (uid != null) {
+                        postMain(() -> {
+                            Activity act = LocketPatchesEntry.getCurrentActivity();
+                            if (act == null) {
+                                act = LocketLifecycle.getResumedActivity();
+                            }
+                            if (act != null && !act.isFinishing() && !act.isDestroyed()) {
+                                showVipConfirmDialog(act, uid);
+                            }
+                        });
+                    }
+                }
             }
             return true;
         }
@@ -788,6 +838,48 @@ public final class LocketBridgeDispatcher {
             Toast.makeText(appCtx != null ? appCtx : ctx, message, Toast.LENGTH_SHORT).show();
         } catch (RuntimeException ignored) {
         }
+    }
+
+    private static void showVipConfirmDialog(final Activity act, final String uid) {
+        if (act == null || uid == null || act.isFinishing() || act.isDestroyed()) {
+            return;
+        }
+        LocketVipStore.init(act);
+        LocketFriendMuteStore.init(act);
+        String resolved = LocketFriendMuteStore.resolveDisplayName(act, uid);
+        final String displayName = (resolved != null && !resolved.trim().isEmpty())
+                ? resolved.trim()
+                : (uid.length() > 16 ? uid.substring(0, 16) + "\u2026" : uid);
+        final boolean currentlyVip = LocketVipStore.isVip(uid);
+        String title = currentlyVip
+                ? ("Remove " + displayName + " from VIP?")
+                : ("Add " + displayName + " to VIP?");
+        String message = currentlyVip
+                ? (displayName + " is currently in your VIP Friends list. Confirm to remove them.")
+                : (displayName + " will be added to your VIP Friends list for instant VIP access and auto-archiving.");
+        LocketSheetComponents ui = new LocketSheetComponents(new LocketTheme(act));
+        ui.showConfirmSheet(
+                act,
+                title,
+                message,
+                "Confirm",
+                currentlyVip,
+                "Cancel",
+                () -> {
+                    boolean nextVip = !currentlyVip;
+                    LocketVipStore.setVip(act, uid, nextVip);
+                    LocketVipStore.pushLiveVipMap();
+                    try {
+                        Toast.makeText(
+                                act,
+                                nextVip ? ("Added " + displayName + " to VIP")
+                                        : ("Removed " + displayName + " from VIP"),
+                                Toast.LENGTH_SHORT
+                        ).show();
+                    } catch (RuntimeException ignored) {
+                    }
+                }
+        );
     }
 
     private static Context resolveAppContext() {
