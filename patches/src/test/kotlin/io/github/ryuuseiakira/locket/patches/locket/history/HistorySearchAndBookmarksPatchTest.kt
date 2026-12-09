@@ -540,6 +540,117 @@ class HistorySearchAndBookmarksPatchTest {
         }
     }
 
+    @Test
+    fun `BookmarksVault injects HistoryCell quick-action pill keeping frameSize 59 and commutes with KeepDeletedLockets across 12472 and 12473`() {
+        val raw12472 = HbcTestFixtures.requireRealBundle()
+        val bundle12473File = locateRepoRoot()?.parentFile
+            ?.let { File(it, "sandbox/out/bundle_12473.hbc") }
+        val targets = buildList {
+            add("bundle_12472" to raw12472)
+            if (bundle12473File != null && bundle12473File.isFile) {
+                add("bundle_12473" to bundle12473File.readBytes())
+            }
+        }
+        assertTrue(targets.isNotEmpty())
+
+        for ((name, rawBytes) in targets) {
+            val origDoc = HbcDocument.parse(rawBytes)
+            val solo = HermesPatcher.patch(rawBytes, HermesMutation.BookmarksVault())
+            val batch = buildList {
+                add(HermesMutation.CommandChannel)
+                add(HermesMutation.FriendDirectorySync)
+                add(HermesMutation.HistorySearchFilter())
+                add(HermesMutation.BookmarksVault())
+                add(HermesMutation.VideoPlaybackControl())
+                add(HermesMutation.KeepDeletedLockets())
+                if (name == "bundle_12472") {
+                    add(HermesMutation.GhostMomentManualView())
+                }
+                add(HermesMutation.CoverScreenLayout())
+            }
+            val fwd = HermesPatcher.patch(rawBytes, batch)
+            val rev = HermesPatcher.patch(rawBytes, batch.reversed())
+
+            for ((label, res) in listOf("SOLO" to solo, "FWD" to fwd, "REV" to rev)) {
+                assertValidSha1Footer(res.bytes)
+                val doc = HbcDocument.parse(res.bytes)
+                assertEquals(origDoc.stringCount, doc.stringCount, "$name $label must add 0 new HBC strings.")
+                for (site in res.appliedSites) {
+                    val meta = doc.readFunctionMeta(site.functionIndex)
+                    val code = doc.copySlice(meta.codeOffset, meta.codeSize)
+                    HbcValidator.validateFunction(
+                        doc = doc,
+                        code = code,
+                        frameSize = meta.frameSize,
+                        highestReadCacheIndex = meta.highestReadCacheIndex,
+                        exceptionHandlers = HbcRelocator.readExceptionHandlers(doc, meta),
+                    )
+                }
+            }
+            assertEquals(
+                fwd.appliedSites.map { it.functionIndex }.toSet(),
+                rev.appliedSites.map { it.functionIndex }.toSet(),
+                "$name FWD and REV must touch identical function indices.",
+            )
+
+            val hcSite = solo.appliedSites.firstOrNull { it.label.endsWith(":HistoryCell") }
+            assertNotNull(hcSite, "$name expected BookmarksVault:HistoryCell site.")
+            val pillSite = solo.appliedSites.firstOrNull { it.label.endsWith(":HistoryCell.pill") }
+            assertNotNull(pillSite, "$name expected BookmarksVault:HistoryCell.pill site.")
+
+            val origHcMeta = origDoc.readFunctionMeta(hcSite.functionIndex)
+            assertEquals(59, origHcMeta.frameSize, "$name stock HistoryCell expected frameSize == 59.")
+            for ((label, res) in listOf("SOLO" to solo, "FWD" to fwd, "REV" to rev)) {
+                val doc = HbcDocument.parse(res.bytes)
+                val patchedHcMeta = doc.readFunctionMeta(hcSite.functionIndex)
+                assertEquals(59, patchedHcMeta.frameSize, "$name $label HistoryCell MUST keep frameSize == 59.")
+                val hcCode = doc.copySlice(patchedHcMeta.codeOffset, patchedHcMeta.codeSize)
+                val closures = HbcDecoder.collectChildClosures(hcCode, generatorsOnly = false)
+                assertTrue(
+                    pillSite.functionIndex in closures,
+                    "$name $label HistoryCell must create closure fn#${pillSite.functionIndex}.",
+                )
+            }
+
+            val soloDoc = HbcDocument.parse(solo.bytes)
+            val pillMeta = soloDoc.readFunctionMeta(pillSite.functionIndex)
+            val pillCode = soloDoc.copySlice(pillMeta.codeOffset, pillMeta.codeSize)
+            assertFalse(HbcDecoder.containsStackTopCallOp(pillCode), "$name HistoryCell.pill must remain stackTop=false.")
+            assertTrue(pillMeta.frameSize <= HbcDocument.MAX_SMALL_FRAME_SIZE)
+
+            val reqStrings = setOf(
+                "VolumeKeyModule", "addListener", "locket", ":", "open", "bookmarks", "mode",
+                "history", "filter", "bookmark", "vi", "p", "confirm", "pill", "saved",
+                "String", "fromCharCode", "TouchableOpacity", "#FFD700", "#FFFFFF",
+                "rgba(0, 0, 0, 0.25)", "rgba(255, 255, 255, 0.2)", "600",
+            )
+            val sids = soloDoc.resolveStringIds(reqStrings)
+            assertEquals(reqStrings.size, sids.size, "$name missing expected HistoryCell.pill strings.")
+
+            val foundAll = collectAllReferencedStrings(pillCode)
+            for ((k, sid) in sids) {
+                assertTrue(sid in foundAll, "$name HistoryCell.pill must reference '$k'.")
+            }
+
+            val idOpStrings = mutableSetOf<Int>()
+            for (pc in HbcRewriterUtils.collectInsnPcs(pillCode)) {
+                HbcDecoder.decodeGetById(pillCode, pc, pillCode.size)?.let { idOpStrings.add(it.stringId) }
+                HbcDecoder.decodePutNewOwnById(pillCode, pc, pillCode.size)?.let { idOpStrings.add(it.stringId) }
+                HbcRewriterUtils.readPutByIdStringId(pillCode, pc)?.let { idOpStrings.add(it) }
+            }
+            for (nonId in listOf("saved", "locket", "#FFD700", "#FFFFFF", "600", "rgba(0, 0, 0, 0.25)", "rgba(255, 255, 255, 0.2)")) {
+                assertFalse(
+                    sids.getValue(nonId) in idOpStrings,
+                    "$name HistoryCell.pill must NEVER use GetById/PutById/PutNewOwnById on non-Identifier '$nonId'.",
+                )
+            }
+            val openUrlId = soloDoc.resolveStringIds(setOf("openURL"))["openURL"]
+            if (openUrlId != null) {
+                assertFalse(openUrlId in foundAll, "$name HistoryCell.pill must NEVER use Linking.openURL.")
+            }
+        }
+    }
+
     private fun collectAllReferencedStrings(code: ByteArray): Set<Int> {
         val out = mutableSetOf<Int>()
         for (pc in HbcRewriterUtils.collectInsnPcs(code)) {

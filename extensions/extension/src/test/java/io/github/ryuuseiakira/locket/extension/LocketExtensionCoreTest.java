@@ -1128,6 +1128,74 @@ class LocketExtensionCoreTest {
         }
     }
 
+    @Test
+    void topViewfinderPillIconsAndGeometryRespectSettingsAndBounds() {
+        assertEquals(9, LocketGridDrawable.BTN_PILL_BOOKMARKS);
+        assertEquals(10, LocketGridDrawable.BTN_PILL_SEARCH);
+
+        InMemorySharedPreferences prefs = new InMemorySharedPreferences();
+        LocketPatchesSettings.setPrefsForTest(prefs);
+        LocketPatchesSettings.setAppliedForTest(LocketPatchFeature.BOOKMARKS_VAULT, true);
+        LocketPatchesSettings.setAppliedForTest(LocketPatchFeature.HISTORY_SEARCH_FILTER, true);
+        try {
+            assertArrayEquals(
+                    new int[]{LocketGridDrawable.BTN_PILL_BOOKMARKS, LocketGridDrawable.BTN_PILL_SEARCH},
+                    LocketGridDrawable.resolveTopPillIcons()
+            );
+
+            LocketPatchesSettings.setOptionBoolean(null, LocketPatchOption.PILL_SHOW_BOOKMARKS_VIEW_ICON, false);
+            assertArrayEquals(
+                    new int[]{LocketGridDrawable.BTN_PILL_SEARCH},
+                    LocketGridDrawable.resolveTopPillIcons()
+            );
+
+            LocketPatchesSettings.setOptionBoolean(null, LocketPatchOption.PILL_SHOW_SEARCH_ICON, false);
+            assertEquals(0, LocketGridDrawable.resolveTopPillIcons().length);
+
+            LocketPatchesSettings.setOptionBoolean(null, LocketPatchOption.PILL_SHOW_BOOKMARKS_VIEW_ICON, true);
+            LocketPatchesSettings.setOptionBoolean(null, LocketPatchOption.PILL_SHOW_SEARCH_ICON, true);
+            LocketPatchesSettings.setOptionBoolean(null, LocketPatchOption.SHOW_MOMENT_ACTION_PILL, false);
+            assertEquals(0, LocketGridDrawable.resolveTopPillIcons().length);
+
+            LocketPatchesSettings.setOptionBoolean(null, LocketPatchOption.SHOW_MOMENT_ACTION_PILL, true);
+            prefs.edit().putBoolean(LocketPatchesSettings.KEY_PAUSED, true).apply();
+            assertEquals(0, LocketGridDrawable.resolveTopPillIcons().length);
+
+            prefs.edit().putBoolean(LocketPatchesSettings.KEY_PAUSED, false).apply();
+            LocketPatchesSettings.setEnabled(null, LocketPatchFeature.BOOKMARKS_VAULT, false);
+            assertArrayEquals(
+                    new int[]{LocketGridDrawable.BTN_PILL_SEARCH},
+                    LocketGridDrawable.resolveTopPillIcons()
+            );
+        } finally {
+            LocketPatchesSettings.setAppliedForTest(LocketPatchFeature.BOOKMARKS_VAULT, false);
+            LocketPatchesSettings.setAppliedForTest(LocketPatchFeature.HISTORY_SEARCH_FILTER, false);
+            LocketPatchesSettings.setPrefsForTest(null);
+        }
+
+        assertEquals(0, LocketGridDrawable.computeTopPillRect(0f, 1920f, 3f, 2).length);
+        assertEquals(0, LocketGridDrawable.computeTopPillRect(1080f, 0f, 3f, 2).length);
+        assertEquals(0, LocketGridDrawable.computeTopPillRect(1080f, 1920f, 3f, 0).length);
+
+        float[] pill = LocketGridDrawable.computeTopPillRect(1080f, 1920f, 3f, 2);
+        assertEquals(4, pill.length);
+        assertEquals(540f, (pill[0] + pill[2]) * 0.5f, 0.01f);
+        assertEquals(42f, pill[1], 0.01f);
+        assertEquals(222f, pill[2] - pill[0], 0.01f);
+        assertEquals(108f, pill[3] - pill[1], 0.01f);
+
+        float[] slot0 = LocketGridDrawable.computeTopPillIconRect(1080f, 1920f, 3f, 0, 2);
+        float[] slot1 = LocketGridDrawable.computeTopPillIconRect(1080f, 1920f, 3f, 1, 2);
+        assertEquals(4, slot0.length);
+        assertEquals(4, slot1.length);
+        assertEquals(78f, slot0[2] - slot0[0], 0.01f);
+        assertEquals(78f, slot0[3] - slot0[1], 0.01f);
+        assertEquals(18f, slot1[0] - slot0[2], 0.01f);
+        assertTrue(slot0[0] > pill[0] && slot1[2] < pill[2]);
+        assertEquals(0, LocketGridDrawable.computeTopPillIconRect(1080f, 1920f, 3f, -1, 2).length);
+        assertEquals(0, LocketGridDrawable.computeTopPillIconRect(1080f, 1920f, 3f, 2, 2).length);
+    }
+
     // -------------------------------------------------------------------------
     // Binary fixture helpers
     // -------------------------------------------------------------------------

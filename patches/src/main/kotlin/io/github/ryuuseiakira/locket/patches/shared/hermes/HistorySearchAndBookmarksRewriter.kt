@@ -2376,9 +2376,11 @@ internal object HistorySearchAndBookmarksRewriter {
         val actionsSaveRes = patchActionsSaveCustomDispatcher(doc, stringIds, mutation)
         val tileGridRes = patchHistoryShareSheetTileGrid(doc, stringIds, mutation)
         val fasHeaderRes = patchFloatingActionSheetGroupHeader(doc, stringIds, mutation)
+        val historyCellPillRes = patchHistoryCellActionPill(doc, stringIds, mutation)
         return RelocationResult(
             saveOnPressRes.sites + overflowRes.sites + blurMapperRes.sites +
-                actionsSaveRes.sites + tileGridRes.sites + fasHeaderRes.sites,
+                actionsSaveRes.sites + tileGridRes.sites + fasHeaderRes.sites +
+                historyCellPillRes.sites,
         )
     }
 
@@ -2414,30 +2416,17 @@ internal object HistorySearchAndBookmarksRewriter {
         }
         asm.jmpFalse(s0, lblRet)
 
-        asm.newObject(s1)
-        val fields = listOf(
-            "canonical_uid",
-            "user",
-            "thumbnail_url",
-            "video_url",
-            "caption",
-            "date",
-            "group_id",
-            "overlays",
+        emitSerializeBookmarkMomentJson(
+            asm = asm,
+            stringIds = stringIds,
+            rMoment = s0,
+            rJsonDst = s2,
+            rTmp0 = s1,
+            rTmp1 = s3,
+            rTmp2 = s4,
+            rTmp3 = s5,
+            onFail = lblRet,
         )
-        for (field in fields) {
-            val fid = stringIds.getValue(field)
-            asm.getById(s2, s0, fid)
-            asm.putNewOwnById(s1, s2, fid)
-        }
-
-        asm.getGlobalObject(s3)
-        asm.getById(s4, s3, stringIds.getValue("JSON"))
-        asm.jmpFalse(s4, lblRet)
-        asm.getById(s5, s4, stringIds.getValue("stringify"))
-        asm.jmpFalse(s5, lblRet)
-        asm.call2(s2, s5, s4, s1)
-        asm.jmpFalse(s2, lblRet)
 
         asm.loadConstString(s3, stringIds.getValue("bookmark"))
         CommandChannelRewriter.emitVolumeBridgeTaggedPayload(
@@ -3449,6 +3438,881 @@ internal object HistorySearchAndBookmarksRewriter {
             newHighestReadCacheIndex = maxOf(groupFn.highestReadCacheIndex, asm.highestReadCacheIndex),
             siteLabel = "${mutation.label}:FloatingActionSheet.groupHeader",
             explicitExceptionHandlers = remapped,
+        )
+    }
+
+    /**
+     * Injects a floating translucent quick-action pill (`top: 14, right: 14`) into `HistoryCell`'s
+     * rounded moment image card (`r17.push(pillEl)`) immediately AFTER `PutNewOwnById("children")`
+     * (`+2337`), preserving `HistoryCell.frameSize == 59` (`stackTop = true`) and commuting in
+     * both `FWD` and `REV` orders with `KeepDeletedLockets`, `VideoPlaybackControl`,
+     * `GhostMomentManualView`, and `CoverScreenLayout`.
+     */
+    private fun patchHistoryCellActionPill(
+        doc: HbcDocument,
+        stringIds: Map<String, Int>,
+        mutation: HermesMutation.BookmarksVault,
+    ): RelocationResult {
+        val hcFn = RNFBConfigGuardRewriter.findUniqueTarget(
+            doc = doc,
+            stringIds = stringIds,
+            functionName = "",
+            requiredStrings = listOf("AbusiveContentPreview", "HistoryCellBottomData", "moment"),
+        )
+        require(!hcFn.overflowed && (hcFn.flags and FLAG_HAS_DEBUG_INFO) == 0 && hcFn.codeSize > 2000) {
+            "HistoryCell fn#${hcFn.index} uses unsupported header/debug flags or unexpected codeSize=${hcFn.codeSize}."
+        }
+        val hcCode = doc.copySlice(hcFn.codeOffset, hcFn.codeSize)
+        val insns = collectInsnPcs(hcCode)
+
+        val abusiveId = stringIds.getValue("AbusiveContentPreview")
+        val bottomDataId = stringIds.getValue("HistoryCellBottomData")
+        val childrenId = stringIds.getValue("children")
+        val itemId = stringIds.getValue("item")
+        val authUserIdId = stringIds.getValue("authUserId")
+        val defaultId = stringIds.getValue("default")
+        val viewId = stringIds.getValue("View")
+        val jsxId = stringIds.getValue("jsx")
+
+        var propsParamReg = -1
+        var momentReg = -1
+        var modEnvReg = -1
+        var authUserIdReg = -1
+        var authInsertPc = -1
+        var abusivePc = -1
+        var bottomDataPc = -1
+
+        for (i in insns.indices) {
+            val pc = insns[i]
+            val op = hcCode[pc]
+            if (propsParamReg < 0 && op == OP_LOAD_PARAM && (hcCode[pc + 2].toInt() and 0xff) == 1) {
+                propsParamReg = hcCode[pc + 1].toInt() and 0xff
+            }
+            if (modEnvReg < 0 && op == OP_GET_ENVIRONMENT && (hcCode[pc + 2].toInt() and 0xff) == 0) {
+                modEnvReg = hcCode[pc + 1].toInt() and 0xff
+            }
+            val g = HbcDecoder.decodeGetById(hcCode, pc, hcCode.size) ?: continue
+            when (g.stringId) {
+                itemId -> if (momentReg < 0 && g.objReg == propsParamReg) momentReg = g.dstReg
+                authUserIdId -> if (authUserIdReg < 0 && i + 1 < insns.size) {
+                    authUserIdReg = g.dstReg
+                    authInsertPc = insns[i + 1]
+                }
+                abusiveId -> if (abusivePc < 0) abusivePc = pc
+                bottomDataId -> if (bottomDataPc < 0) bottomDataPc = pc
+            }
+        }
+
+        val slotJsx = findEnvSlotBeforeGetById(hcCode, envLevel = 0, targetStringId = jsxId)
+        var slotRn = -1
+        for (i in 2 until insns.size) {
+            val gView = HbcDecoder.decodeGetById(hcCode, insns[i], hcCode.size) ?: continue
+            if (gView.stringId != viewId) continue
+            val prevDef = HbcDecoder.decodeGetById(hcCode, insns[i - 1], hcCode.size) ?: continue
+            val prevLoad = HbcDecoder.decodeLoadFromEnvironment(hcCode, insns[i - 2], hcCode.size) ?: continue
+            if (prevDef.stringId == defaultId && prevDef.dstReg == gView.objReg &&
+                prevLoad.envReg == modEnvReg && prevLoad.dstReg == prevDef.objReg
+            ) {
+                slotRn = prevLoad.slot
+                break
+            }
+        }
+
+        require(
+            momentReg >= 0 && modEnvReg >= 0 && authUserIdReg >= 0 && authInsertPc > 0 &&
+                slotJsx >= 0 && slotRn >= 0 && abusivePc > 0 && bottomDataPc > abusivePc,
+        ) {
+            "Could not resolve HistoryCell pill anchors in fn#${hcFn.index} " +
+                "(moment=$momentReg, modEnv=$modEnvReg, authUid=$authUserIdReg@$authInsertPc, " +
+                "jsx=$slotJsx, rn=$slotRn, abusive=$abusivePc, bottom=$bottomDataPc)."
+        }
+
+        // Between AbusiveContentPreview and HistoryCellBottomData, locate unique
+        // `DefineOwnByIndex(1)` -> (optional single `JmpLong` from KeepDeletedLockets) -> `PutNewOwnById(props, arr, "children")`.
+        // Anchor immediately AFTER `PutNewOwnById("children")` so KeepDeletedLockets commutes in FWD & REV!
+        var childrenArrReg = -1
+        var putChildrenPc = -1
+        var childrenInsertPc = -1
+        for (i in 0 until insns.size - 1) {
+            val pc = insns[i]
+            if (pc <= abusivePc || pc >= bottomDataPc) continue
+            if (hcCode[pc] == OP_DEFINE_OWN_BY_INDEX && (hcCode[pc + 3].toInt() and 0xff) == 1) {
+                val arrReg = hcCode[pc + 1].toInt() and 0xff
+                val candidateIdx = if (hcCode[insns[i + 1]] == OP_JMP_LONG && i + 2 < insns.size) i + 2 else i + 1
+                val pnoPc = insns[candidateIdx]
+                val putCh = HbcDecoder.decodePutNewOwnById(hcCode, pnoPc, hcCode.size)
+                if (putCh != null && putCh.stringId == childrenId && putCh.valReg == arrReg) {
+                    require(childrenInsertPc < 0 && candidateIdx + 1 < insns.size) {
+                        "Ambiguous card children anchor in HistoryCell fn#${hcFn.index}."
+                    }
+                    childrenArrReg = arrReg
+                    putChildrenPc = pnoPc
+                    childrenInsertPc = insns[candidateIdx + 1]
+                }
+            }
+        }
+        require(childrenArrReg >= 0 && putChildrenPc > abusivePc && childrenInsertPc > putChildrenPc) {
+            "Could not locate card children PutNewOwnById('children') in HistoryCell fn#${hcFn.index}."
+        }
+        val hasNewArray = insns.any { pc ->
+            pc in (abusivePc + 1) until putChildrenPc &&
+                hcCode[pc] == OP_NEW_ARRAY &&
+                (hcCode[pc + 1].toInt() and 0xff) == childrenArrReg &&
+                HbcOpcodes.readU16Le(hcCode, pc + 2) in 2..3
+        }
+        require(hasNewArray) {
+            "Missing NewArray(r$childrenArrReg, 2|3) before children anchor in HistoryCell fn#${hcFn.index}."
+        }
+
+        // Select unused strict-mode paramCount==1 child closure capturing env[0] & env[1] to host pill JSX & bridge actions.
+        // Exclude CoverScreenHistoryRewriter's 3 style memos (imageContainer/image/metadataContainer) and metadata memo (user).
+        val excludedMemoIds = doc.resolveStringIds(
+            setOf("imageContainer", "image", "metadataContainer", "user"),
+        ).values
+        val hostCandidate = HbcDecoder.collectChildClosures(hcCode, generatorsOnly = false)
+            .distinct()
+            .map(doc::readFunctionMeta)
+            .firstOrNull { cm ->
+                if (cm.paramCount != 1 || cm.overflowed || (cm.flags and FLAG_HAS_DEBUG_INFO) != 0) return@firstOrNull false
+                if ((cm.flags and FLAG_STRICT_MODE) == 0 || cm.frameSize > 16 || cm.codeSize !in 25..90) return@firstOrNull false
+                if (excludedMemoIds.any { sid -> HbcDecoder.containsAllStringRefs(doc, cm, listOf(sid)) }) {
+                    return@firstOrNull false
+                }
+                val cc = doc.copySlice(cm.codeOffset, cm.codeSize)
+                if (HbcDecoder.containsStackTopCallOp(cc)) return@firstOrNull false
+                var hasEnv0 = false
+                var hasEnv1 = false
+                for (cpc in collectInsnPcs(cc)) {
+                    if (cc[cpc] == OP_GET_ENVIRONMENT) {
+                        when (cc[cpc + 2].toInt() and 0xff) {
+                            0 -> hasEnv0 = true
+                            1 -> hasEnv1 = true
+                        }
+                    }
+                }
+                hasEnv0 && hasEnv1
+            }
+            ?: error("Could not locate stackTop=false paramCount=1 pill host closure in HistoryCell fn#${hcFn.index}.")
+
+        val pillHostRes = patchHistoryCellPillHostClosure(
+            doc = doc,
+            stringIds = stringIds,
+            orig = hostCandidate,
+            slotJsx = slotJsx,
+            slotRn = slotRn,
+            mutation = mutation,
+        )
+
+        // Find Call2-safe dead low registers (< frameSize - CALL2_OUTGOING_SLOTS) at both insertion sites.
+        val excHandlers = HbcRelocator.readExceptionHandlers(doc, hcFn)
+        val maxCall2Reg = hcFn.frameSize - CALL2_OUTGOING_SLOTS - 1
+        require(maxCall2Reg >= 2) {
+            "HistoryCell fn#${hcFn.index} frameSize=${hcFn.frameSize} lacks Call2 register headroom."
+        }
+        val highRegs = ((maxCall2Reg + 1) until hcFn.frameSize).toSet()
+        val authDead = MomentSaveShareRewriter.findDeadLowRegisters(
+            code = hcCode,
+            atPc = authInsertPc,
+            frameSize = hcFn.frameSize,
+            exclude = highRegs + setOf(modEnvReg, momentReg, authUserIdReg),
+            count = 2,
+            exceptionHandlers = excHandlers,
+        )
+        val childDead = MomentSaveShareRewriter.findDeadLowRegisters(
+            code = hcCode,
+            atPc = childrenInsertPc,
+            frameSize = hcFn.frameSize,
+            exclude = highRegs + setOf(childrenArrReg, modEnvReg, momentReg),
+            count = 3,
+            exceptionHandlers = excHandlers,
+        )
+        require(authDead.all { it <= maxCall2Reg } && childDead.all { it <= maxCall2Reg }) {
+            "Selected non-Call2-safe scratch regs (auth=$authDead, child=$childDead, max=$maxCall2Reg) in fn#${hcFn.index}."
+        }
+        val (a0, a1) = authDead
+        val (t0, t1, t2) = childDead
+
+        val inserted = insertMultipleAndAdjustJumps(
+            origCode = hcCode,
+            insertions = listOf(
+                InsertionSite(authInsertPc, byteArrayOf(OP_JMP_LONG, 0, 0, 0, 0), redirectTargetsAtInsertOff = true),
+                InsertionSite(childrenInsertPc, byteArrayOf(OP_JMP_LONG, 0, 0, 0, 0), redirectTargetsAtInsertOff = true),
+            ),
+            label = "${mutation.label}:HistoryCell",
+        )
+        val body = inserted.code
+        val authStubOff = inserted.insertedAtPc.getValue(authInsertPc)
+        val authResumePc = inserted.origToNewPc.getValue(authInsertPc)
+        val childStubOff = inserted.insertedAtPc.getValue(childrenInsertPc)
+        val childResumePc = inserted.origToNewPc.getValue(childrenInsertPc)
+
+        val baseCache = maxOf(hcFn.highestReadCacheIndex, HbcDecoder.maxUsedReadCacheIndex(body)) + 1
+        val asm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = body.size + 128)
+        asm.emitRaw(body)
+
+        // Trampoline 1: publish session authUserId -> globalThis["authUserId"] right after useAuthState().
+        val trampAuthPc = asm.pc
+        asm.getGlobalObject(a0)
+        asm.loadConstString(a1, authUserIdId)
+        asm.putByVal(a0, a1, authUserIdReg)
+        val backAuthOff = asm.pc
+        asm.emitByte(OP_JMP_LONG)
+        asm.emitI32Le(authResumePc - backAuthOff)
+
+        // Trampoline 2: pillEl = pillHostClosure.call(1, moment); if (pillEl) childrenArr.push(pillEl).
+        val trampChildPc = asm.pc
+        val lblAfterPill = asm.createLabel("hcAfterPill")
+        asm.createClosure(t0, modEnvReg, hostCandidate.index)
+        asm.loadConstInt(t1, 1)
+        asm.call2(t0, t0, t1, momentReg)
+        asm.jmpFalse(t0, lblAfterPill)
+        asm.getById(t1, childrenArrReg, stringIds.getValue("push"))
+        asm.call2(t2, t1, childrenArrReg, t0)
+        asm.bind(lblAfterPill)
+        val backChildOff = asm.pc
+        asm.emitByte(OP_JMP_LONG)
+        asm.emitI32Le(childResumePc - backChildOff)
+
+        val finalCode = asm.finish()
+        HbcOpcodes.writeU32Le(finalCode, authStubOff + 1, (trampAuthPc - authStubOff).toLong() and 0xffffffffL)
+        HbcOpcodes.writeU32Le(finalCode, childStubOff + 1, (trampChildPc - childStubOff).toLong() and 0xffffffffL)
+
+        val remapped = HbcRelocator.remapExceptionHandlers(
+            doc = doc,
+            orig = hcFn,
+            origToNewPc = inserted.origToNewPc,
+            origEndToNewPc = inserted.origEndToNewPc,
+        )
+        val hcRes = HbcRelocator.relocateSmallFunction(
+            doc = doc,
+            orig = hcFn,
+            newCode = finalCode,
+            newFrameSize = hcFn.frameSize, // MUST stay 59 because HistoryCell contains CallBuiltin!
+            newHighestReadCacheIndex = maxOf(hcFn.highestReadCacheIndex, asm.highestReadCacheIndex),
+            siteLabel = "${mutation.label}:HistoryCell",
+            explicitExceptionHandlers = remapped,
+        )
+        return RelocationResult(pillHostRes.sites + hcRes.sites)
+    }
+
+    /**
+     * Emits lazy `globalThis[key] = JSON.parse(RNFBConfigModule[key])` (with `{}` fallback) into [rDst].
+     * Preserves [rRnfbMod]. Returns the `(tryStart, tryEnd, catchPc)` handler triple.
+     */
+    private fun emitHydrateGlobalJsonObject(
+        asm: HbcAssembler,
+        stringIds: Map<String, Int>,
+        rDst: Int,
+        keyStrId: Int,
+        rRnfbMod: Int,
+        rTmp0: Int,
+        rTmp1: Int,
+        rTmp2: Int,
+        labelPrefix: String,
+    ): Triple<Int, Int, Int> {
+        val lblHave = asm.createLabel("${labelPrefix}Have")
+        val lblEmpty = asm.createLabel("${labelPrefix}Empty")
+        val lblStore = asm.createLabel("${labelPrefix}Store")
+
+        asm.getGlobalObject(rTmp0)
+        asm.loadConstString(rTmp1, keyStrId)
+        asm.getByVal(rDst, rTmp0, rTmp1)
+        asm.jmpTrue(rDst, lblHave)
+
+        asm.getByVal(rTmp2, rRnfbMod, rTmp1)
+        asm.jmpFalse(rTmp2, lblEmpty)
+        asm.typeOf(rTmp0, rTmp2)
+        asm.loadConstString(rTmp1, stringIds.getValue("string"))
+        asm.jStrictNotEqual(rTmp0, rTmp1, lblEmpty)
+        val handler = asm.emitSafeJsonParse(
+            rDst = rDst,
+            rInput = rTmp2,
+            rTmp0 = rTmp0,
+            rTmp1 = rTmp1,
+            jsonStrId = stringIds.getValue("JSON"),
+            parseStrId = stringIds.getValue("parse"),
+            onError = lblEmpty,
+        )
+        asm.jmpTrue(rDst, lblStore)
+
+        asm.bind(lblEmpty)
+        asm.newObject(rDst)
+
+        asm.bind(lblStore)
+        asm.getGlobalObject(rTmp0)
+        asm.loadConstString(rTmp1, keyStrId)
+        asm.putByVal(rTmp0, rTmp1, rDst)
+
+        asm.bind(lblHave)
+        return handler
+    }
+
+    /**
+     * Serializes the 8 persisted bookmark fields from [rMoment] via `JSON.stringify` into [rJsonDst],
+     * jumping to [onFail] if `JSON.stringify` is missing or returns falsy.
+     */
+    private fun emitSerializeBookmarkMomentJson(
+        asm: HbcAssembler,
+        stringIds: Map<String, Int>,
+        rMoment: Int,
+        rJsonDst: Int,
+        rTmp0: Int,
+        rTmp1: Int,
+        rTmp2: Int,
+        rTmp3: Int,
+        onFail: HbcAssembler.Label,
+    ) {
+        asm.newObject(rTmp0)
+        for (field in listOf(
+            "canonical_uid",
+            "user",
+            "thumbnail_url",
+            "video_url",
+            "caption",
+            "date",
+            "group_id",
+            "overlays",
+        )) {
+            val fid = stringIds.getValue(field)
+            asm.getById(rTmp1, rMoment, fid)
+            asm.putNewOwnById(rTmp0, rTmp1, fid)
+        }
+        asm.getGlobalObject(rTmp1)
+        asm.getById(rTmp2, rTmp1, stringIds.getValue("JSON"))
+        asm.jmpFalse(rTmp2, onFail)
+        asm.getById(rTmp3, rTmp2, stringIds.getValue("stringify"))
+        asm.jmpFalse(rTmp3, onFail)
+        asm.call2(rJsonDst, rTmp3, rTmp2, rTmp0)
+        asm.jmpFalse(rJsonDst, onFail)
+    }
+
+    private fun patchHistoryCellPillHostClosure(
+        doc: HbcDocument,
+        stringIds: Map<String, Int>,
+        orig: FunctionMeta,
+        slotJsx: Int,
+        slotRn: Int,
+        mutation: HermesMutation.BookmarksVault,
+    ): RelocationResult {
+        val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
+        requireSmallMutableFn(orig, "HistoryCell.pill", rejectStackTopCalls = true, code = origCode)
+        require((orig.flags and FLAG_STRICT_MODE) != 0) {
+            "HistoryCell.pill fn#${orig.index} must be strict mode for unboxed `this === 1..5` dispatch."
+        }
+
+        val baseReg = HbcDecoder.maxUsedLocalRegister(origCode) + 1
+        val rThis = baseReg
+        val rMoment = baseReg + 1
+        val rModEnv = baseReg + 2
+        val rRnfbMod = baseReg + 3
+        val rPillCfg = baseReg + 4
+        val rBmMap = baseReg + 5
+        val rVipMap = baseReg + 6
+        val rFlt = baseReg + 7
+        val rAuthUid = baseReg + 8
+        val rRnMod = baseReg + 9
+        val rJsxFn = baseReg + 10
+        val rSelfFn = baseReg + 11
+        val rBindFn = baseReg + 12
+        val rBtns = baseReg + 13
+        val rTouch = baseReg + 14
+        val rText = baseReg + 15
+        val t0 = baseReg + 16
+        val t1 = baseReg + 17
+        val t2 = baseReg + 18
+        val t3 = baseReg + 19
+        val t4 = baseReg + 20
+        val t5 = baseReg + 21
+        val t6 = baseReg + 22
+        val t7 = baseReg + 23
+        val newFrameSize = maxOf(
+            orig.frameSize,
+            t7 + 1 + maxOf(CALL4_OUTGOING_SLOTS, HbcOpcodes.maxFixedCallOutgoingSlots(origCode)),
+        )
+        require(newFrameSize <= MAX_SMALL_FRAME_SIZE) {
+            "HistoryCell.pill fn#${orig.index} frameSize=$newFrameSize exceeds MAX_SMALL_FRAME_SIZE."
+        }
+
+        val configKeyId = stringIds.getValue(mutation.configKey)
+        val uidMapKeyId = stringIds.getValue(mutation.uidMapKey)
+        val searchConfigId = stringIds.getValue(mutation.searchConfigKey)
+        val pillKeyId = stringIds.getValue("pill")
+        val savedKeyId = stringIds.getValue("saved")
+        val filterKeyId = stringIds.getValue("filter")
+        val authUserIdId = stringIds.getValue("authUserId")
+        val canonicalUidId = stringIds.getValue("canonical_uid")
+        val userId = stringIds.getValue("user")
+        val defaultId = stringIds.getValue("default")
+        val jsxId = stringIds.getValue("jsx")
+        val viewId = stringIds.getValue("View")
+        val textId = stringIds.getValue("Text")
+        val touchableOpacityId = stringIds.getValue("TouchableOpacity")
+        val bindId = stringIds.getValue("bind")
+        val pushId = stringIds.getValue("push")
+        val lengthId = stringIds.getValue("length")
+        val stringCtorId = stringIds.getValue("String")
+        val fromCharCodeId = stringIds.getValue("fromCharCode")
+        val numberCtorId = stringIds.getValue("Number")
+        val bmKeyId = stringIds.getValue("bm")
+        val bKeyId = stringIds.getValue("b")
+        val sKeyId = stringIds.getValue("s")
+        val vKeyId = stringIds.getValue("v")
+        val bookmarkId = stringIds.getValue("bookmark")
+        val bookmarksId = stringIds.getValue("bookmarks")
+        val searchCapId = stringIds.getValue("Search")
+        val qId = stringIds.getValue("q")
+        val mediaId = stringIds.getValue("media")
+        val allId = stringIds.getValue("all")
+        val fromId = stringIds.getValue("from")
+        val goldHexId = stringIds.getValue("#FFD700")
+        val whiteHexId = stringIds.getValue("#FFFFFF")
+        val weight600Id = stringIds.getValue("600")
+        val colorId = stringIds.getValue("color")
+        val fontSizeId = stringIds.getValue("fontSize")
+        val fontWeightId = stringIds.getValue("fontWeight")
+        val styleId = stringIds.getValue("style")
+        val childrenId = stringIds.getValue("children")
+        val onPressId = stringIds.getValue("onPress")
+        val activeOpacityId = stringIds.getValue("activeOpacity")
+        val hitSlopId = stringIds.getValue("hitSlop")
+        val paddingHorizontalId = stringIds.getValue("paddingHorizontal")
+        val paddingVerticalId = stringIds.getValue("paddingVertical")
+        val positionId = stringIds.getValue("position")
+        val absoluteId = stringIds.getValue("absolute")
+        val topId = stringIds.getValue("top")
+        val rightId = stringIds.getValue("right")
+        val flexDirectionId = stringIds.getValue("flexDirection")
+        val rowId = stringIds.getValue("row")
+        val alignItemsId = stringIds.getValue("alignItems")
+        val centerId = stringIds.getValue("center")
+        val gapId = stringIds.getValue("gap")
+        val borderRadiusId = stringIds.getValue("borderRadius")
+        val backgroundColorId = stringIds.getValue("backgroundColor")
+        val borderWidthId = stringIds.getValue("borderWidth")
+        val borderColorId = stringIds.getValue("borderColor")
+        val pillBgId = stringIds.getValue("rgba(0, 0, 0, 0.25)")
+        val pillBorderId = stringIds.getValue("rgba(255, 255, 255, 0.2)")
+
+        val baseCache = maxOf(orig.highestReadCacheIndex, HbcDecoder.maxUsedReadCacheIndex(origCode)) + 1
+        val asm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = origCode.size + 1800)
+
+        val lblBuildPill = asm.createLabel("hcPillBuild")
+        val lblCheck2 = asm.createLabel("hcPillCheck2")
+        val lblCheck3 = asm.createLabel("hcPillCheck3")
+        val lblCheck4 = asm.createLabel("hcPillCheck4")
+        val lblCheck5 = asm.createLabel("hcPillCheck5")
+        val lblRetUndef = asm.createLabel("hcPillRetUndef")
+        val lblOrig = asm.createLabel("hcPillOrig")
+
+        asm.loadParam(rThis, 0)
+        asm.loadConstInt(t0, 1)
+        asm.jStrictEqual(rThis, t0, lblBuildPill)
+        asm.jmp(lblCheck2)
+
+        // -----------------------------------------------------------------
+        // this === 1 -> buildActionPill(moment)
+        // -----------------------------------------------------------------
+        asm.bind(lblBuildPill)
+        val lblCfgOk = asm.createLabel("hcPillCfgOk")
+        val lblHaveFlt = asm.createLabel("hcPillHaveFlt")
+        val lblBmNotSaved = asm.createLabel("hcPillBmNotSaved")
+        val lblBmAfterColor = asm.createLabel("hcPillBmAfterColor")
+        val lblIcon2 = asm.createLabel("hcPillIcon2")
+        val lblBmFeedIdle = asm.createLabel("hcPillBmFeedIdle")
+        val lblBmFeedPush = asm.createLabel("hcPillBmFeedPush")
+        val lblIcon3 = asm.createLabel("hcPillIcon3")
+        val lblSearchCheckFrom = asm.createLabel("hcPillSearchFrom")
+        val lblSearchActive = asm.createLabel("hcPillSearchActive")
+        val lblSearchPush = asm.createLabel("hcPillSearchPush")
+        val lblIcon4 = asm.createLabel("hcPillIcon4")
+        val lblVipIdle = asm.createLabel("hcPillVipIdle")
+        val lblVipPush = asm.createLabel("hcPillVipPush")
+        val lblBuildCapsule = asm.createLabel("hcPillCapsule")
+
+        RNFBConfigGuardRewriter.emitCachedConfigCheck(
+            asm = asm,
+            doc = doc,
+            stringIds = stringIds,
+            r0 = t0,
+            r1 = rRnfbMod,
+            r2 = t1,
+            configKeyId = configKeyId,
+            onTrue = lblCfgOk,
+            onFalse = lblRetUndef,
+        )
+
+        asm.bind(lblCfgOk)
+        val pillParseHandler = emitHydrateGlobalJsonObject(
+            asm = asm,
+            stringIds = stringIds,
+            rDst = rPillCfg,
+            keyStrId = pillKeyId,
+            rRnfbMod = rRnfbMod,
+            rTmp0 = t0,
+            rTmp1 = t1,
+            rTmp2 = t2,
+            labelPrefix = "hcPillCfg",
+        )
+        asm.getProp(t0, rPillCfg, t1, pillKeyId)
+        asm.loadConstOp(OP_LOAD_CONST_FALSE, t1)
+        asm.jStrictEqual(t0, t1, lblRetUndef)
+
+        asm.loadParam(rMoment, 1)
+        asm.jmpFalse(rMoment, lblRetUndef)
+        asm.getProp(t0, rMoment, t1, canonicalUidId)
+        asm.jmpFalse(t0, lblRetUndef)
+
+        asm.getGlobalObject(t0)
+        asm.loadConstString(t1, authUserIdId)
+        asm.getByVal(rAuthUid, t0, t1)
+
+        val bmParseHandler = emitHydrateGlobalJsonObject(
+            asm = asm,
+            stringIds = stringIds,
+            rDst = rBmMap,
+            keyStrId = uidMapKeyId,
+            rRnfbMod = rRnfbMod,
+            rTmp0 = t0,
+            rTmp1 = t1,
+            rTmp2 = t2,
+            labelPrefix = "hcPillBm",
+        )
+        val vipParseHandler = emitHydrateGlobalJsonObject(
+            asm = asm,
+            stringIds = stringIds,
+            rDst = rVipMap,
+            keyStrId = savedKeyId,
+            rRnfbMod = rRnfbMod,
+            rTmp0 = t0,
+            rTmp1 = t1,
+            rTmp2 = t2,
+            labelPrefix = "hcPillVip",
+        )
+
+        asm.getGlobalObject(t0)
+        asm.loadConstString(t1, filterKeyId)
+        asm.getByVal(rFlt, t0, t1)
+        asm.jmpTrue(rFlt, lblHaveFlt)
+        asm.newObject(rFlt)
+        asm.bind(lblHaveFlt)
+
+        asm.getEnvironment(rModEnv, 0)
+        asm.loadFromEnv(t0, rModEnv, slotJsx)
+        asm.getById(rJsxFn, t0, jsxId)
+        asm.loadFromEnv(t0, rModEnv, slotRn)
+        asm.getById(rRnMod, t0, defaultId)
+        asm.getById(rTouch, rRnMod, touchableOpacityId)
+        asm.getById(rText, rRnMod, textId)
+
+        asm.createClosure(rSelfFn, rModEnv, orig.index)
+        asm.getById(rBindFn, rSelfFn, bindId)
+        asm.newArray(rBtns, 0)
+
+        fun emitFromCharCode(dst: Int, codePoint: Int) {
+            asm.getGlobalObject(t4)
+            asm.getById(t5, t4, stringCtorId)
+            asm.getById(t4, t5, fromCharCodeId)
+            asm.loadConstInt(dst, codePoint)
+            asm.call2(dst, t4, t5, dst)
+        }
+
+        fun emitPushIconButton(
+            rGlyphStr: Int,
+            tintHexId: Int,
+            actionCode: Int,
+            rBindArg: Int?,
+            keyStrId: Int,
+        ) {
+            // t1 = { color: tintHex, fontSize: 13, fontWeight: "600" }
+            asm.newObject(t1)
+            asm.loadConstString(t2, tintHexId)
+            asm.putNewOwnById(t1, t2, colorId)
+            asm.loadConstInt(t2, 13)
+            asm.putNewOwnById(t1, t2, fontSizeId)
+            asm.loadConstString(t2, weight600Id)
+            asm.putNewOwnById(t1, t2, fontWeightId)
+
+            // t2 = jsx(Text, { style: t1, children: rGlyphStr })
+            asm.newObject(t2)
+            asm.putNewOwnById(t2, t1, styleId)
+            asm.putNewOwnById(t2, rGlyphStr, childrenId)
+            asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, t3)
+            asm.call3(t1, rJsxFn, t3, rText, t2)
+
+            // t2 = selfFn.bind(actionCode[, rBindArg])
+            asm.loadConstInt(t3, actionCode)
+            if (rBindArg != null) {
+                asm.call3(t2, rBindFn, rSelfFn, t3, rBindArg)
+            } else {
+                asm.call2(t2, rBindFn, rSelfFn, t3)
+            }
+
+            // t3 = { paddingHorizontal: 5, paddingVertical: 2 }
+            asm.newObject(t3)
+            asm.loadConstInt(t4, 5)
+            asm.putNewOwnById(t3, t4, paddingHorizontalId)
+            asm.loadConstInt(t4, 2)
+            asm.putNewOwnById(t3, t4, paddingVerticalId)
+
+            // t4 = { activeOpacity: 0.75, hitSlop: 6, onPress: t2, style: t3, children: t1 }
+            asm.newObject(t4)
+            asm.loadConstDouble(t5, 0.75)
+            asm.putNewOwnById(t4, t5, activeOpacityId)
+            asm.loadConstInt(t5, 6)
+            asm.putNewOwnById(t4, t5, hitSlopId)
+            asm.putNewOwnById(t4, t2, onPressId)
+            asm.putNewOwnById(t4, t3, styleId)
+            asm.putNewOwnById(t4, t1, childrenId)
+
+            // t1 = jsx(TouchableOpacity, t4, keyStr)
+            asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, t5)
+            asm.loadConstString(t6, keyStrId)
+            asm.call4(t1, rJsxFn, t5, rTouch, t4, t6)
+
+            // rBtns.push(t1)
+            asm.getById(t2, rBtns, pushId)
+            asm.call2(t3, t2, rBtns, t1)
+        }
+
+        // Icon 1: Bookmark toggle (pillCfg.bm !== false)
+        asm.getProp(t0, rPillCfg, t1, bmKeyId)
+        asm.loadConstOp(OP_LOAD_CONST_FALSE, t1)
+        asm.jStrictEqual(t0, t1, lblIcon2)
+        asm.getProp(t0, rMoment, t1, canonicalUidId)
+        asm.getByVal(t0, rBmMap, t0)
+        asm.jmpFalse(t0, lblBmNotSaved)
+        emitFromCharCode(t0, 9733) // ★
+        emitPushIconButton(rGlyphStr = t0, tintHexId = goldHexId, actionCode = 2, rBindArg = rMoment, keyStrId = bookmarkId)
+        asm.jmp(lblBmAfterColor)
+        asm.bind(lblBmNotSaved)
+        emitFromCharCode(t0, 9734) // ☆
+        emitPushIconButton(rGlyphStr = t0, tintHexId = whiteHexId, actionCode = 2, rBindArg = rMoment, keyStrId = bookmarkId)
+        asm.bind(lblBmAfterColor)
+
+        // Icon 2: Bookmarks Feed toggle (pillCfg.b !== false)
+        asm.bind(lblIcon2)
+        asm.getProp(t0, rPillCfg, t1, bKeyId)
+        asm.loadConstOp(OP_LOAD_CONST_FALSE, t1)
+        asm.jStrictEqual(t0, t1, lblIcon3)
+        emitFromCharCode(t0, 9829) // ♥
+        asm.getProp(t1, rFlt, t2, bookmarkId)
+        asm.jmpFalse(t1, lblBmFeedIdle)
+        emitPushIconButton(rGlyphStr = t0, tintHexId = goldHexId, actionCode = 3, rBindArg = null, keyStrId = bookmarksId)
+        asm.jmp(lblBmFeedPush)
+        asm.bind(lblBmFeedIdle)
+        emitPushIconButton(rGlyphStr = t0, tintHexId = whiteHexId, actionCode = 3, rBindArg = null, keyStrId = bookmarksId)
+        asm.bind(lblBmFeedPush)
+
+        // Icon 3: Search & Filter (RNFBConfigModule[searchConfigKey] && pillCfg.s !== false)
+        asm.bind(lblIcon3)
+        asm.loadConstString(t1, searchConfigId)
+        asm.getByVal(t0, rRnfbMod, t1)
+        asm.jmpFalse(t0, lblIcon4)
+        asm.getProp(t0, rPillCfg, t1, sKeyId)
+        asm.loadConstOp(OP_LOAD_CONST_FALSE, t1)
+        asm.jStrictEqual(t0, t1, lblIcon4)
+
+        emitFromCharCode(t0, 8981) // ⌕
+        asm.getProp(t1, rFlt, t2, qId)
+        asm.jmpTrue(t1, lblSearchActive)
+        asm.getProp(t1, rFlt, t2, mediaId)
+        asm.jmpFalse(t1, lblSearchCheckFrom)
+        asm.loadConstString(t2, allId)
+        asm.jStrictNotEqual(t1, t2, lblSearchActive)
+        asm.bind(lblSearchCheckFrom)
+        asm.getProp(t1, rFlt, t2, fromId)
+        asm.getGlobalObject(t2)
+        asm.getById(t3, t2, numberCtorId)
+        asm.call2(t1, t3, t2, t1)
+        asm.loadConstInt(t2, 0)
+        asm.jGreater(t1, t2, lblSearchActive)
+        emitPushIconButton(rGlyphStr = t0, tintHexId = whiteHexId, actionCode = 4, rBindArg = null, keyStrId = searchCapId)
+        asm.jmp(lblSearchPush)
+        asm.bind(lblSearchActive)
+        emitPushIconButton(rGlyphStr = t0, tintHexId = goldHexId, actionCode = 4, rBindArg = null, keyStrId = searchCapId)
+        asm.bind(lblSearchPush)
+
+        // Icon 4: Add/Remove VIP (pillCfg.v !== false && moment.user && authUserId && moment.user !== authUserId)
+        asm.bind(lblIcon4)
+        asm.getProp(t0, rPillCfg, t1, vKeyId)
+        asm.loadConstOp(OP_LOAD_CONST_FALSE, t1)
+        asm.jStrictEqual(t0, t1, lblBuildCapsule)
+        asm.getProp(t1, rMoment, t2, userId)
+        asm.jmpFalse(t1, lblBuildCapsule)
+        asm.jmpFalse(rAuthUid, lblBuildCapsule)
+        asm.jStrictEqual(t1, rAuthUid, lblBuildCapsule)
+
+        emitFromCharCode(t0, 9819) // ♛
+        asm.getByVal(t1, rVipMap, t1)
+        asm.jmpFalse(t1, lblVipIdle)
+        emitPushIconButton(rGlyphStr = t0, tintHexId = goldHexId, actionCode = 5, rBindArg = rMoment, keyStrId = userId)
+        asm.jmp(lblVipPush)
+        asm.bind(lblVipIdle)
+        emitPushIconButton(rGlyphStr = t0, tintHexId = whiteHexId, actionCode = 5, rBindArg = rMoment, keyStrId = userId)
+        asm.bind(lblVipPush)
+
+        // Build outer capsule <View key="pill" style={{ ... }}>{rBtns}</View> when rBtns.length > 0
+        asm.bind(lblBuildCapsule)
+        asm.getById(t0, rBtns, lengthId)
+        asm.jmpFalse(t0, lblRetUndef)
+
+        asm.newObject(t0)
+        asm.loadConstString(t1, absoluteId)
+        asm.putNewOwnById(t0, t1, positionId)
+        asm.loadConstInt(t1, 14)
+        asm.putNewOwnById(t0, t1, topId)
+        asm.putNewOwnById(t0, t1, rightId)
+        asm.loadConstString(t1, rowId)
+        asm.putNewOwnById(t0, t1, flexDirectionId)
+        asm.loadConstString(t1, centerId)
+        asm.putNewOwnById(t0, t1, alignItemsId)
+        asm.loadConstInt(t1, 6)
+        asm.putNewOwnById(t0, t1, gapId)
+        asm.loadConstInt(t1, 8)
+        asm.putNewOwnById(t0, t1, paddingHorizontalId)
+        asm.loadConstInt(t1, 5)
+        asm.putNewOwnById(t0, t1, paddingVerticalId)
+        asm.loadConstInt(t1, 18)
+        asm.putNewOwnById(t0, t1, borderRadiusId)
+        asm.loadConstString(t1, pillBgId)
+        asm.putNewOwnById(t0, t1, backgroundColorId)
+        asm.loadConstInt(t1, 1)
+        asm.putNewOwnById(t0, t1, borderWidthId)
+        asm.loadConstString(t1, pillBorderId)
+        asm.putNewOwnById(t0, t1, borderColorId)
+
+        asm.newObject(t1)
+        asm.putNewOwnById(t1, t0, styleId)
+        asm.putNewOwnById(t1, rBtns, childrenId)
+        asm.getById(t2, rRnMod, viewId)
+        asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, t3)
+        asm.loadConstString(t4, pillKeyId)
+        asm.call4(t0, rJsxFn, t3, t2, t1, t4)
+        asm.ret(t0)
+
+        // -----------------------------------------------------------------
+        // this === 2 -> Bookmark tap ("locket:bookmark:" + JSON.stringify(obj))
+        // -----------------------------------------------------------------
+        asm.bind(lblCheck2)
+        asm.loadConstInt(t0, 2)
+        asm.jStrictNotEqual(rThis, t0, lblCheck3)
+        asm.loadParam(rMoment, 1)
+        asm.jmpFalse(rMoment, lblRetUndef)
+        emitSerializeBookmarkMomentJson(
+            asm = asm,
+            stringIds = stringIds,
+            rMoment = rMoment,
+            rJsonDst = t0,
+            rTmp0 = t1,
+            rTmp1 = t2,
+            rTmp2 = t3,
+            rTmp3 = t4,
+            onFail = lblRetUndef,
+        )
+        asm.loadConstString(t1, bookmarkId)
+        CommandChannelRewriter.emitVolumeBridgeTaggedPayload(
+            asm = asm,
+            stringIds = stringIds,
+            rTagStr = t1,
+            rPayloadStr = t0,
+            rMod = t2,
+            rTmp0 = t3,
+            rTmp1 = t4,
+            rTmp2 = t5,
+        )
+        asm.jmp(lblRetUndef)
+
+        // -----------------------------------------------------------------
+        // this === 3 -> Bookmarks Feed tap ("locket:open:bookmarks_mode")
+        // -----------------------------------------------------------------
+        asm.bind(lblCheck3)
+        asm.loadConstInt(t0, 3)
+        asm.jStrictNotEqual(rThis, t0, lblCheck4)
+        CommandChannelRewriter.emitVolumeBridgeSignal(
+            asm = asm,
+            doc = doc,
+            stringIds = stringIds,
+            rMod = t0,
+            rTmp0 = t1,
+            rTmp1 = t2,
+            rTmp2 = t3,
+            parts = listOf("locket", ":", "open", ":", "bookmarks", "_", "mode"),
+        )
+        asm.jmp(lblRetUndef)
+
+        // -----------------------------------------------------------------
+        // this === 4 -> Search tap ("locket:open:history_filter")
+        // -----------------------------------------------------------------
+        asm.bind(lblCheck4)
+        asm.loadConstInt(t0, 4)
+        asm.jStrictNotEqual(rThis, t0, lblCheck5)
+        CommandChannelRewriter.emitVolumeBridgeSignal(
+            asm = asm,
+            doc = doc,
+            stringIds = stringIds,
+            rMod = t0,
+            rTmp0 = t1,
+            rTmp1 = t2,
+            rTmp2 = t3,
+            parts = listOf("locket", ":", "open", ":", "history", "_", "filter"),
+        )
+        asm.jmp(lblRetUndef)
+
+        // -----------------------------------------------------------------
+        // this === 5 -> VIP confirm tap ("locket:open:vip_confirm:" + String(moment.user))
+        // -----------------------------------------------------------------
+        asm.bind(lblCheck5)
+        asm.loadConstInt(t0, 5)
+        asm.jStrictNotEqual(rThis, t0, lblOrig)
+        asm.loadParam(rMoment, 1)
+        asm.jmpFalse(rMoment, lblRetUndef)
+        asm.getProp(t0, rMoment, t1, userId)
+        asm.jmpFalse(t0, lblRetUndef)
+        asm.getGlobalObject(t1)
+        asm.getById(t2, t1, stringCtorId)
+        asm.call2(t0, t2, t1, t0) // String(moment.user)
+
+        asm.loadConstString(t1, stringIds.getValue("vi"))
+        asm.loadConstString(t2, stringIds.getValue("p"))
+        asm.add(t1, t1, t2)
+        asm.loadConstString(t2, stringIds.getValue("_"))
+        asm.add(t1, t1, t2)
+        asm.loadConstString(t2, stringIds.getValue("confirm"))
+        asm.add(t1, t1, t2)
+        asm.loadConstString(t2, stringIds.getValue(":"))
+        asm.add(t1, t1, t2)
+        asm.add(t0, t1, t0) // "vip_confirm:" + String(moment.user)
+        asm.loadConstString(t1, stringIds.getValue("open"))
+        CommandChannelRewriter.emitVolumeBridgeTaggedPayload(
+            asm = asm,
+            stringIds = stringIds,
+            rTagStr = t1,
+            rPayloadStr = t0,
+            rMod = t2,
+            rTmp0 = t3,
+            rTmp1 = t4,
+            rTmp2 = t5,
+        )
+
+        asm.bind(lblRetUndef)
+        asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, t0)
+        asm.ret(t0)
+
+        asm.bind(lblOrig)
+        val prefixLen = asm.pc
+        asm.emitRaw(origCode)
+
+        val origHandlers = HbcRelocator.readExceptionHandlers(doc, orig).map { (s, e, t) ->
+            Triple(s + prefixLen, e + prefixLen, t + prefixLen)
+        }
+        return HbcRelocator.relocateSmallFunction(
+            doc = doc,
+            orig = orig,
+            newCode = asm.finish(),
+            newFrameSize = newFrameSize,
+            newHighestReadCacheIndex = maxOf(orig.highestReadCacheIndex, asm.highestReadCacheIndex),
+            siteLabel = "${mutation.label}:HistoryCell.pill",
+            explicitExceptionHandlers = origHandlers + listOf(pillParseHandler, bmParseHandler, vipParseHandler),
         )
     }
 

@@ -2261,6 +2261,13 @@ sealed class HermesMutation {
                 "textTransform", "uppercase", "letterSpacing",
                 "marginTop", "marginHorizontal", "paddingHorizontal", "paddingTop",
                 "height", "backgroundColor", "color", "fontSize", "fontWeight", "textAlign", "center", "600",
+                "AbusiveContentPreview", "HistoryCellBottomData", "authUserId", "default", "item",
+                "pill", "saved", "mode", "vi", "p", "confirm", "bm", "b", "s", "v",
+                "String", "fromCharCode", "Number", "q", "media", "all", "from",
+                "TouchableOpacity", "activeOpacity", "hitSlop",
+                "position", "absolute", "top", "right", "flexDirection", "alignItems",
+                "gap", "paddingVertical", "borderRadius", "borderWidth", "borderColor",
+                "rgba(0, 0, 0, 0.25)", "rgba(255, 255, 255, 0.2)",
                 configKey, uidMapKey, searchConfigKey,
             )
             out.addRNFBConfigStrings()
