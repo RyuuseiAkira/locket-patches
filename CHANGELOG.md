@@ -1,3 +1,15 @@
+## [2.0.0-dev.1](https://github.com/RyuuseiAkira/locket-patches/compare/v1.6.0...v2.0.0-dev.1) (2026-12-09)
+
+### ⚠ BREAKING CHANGES
+
+* **patches:** consolidate Social, Share, Captions, UI, and History patches (68 -> 58)
+* **patches:** consolidate Camera, Gold, and Video patches (80 -> 68)
+
+### ✨ New Features
+
+* **patches:** consolidate Camera, Gold, and Video patches (80 -> 68) ([69f493d](https://github.com/RyuuseiAkira/locket-patches/commit/69f493d2ee9415f2457f691aed6467f23e9e3c61))
+* **patches:** consolidate Social, Share, Captions, UI, and History patches (68 -> 58) ([2484c22](https://github.com/RyuuseiAkira/locket-patches/commit/2484c22e713282a2f56cdf21ff4b3507d1b5383f))
+
 ## [1.6.0](https://github.com/RyuuseiAkira/locket-patches/compare/v1.5.0...v1.6.0) (2026-12-08)
 
 ### ⚠ BREAKING CHANGES
