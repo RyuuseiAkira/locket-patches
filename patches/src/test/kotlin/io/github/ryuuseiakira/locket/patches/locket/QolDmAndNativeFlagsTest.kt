@@ -145,18 +145,45 @@ class QolDmAndNativeFlagsTest {
         val sids = patchedDoc.resolveStringIds(
             setOf("android_subscribe_gold_button_enabled", "hideInviteFriends", "getVisibleBannerKeys", "RNFBConfigModule"),
         )
+        val hideInviteId = sids.getValue("hideInviteFriends")
         assertTrue(
             HbcDecoder.containsAllStringRefs(
                 bgCode,
                 listOf(
                     sids.getValue("android_subscribe_gold_button_enabled"),
-                    sids.getValue("hideInviteFriends"),
+                    hideInviteId,
                     sids.getValue("getVisibleBannerKeys"),
                     sids.getValue("RNFBConfigModule"),
                 ),
             ),
             "Patched BannerGroup must check RNFBConfigModule['android_subscribe_gold_button_enabled'] before setting hideInviteFriends.",
         )
+
+        // Verify trampoline hooks AFTER PutNewOwnById(..., 'hideInviteFriends') and mutates obj['hideInviteFriends']
+        // via PutByVal (leaving the original value register completely untouched).
+        var foundPostPutJump = false
+        var foundPutByValHideInvite = false
+        var p = 0
+        while (p < bgCode.size) {
+            val put = HbcDecoder.decodePutNewOwnById(bgCode, p, bgCode.size)
+            if (put != null && put.stringId == hideInviteId) {
+                val nextPc = p + put.len
+                if (nextPc < bgCode.size && bgCode[nextPc] == HbcOpcodes.OP_JMP_LONG) {
+                    foundPostPutJump = true
+                }
+            }
+            val loadedSid = when (bgCode[p]) {
+                HbcOpcodes.OP_LOAD_CONST_STRING -> HbcOpcodes.readU16Le(bgCode, p + 2)
+                HbcOpcodes.OP_LOAD_CONST_STRING_LONG_INDEX -> HbcOpcodes.readI32Le(bgCode, p + 2)
+                else -> -1
+            }
+            if (loadedSid == hideInviteId) {
+                foundPutByValHideInvite = true
+            }
+            p += HbcOpcodes.stepInstruction(bgCode, p, bgCode.size)
+        }
+        assertTrue(foundPostPutJump, "BannerGroup must jump to trampoline AFTER PutNewOwnById('hideInviteFriends').")
+        assertTrue(foundPutByValHideInvite, "BannerGroup trampoline must write obj['hideInviteFriends'] via PutByVal without clobbering valReg.")
         assertHomeUnmodified(origDoc, patchedDoc, "HideSettingsInviteBanner")
 
         val clutterBatch = listOf(
@@ -211,6 +238,8 @@ class QolDmAndNativeFlagsTest {
         val calKeyId = sids.getValue("calendarMinimumStreakVisualizationCount")
 
         // Count LoadConstString occurrences of both keys: 1 in hideStreakCountersUi stub + 1 in post-parse server-rollback hardening.
+        // Also verify the try-block hardening LoadConstString never writes into Catch-live registers r0 or r2.
+        val catchTargetPc = HbcRelocator.readExceptionHandlers(patchedDoc, patchedMeta).single().third
         var widgetLoads = 0
         var calLoads = 0
         var pos = 0
@@ -221,8 +250,26 @@ class QolDmAndNativeFlagsTest {
                 HbcOpcodes.OP_LOAD_CONST_STRING_LONG_INDEX -> HbcOpcodes.readI32Le(code, pos + 2)
                 else -> -1
             }
-            if (sid == widgetKeyId) widgetLoads++
-            if (sid == calKeyId) calLoads++
+            if (sid == widgetKeyId) {
+                widgetLoads++
+                if (pos < catchTargetPc) {
+                    val dstReg = code[pos + 1].toInt() and 0xff
+                    assertTrue(
+                        dstReg !in setOf(0, 1, 2),
+                        "getStreakConfig try-block hardening must not clobber Catch-live r0/r2 or return r1 (got r$dstReg at +$pos).",
+                    )
+                }
+            }
+            if (sid == calKeyId) {
+                calLoads++
+                if (pos < catchTargetPc) {
+                    val dstReg = code[pos + 1].toInt() and 0xff
+                    assertTrue(
+                        dstReg !in setOf(0, 1, 2),
+                        "getStreakConfig try-block hardening must not clobber Catch-live r0/r2 or return r1 (got r$dstReg at +$pos).",
+                    )
+                }
+            }
             pos += HbcOpcodes.stepInstruction(code, pos, code.size)
         }
         assertTrue(
@@ -231,6 +278,32 @@ class QolDmAndNativeFlagsTest {
                 "(widgetLoads=$widgetLoads, calLoads=$calLoads).",
         )
         assertHomeUnmodified(origDoc, patchedDoc, "StreakNudgeSilencer")
+
+        // Verify StreakNudgeSilencer commutes FWD and REV with HideSettingsInviteBanner and CleanDmCopy.
+        val combined = listOf(
+            HermesMutation.StreakNudgeSilencer(configKey = "streak_count", hideStreakCountersDefault = false),
+            HermesMutation.HideSettingsInviteBanner(configKey = "android_subscribe_gold_button_enabled"),
+            HermesMutation.CleanDmCopy(antiUnsendConfigKey = "deletedMessageUids", badgeTextKey = "deletedAt"),
+        )
+        val fwd = HermesPatcher.patch(rawBundle, combined)
+        val rev = HermesPatcher.patch(rawBundle, combined.reversed())
+        validateResult(rawBundle, fwd)
+        validateResult(rawBundle, rev)
+        assertEquals(fwd.appliedSites.size, rev.appliedSites.size)
+        assertEquals(
+            fwd.appliedSites.map { it.functionIndex }.toSet(),
+            rev.appliedSites.map { it.functionIndex }.toSet(),
+        )
+        assertEquals(
+            origStreakMeta.frameSize,
+            HbcDocument.parse(fwd.bytes).readFunctionMeta(origStreakMeta.index).frameSize,
+            "FWD combined batch must preserve getStreakConfig stock frameSize.",
+        )
+        assertEquals(
+            origStreakMeta.frameSize,
+            HbcDocument.parse(rev.bytes).readFunctionMeta(origStreakMeta.index).frameSize,
+            "REV combined batch must preserve getStreakConfig stock frameSize.",
+        )
     }
 
     @Test

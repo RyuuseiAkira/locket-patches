@@ -1209,10 +1209,20 @@ internal object FeedAndSocialRewriter {
             "Could not locate getStreakConfig return site to harden in fn#${orig.index}."
         }
 
-        val scratch = (0..5).filter { it != hardenRetReg }.take(4)
-        require(scratch.size == 4) {
-            "Unable to select 4 low scratch registers excluding r$hardenRetReg in getStreakConfig."
-        }
+        // Compute 4 Call2-safe dead low registers respecting stock CFG & try/catch handlers so
+        // hardening never clobbers registers live in the Catch block (e.g. defaultConfig r0, env r2).
+        val livenessPcs = (
+            listOf(hardenRetPc) +
+                origHandlers.filter { hardenRetPc in it.first..it.second }.map { it.third }
+            ).distinct()
+        val scratch = MomentSaveShareRewriter.findDeadLowRegistersAtAll(
+            code = origCode,
+            atPcs = livenessPcs,
+            frameSize = newFrameSize,
+            exclude = setOf(hardenRetReg),
+            count = 4,
+            exceptionHandlers = origHandlers,
+        )
         val (s0, s1, s2, s3) = scratch
 
         val baseCache = maxOf(orig.highestReadCacheIndex, HbcDecoder.maxUsedReadCacheIndex(origCode)) + 1
@@ -1329,10 +1339,10 @@ internal object FeedAndSocialRewriter {
     }
 
     /**
-     * Forces `hideInviteFriends = true` inside `BannerGroup` (`fn#46484`/`46485`) right before
-     * `PutNewOwnById(obj, rHideInvite, 'hideInviteFriends')` when `RNFBConfigModule[configKey]`
+     * Forces `obj["hideInviteFriends"] = true` inside `BannerGroup` (`fn#46484`/`46485`) right after
+     * `PutNewOwnById(obj, valReg, 'hideInviteFriends')` when `RNFBConfigModule[configKey]`
      * (`HIDE_UPSELLS`) is truthy, hiding the regular Settings Invite Friends banner even when
-     * `rewardedReferralsConfig` is nulled out.
+     * `rewardedReferralsConfig` is nulled out without ever mutating `valReg`.
      */
     fun applyHideSettingsInviteBanner(
         doc: HbcDocument,
@@ -1354,20 +1364,20 @@ internal object FeedAndSocialRewriter {
         val hideInviteId = stringIds.getValue("hideInviteFriends")
         val configKeyId = stringIds.getValue(mutation.configKey)
 
-        var putPc = -1
-        var valReg = -1
+        var afterPutPc = -1
+        var objReg = -1
         var matches = 0
         var pos = 0
         while (pos < origCode.size) {
             val put = HbcDecoder.decodePutNewOwnById(origCode, pos, origCode.size)
             if (put != null && put.stringId == hideInviteId) {
-                putPc = pos
-                valReg = put.valReg
+                afterPutPc = pos + put.len
+                objReg = put.objReg
                 matches++
             }
             pos += HbcOpcodes.stepInstruction(origCode, pos, origCode.size)
         }
-        require(matches == 1 && putPc >= 0 && valReg >= 0) {
+        require(matches == 1 && afterPutPc in 1 until origCode.size && objReg >= 0) {
             "Expected 1 PutNewOwnById(..., 'hideInviteFriends') in BannerGroup fn#${orig.index}, found $matches."
         }
 
@@ -1375,17 +1385,16 @@ internal object FeedAndSocialRewriter {
         val placeholder = byteArrayOf(OP_JMP_LONG, 0, 0, 0, 0)
         val inserted = HbcRelocator.insertAndAdjustJumpsWithMap(
             origCode = origCode,
-            insertOff = putPc,
+            insertOff = afterPutPc,
             insertedBlock = placeholder,
             label = "${mutation.label}:BannerGroup",
-            redirectTargetsAtInsertOff = true,
         )
         val newBody = inserted.code
         val jmpSitePc = inserted.insertedAtPc
-        val putMovedPc = inserted.origToNewPc.getValue(putPc)
+        val resumePc = inserted.origToNewPc.getValue(afterPutPc)
 
         val baseCache = maxOf(orig.highestReadCacheIndex, HbcDecoder.maxUsedReadCacheIndex(newBody)) + 1
-        val asm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = newBody.size + 112)
+        val asm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = newBody.size + 128)
         asm.emitRaw(newBody)
 
         val trampStartPc = asm.pc
@@ -1404,11 +1413,13 @@ internal object FeedAndSocialRewriter {
             onFalse = lblReturn,
         )
         asm.bind(lblForce)
-        asm.loadConstOp(OP_LOAD_CONST_TRUE, valReg)
+        asm.loadConstString(scratch.r0, hideInviteId)
+        asm.loadConstOp(OP_LOAD_CONST_TRUE, scratch.r1)
+        asm.putByVal(objReg, scratch.r0, scratch.r1)
         asm.bind(lblReturn)
         val backPc = asm.pc
         asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(putMovedPc - backPc)
+        asm.emitI32Le(resumePc - backPc)
 
         val finalCode = asm.finish()
         HbcOpcodes.writeU32Le(finalCode, jmpSitePc + 1, (trampStartPc - jmpSitePc).toLong() and 0xffffffffL)
