@@ -1,3 +1,20 @@
+## [2.0.0-dev.4](https://github.com/RyuuseiAkira/locket-patches/compare/v2.0.0-dev.3...v2.0.0-dev.4) (2026-12-09)
+
+### ✨ New Features
+
+* **bookmarks:** save full captions/overlays, add VIP confirm dialog and live pill toggles ([9721d19](https://github.com/RyuuseiAkira/locket-patches/commit/9721d1921d53bd199437b16db050a0d2592414a5))
+* **history:** merge bookmark snapshots in feed and add translucent mode indicators ([a88896b](https://github.com/RyuuseiAkira/locket-patches/commit/a88896b5935cfc3d6bc9c6d04f7150856d030362))
+* **pill:** add floating translucent quick-action pill on history moments and viewfinder ([273e633](https://github.com/RyuuseiAkira/locket-patches/commit/273e633f83f1bced6affce5f429b7648b02feafb))
+* **video:** move mute icon to bottom-right and match translucent overlay style ([81d2152](https://github.com/RyuuseiAkira/locket-patches/commit/81d21525133860efed5c6145e1e31e344c7402f7))
+
+### 🐛 Bug Fixes
+
+* **bookmarks:** harden file URI check, dedupe VIP push and expand tests ([39c4a25](https://github.com/RyuuseiAkira/locket-patches/commit/39c4a258a31f499a7c36b807d2242d698d010789))
+* **history:** route HistoryHeader pill dismiss through VolumeKeyModule bridge ([472711b](https://github.com/RyuuseiAkira/locket-patches/commit/472711bee247622ed7c74e04f435c2fd38bc3fcc))
+* **locket:** harden iTunes track matching and guard clobbered return-void params ([1a9b3d5](https://github.com/RyuuseiAkira/locket-patches/commit/1a9b3d553abdcf4fdaa093de76d1e15881829b0c))
+* **locket:** harden iTunes track matching and guard clobbered return-void params ([0cb5d01](https://github.com/RyuuseiAkira/locket-patches/commit/0cb5d01daf8e625c9ef59ec4142a8cb9b8fa5c54))
+* **pill:** sync viewfinder pill invalidation on filter changes and isolate paint ([71f8954](https://github.com/RyuuseiAkira/locket-patches/commit/71f8954d4c84b863afe3e85aad143bd5b1b95271))
+
 ## [2.0.0-dev.3](https://github.com/RyuuseiAkira/locket-patches/compare/v2.0.0-dev.2...v2.0.0-dev.3) (2026-12-09)
 
 ### ✨ New Features
