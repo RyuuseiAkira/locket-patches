@@ -1793,6 +1793,42 @@ public enum LocketPatchOption {
             "Enables Birthday profile menu entry and birthday photo frame",
             new Preset[0],
             false
+    ),
+    RECIPIENTS_MODE(
+            "recipients_mode",
+            LocketPatchFeature.REMEMBER_RECIPIENTS,
+            "lp_opt_recipients_mode",
+            null,
+            Type.PRESET_CHOICE,
+            0,
+            0,
+            "remember_last",
+            "",
+            "Recipient auto-select mode",
+            "Restore your last-used recipients or always apply your active friend preset after capture",
+            new Preset[]{
+                    new Preset("Remember last recipients", "remember_last"),
+                    new Preset("Always use active preset", "active_preset"),
+            },
+            true
+    ),
+    CONFIRM_SEND_SCOPE(
+            "confirm_send_scope",
+            LocketPatchFeature.CONFIRM_BEFORE_SEND,
+            "lp_opt_confirm_send_scope",
+            "everyone",
+            Type.PRESET_CHOICE,
+            0,
+            0,
+            "everyone_only",
+            "",
+            "Confirmation scope",
+            "Confirm only when sending to Everyone, or require a second tap on every send",
+            new Preset[]{
+                    new Preset("Everyone only", "everyone_only"),
+                    new Preset("Always confirm", "always"),
+            },
+            true
     );
 
     public enum Type {

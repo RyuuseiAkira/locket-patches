@@ -272,6 +272,9 @@ internal object CommandChannelRewriter {
         val headerId = stringIds["header"]
         val layoutStateId = stringIds["layoutState"]
         val hasHeaderBranch = headerId != null && layoutStateId != null
+        val recipientsId = stringIds["recipients"]
+        val presetId = stringIds["preset"]
+        val hasRecipientsBranch = recipientsId != null && presetId != null
 
         // Uses r0..r15 (16 locals) + Call3 (9 outgoing slots) = 25 <= 127.
         val newFrameSize = maxOf(
@@ -300,6 +303,7 @@ internal object CommandChannelRewriter {
         val lblAfterMedia = asm.createLabel("cmdDraftAfterMedia")
         val lblCheckOverlays = if (hasLiveOverlaysBranch) asm.createLabel("cmdCheckOverlays") else null
         val lblCheckHeader = if (hasHeaderBranch) asm.createLabel("cmdCheckHeader") else null
+        val lblCheckRecipients = if (hasRecipientsBranch) asm.createLabel("cmdCheckRecipients") else null
         val lblFallbackCmds = asm.createLabel("cmdFallback")
         val lblRet = asm.createLabel("cmdHandlerRet")
 
@@ -503,7 +507,7 @@ internal object CommandChannelRewriter {
         // 5b. { type: "draft", key: "<json>", value: 0|2 } -> reload saved draft into POSTCAPTURE or reset camera.
         asm.bind(lblCheckDraft)
         asm.loadConstString(2, draftStrId)
-        asm.jStrictNotEqual(1, 2, lblCheckOverlays ?: lblCheckHeader ?: lblFallbackCmds)
+        asm.jStrictNotEqual(1, 2, lblCheckOverlays ?: lblCheckHeader ?: lblCheckRecipients ?: lblFallbackCmds)
         asm.getGlobalObject(2)
         asm.getProp(3, 2, 4, draftsStrId) // r3 = ctx = globalThis.drafts
         asm.jmpFalse(3, lblRet)
@@ -564,7 +568,7 @@ internal object CommandChannelRewriter {
         if (lblCheckOverlays != null) {
             asm.bind(lblCheckOverlays)
             asm.loadConstString(2, overlaysId!!)
-            asm.jStrictNotEqual(1, 2, lblCheckHeader ?: lblFallbackCmds)
+            asm.jStrictNotEqual(1, 2, lblCheckHeader ?: lblCheckRecipients ?: lblFallbackCmds)
             asm.getProp(3, 0, 4, keyId)
             asm.typeOf(4, 3)
             asm.loadConstString(5, stringWordId)
@@ -585,7 +589,7 @@ internal object CommandChannelRewriter {
         if (lblCheckHeader != null) {
             asm.bind(lblCheckHeader)
             asm.loadConstString(2, headerId!!)
-            asm.jStrictNotEqual(1, 2, lblFallbackCmds)
+            asm.jStrictNotEqual(1, 2, lblCheckRecipients ?: lblFallbackCmds)
             asm.getGlobalObject(2)
             asm.getProp(3, 2, 4, layoutStateId!!)
             asm.jmpFalse(3, lblRet)
@@ -598,6 +602,27 @@ internal object CommandChannelRewriter {
             asm.emitByte(OP_NOT); asm.emitByte(4); asm.emitByte(4)
             asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, 5)
             asm.call2(3, 3, 5, 4)
+            asm.jmp(lblRet)
+        }
+
+        // 5e. { type: "recipients", key: "<json|\"\">" } -> (globalThis.recipients ||= {}).preset = event.key
+        if (lblCheckRecipients != null) {
+            val lblHaveRecObj = asm.createLabel("cmdHaveRecObj")
+            asm.bind(lblCheckRecipients)
+            asm.loadConstString(2, recipientsId!!)
+            asm.jStrictNotEqual(1, 2, lblFallbackCmds)
+            asm.getProp(3, 0, 4, keyId)
+            asm.typeOf(4, 3)
+            asm.loadConstString(5, stringWordId)
+            asm.jStrictNotEqual(4, 5, lblRet)
+            asm.getGlobalObject(4)
+            asm.getByVal(5, 4, 2)
+            asm.jmpTrue(5, lblHaveRecObj)
+            asm.newObject(5)
+            asm.putByVal(4, 2, 5)
+            asm.bind(lblHaveRecObj)
+            asm.loadConstString(4, presetId!!)
+            asm.putByVal(5, 4, 3)
             asm.jmp(lblRet)
         }
 

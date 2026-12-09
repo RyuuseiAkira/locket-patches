@@ -645,6 +645,32 @@ public enum LocketPatchFeature {
             "Unlock QR code & scanner",
             "Enables the 3D gyroscope QR profile card and in-app camera QR friend scanner"
     ),
+    REMEMBER_RECIPIENTS(
+            "remember_recipients",
+            "composer_safety_recipients",
+            "lp_remember_recipients",
+            "selectedUsers",
+            false,
+            Section.CAMERA_MEDIA,
+            ToggleMode.LIVE,
+            "ic_save",
+            true,
+            "Remember recipients & presets",
+            "Auto-selects your last-used recipients or a saved friend preset after capture"
+    ),
+    CONFIRM_BEFORE_SEND(
+            "confirm_before_send",
+            "composer_safety_recipients",
+            "lp_confirm_before_send",
+            "confirmation",
+            false,
+            Section.CAMERA_MEDIA,
+            ToggleMode.LIVE,
+            "ic_shield_verified",
+            true,
+            "Confirm before sending",
+            "Requires a second tap within 3 seconds before sending a moment"
+    ),
 
     // ── FEED & PRIVACY (21) ──────────────────────────────────────────────────────────────────────
 

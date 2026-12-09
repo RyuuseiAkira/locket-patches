@@ -176,6 +176,8 @@ final class LocketPatchesDialog extends Dialog {
     private TextView clearUnsentSubtitle;
     private TextView friendMuteSubtitle;
     private TextView savedDraftsSubtitle;
+    private TextView recipientPresetsSubtitle;
+    private TextView recipientPresetsOptionChip;
     private TextView bulkSaveSubtitle;
     private TextView chatExportSubtitle;
     private TextView vipAutoSaveSubtitle;
@@ -280,16 +282,20 @@ final class LocketPatchesDialog extends Dialog {
             return;
         }
         final boolean needDrafts = savedDraftsSubtitle != null;
+        final boolean needRecipients = recipientPresetsSubtitle != null || recipientPresetsOptionChip != null;
         final boolean needBulk = bulkSaveSubtitle != null;
         final boolean needVip = vipAutoSaveSubtitle != null;
         final boolean needMute = friendMuteSubtitle != null;
         final boolean needUnsent = clearUnsentSubtitle != null;
-        if (!needDrafts && !needBulk && !needVip && !needMute && !needUnsent) {
+        if (!needDrafts && !needRecipients && !needBulk && !needVip && !needMute && !needUnsent) {
             return;
         }
         DIALOG_IO_EXECUTOR.execute(() -> {
             if (needDrafts) {
                 LocketDraftStore.init(appCtx);
+            }
+            if (needRecipients) {
+                LocketRecipientStore.init(appCtx);
             }
             if (needVip) {
                 LocketVipStore.init(appCtx);
@@ -301,6 +307,8 @@ final class LocketPatchesDialog extends Dialog {
                 LocketDeletedMomentsStore.init(appCtx);
             }
             final String draftsText = needDrafts ? buildSavedDraftsSubtitle() : null;
+            final String recipientsText = needRecipients ? buildRecipientPresetsSubtitle(appCtx) : null;
+            final String recipientsChip = needRecipients ? buildRecipientPresetsChipLabel(appCtx) : null;
             final String bulkText = needBulk ? buildBulkSaveSubtitle(appCtx) : null;
             final String vipText = needVip ? buildVipAutoSaveSubtitle() : null;
             final String muteText = needMute ? buildFriendMuteSubtitle(appCtx) : null;
@@ -311,6 +319,12 @@ final class LocketPatchesDialog extends Dialog {
                 }
                 if (draftsText != null && savedDraftsSubtitle != null) {
                     savedDraftsSubtitle.setText(draftsText);
+                }
+                if (recipientsText != null && recipientPresetsSubtitle != null) {
+                    recipientPresetsSubtitle.setText(recipientsText);
+                }
+                if (recipientsChip != null && recipientPresetsOptionChip != null) {
+                    recipientPresetsOptionChip.setText(recipientsChip);
                 }
                 if (bulkText != null && bulkSaveSubtitle != null) {
                     bulkSaveSubtitle.setText(bulkText);
@@ -379,6 +393,8 @@ final class LocketPatchesDialog extends Dialog {
         clearUnsentSubtitle = null;
         friendMuteSubtitle = null;
         savedDraftsSubtitle = null;
+        recipientPresetsSubtitle = null;
+        recipientPresetsOptionChip = null;
         bulkSaveSubtitle = null;
         chatExportSubtitle = null;
         vipAutoSaveSubtitle = null;
@@ -577,10 +593,35 @@ final class LocketPatchesDialog extends Dialog {
 
         // 1b. Moments & Media
         boolean hasMomentDrafts = LocketPatchesSettings.isApplied(LocketPatchFeature.MOMENT_DRAFTS);
+        boolean hasRememberRecipients = LocketPatchesSettings.isApplied(LocketPatchFeature.REMEMBER_RECIPIENTS);
         boolean hasBulkSave = LocketPatchesSettings.isApplied(LocketPatchFeature.BULK_SAVE_MOMENTS);
-        if (hasMomentDrafts || hasBulkSave) {
+        if (hasMomentDrafts || hasRememberRecipients || hasBulkSave) {
             View subHeader = ui.addSubGroupHeader(toolsCard, "MOMENTS & MEDIA");
             List<View> groupRows = new ArrayList<>();
+            if (hasRememberRecipients) {
+                recipientPresetsSubtitle = ui.addActionRow(
+                        toolsCard,
+                        "ic_save",
+                        LocketTheme.COLOR_GOLD,
+                        LocketTheme.COLOR_GOLD_TINT,
+                        "Manage recipient presets",
+                        "Create & activate saved friend groups for post-capture auto-select",
+                        LocketTheme.COLOR_WHITE,
+                        this::openRecipientPresetsDialog
+                );
+                View presetsRow = (View) recipientPresetsSubtitle.getParent().getParent();
+                groupRows.add(presetsRow);
+                registerSearchEntry(
+                        presetsRow,
+                        null,
+                        "tools moments media manage recipient presets remember recipients close friends everyone active preset",
+                        "",
+                        this::isRecipientPresetsLauncherActive,
+                        FilterCategory.TOOLS,
+                        null,
+                        null
+                );
+            }
             if (hasMomentDrafts) {
                 savedDraftsSubtitle = ui.addActionRow(
                         toolsCard,
@@ -2181,6 +2222,15 @@ final class LocketPatchesDialog extends Dialog {
                 }
             }
         }
+        if (currentFeature == LocketPatchFeature.REMEMBER_RECIPIENTS) {
+            recipientPresetsOptionChip = ui.addOptionValueRow(
+                    createdGroup.trayContainer,
+                    "Manage recipient presets",
+                    buildRecipientPresetsChipLabel(hostActivity),
+                    false,
+                    this::openRecipientPresetsDialog
+            );
+        }
     }
 
     private void appendViewfinderIconKeywords(StringBuilder keywords) {
@@ -2329,6 +2379,43 @@ final class LocketPatchesDialog extends Dialog {
     private boolean isMomentDraftsLauncherActive() {
         return LocketPatchesSettings.isApplied(LocketPatchFeature.MOMENT_DRAFTS)
                 && LocketPatchesSettings.isActive(LocketPatchFeature.MOMENT_DRAFTS);
+    }
+
+    private boolean isRecipientPresetsLauncherActive() {
+        return LocketPatchesSettings.isApplied(LocketPatchFeature.REMEMBER_RECIPIENTS)
+                && !LocketPatchesSettings.isPaused();
+    }
+
+    private void openRecipientPresetsDialog() {
+        LocketRecipientPresetsDialog.show(hostActivity, () -> {
+            if (recipientPresetsSubtitle != null) {
+                recipientPresetsSubtitle.setText(buildRecipientPresetsSubtitle(hostActivity));
+            }
+            if (recipientPresetsOptionChip != null) {
+                recipientPresetsOptionChip.setText(buildRecipientPresetsChipLabel(hostActivity));
+            }
+        });
+    }
+
+    private String buildRecipientPresetsSubtitle(Context ctx) {
+        int count = LocketRecipientStore.listPresets(ctx).size();
+        String active = LocketRecipientStore.getActivePresetName(ctx);
+        if (count == 0) {
+            return "No presets saved yet — tap to create one";
+        }
+        String base = count + (count == 1 ? " preset" : " presets");
+        return active.isEmpty()
+                ? (base + " — tap to select or edit")
+                : (base + " \u00B7 Active: " + active);
+    }
+
+    private String buildRecipientPresetsChipLabel(Context ctx) {
+        String active = LocketRecipientStore.getActivePresetName(ctx);
+        if (!active.isEmpty()) {
+            return active;
+        }
+        int count = LocketRecipientStore.listPresets(ctx).size();
+        return count > 0 ? (count + " saved") : "Manage";
     }
 
     private boolean isChatExportLauncherActive() {

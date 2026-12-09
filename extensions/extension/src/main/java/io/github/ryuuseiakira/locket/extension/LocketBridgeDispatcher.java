@@ -47,6 +47,8 @@ public final class LocketBridgeDispatcher {
     public static final String TAG_CHAT = "locket:chat:";
     public static final String TAG_CAMERA = "locket:camera:";
     public static final String TAG_DRAFT = "locket:draft:";
+    public static final String TAG_RECIPIENTS = "locket:recipients:";
+    public static final String TAG_CONFIRM = "locket:confirm:";
 
     public static final String VOLUME_MODE_ZOOM_STOPS = "zoom_stops";
     public static final String VOLUME_MODE_ZOOM_SMOOTH = "zoom_smooth";
@@ -344,6 +346,31 @@ public final class LocketBridgeDispatcher {
             String payload = raw.substring(TAG_DRAFT.length()).trim();
             if (!payload.isEmpty()) {
                 handleDraftBridgePayload(payload);
+            }
+            return true;
+        }
+        if (raw.startsWith(TAG_RECIPIENTS)) {
+            if (LocketPatchesSettings.isApplied(LocketPatchFeature.REMEMBER_RECIPIENTS)
+                    && LocketPatchesSettings.isActive(LocketPatchFeature.REMEMBER_RECIPIENTS)) {
+                String payload = raw.substring(TAG_RECIPIENTS.length()).trim();
+                if (!payload.isEmpty()) {
+                    Context ctx = resolveAppContext();
+                    if (ctx == null) {
+                        ctx = LocketPatchesSettings.getAppContext();
+                    }
+                    LocketRecipientStore.recordLastRecipients(ctx, payload);
+                }
+            }
+            return true;
+        }
+        if (raw.startsWith(TAG_CONFIRM)) {
+            if (LocketPatchesSettings.isApplied(LocketPatchFeature.CONFIRM_BEFORE_SEND)
+                    && LocketPatchesSettings.isActive(LocketPatchFeature.CONFIRM_BEFORE_SEND)) {
+                String scope = raw.substring(TAG_CONFIRM.length()).trim();
+                final String msg = "all".equals(scope)
+                        ? "Tap Send again to send to Everyone"
+                        : "Tap Send again to confirm send";
+                postMain(() -> showAppToast(msg));
             }
             return true;
         }

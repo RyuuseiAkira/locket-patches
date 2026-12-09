@@ -91,6 +91,30 @@ public final class LocketPatchesRuntime {
                     }
                     detailBuf.append("weatherCaptionData=").append(showSpooferShortcut);
                 }
+            } else if (feature == LocketPatchFeature.REMEMBER_RECIPIENTS) {
+                String recipientPayload = LocketRecipientStore.exportActivePayloadJson(LocketPatchesSettings.getAppContext());
+                values.put("recipient", recipientPayload != null ? recipientPayload : "");
+                injectedKeys++;
+                if (detailBuf != null) {
+                    if (detailBuf.length() > 0) {
+                        detailBuf.append(", ");
+                    }
+                    detailBuf.append("recipient=<len=").append(recipientPayload != null ? recipientPayload.length() : 0).append('>');
+                }
+            } else if (feature == LocketPatchFeature.CONFIRM_BEFORE_SEND) {
+                boolean everyoneOnly = "everyone_only".equals(
+                        LocketPatchesSettings.getOptionString(LocketPatchOption.CONFIRM_SEND_SCOPE)
+                );
+                if (LocketPatchOption.CONFIRM_SEND_SCOPE.valueKey != null) {
+                    values.put(LocketPatchOption.CONFIRM_SEND_SCOPE.valueKey, Boolean.valueOf(everyoneOnly));
+                    injectedKeys++;
+                }
+                if (detailBuf != null) {
+                    if (detailBuf.length() > 0) {
+                        detailBuf.append(", ");
+                    }
+                    detailBuf.append("everyone=").append(everyoneOnly);
+                }
             }
 
             if (!active) {
@@ -230,6 +254,9 @@ public final class LocketPatchesRuntime {
                             LocketPatchesSettings.getOptionString(option)
                     );
                     return Integer.valueOf(mmdd);
+                }
+                if (option == LocketPatchOption.CONFIRM_SEND_SCOPE) {
+                    return Boolean.valueOf("everyone_only".equals(LocketPatchesSettings.getOptionString(option)));
                 }
                 // DEFAULT_START_TAB_TARGET and VIDEO_AUTOPLAY_MODE publish raw preset strings
                 // ("camera"/"history"/"chat", "always"/"wifi_only"/"off") directly.

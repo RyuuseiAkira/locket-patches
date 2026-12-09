@@ -95,6 +95,8 @@ class HermesMutationContractTest {
         HermesMutation.CoverScreenLayout(),
         HermesMutation.KeepReactionAnimations,
         HermesMutation.UnlockGroupsAndRollcall(),
+        HermesMutation.RememberRecipients(),
+        HermesMutation.ConfirmBeforeSend(),
     )
 
     @Test

@@ -25,7 +25,7 @@ class ReviewFixesRegressionTest {
     @Test
     fun `optional patch options accept null reset without failing validation`() {
         val allPatches = ExtensionSyncTest.ALL_PATCHES
-        assertEquals(58, allPatches.size, "Expected all 58 Locket patches for runtime null-option validation.")
+        assertEquals(59, allPatches.size, "Expected all 59 Locket patches for runtime null-option validation.")
 
         var validatedOptionalOptions = 0
         for (patch in allPatches) {

@@ -1224,6 +1224,7 @@ sealed class HermesMutation {
                 "goToCaptureStage", "reset",
                 "overlays", "overlay_items", "overlayItems",
                 "header", "layoutState",
+                "recipients", "preset",
             )
             out.addRNFBConfigStrings()
         }
@@ -2051,6 +2052,64 @@ sealed class HermesMutation {
             GroupsAndRollcallRewriter.applyUnlockGroupsAndRollcall(doc, stringIds, this).sites
     }
 
+    data class RememberRecipients(
+        val configKey: String = "selectedUsers",
+        val payloadKey: String = "recipient",
+    ) : HermesMutation() {
+        override val label: String
+            get() = "RememberRecipients($configKey,$payloadKey)"
+
+        override fun collectRequiredStrings(out: MutableSet<String>) {
+            out.addAllOf(
+                "HomeFriendsList", "t2", "t6", "useCaptureStage",
+                "HomeCaptureStage", "PRECAPTURE", "POSTCAPTURE", "SENDING",
+                "scrollToOffset", "scrollToIndex", "viewPosition", "has",
+                "selectedFriends", "setSelectedFriends",
+                "selectedGroupId", "setSelectedGroupId",
+                "recipients", "preset", "confirm", "friends", "groupId",
+                "JSON", "parse", "stringify", "Array", "isArray",
+                "string", "object", "length",
+                "locket", ":", "VolumeKeyModule", "addListener",
+                configKey, payloadKey,
+            )
+            out.addRNFBConfigStrings()
+        }
+
+        override fun collectWantedFunctionNameIds(stringIds: Map<String, Int>, out: MutableSet<Int>) {
+            out.add(stringIds.getValue("HomeFriendsList"))
+        }
+
+        override fun apply(doc: HbcDocument, stringIds: Map<String, Int>): List<AppliedSite> =
+            ComposerSafetyRewriter.applyRememberRecipients(doc, stringIds, this).sites
+    }
+
+    data class ConfirmBeforeSend(
+        val configKey: String = "confirmation",
+        val everyoneOnlyKey: String = "everyone",
+    ) : HermesMutation() {
+        override val label: String
+            get() = "ConfirmBeforeSend($configKey,$everyoneOnlyKey)"
+
+        override fun collectRequiredStrings(out: MutableSet<String>) {
+            out.addAllOf(
+                "?anon_0_", "send_intended", "HomeCaptureStage", "SENDING",
+                "error_sending_photo", "ToastAndroid", "show",
+                "length", "includes", "__ALL_FRIENDS__",
+                "Date", "now", "confirm", "all", "custom",
+                "locket", ":", "VolumeKeyModule", "addListener",
+                configKey, everyoneOnlyKey,
+            )
+            out.addRNFBConfigStrings()
+        }
+
+        override fun collectWantedFunctionNameIds(stringIds: Map<String, Int>, out: MutableSet<Int>) {
+            out.add(stringIds.getValue("?anon_0_"))
+        }
+
+        override fun apply(doc: HbcDocument, stringIds: Map<String, Int>): List<AppliedSite> =
+            ComposerSafetyRewriter.applyConfirmBeforeSend(doc, stringIds, this).sites
+    }
+
     companion object {
         const val DEFAULT_VIDEO_PICKER_MAX_FILE_BYTES: Int = 536_870_912 // 512 MiB
         const val STOCK_GOLD_HEX: String = "#FFD871"
@@ -2078,9 +2137,13 @@ sealed class HermesMutation {
         internal val DEFAULT_OPTIONAL_STRINGS: Set<String> =
             setOf("__turboModuleProxy", "nativeModuleProxy", "getConstants")
 
-        /** Native strings used by CommandChannel's optional live-overlay hot-reload & cover header branches. */
+        /** Native strings used by CommandChannel's optional live-overlay hot-reload, cover header & recipient preset branches. */
         private val COMMAND_CHANNEL_OPTIONAL_STRINGS: Set<String> =
-            DEFAULT_OPTIONAL_STRINGS + setOf("overlays", "overlay_items", "overlayItems", "header", "layoutState")
+            DEFAULT_OPTIONAL_STRINGS + setOf(
+                "overlays", "overlay_items", "overlayItems",
+                "header", "layoutState",
+                "recipients", "preset",
+            )
     }
 }
 

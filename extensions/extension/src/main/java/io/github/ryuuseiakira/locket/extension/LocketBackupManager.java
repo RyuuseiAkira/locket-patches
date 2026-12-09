@@ -64,6 +64,7 @@ public final class LocketBackupManager {
         public final String friendMutesJson;
         public final boolean hasVipFriends;
         public final String vipUidsJson;
+        public final String recipientPresetsJson;
 
         ImportPlan(
                 int schemaVersion,
@@ -199,6 +200,54 @@ public final class LocketBackupManager {
                 boolean hasVipFriends,
                 String vipUidsJson
         ) {
+            this(
+                    schemaVersion,
+                    bundleVersion,
+                    paused,
+                    logMode,
+                    customCaptionsSpec,
+                    spoofLocationName,
+                    spoofLocationSubtitle,
+                    spoofMusicTitle,
+                    spoofMusicArtist,
+                    spoofMusicArtUrl,
+                    viewfinderIconsVisible,
+                    lastCustomTimerSec,
+                    features,
+                    options,
+                    rcOverrides,
+                    hasRcOverrides,
+                    unsentVaultJson,
+                    friendMutesJson,
+                    hasVipFriends,
+                    vipUidsJson,
+                    null
+            );
+        }
+
+        ImportPlan(
+                int schemaVersion,
+                String bundleVersion,
+                Boolean paused,
+                String logMode,
+                String customCaptionsSpec,
+                String spoofLocationName,
+                String spoofLocationSubtitle,
+                String spoofMusicTitle,
+                String spoofMusicArtist,
+                String spoofMusicArtUrl,
+                Boolean viewfinderIconsVisible,
+                Integer lastCustomTimerSec,
+                Map<LocketPatchFeature, Boolean> features,
+                Map<LocketPatchOption, Object> options,
+                Map<String, String> rcOverrides,
+                boolean hasRcOverrides,
+                String unsentVaultJson,
+                String friendMutesJson,
+                boolean hasVipFriends,
+                String vipUidsJson,
+                String recipientPresetsJson
+        ) {
             this.schemaVersion = schemaVersion;
             this.bundleVersion = bundleVersion;
             this.paused = paused;
@@ -219,6 +268,7 @@ public final class LocketBackupManager {
             this.friendMutesJson = friendMutesJson;
             this.hasVipFriends = hasVipFriends;
             this.vipUidsJson = vipUidsJson;
+            this.recipientPresetsJson = recipientPresetsJson;
         }
 
         public String summaryLine() {
@@ -239,6 +289,9 @@ public final class LocketBackupManager {
             }
             if (hasNonEmptyJsonArray(vipUidsJson)) {
                 sb.append(", VIP friends");
+            }
+            if (recipientPresetsJson != null && !recipientPresetsJson.trim().isEmpty()) {
+                sb.append(", recipient presets");
             }
             return sb.toString();
         }
@@ -314,6 +367,8 @@ public final class LocketBackupManager {
         String friendMutesJson = LocketFriendMuteStore.exportRawJson();
         LocketVipStore.init(context);
         String vipUidsJson = LocketVipStore.exportVipUidsJson();
+        LocketRecipientStore.init(context);
+        String recipientPresetsJson = LocketRecipientStore.exportRawJson();
 
         return buildBackupJson(
                 BuildConfig.BUNDLE_VERSION,
@@ -333,7 +388,8 @@ public final class LocketBackupManager {
                 rcOverrides,
                 vaultJson,
                 friendMutesJson,
-                vipUidsJson
+                vipUidsJson,
+                recipientPresetsJson
         );
     }
 
@@ -463,6 +519,51 @@ public final class LocketBackupManager {
             String friendMutesJson,
             String vipUidsJson
     ) {
+        return buildBackupJson(
+                bundleVersion,
+                exportedAtIso,
+                paused,
+                logMode,
+                customCaptionsSpec,
+                spoofLocationName,
+                spoofLocationSubtitle,
+                spoofMusicTitle,
+                spoofMusicArtist,
+                spoofMusicArtUrl,
+                viewfinderIconsVisible,
+                lastCustomTimerSec,
+                features,
+                options,
+                rcOverrides,
+                unsentVaultJson,
+                friendMutesJson,
+                vipUidsJson,
+                null
+        );
+    }
+
+    /** Full deterministic JSON v1 serializer including recipient presets. */
+    public static String buildBackupJson(
+            String bundleVersion,
+            String exportedAtIso,
+            boolean paused,
+            String logMode,
+            String customCaptionsSpec,
+            String spoofLocationName,
+            String spoofLocationSubtitle,
+            String spoofMusicTitle,
+            String spoofMusicArtist,
+            String spoofMusicArtUrl,
+            boolean viewfinderIconsVisible,
+            int lastCustomTimerSec,
+            Map<LocketPatchFeature, Boolean> features,
+            Map<LocketPatchOption, Object> options,
+            Map<String, String> rcOverrides,
+            String unsentVaultJson,
+            String friendMutesJson,
+            String vipUidsJson,
+            String recipientPresetsJson
+    ) {
         try {
             JSONObject root = new JSONObject();
             root.put("schemaVersion", SCHEMA_VERSION);
@@ -570,6 +671,14 @@ public final class LocketBackupManager {
                     root.put("vipFriends", cleanVipArr);
                 } catch (JSONException ignored) {
                     // Skip malformed VIP array snapshot during export.
+                }
+            }
+            if (recipientPresetsJson != null && !recipientPresetsJson.trim().isEmpty()) {
+                try {
+                    JSONObject rpObj = new JSONObject(recipientPresetsJson.trim());
+                    root.put("recipientPresets", rpObj);
+                } catch (JSONException ignored) {
+                    // Skip malformed recipient presets snapshot during export.
                 }
             }
             return escapeJsonControlChars(root.toString(2));
@@ -806,6 +915,12 @@ public final class LocketBackupManager {
             vipUidsJson = cleanVips.toString();
         }
 
+        String recipientPresetsJson = null;
+        JSONObject rpObj = root.optJSONObject("recipientPresets");
+        if (rpObj != null) {
+            recipientPresetsJson = rpObj.toString();
+        }
+
         boolean hasRecognizedPref = paused != null
                 || logMode != null
                 || customCaptionsSpec != null
@@ -819,7 +934,8 @@ public final class LocketBackupManager {
 
         if (features.isEmpty() && options.isEmpty() && !hasRcOverrides
                 && !hasRecognizedPref && unsentVaultJson == null
-                && friendMutesJson == null && !hasVipFriends) {
+                && friendMutesJson == null && !hasVipFriends
+                && recipientPresetsJson == null) {
             throw new IllegalArgumentException("Backup contains no recognized Akira Patches settings.");
         }
 
@@ -843,7 +959,8 @@ public final class LocketBackupManager {
                 unsentVaultJson,
                 friendMutesJson,
                 hasVipFriends,
-                vipUidsJson
+                vipUidsJson,
+                recipientPresetsJson
         );
     }
 
@@ -984,6 +1101,11 @@ public final class LocketBackupManager {
         // 5. Optional restore for VIP auto-save friends.
         if (plan.vipUidsJson != null) {
             LocketVipStore.importVipUidsJson(context, plan.vipUidsJson);
+        }
+
+        // 5b. Optional restore for composer recipient presets.
+        if (plan.recipientPresetsJson != null) {
+            LocketRecipientStore.importRawJson(context, plan.recipientPresetsJson);
         }
 
         // 6. Refresh all live subsystems; mark pending restart for JS-side options.

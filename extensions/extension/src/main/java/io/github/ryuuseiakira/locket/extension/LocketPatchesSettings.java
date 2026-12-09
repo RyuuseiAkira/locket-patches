@@ -77,6 +77,7 @@ public final class LocketPatchesSettings {
         LocketUnsentStore.init(appContext);
         LocketDeletedMomentsStore.init(appContext);
         LocketDraftStore.init(appContext);
+        LocketRecipientStore.init(appContext);
         LocketVipStore.setStorageDirOnly(appContext);
         LocketLifecycle.ensureRegistered(appContext);
         LocketLiveMusicReader.ensurePassiveReceiverRegistered(appContext);
@@ -291,6 +292,7 @@ public final class LocketPatchesSettings {
         LocketBridgeDispatcher.pushTimerConfigFromSettings();
         pushAllLiveConfigFlags();
         LocketCaptionPresets.pushLiveOverlayItemsToJs();
+        LocketRecipientStore.pushLiveUpdate(effectiveCtx);
         if (!paused && isVipAutoSaveActive()) {
             LocketBulkSaveManager.maybeAutoSyncForVip();
         }
@@ -324,6 +326,14 @@ public final class LocketPatchesSettings {
             LocketPatchesRuntime.pushLiveConfigFlag(
                     "weatherCaptionData",
                     !isPaused()
+            );
+        }
+        if (isApplied(LocketPatchFeature.CONFIRM_BEFORE_SEND)
+                && LocketPatchOption.CONFIRM_SEND_SCOPE.valueKey != null) {
+            boolean everyoneOnly = "everyone_only".equals(getOptionString(LocketPatchOption.CONFIRM_SEND_SCOPE));
+            LocketPatchesRuntime.pushLiveConfigFlag(
+                    LocketPatchOption.CONFIRM_SEND_SCOPE.valueKey,
+                    everyoneOnly
             );
         }
     }
@@ -510,6 +520,15 @@ public final class LocketPatchesSettings {
             }
         } else if (feature == LocketPatchFeature.COVER_SCREEN_LAYOUT && !enabled) {
             LocketGridDrawable.dismissCoverHeaderIfRevealed();
+        } else if (feature == LocketPatchFeature.REMEMBER_RECIPIENTS) {
+            LocketRecipientStore.pushLiveUpdate(appContext);
+        } else if (feature == LocketPatchFeature.CONFIRM_BEFORE_SEND
+                && LocketPatchOption.CONFIRM_SEND_SCOPE.valueKey != null) {
+            boolean everyoneOnly = "everyone_only".equals(getOptionString(LocketPatchOption.CONFIRM_SEND_SCOPE));
+            LocketPatchesRuntime.pushLiveConfigFlag(
+                    LocketPatchOption.CONFIRM_SEND_SCOPE.valueKey,
+                    everyoneOnly
+            );
         }
         if (feature.mode == LocketPatchFeature.ToggleMode.LIVE && feature.runtimeConfigKey != null) {
             LocketPatchesRuntime.pushLiveConfigFlag(feature.runtimeConfigKey, isActive(feature));
@@ -866,6 +885,11 @@ public final class LocketPatchesSettings {
             }
         } else if (option == LocketPatchOption.COVER_SCREEN_MODE) {
             LocketGridDrawable.dismissCoverHeaderIfRevealed();
+        } else if (option == LocketPatchOption.RECIPIENTS_MODE) {
+            LocketRecipientStore.pushLiveUpdate(appContext);
+        } else if (option == LocketPatchOption.CONFIRM_SEND_SCOPE && option.valueKey != null) {
+            boolean everyoneOnly = "everyone_only".equals(getOptionString(option));
+            LocketPatchesRuntime.pushLiveConfigFlag(option.valueKey, everyoneOnly);
         }
     }
 
@@ -1183,6 +1207,14 @@ public final class LocketPatchesSettings {
                 return getOptionBoolean(option) ? "Mic btn ON" : "Mic btn OFF";
             case UNLOCK_BIRTHDAY_CONFIG:
                 return getOptionBoolean(option) ? "Birthday ON" : "Birthday OFF";
+            case RECIPIENTS_MODE:
+                return LocketRecipientStore.MODE_ACTIVE_PRESET.equals(getOptionString(option))
+                        ? "Active preset"
+                        : "Remember last";
+            case CONFIRM_SEND_SCOPE:
+                return "always".equals(getOptionString(option))
+                        ? "Always confirm"
+                        : "Everyone only";
             default:
                 return stripDefaultAnnotations(formatOptionValue(option));
         }
