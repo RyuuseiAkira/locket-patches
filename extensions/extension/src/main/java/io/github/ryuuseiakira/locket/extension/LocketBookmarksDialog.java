@@ -305,6 +305,7 @@ public final class LocketBookmarksDialog extends Dialog {
         thumbBg.setCornerRadius(theme.dp(12));
         thumbBg.setStroke(theme.dp(1), LocketTheme.COLOR_WHITE_08);
         thumbBox.setBackground(thumbBg);
+        thumbBox.setClipToOutline(true);
 
         final ImageView thumbIv = new ImageView(hostActivity);
         thumbIv.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -317,10 +318,12 @@ public final class LocketBookmarksDialog extends Dialog {
                 LocketTheme.COLOR_WHITE_50,
                 theme.dp(22)
         );
-        FrameLayout.LayoutParams phLp = new FrameLayout.LayoutParams(theme.dp(22), theme.dp(22));
-        phLp.gravity = Gravity.CENTER;
-        placeholderIv.setLayoutParams(phLp);
-        thumbBox.addView(placeholderIv);
+        if (placeholderIv != null) {
+            FrameLayout.LayoutParams phLp = new FrameLayout.LayoutParams(theme.dp(22), theme.dp(22));
+            phLp.gravity = Gravity.CENTER;
+            placeholderIv.setLayoutParams(phLp);
+            thumbBox.addView(placeholderIv);
+        }
 
         loadThumbnailAsync(entry.localImagePath, thumbPx, thumbIv, placeholderIv);
         row.addView(thumbBox);
@@ -427,7 +430,9 @@ public final class LocketBookmarksDialog extends Dialog {
                         return;
                     }
                     iv.setImageBitmap(bmp);
-                    placeholder.setVisibility(View.GONE);
+                    if (placeholder != null) {
+                        placeholder.setVisibility(View.GONE);
+                    }
                 });
             }
         });

@@ -368,7 +368,7 @@ class LocketExtensionCoreTest {
     // -------------------------------------------------------------------------
 
     @Test
-    void bookmarksStorePureJsonAndSanitizerHelpers() {
+    void bookmarksStorePureJsonAndSanitizerHelpers(@TempDir Path tempDir) {
         assertEquals("{}", LocketBookmarksStore.buildUidMapJson(null));
         assertEquals("{}", LocketBookmarksStore.buildUidMapJson(java.util.Collections.emptyList()));
         assertEquals(
@@ -387,6 +387,16 @@ class LocketExtensionCoreTest {
         assertEquals(".._.._etc_passwd".replace('.', '_'), LocketBookmarksStore.sanitizeFileStem("../../etc/passwd"));
         assertEquals("bookmark", LocketBookmarksStore.sanitizeFileStem(null));
         assertEquals(64, LocketBookmarksStore.sanitizeFileStem(repeat('z', 100)).length());
+
+        // Path confinement: strictly inside mediaDir only
+        File mediaDir = tempDir.resolve("media").toFile();
+        File siblingDir = tempDir.resolve("media_evil").toFile();
+        assertTrue(LocketBookmarksStore.isPathConfinedToDir(new File(mediaDir, "mom_1.jpg"), mediaDir));
+        assertFalse(LocketBookmarksStore.isPathConfinedToDir(mediaDir, mediaDir));
+        assertFalse(LocketBookmarksStore.isPathConfinedToDir(new File(mediaDir, "../index.json"), mediaDir));
+        assertFalse(LocketBookmarksStore.isPathConfinedToDir(new File(siblingDir, "mom_1.jpg"), mediaDir));
+        assertFalse(LocketBookmarksStore.isPathConfinedToDir(null, mediaDir));
+        assertFalse(LocketBookmarksStore.isPathConfinedToDir(new File(mediaDir, "a.jpg"), null));
 
         LocketBookmarksStore.BookmarkEntry entry = new LocketBookmarksStore.BookmarkEntry(
                 "mom_1",
