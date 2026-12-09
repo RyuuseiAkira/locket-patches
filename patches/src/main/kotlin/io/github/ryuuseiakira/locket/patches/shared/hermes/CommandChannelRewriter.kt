@@ -286,6 +286,13 @@ internal object CommandChannelRewriter {
             filterId != null && filteredHistoryId != null && revId != null
         val bookmarksId = stringIds["bookmarks"]
         val hasBookmarksBranch = bookmarksId != null && filteredHistoryId != null && revId != null
+        val pillId = stringIds["pill"]
+        val hasPillBranch = pillId != null && filteredHistoryId != null && revId != null
+        val snapshotsId = stringIds["snapshots"]
+        val hasSnapshotsBranch = snapshotsId != null && filteredHistoryId != null && revId != null
+        val savedId = stringIds["saved"]
+        val hasSavedBranch = savedId != null && filteredHistoryId != null && revId != null
+        val modeId = stringIds["mode"]
 
         // Uses r0..r15 (16 locals) + Call3 (9 outgoing slots) = 25 <= 127.
         val newFrameSize = maxOf(
@@ -316,20 +323,76 @@ internal object CommandChannelRewriter {
         val lblCheckHeader = if (hasHeaderBranch) asm.createLabel("cmdCheckHeader") else null
         val lblCheckRecipients = if (hasRecipientsBranch) asm.createLabel("cmdCheckRecipients") else null
         val lblCheckReactionEmoji = if (hasReactionEmojiBranch) asm.createLabel("cmdCheckReactionEmoji") else null
-        val lblCheckHistoryFilter = if (hasHistoryFilterBranch) asm.createLabel("cmdCheckHistoryFilter") else null
-        val lblCheckBookmarks = if (hasBookmarksBranch) asm.createLabel("cmdCheckBookmarks") else null
+        val jsonUpdateSpecs = buildList {
+            if (hasHistoryFilterBranch) {
+                add(
+                    JsonGlobalUpdateSpec(
+                        tag = "HistoryFilter",
+                        targetKeyId = filterId!!,
+                        fallbackIsArray = false,
+                        emitType = { r ->
+                            asm.loadConstString(r, historyId!!)
+                            asm.loadConstString(3, filterCapId!!)
+                            asm.add(r, r, 3) // "historyFilter" (0 new HBC strings)
+                        },
+                    ),
+                )
+            }
+            if (hasBookmarksBranch) {
+                add(
+                    JsonGlobalUpdateSpec(
+                        tag = "Bookmarks",
+                        targetKeyId = bookmarksId!!,
+                        fallbackIsArray = false,
+                        emitType = { r -> asm.loadConstString(r, bookmarksId) },
+                    ),
+                )
+            }
+            if (hasPillBranch) {
+                add(
+                    JsonGlobalUpdateSpec(
+                        tag = "Pill",
+                        targetKeyId = pillId!!,
+                        fallbackIsArray = false,
+                        emitType = { r -> asm.loadConstString(r, pillId) },
+                    ),
+                )
+            }
+            if (hasSnapshotsBranch) {
+                add(
+                    JsonGlobalUpdateSpec(
+                        tag = "Snapshots",
+                        targetKeyId = snapshotsId!!,
+                        fallbackIsArray = true,
+                        emitType = { r -> asm.loadConstString(r, snapshotsId) },
+                    ),
+                )
+            }
+            if (hasSavedBranch) {
+                add(
+                    JsonGlobalUpdateSpec(
+                        tag = "Saved",
+                        targetKeyId = savedId!!,
+                        fallbackIsArray = false,
+                        emitType = { r -> asm.loadConstString(r, savedId) },
+                    ),
+                )
+            }
+        }
+        val jsonUpdateLabels = jsonUpdateSpecs.map { asm.createLabel("cmdCheck${it.tag}") }
+        val firstJsonUpdateLabel = jsonUpdateLabels.firstOrNull()
+        val lblJsonRevNotify = if (jsonUpdateSpecs.isNotEmpty()) asm.createLabel("cmdJsonRevNotify") else null
         val lblFallbackCmds = asm.createLabel("cmdFallback")
         val lblRet = asm.createLabel("cmdHandlerRet")
         val nextAfterDraft = lblCheckOverlays ?: lblCheckHeader ?: lblCheckRecipients
-            ?: lblCheckReactionEmoji ?: lblCheckHistoryFilter ?: lblCheckBookmarks ?: lblFallbackCmds
+            ?: lblCheckReactionEmoji ?: firstJsonUpdateLabel ?: lblFallbackCmds
         val nextAfterOverlays = lblCheckHeader ?: lblCheckRecipients
-            ?: lblCheckReactionEmoji ?: lblCheckHistoryFilter ?: lblCheckBookmarks ?: lblFallbackCmds
+            ?: lblCheckReactionEmoji ?: firstJsonUpdateLabel ?: lblFallbackCmds
         val nextAfterHeader = lblCheckRecipients
-            ?: lblCheckReactionEmoji ?: lblCheckHistoryFilter ?: lblCheckBookmarks ?: lblFallbackCmds
+            ?: lblCheckReactionEmoji ?: firstJsonUpdateLabel ?: lblFallbackCmds
         val nextAfterRecipients = lblCheckReactionEmoji
-            ?: lblCheckHistoryFilter ?: lblCheckBookmarks ?: lblFallbackCmds
-        val nextAfterReactionEmoji = lblCheckHistoryFilter ?: lblCheckBookmarks ?: lblFallbackCmds
-        val nextAfterHistoryFilter = lblCheckBookmarks ?: lblFallbackCmds
+            ?: firstJsonUpdateLabel ?: lblFallbackCmds
+        val nextAfterReactionEmoji = firstJsonUpdateLabel ?: lblFallbackCmds
 
         // If param1 is a non-null object, treat as Native->JS CommandChannel event and return early.
         // Stock AppState "change" events pass a string ("active"/"background"/"inactive") and fall straight through.
@@ -677,119 +740,64 @@ internal object CommandChannelRewriter {
             asm.jmp(lblRet)
         }
 
-        // 5g. { type: "historyFilter", key: "<json>" } ->
-        //     globalThis["filter"] = JSON.parse(event.key) || {};
-        //     globalThis["rev"] = (globalThis["rev"] || 0) + 1;
-        //     globalThis["filteredHistory"]?.(globalThis["rev"]);
-        if (lblCheckHistoryFilter != null) {
-            val lblHfEmpty = asm.createLabel("cmdHfEmpty")
-            val lblHfStore = asm.createLabel("cmdHfStore")
-            val lblHfHaveRev = asm.createLabel("cmdHfHaveRev")
-            asm.bind(lblCheckHistoryFilter)
-            asm.loadConstString(2, historyId!!)
-            asm.loadConstString(3, filterCapId!!)
-            asm.add(2, 2, 3) // "historyFilter" (0 new HBC strings)
-            asm.jStrictNotEqual(1, 2, nextAfterHistoryFilter)
+        // 5g..5k. JSON state updates with monotonic globalThis["rev"] bump + filteredHistory / mode rev signals:
+        //   "historyFilter" -> globalThis["filter"] = parse || {}
+        //   "bookmarks"     -> globalThis["bookmarks"] = parse || {}
+        //   "pill"          -> globalThis["pill"] = parse || {}
+        //   "snapshots"     -> globalThis["snapshots"] = parse || []
+        //   "saved"         -> globalThis["saved"] = parse || {} (non-Identifier: LoadConstString + PutByVal only)
+        if (lblJsonRevNotify != null) {
+            for (i in jsonUpdateSpecs.indices) {
+                val spec = jsonUpdateSpecs[i]
+                val nextLabel = if (i + 1 < jsonUpdateLabels.size) jsonUpdateLabels[i + 1] else lblFallbackCmds
+                emitJsonGlobalUpdateBranch(
+                    asm = asm,
+                    spec = spec,
+                    lblSelf = jsonUpdateLabels[i],
+                    lblNext = nextLabel,
+                    lblNotify = lblJsonRevNotify,
+                    keyId = keyId,
+                    stringWordId = stringWordId,
+                    jsonId = jsonId,
+                    parseId = parseId,
+                    extraHandlers = extraHandlers,
+                )
+            }
 
-            asm.getProp(3, 0, 4, keyId)
-            asm.jmpFalse(3, lblHfEmpty)
-            asm.typeOf(4, 3)
-            asm.loadConstString(5, stringWordId)
-            asm.jStrictNotEqual(4, 5, lblHfEmpty)
-            extraHandlers.add(
-                asm.emitSafeJsonParse(
-                    rDst = 3,
-                    rInput = 3,
-                    rTmp0 = 4,
-                    rTmp1 = 5,
-                    jsonStrId = jsonId,
-                    parseStrId = parseId,
-                    onError = lblHfEmpty,
-                ),
-            )
-            asm.jmpTrue(3, lblHfStore)
-
-            asm.bind(lblHfEmpty)
-            asm.newObject(3)
-
-            asm.bind(lblHfStore)
+            // Shared monotonic rev bump + filteredHistory?.(rev) + mode?.(rev) dispatch tail.
+            val lblHaveRev = asm.createLabel("cmdJsonHaveRev")
+            val lblAfterFilteredHistory = asm.createLabel("cmdAfterFilteredHistory")
+            asm.bind(lblJsonRevNotify)
             asm.getGlobalObject(2)
-            asm.loadConstString(4, filterId!!)
-            asm.putByVal(2, 4, 3)
-
-            // Bump monotonic globalThis["rev"] and trigger HistoryProvider setFilterRev(newRev).
             asm.loadConstString(4, revId!!)
             asm.getByVal(5, 2, 4)
-            asm.jmpTrue(5, lblHfHaveRev)
+            asm.jmpTrue(5, lblHaveRev)
             asm.loadConstInt(5, 0)
-            asm.bind(lblHfHaveRev)
+            asm.bind(lblHaveRev)
             asm.loadConstInt(6, 1)
             asm.add(5, 5, 6)
-            asm.putByVal(2, 4, 5)
-            asm.loadConstString(4, filteredHistoryId!!)
-            asm.getByVal(3, 2, 4)
-            asm.typeOf(4, 3)
-            asm.loadConstString(6, functionWordId)
-            asm.jStrictNotEqual(4, 6, lblRet)
-            asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, 4)
-            asm.call2(3, 3, 4, 5)
-            asm.jmp(lblRet)
-        }
+            asm.putByVal(2, 4, 5) // globalThis["rev"] = newRev
 
-        // 5h. { type: "bookmarks", key: "<uidMapJson>" } ->
-        //     globalThis["bookmarks"] = JSON.parse(event.key) || {};
-        //     globalThis["rev"] = (globalThis["rev"] || 0) + 1;
-        //     globalThis["filteredHistory"]?.(globalThis["rev"]);
-        if (lblCheckBookmarks != null) {
-            val lblBmEmpty = asm.createLabel("cmdBmEmpty")
-            val lblBmStore = asm.createLabel("cmdBmStore")
-            val lblBmHaveRev = asm.createLabel("cmdBmHaveRev")
-            asm.bind(lblCheckBookmarks)
-            asm.loadConstString(2, bookmarksId!!)
-            asm.jStrictNotEqual(1, 2, lblFallbackCmds)
-
-            asm.getProp(3, 0, 4, keyId)
-            asm.jmpFalse(3, lblBmEmpty)
-            asm.typeOf(4, 3)
-            asm.loadConstString(5, stringWordId)
-            asm.jStrictNotEqual(4, 5, lblBmEmpty)
-            extraHandlers.add(
-                asm.emitSafeJsonParse(
-                    rDst = 3,
-                    rInput = 3,
-                    rTmp0 = 4,
-                    rTmp1 = 5,
-                    jsonStrId = jsonId,
-                    parseStrId = parseId,
-                    onError = lblBmEmpty,
-                ),
+            emitGlobalRevCallbackCall(
+                asm = asm,
+                rGlobal = 2,
+                rRev = 5,
+                callbackNameId = filteredHistoryId!!,
+                functionWordId = functionWordId,
+                onSkip = lblAfterFilteredHistory,
             )
-            asm.jmpTrue(3, lblBmStore)
-
-            asm.bind(lblBmEmpty)
-            asm.newObject(3)
-
-            asm.bind(lblBmStore)
-            asm.getGlobalObject(2)
-            asm.loadConstString(4, bookmarksId)
-            asm.putByVal(2, 4, 3)
-
-            // Bump monotonic globalThis["rev"] and trigger HistoryProvider setFilterRev(newRev).
-            asm.loadConstString(4, revId!!)
-            asm.getByVal(5, 2, 4)
-            asm.jmpTrue(5, lblBmHaveRev)
-            asm.loadConstInt(5, 0)
-            asm.bind(lblBmHaveRev)
-            asm.loadConstInt(6, 1)
-            asm.add(5, 5, 6)
-            asm.putByVal(2, 4, 5)
-            asm.loadConstString(4, filteredHistoryId!!)
-            asm.getByVal(3, 2, 4)
-            asm.typeOf(4, 3)
-            asm.loadConstString(6, functionWordId)
-            asm.jStrictNotEqual(4, 6, lblRet)
-            asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, 4)
-            asm.call2(3, 3, 4, 5)
+            asm.bind(lblAfterFilteredHistory)
+            if (modeId != null) {
+                asm.getGlobalObject(2)
+                emitGlobalRevCallbackCall(
+                    asm = asm,
+                    rGlobal = 2,
+                    rRev = 5,
+                    callbackNameId = modeId,
+                    functionWordId = functionWordId,
+                    onSkip = lblRet,
+                )
+            }
             asm.jmp(lblRet)
         }
 
@@ -826,6 +834,80 @@ internal object CommandChannelRewriter {
             siteLabel = "${mutation.label}:handler",
             explicitExceptionHandlers = allHandlers,
         )
+    }
+
+    private class JsonGlobalUpdateSpec(
+        val tag: String,
+        val targetKeyId: Int,
+        val fallbackIsArray: Boolean,
+        val emitType: (reg: Int) -> Unit,
+    )
+
+    private fun emitJsonGlobalUpdateBranch(
+        asm: HbcAssembler,
+        spec: JsonGlobalUpdateSpec,
+        lblSelf: HbcAssembler.Label,
+        lblNext: HbcAssembler.Label,
+        lblNotify: HbcAssembler.Label,
+        keyId: Int,
+        stringWordId: Int,
+        jsonId: Int,
+        parseId: Int,
+        extraHandlers: MutableList<Triple<Int, Int, Int>>,
+    ) {
+        val lblEmpty = asm.createLabel("cmd${spec.tag}Empty")
+        val lblStore = asm.createLabel("cmd${spec.tag}Store")
+        asm.bind(lblSelf)
+        spec.emitType(2)
+        asm.jStrictNotEqual(1, 2, lblNext)
+
+        asm.getProp(3, 0, 4, keyId)
+        asm.jmpFalse(3, lblEmpty)
+        asm.typeOf(4, 3)
+        asm.loadConstString(5, stringWordId)
+        asm.jStrictNotEqual(4, 5, lblEmpty)
+        extraHandlers.add(
+            asm.emitSafeJsonParse(
+                rDst = 3,
+                rInput = 3,
+                rTmp0 = 4,
+                rTmp1 = 5,
+                jsonStrId = jsonId,
+                parseStrId = parseId,
+                onError = lblEmpty,
+            ),
+        )
+        asm.jmpTrue(3, lblStore)
+
+        asm.bind(lblEmpty)
+        if (spec.fallbackIsArray) {
+            asm.newArray(3, 0)
+        } else {
+            asm.newObject(3)
+        }
+
+        asm.bind(lblStore)
+        asm.getGlobalObject(2)
+        asm.loadConstString(4, spec.targetKeyId)
+        asm.putByVal(2, 4, 3)
+        asm.jmp(lblNotify)
+    }
+
+    private fun emitGlobalRevCallbackCall(
+        asm: HbcAssembler,
+        rGlobal: Int,
+        rRev: Int,
+        callbackNameId: Int,
+        functionWordId: Int,
+        onSkip: HbcAssembler.Label,
+    ) {
+        asm.loadConstString(4, callbackNameId)
+        asm.getByVal(3, rGlobal, 4)
+        asm.typeOf(4, 3)
+        asm.loadConstString(6, functionWordId)
+        asm.jStrictNotEqual(4, 6, onSkip)
+        asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, 4)
+        asm.call2(3, 3, 4, rRev)
     }
 
     /**
