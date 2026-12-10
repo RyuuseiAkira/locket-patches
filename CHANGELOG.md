@@ -1,3 +1,9 @@
+## [2.0.0-dev.11](https://github.com/RyuuseiAkira/locket-patches/compare/v2.0.0-dev.10...v2.0.0-dev.11) (2026-12-10)
+
+### ✨ New Features
+
+* **history,settings:** merge bookmark pill icon and move pill controls under Master ([5a40678](https://github.com/RyuuseiAkira/locket-patches/commit/5a406784ae42317fbd59a957944bc2c6dfcb68e3))
+
 ## [2.0.0-dev.10](https://github.com/RyuuseiAkira/locket-patches/compare/v2.0.0-dev.9...v2.0.0-dev.10) (2026-12-10)
 
 ### ✨ New Features
