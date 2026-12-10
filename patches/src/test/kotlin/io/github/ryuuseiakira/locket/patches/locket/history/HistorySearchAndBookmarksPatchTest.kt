@@ -181,6 +181,7 @@ class HistorySearchAndBookmarksPatchTest {
                 "Custom",
                 "ic_gold_heart",
                 "ic_heart_outline",
+                "bookmark-outline",
                 "ic_search",
                 "RNFBConfigModule",
                 "paddingTop",
@@ -248,6 +249,7 @@ class HistorySearchAndBookmarksPatchTest {
         assertTrue(tgStrIds.getValue("Custom") in foundStrs, "TileGrid must render Custom category label.")
         assertTrue(tgStrIds.getValue("ic_gold_heart") in foundStrs, "TileGrid must reference ic_gold_heart.")
         assertTrue(tgStrIds.getValue("ic_heart_outline") in foundStrs, "TileGrid must reference ic_heart_outline.")
+        assertTrue(tgStrIds.getValue("bookmark-outline") in foundStrs, "TileGrid must reference bookmark-outline.")
         assertTrue(tgStrIds.getValue("ic_search") in foundStrs, "TileGrid must reference ic_search.")
         assertTrue(tgStrIds.getValue("separator") in foundStrs, "TileGrid Custom wrapper must key divider with 'separator'.")
         assertTrue(tgStrIds.getValue("row") in foundStrs, "TileGrid Custom wrapper must key tiles row with 'row'.")
@@ -284,7 +286,7 @@ class HistorySearchAndBookmarksPatchTest {
 
         // 2d. Verify Task 2: openHistoryOverflow separate Custom group + FloatingActionSheet group header
         val ovCode = bookmarkDoc.copySlice(patchedOverflowMeta.codeOffset, patchedOverflowMeta.codeSize)
-        val ovStrIds = bookmarkDoc.resolveStringIds(setOf("Custom", "title", "push", "unshift", "ic_heart", "ic_search"))
+        val ovStrIds = bookmarkDoc.resolveStringIds(setOf("Custom", "title", "push", "unshift", "bookmark-outline", "ic_search"))
         val ovFoundStrs = mutableSetOf<Int>()
         for (pc in HbcRewriterUtils.collectInsnPcs(ovCode)) {
             HbcDecoder.decodeGetById(ovCode, pc, ovCode.size)?.let { ovFoundStrs.add(it.stringId) }
@@ -294,7 +296,7 @@ class HistorySearchAndBookmarksPatchTest {
         }
         assertTrue(ovStrIds.getValue("Custom") in ovFoundStrs, "openHistoryOverflow must label custom group with 'Custom'.")
         assertTrue(ovStrIds.getValue("title") in ovFoundStrs, "openHistoryOverflow must set customGroup.title.")
-        assertTrue(ovStrIds.getValue("ic_heart") in ovFoundStrs, "openHistoryOverflow must include Bookmarks vault item (ic_heart).")
+        assertTrue(ovStrIds.getValue("bookmark-outline") in ovFoundStrs, "openHistoryOverflow must include Bookmarks vault item (bookmark-outline).")
         assertTrue(ovStrIds.getValue("ic_search") in ovFoundStrs, "openHistoryOverflow must include Search item (ic_search).")
         assertTrue(ovStrIds.getValue("unshift") !in ovFoundStrs, "openHistoryOverflow must push a separate Custom group, not unshift into actionGroups[0].")
 
@@ -520,8 +522,9 @@ class HistorySearchAndBookmarksPatchTest {
                 setOf(
                     "useState", "mode", "m", "filter", "bookmark", "q", "media", "from", "all",
                     "TouchableOpacity", "Text", "View", "jsx", "jsxs",
-                    "LocketVectorDrawable", "resourceName", "tintColor", "width", "height",
-                    "ic_heart", "ic_heart_outline", "ic_gold_heart", "ic_search", "ic_activity_sparkles", "ic_close",
+                    "LocketVectorDrawable", "resourceName", "resizeMode", "contain", "tintColor", "width", "height",
+                    "bookmark-outline", "bookmark-filled", "ic_heart_outline", "ic_gold_heart", "ic_search", "ic_activity_sparkles", "ic_close",
+                    "historyZoomStyle", "default",
                     "layoutState", "active", "position", "absolute", "pointerEvents", "box-none",
                     "useDimensions", "REACTION_BAR_HEIGHT", "appHeight", "appWidth", "headerHeight", "insets",
                     "rgba(255, 255, 255, 0.08)", "rgba(255, 255, 255, 0.12)", "rgba(255, 255, 255, 0.84)",
@@ -539,7 +542,7 @@ class HistorySearchAndBookmarksPatchTest {
             for (nonId in listOf(
                 "saved", "#FFB800", "rgba(255, 255, 255, 0.84)", "600",
                 "rgba(255, 255, 255, 0.08)", "rgba(255, 255, 255, 0.12)",
-                "ic_heart", "ic_heart_outline", "ic_gold_heart", "ic_search", "ic_activity_sparkles", "ic_close",
+                "bookmark-outline", "bookmark-filled", "ic_heart_outline", "ic_gold_heart", "ic_search", "ic_activity_sparkles", "ic_close",
             )) {
                 assertFalse(
                     hdrStrs.getValue(nonId) in hdrIdOpStrings,
@@ -553,9 +556,9 @@ class HistorySearchAndBookmarksPatchTest {
             assertTrue(directRnSlot >= 0, "$name expected direct LoadEnv -> GetById('View') in stock HistoryHeader.")
             val defaultId = viewAndDefault.getValue("default")
             assertEquals(
-                countIdOpString(origHdrCode, defaultId),
+                countIdOpString(origHdrCode, defaultId) + 1,
                 countIdOpString(hdrCode, defaultId),
-                "$name HistoryHeader trampoline must add 0 .default dereferences (Reanimated Animated lacks TouchableOpacity).",
+                "$name HistoryHeader trampoline must add 1 .default dereference for Animated.View while keeping rRnMod direct.",
             )
             assertEquals(
                 directRnSlot,
