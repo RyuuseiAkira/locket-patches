@@ -56,6 +56,16 @@ jobs:
             sleep "$delay"
           done
 
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '22'
+
+      - name: Run CI helper script tests
+        run: |
+          node --test .github/scripts/issue-triage/triage.test.mjs
+          python3 -m unittest discover -s .github/scripts -p "test_*.py"
+
       - name: Run unit tests, Android API check, and extension build
         env:
           GITHUB_ACTOR: ${{ github.actor }}
