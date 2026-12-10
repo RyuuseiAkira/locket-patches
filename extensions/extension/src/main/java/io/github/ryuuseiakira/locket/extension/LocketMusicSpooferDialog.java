@@ -37,7 +37,7 @@ import java.util.Locale;
  * title, artist, album art URL, and streaming platform badge ({@code spotify}, {@code apple_music},
  * or {@code youtube_music}) applied live with zero restart via {@link LocketOverlayFallback}.
  */
-public final class LocketMusicSpooferDialog extends Dialog {
+public final class LocketMusicSpooferDialog extends LocketBaseSheetDialog {
 
     static final String PREF_MUSIC_TITLE = "lp_spoof_music_title";
     static final String PREF_MUSIC_ARTIST = "lp_spoof_music_artist";
@@ -56,13 +56,8 @@ public final class LocketMusicSpooferDialog extends Dialog {
 
     private static WeakReference<LocketMusicSpooferDialog> activeDialogRef;
 
-    private final Activity hostActivity;
-    private final LocketTheme theme;
-    private final LocketSheetComponents ui;
     private final Runnable onChanged;
 
-    private View rootView;
-    private View sheetView;
     private TextView accessStatusView;
     private EditText titleInput;
     private EditText artistInput;
@@ -177,30 +172,30 @@ public final class LocketMusicSpooferDialog extends Dialog {
     }
 
     private LocketMusicSpooferDialog(Activity activity, Runnable onChanged) {
-        super(activity, android.R.style.Theme_Translucent_NoTitleBar);
-        this.hostActivity = activity;
-        this.theme = new LocketTheme(activity);
-        this.ui = new LocketSheetComponents(this.theme);
+        super(activity, null);
         this.onChanged = onChanged;
         this.selectedProvider = getProvider();
-        requestWindowFeature(Window.FEATURE_NO_TITLE);
-        setCancelable(true);
-        setCanceledOnTouchOutside(true);
         setContentView(buildContentView());
     }
 
     @Override
-    protected void onStart() {
-        super.onStart();
-        LocketSheetComponents.applyBottomSheetWindowInsets(
-                getWindow(), rootView, sheetView, theme.dp(48), theme.dp(24), true);
-        LocketSheetComponents.animateSheetEntrance(sheetView, theme.dp(48), 190L);
+    protected int getTopInsetGapPx() {
+        return theme.dp(48);
     }
 
     @Override
-    protected void onStop() {
+    protected int getMinBottomInsetPadPx() {
+        return theme.dp(24);
+    }
+
+    @Override
+    protected void onShowFailed(RuntimeException error) {
         clearActiveRef();
-        super.onStop();
+    }
+
+    @Override
+    protected void onSheetDismissed() {
+        clearActiveRef();
     }
 
     @Override
@@ -208,33 +203,6 @@ public final class LocketMusicSpooferDialog extends Dialog {
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus) {
             refreshAccessStatusUi();
-        }
-    }
-
-    @Override
-    public void show() {
-        if (hostActivity == null || hostActivity.isFinishing() || hostActivity.isDestroyed()) {
-            return;
-        }
-        try {
-            super.show();
-            LocketLifecycle.registerDialog(this);
-        } catch (RuntimeException t) {
-            LocketLifecycle.unregisterDialog(this);
-            clearActiveRef();
-            LocketPatchesLogger.warn("Dialog", "LocketMusicSpooferDialog show failed: " + t.getClass().getSimpleName());
-        }
-    }
-
-    @Override
-    public void dismiss() {
-        clearActiveRef();
-        LocketLifecycle.unregisterDialog(this);
-        try {
-            if (isShowing()) {
-                super.dismiss();
-            }
-        } catch (RuntimeException ignored) {
         }
     }
 
@@ -257,7 +225,7 @@ public final class LocketMusicSpooferDialog extends Dialog {
                 dismiss();
             }
         });
-        this.rootView = root;
+        this.backdropView = root;
 
         LinearLayout sheet = new LinearLayout(hostActivity);
         sheet.setOrientation(LinearLayout.VERTICAL);
@@ -269,7 +237,7 @@ public final class LocketMusicSpooferDialog extends Dialog {
                 // Consume clicks inside sheet
             }
         });
-        this.sheetView = sheet;
+        this.sheetContainer = sheet;
 
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,

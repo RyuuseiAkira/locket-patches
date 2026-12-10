@@ -892,32 +892,19 @@ public final class LocketLiveMusicReader {
     }
 
     /** Dark Locket-styled bottom sheet prompting for Notification Access, Custom Track, or Stock. */
-    private static final class ChoiceSheetDialog extends Dialog {
+    private static final class ChoiceSheetDialog extends LocketBaseSheetDialog {
 
-        private final Activity hostActivity;
-        private final LocketTheme theme;
         private final Runnable onStock;
         private final Runnable onCustom;
         private final Runnable onCancel;
         private boolean settled;
 
         ChoiceSheetDialog(Activity activity, Runnable onStock, Runnable onCustom, Runnable onCancel) {
-            super(activity, android.R.style.Theme_Translucent_NoTitleBar);
-            this.hostActivity = activity;
-            this.theme = new LocketTheme(activity);
+            super(activity, null);
             this.onStock = onStock;
             this.onCustom = onCustom;
             this.onCancel = onCancel;
-            requestWindowFeature(Window.FEATURE_NO_TITLE);
-            setCancelable(true);
-            setCanceledOnTouchOutside(true);
             setContentView(buildView());
-        }
-
-        @Override
-        protected void onStart() {
-            super.onStart();
-            LocketSheetComponents.applyEdgeToEdgeDialogWindow(getWindow(), true);
         }
 
         @Override
@@ -926,28 +913,19 @@ public final class LocketLiveMusicReader {
                 settleCancel();
                 return;
             }
-            try {
-                super.show();
-                LocketLifecycle.registerDialog(this);
-            } catch (RuntimeException t) {
-                LocketLifecycle.unregisterDialog(this);
-                clearActiveRef();
-                settleCancel();
-                LocketPatchesLogger.warn("LiveMusic", "ChoiceSheetDialog.show failed: " + t.getMessage());
-            }
+            super.show();
         }
 
         @Override
-        public void dismiss() {
-            LocketLifecycle.unregisterDialog(this);
+        protected void onShowFailed(RuntimeException error) {
             clearActiveRef();
             settleCancel();
-            if (isShowing()) {
-                try {
-                    super.dismiss();
-                } catch (RuntimeException ignored) {
-                }
-            }
+        }
+
+        @Override
+        protected void onSheetDismissed() {
+            clearActiveRef();
+            settleCancel();
         }
 
         private void clearActiveRef() {

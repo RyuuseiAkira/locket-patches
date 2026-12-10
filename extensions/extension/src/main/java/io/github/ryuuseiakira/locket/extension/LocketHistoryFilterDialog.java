@@ -26,7 +26,7 @@ import android.widget.Toast;
  * (All / Photos / Videos), date range (Any / Today / 7 days / 30 days), and Bookmarked-only status.
  */
 @SuppressWarnings("unused")
-public final class LocketHistoryFilterDialog extends Dialog {
+public final class LocketHistoryFilterDialog extends LocketBaseSheetDialog {
 
     public static final String MEDIA_ALL = "all";
     public static final String MEDIA_PHOTO = "photo";
@@ -42,13 +42,8 @@ public final class LocketHistoryFilterDialog extends Dialog {
     private static volatile String activeDateRange = RANGE_ANY;
     private static volatile boolean activeBookmarkedOnly;
 
-    private final Activity hostActivity;
-    private final LocketTheme theme;
-    private final LocketSheetComponents ui;
     private final Runnable onChanged;
 
-    private View backdropView;
-    private View sheetContainer;
     private EditText queryInput;
     private String draftMedia;
     private String draftRange;
@@ -223,51 +218,22 @@ public final class LocketHistoryFilterDialog extends Dialog {
     }
 
     public LocketHistoryFilterDialog(Activity hostActivity, LocketTheme theme, Runnable onChanged) {
-        super(hostActivity, android.R.style.Theme_Translucent_NoTitleBar);
-        this.hostActivity = hostActivity;
-        this.theme = theme != null ? theme : new LocketTheme(hostActivity);
-        this.ui = new LocketSheetComponents(this.theme);
+        super(hostActivity, theme);
         this.onChanged = onChanged;
         this.draftMedia = activeMedia;
         this.draftRange = activeDateRange;
         this.draftBookmarkedOnly = activeBookmarkedOnly;
-        requestWindowFeature(Window.FEATURE_NO_TITLE);
-        setCanceledOnTouchOutside(true);
         buildUi();
     }
 
     @Override
-    public void show() {
-        if (hostActivity == null || hostActivity.isFinishing() || hostActivity.isDestroyed()) {
-            return;
-        }
-        try {
-            super.show();
-            LocketLifecycle.registerDialog(this);
-        } catch (RuntimeException t) {
-            LocketLifecycle.unregisterDialog(this);
-            LocketPatchesLogger.warn("Dialog", "LocketHistoryFilterDialog show failed: " + t.getClass().getSimpleName());
-        }
+    protected float getEntranceOffsetPx() {
+        return theme.dp(56);
     }
 
     @Override
-    public void dismiss() {
-        LocketLifecycle.unregisterDialog(this);
-        try {
-            if (isShowing()) {
-                super.dismiss();
-            }
-        } catch (RuntimeException ignored) {
-        }
-    }
-
-    @Override
-    protected void onStart() {
-        super.onStart();
-        LocketSheetComponents.applyEdgeToEdgeDialogWindow(getWindow(), true);
-        LocketSheetComponents.applyBottomSheetWindowInsets(
-                backdropView, sheetContainer, theme.dp(24), 0, true);
-        LocketSheetComponents.animateSheetEntrance(sheetContainer, theme.dp(56), 200L);
+    protected long getEntranceDurationMs() {
+        return 200L;
     }
 
     private void buildUi() {

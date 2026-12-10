@@ -353,6 +353,56 @@ class LocketExtensionCoreTest {
         }
     }
 
+    @Test
+    void appLockPermissionGraceWindowAndDialogOnStopSafetyRulesHold() throws IOException {
+        assertFalse(LocketAppLock.isPermissionPromptGraceActive(0L, 1_000L));
+        assertTrue(LocketAppLock.isPermissionPromptGraceActive(1_000L, 1_000L));
+        assertTrue(LocketAppLock.isPermissionPromptGraceActive(1_000L, 16_000L));
+        assertFalse(LocketAppLock.isPermissionPromptGraceActive(1_000L, 16_001L));
+        assertFalse(LocketAppLock.isPermissionPromptGraceActive(5_000L, 4_999L));
+
+        assertTrue(LocketAppLock.shouldRequireAppUnlock(false, 0L, 5_000L, 60));
+        assertFalse(LocketAppLock.shouldRequireAppUnlock(true, 0L, 5_000L, 60));
+        assertFalse(LocketAppLock.shouldRequireAppUnlock(true, 1_000L, 10_000L, 60));
+        assertTrue(LocketAppLock.shouldRequireAppUnlock(true, 1_000L, 61_000L, 60));
+        assertTrue(LocketAppLock.shouldRequireAppUnlock(true, 1_000L, 2_000L, 0));
+
+        assertTrue(LocketAppLock.shouldRequireChatUnlock(0L, 5_000L, 30));
+        assertFalse(LocketAppLock.shouldRequireChatUnlock(1_000L, 10_000L, 30));
+        assertTrue(LocketAppLock.shouldRequireChatUnlock(1_000L, 31_000L, 30));
+        assertFalse(LocketAppLock.shouldRequireChatBackgroundRelock(0L, 5_000L, 30));
+        assertTrue(LocketAppLock.shouldRequireChatBackgroundRelock(1_000L, 31_000L, 30));
+
+        // Ensure Draft, OverlaySpoofer, and MusicSpoofer sheets never drop LocketLifecycle or activeDialogRef in onStop()
+        Path extDir = null;
+        File probe = new File("").getAbsoluteFile();
+        for (int i = 0; i < 6 && probe != null; i++) {
+            File direct = new File(probe, "extensions/extension/src/main/java/io/github/ryuuseiakira/locket/extension");
+            if (direct.isDirectory()) {
+                extDir = direct.toPath();
+                break;
+            }
+            File nested = new File(probe, "locket-patches/extensions/extension/src/main/java/io/github/ryuuseiakira/locket/extension");
+            if (nested.isDirectory()) {
+                extDir = nested.toPath();
+                break;
+            }
+            probe = probe.getParentFile();
+        }
+        assertTrue(extDir != null && Files.isDirectory(extDir), "Could not locate extension source directory");
+        for (String name : new String[]{"LocketDraftDialog.java", "LocketOverlaySpooferDialog.java", "LocketMusicSpooferDialog.java"}) {
+            String src = new String(Files.readAllBytes(extDir.resolve(name)), StandardCharsets.UTF_8);
+            int idx = src.indexOf("protected void onStop()");
+            if (idx >= 0) {
+                int end = src.indexOf("}", idx);
+                String body = src.substring(idx, Math.max(idx, end));
+                assertFalse(body.contains("unregisterDialog"), name + " must not unregisterDialog inside onStop()");
+                assertFalse(body.contains("activeDialogRef"), name + " must not clear activeDialogRef inside onStop()");
+                assertFalse(body.contains("clearActiveRef"), name + " must not call clearActiveRef inside onStop()");
+            }
+        }
+    }
+
     // -------------------------------------------------------------------------
     // LocketGridDrawable — Cover screen swipe-down top bar gesture math
     // -------------------------------------------------------------------------

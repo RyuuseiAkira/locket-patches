@@ -46,7 +46,7 @@ import java.util.concurrent.Executors;
  * background thumbnail decoding, gallery export to {@code DCIM/Locket/Bookmarks}, sharing, and removal.
  */
 @SuppressWarnings("unused")
-public final class LocketBookmarksDialog extends Dialog {
+public final class LocketBookmarksDialog extends LocketBaseSheetDialog {
 
     private static final DateTimeFormatter DATE_FMT =
             DateTimeFormatter.ofPattern("MMM d, yyyy · HH:mm", Locale.US)
@@ -58,14 +58,9 @@ public final class LocketBookmarksDialog extends Dialog {
         return t;
     });
 
-    private final Activity hostActivity;
-    private final LocketTheme theme;
-    private final LocketSheetComponents ui;
     private final Runnable onChanged;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
-    private View backdropView;
-    private View sheetContainer;
     private TextView countSubtitle;
     private EditText searchInput;
     private LinearLayout listCard;
@@ -88,13 +83,8 @@ public final class LocketBookmarksDialog extends Dialog {
     }
 
     public LocketBookmarksDialog(Activity hostActivity, LocketTheme theme, Runnable onChanged) {
-        super(hostActivity, android.R.style.Theme_Translucent_NoTitleBar);
-        this.hostActivity = hostActivity;
-        this.theme = theme != null ? theme : new LocketTheme(hostActivity);
-        this.ui = new LocketSheetComponents(this.theme);
+        super(hostActivity, theme);
         this.onChanged = onChanged;
-        requestWindowFeature(Window.FEATURE_NO_TITLE);
-        setCanceledOnTouchOutside(true);
         LocketBookmarksStore.init(hostActivity);
         LocketFriendMuteStore.init(hostActivity);
         buildUi();
@@ -102,37 +92,13 @@ public final class LocketBookmarksDialog extends Dialog {
     }
 
     @Override
-    public void show() {
-        if (hostActivity == null || hostActivity.isFinishing() || hostActivity.isDestroyed()) {
-            return;
-        }
-        try {
-            super.show();
-            LocketLifecycle.registerDialog(this);
-        } catch (RuntimeException t) {
-            LocketLifecycle.unregisterDialog(this);
-            LocketPatchesLogger.warn("Dialog", "LocketBookmarksDialog show failed: " + t.getClass().getSimpleName());
-        }
+    protected float getEntranceOffsetPx() {
+        return theme.dp(56);
     }
 
     @Override
-    public void dismiss() {
-        LocketLifecycle.unregisterDialog(this);
-        try {
-            if (isShowing()) {
-                super.dismiss();
-            }
-        } catch (RuntimeException ignored) {
-        }
-    }
-
-    @Override
-    protected void onStart() {
-        super.onStart();
-        LocketSheetComponents.applyEdgeToEdgeDialogWindow(getWindow(), true);
-        LocketSheetComponents.applyBottomSheetWindowInsets(
-                backdropView, sheetContainer, theme.dp(24), 0, true);
-        LocketSheetComponents.animateSheetEntrance(sheetContainer, theme.dp(56), 200L);
+    protected long getEntranceDurationMs() {
+        return 200L;
     }
 
     private void buildUi() {
@@ -497,16 +463,11 @@ public final class LocketBookmarksDialog extends Dialog {
     }
 
     /** Guarded child bottom sheet showing preview & Save / Share / Remove actions for a bookmark. */
-    private static final class BookmarkDetailDialog extends Dialog {
+    private static final class BookmarkDetailDialog extends LocketBaseSheetDialog {
 
-        private final Activity hostActivity;
-        private final LocketTheme theme;
-        private final LocketSheetComponents ui;
         private final LocketBookmarksStore.BookmarkEntry entry;
         private final Runnable onRemoved;
         private final Handler mainHandler = new Handler(Looper.getMainLooper());
-        private View backdropView;
-        private View sheetContainer;
 
         BookmarkDetailDialog(
                 Activity hostActivity,
@@ -514,49 +475,15 @@ public final class LocketBookmarksDialog extends Dialog {
                 LocketBookmarksStore.BookmarkEntry entry,
                 Runnable onRemoved
         ) {
-            super(hostActivity, android.R.style.Theme_Translucent_NoTitleBar);
-            this.hostActivity = hostActivity;
-            this.theme = theme;
-            this.ui = new LocketSheetComponents(theme);
+            super(hostActivity, theme);
             this.entry = entry;
             this.onRemoved = onRemoved;
-            requestWindowFeature(Window.FEATURE_NO_TITLE);
-            setCanceledOnTouchOutside(true);
             buildDetailUi();
         }
 
         @Override
-        public void show() {
-            if (hostActivity == null || hostActivity.isFinishing() || hostActivity.isDestroyed()) {
-                return;
-            }
-            try {
-                super.show();
-                LocketLifecycle.registerDialog(this);
-            } catch (RuntimeException t) {
-                LocketLifecycle.unregisterDialog(this);
-                LocketPatchesLogger.warn("Dialog", "BookmarkDetailDialog show failed: " + t.getClass().getSimpleName());
-            }
-        }
-
-        @Override
-        public void dismiss() {
-            LocketLifecycle.unregisterDialog(this);
-            try {
-                if (isShowing()) {
-                    super.dismiss();
-                }
-            } catch (RuntimeException ignored) {
-            }
-        }
-
-        @Override
-        protected void onStart() {
-            super.onStart();
-            LocketSheetComponents.applyEdgeToEdgeDialogWindow(getWindow(), true);
-            LocketSheetComponents.applyBottomSheetWindowInsets(
-                    backdropView, sheetContainer, theme.dp(24), 0, true);
-            LocketSheetComponents.animateSheetEntrance(sheetContainer, theme.dp(48), 180L);
+        protected long getEntranceDurationMs() {
+            return 180L;
         }
 
         private void buildDetailUi() {

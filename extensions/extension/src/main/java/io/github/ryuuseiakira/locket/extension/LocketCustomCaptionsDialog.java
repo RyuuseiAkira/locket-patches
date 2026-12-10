@@ -43,7 +43,7 @@ import java.util.Random;
  * <p>Adapted from {@code k4z3x0r/kazexor-patches} (GPL-3.0).
  */
 @SuppressWarnings("unused")
-final class LocketCustomCaptionsDialog extends Dialog {
+final class LocketCustomCaptionsDialog extends LocketBaseSheetDialog {
 
     private static final int MAX_CUSTOM_CARDS = LocketCaptionPresets.MAX_CUSTOM_CARDS;
     private static final int STAGE_BG_COLOR = 0xFF101114;
@@ -100,19 +100,12 @@ final class LocketCustomCaptionsDialog extends Dialog {
 
     private static WeakReference<LocketCustomCaptionsDialog> activeDialogRef;
 
-    private final Activity hostActivity;
-    private final LocketTheme theme;
-    private final LocketSheetComponents ui;
     private final Runnable onChanged;
     private final List<LocketCaptionPresets.CustomCard> cards;
     private final Random random = new Random();
 
     // Window / sheet refs
-    private View backdropView;
-    private View sheetContainer;
     private ScrollView mainScrollView;
-    private float dragStartRawY;
-    private boolean isDraggingSheet;
 
     // Header & status views
     private TextView liveBadgePill;
@@ -212,54 +205,39 @@ final class LocketCustomCaptionsDialog extends Dialog {
     }
 
     LocketCustomCaptionsDialog(Activity activity, LocketTheme theme, Runnable onChanged) {
-        super(activity, android.R.style.Theme_Translucent_NoTitleBar);
-        this.hostActivity = activity;
-        this.theme = theme != null ? theme : new LocketTheme(activity);
-        this.ui = new LocketSheetComponents(this.theme);
+        super(activity, theme);
         this.onChanged = onChanged;
         this.cards = new ArrayList<>(LocketCaptionPresets.parseCustomCards(
                 LocketPatchesSettings.getCustomCaptionsSpec()));
-        requestWindowFeature(Window.FEATURE_NO_TITLE);
-        setCanceledOnTouchOutside(true);
         buildUi();
     }
 
     @Override
-    public void show() {
-        if (hostActivity == null || hostActivity.isFinishing() || hostActivity.isDestroyed()) {
-            return;
-        }
-        try {
-            super.show();
-            activeDialogRef = new WeakReference<>(this);
-            LocketLifecycle.registerDialog(this);
-        } catch (RuntimeException ex) {
-            LocketPatchesLogger.warn("Captions", "Failed to show Custom Caption Studio: " + ex.getMessage());
-        }
+    protected int getTopInsetGapPx() {
+        return theme.dp(36);
     }
 
     @Override
-    public void dismiss() {
+    protected int getMinBottomInsetPadPx() {
+        return theme.dp(12);
+    }
+
+    @Override
+    protected int getSwipeDismissThresholdPx() {
+        return theme.dp(110);
+    }
+
+    @Override
+    protected void onSheetShown() {
+        activeDialogRef = new WeakReference<>(this);
+    }
+
+    @Override
+    protected void onSheetDismissed() {
         LocketCustomCaptionsDialog cur = activeDialogRef != null ? activeDialogRef.get() : null;
         if (cur == this) {
             activeDialogRef = null;
         }
-        LocketLifecycle.unregisterDialog(this);
-        try {
-            if (isShowing()) {
-                super.dismiss();
-            }
-        } catch (RuntimeException ignored) {
-        }
-    }
-
-    @Override
-    protected void onStart() {
-        super.onStart();
-        LocketSheetComponents.applyEdgeToEdgeDialogWindow(getWindow(), true);
-        LocketSheetComponents.applyBottomSheetWindowInsets(
-                backdropView, sheetContainer, theme.dp(36), theme.dp(12), true);
-        LocketSheetComponents.animateSheetEntrance(sheetContainer, theme.dp(48), 190L);
     }
 
     private void buildUi() {
@@ -1717,47 +1695,6 @@ final class LocketCustomCaptionsDialog extends Dialog {
         int visualSize = theme.dp(30);
         touchBox.addView(btn, new FrameLayout.LayoutParams(visualSize, visualSize, Gravity.CENTER));
         return touchBox;
-    }
-
-    private void attachSwipeToDismiss(View handle) {
-        final int dismissThreshold = theme.dp(110);
-        handle.setOnTouchListener((v, event) -> {
-            if (sheetContainer == null) {
-                return false;
-            }
-            switch (event.getActionMasked()) {
-                case MotionEvent.ACTION_DOWN:
-                    dragStartRawY = event.getRawY();
-                    isDraggingSheet = false;
-                    return true;
-                case MotionEvent.ACTION_MOVE: {
-                    float dy = event.getRawY() - dragStartRawY;
-                    if (dy > theme.dp(6)) {
-                        isDraggingSheet = true;
-                    }
-                    if (isDraggingSheet) {
-                        sheetContainer.setTranslationY(Math.max(0f, dy));
-                    }
-                    return true;
-                }
-                case MotionEvent.ACTION_UP:
-                case MotionEvent.ACTION_CANCEL: {
-                    if (!isDraggingSheet) {
-                        return false;
-                    }
-                    float dy = Math.max(0f, event.getRawY() - dragStartRawY);
-                    isDraggingSheet = false;
-                    if (dy >= dismissThreshold) {
-                        LocketSheetComponents.animateSheetDismiss(sheetContainer, this::dismiss);
-                    } else {
-                        LocketSheetComponents.animateSheetSnapBack(sheetContainer);
-                    }
-                    return true;
-                }
-                default:
-                    return false;
-            }
-        });
     }
 
     private static int interpolateColor(int colorA, int colorB) {
