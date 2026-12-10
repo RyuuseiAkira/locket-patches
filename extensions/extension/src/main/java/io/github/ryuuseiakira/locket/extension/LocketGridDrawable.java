@@ -217,6 +217,112 @@ public final class LocketGridDrawable extends Drawable {
     private final WeakReference<Context> hostContextRef;
     private final WeakReference<View> hostViewRef;
     private volatile int pressedButton = BTN_NONE;
+    private Runnable drawerAnimTick;
+    private Runnable timerAnimTick;
+    private Runnable focusAnimTick;
+    private boolean focusTickScheduled;
+    private Runnable hudAnimTick;
+    private boolean hudTickScheduled;
+
+    private Runnable getOrCreateDrawerAnimTick() {
+        if (drawerAnimTick == null) {
+            drawerAnimTick = new Runnable() {
+                @Override
+                public void run() {
+                    View v = hostViewRef != null ? hostViewRef.get() : null;
+                    if (v == null) {
+                        return;
+                    }
+                    computeCurrentDrawerProgress();
+                    setBounds(0, 0, v.getWidth(), v.getHeight());
+                    invalidateSelf();
+                    v.invalidate();
+                    if (drawerAnimStartMs > 0L && v.isAttachedToWindow()) {
+                        v.postOnAnimation(this);
+                    }
+                }
+            };
+        }
+        return drawerAnimTick;
+    }
+
+    private Runnable getOrCreateTimerAnimTick() {
+        if (timerAnimTick == null) {
+            timerAnimTick = new Runnable() {
+                @Override
+                public void run() {
+                    View v = hostViewRef != null ? hostViewRef.get() : null;
+                    if (v == null) {
+                        return;
+                    }
+                    setBounds(0, 0, v.getWidth(), v.getHeight());
+                    invalidateSelf();
+                    v.invalidate();
+                    if (isTimerActiveNow() && v.isAttachedToWindow()) {
+                        v.postOnAnimation(this);
+                    }
+                }
+            };
+        }
+        return timerAnimTick;
+    }
+
+    private void scheduleFocusTick(View host) {
+        if (host == null || focusTickScheduled) {
+            return;
+        }
+        if (focusAnimTick == null) {
+            focusAnimTick = () -> {
+                focusTickScheduled = false;
+                View h = hostViewRef != null ? hostViewRef.get() : null;
+                if (h != null) {
+                    invalidateSelf();
+                    h.invalidate();
+                }
+            };
+        }
+        focusTickScheduled = true;
+        host.removeCallbacks(focusAnimTick);
+        host.postOnAnimation(focusAnimTick);
+    }
+
+    private void scheduleHudTick(View host) {
+        if (host == null || hudTickScheduled) {
+            return;
+        }
+        if (hudAnimTick == null) {
+            hudAnimTick = () -> {
+                hudTickScheduled = false;
+                View h = hostViewRef != null ? hostViewRef.get() : null;
+                if (h != null) {
+                    invalidateSelf();
+                    h.invalidate();
+                }
+            };
+        }
+        hudTickScheduled = true;
+        host.removeCallbacks(hudAnimTick);
+        host.postOnAnimation(hudAnimTick);
+    }
+
+    private void clearScheduledTicks(View v) {
+        if (v != null) {
+            if (drawerAnimTick != null) {
+                v.removeCallbacks(drawerAnimTick);
+            }
+            if (timerAnimTick != null) {
+                v.removeCallbacks(timerAnimTick);
+            }
+            if (focusAnimTick != null) {
+                v.removeCallbacks(focusAnimTick);
+            }
+            if (hudAnimTick != null) {
+                v.removeCallbacks(hudAnimTick);
+            }
+        }
+        focusTickScheduled = false;
+        hudTickScheduled = false;
+    }
 
     private float resolveLiveDensity(View host) {
         View target = host != null ? host : (hostViewRef != null ? hostViewRef.get() : null);
@@ -383,6 +489,7 @@ public final class LocketGridDrawable extends Drawable {
 
                 @Override
                 public void onViewDetachedFromWindow(View v) {
+                    drawable.clearScheduledTicks(v);
                     LocketLifecycle.syncBrightnessForResumedActivity();
                 }
             };
@@ -427,6 +534,7 @@ public final class LocketGridDrawable extends Drawable {
             LocketLifecycle.syncBrightnessForResumedActivity();
         }
         if (removed != null) {
+            removed.drawable.clearScheduledTicks(previewView);
             previewView.removeOnLayoutChangeListener(removed.layoutListener);
             if (removed.attachListener != null) {
                 previewView.removeOnAttachStateChangeListener(removed.attachListener);
@@ -662,18 +770,9 @@ public final class LocketGridDrawable extends Drawable {
     }
 
     private static void scheduleDrawerAnimTick(final View v, final LocketGridDrawable d) {
-        v.postOnAnimation(new Runnable() {
-            @Override
-            public void run() {
-                computeCurrentDrawerProgress();
-                d.setBounds(0, 0, v.getWidth(), v.getHeight());
-                d.invalidateSelf();
-                v.invalidate();
-                if (drawerAnimStartMs > 0L && v.isAttachedToWindow()) {
-                    v.postOnAnimation(this);
-                }
-            }
-        });
+        Runnable tick = d.getOrCreateDrawerAnimTick();
+        v.removeCallbacks(tick);
+        v.postOnAnimation(tick);
     }
 
     /**
@@ -759,17 +858,9 @@ public final class LocketGridDrawable extends Drawable {
         for (int i = 0; i < views.size(); i++) {
             final View v = views.get(i);
             final LocketGridDrawable d = drawables.get(i);
-            v.postOnAnimation(new Runnable() {
-                @Override
-                public void run() {
-                    d.setBounds(0, 0, v.getWidth(), v.getHeight());
-                    d.invalidateSelf();
-                    v.invalidate();
-                    if (isTimerActiveNow() && v.isAttachedToWindow()) {
-                        v.postOnAnimation(this);
-                    }
-                }
-            });
+            Runnable tick = d.getOrCreateTimerAnimTick();
+            v.removeCallbacks(tick);
+            v.postOnAnimation(tick);
         }
     }
 
@@ -2697,10 +2788,7 @@ public final class LocketGridDrawable extends Drawable {
         canvas.drawLine(cx + half, cy, cx + half - tick, cy, btnIconPaint);
 
         if (host != null && elapsedMs < FOCUS_RETICLE_DURATION_MS && host.isAttachedToWindow()) {
-            host.postOnAnimation(() -> {
-                invalidateSelf();
-                host.invalidate();
-            });
+            scheduleFocusTick(host);
         }
     }
 
@@ -2815,10 +2903,7 @@ public final class LocketGridDrawable extends Drawable {
         if (remainingMs > 0L && remainingMs < 280L) {
             View host = hostViewRef != null ? hostViewRef.get() : null;
             if (host != null && host.isAttachedToWindow()) {
-                host.postOnAnimation(() -> {
-                    invalidateSelf();
-                    host.invalidate();
-                });
+                scheduleHudTick(host);
             }
         }
     }

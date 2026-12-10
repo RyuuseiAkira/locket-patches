@@ -58,14 +58,21 @@ public final class LocketBookmarksDialog extends LocketBaseSheetDialog {
         return t;
     });
 
+    private static final long SEARCH_DEBOUNCE_MS = 150L;
+
     private final Runnable onChanged;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final List<ImageView> activeThumbViews = new ArrayList<>();
+    private final List<Bitmap> activeThumbBitmaps = new ArrayList<>();
+    private final Runnable searchDebounceRunnable = this::renderList;
 
     private TextView countSubtitle;
     private EditText searchInput;
     private LinearLayout listCard;
     private List<LocketBookmarksStore.BookmarkEntry> allEntries = new ArrayList<>();
     private String currentQuery = "";
+    private int renderGeneration = 0;
+    private boolean dismissed = false;
 
     public static void show(Activity hostActivity) {
         show(hostActivity, null);
@@ -145,7 +152,8 @@ public final class LocketBookmarksDialog extends LocketBaseSheetDialog {
             @Override
             public void onTextChanged(CharSequence s, int start, int before, int count) {
                 currentQuery = s != null ? s.toString().trim().toLowerCase(Locale.US) : "";
-                renderList();
+                mainHandler.removeCallbacks(searchDebounceRunnable);
+                mainHandler.postDelayed(searchDebounceRunnable, SEARCH_DEBOUNCE_MS);
             }
 
             @Override
@@ -235,6 +243,29 @@ public final class LocketBookmarksDialog extends LocketBaseSheetDialog {
         return header;
     }
 
+    @Override
+    protected void onSheetDismissed() {
+        dismissed = true;
+        renderGeneration++;
+        mainHandler.removeCallbacks(searchDebounceRunnable);
+        recycleActiveThumbnails();
+    }
+
+    private void recycleActiveThumbnails() {
+        for (ImageView iv : activeThumbViews) {
+            if (iv != null) {
+                iv.setImageDrawable(null);
+            }
+        }
+        activeThumbViews.clear();
+        for (Bitmap bmp : activeThumbBitmaps) {
+            if (bmp != null && !bmp.isRecycled()) {
+                bmp.recycle();
+            }
+        }
+        activeThumbBitmaps.clear();
+    }
+
     private void reloadBookmarks() {
         allEntries = new ArrayList<>(LocketBookmarksStore.listBookmarks(hostActivity));
         int count = allEntries.size();
@@ -243,6 +274,8 @@ public final class LocketBookmarksDialog extends LocketBaseSheetDialog {
     }
 
     private void renderList() {
+        recycleActiveThumbnails();
+        final int gen = ++renderGeneration;
         listCard.removeAllViews();
         List<LocketBookmarksStore.BookmarkEntry> filtered = new ArrayList<>();
         for (LocketBookmarksStore.BookmarkEntry entry : allEntries) {
@@ -281,11 +314,11 @@ public final class LocketBookmarksDialog extends LocketBaseSheetDialog {
                 divider.setLayoutParams(divLp);
                 listCard.addView(divider);
             }
-            listCard.addView(buildBookmarkRow(filtered.get(i)));
+            listCard.addView(buildBookmarkRow(filtered.get(i), gen));
         }
     }
 
-    private View buildBookmarkRow(final LocketBookmarksStore.BookmarkEntry entry) {
+    private View buildBookmarkRow(final LocketBookmarksStore.BookmarkEntry entry, final int gen) {
         LinearLayout row = new LinearLayout(hostActivity);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -322,7 +355,7 @@ public final class LocketBookmarksDialog extends LocketBaseSheetDialog {
             thumbBox.addView(placeholderIv);
         }
 
-        loadThumbnailAsync(entry.localImagePath, thumbPx, thumbIv, placeholderIv);
+        loadThumbnailAsync(entry.localImagePath, thumbPx, thumbIv, placeholderIv, gen);
         row.addView(thumbBox);
 
         // Metadata column
@@ -411,22 +444,31 @@ public final class LocketBookmarksDialog extends LocketBaseSheetDialog {
         return userUid.length() > 12 ? userUid.substring(0, 12) + "\u2026" : userUid;
     }
 
-    private void loadThumbnailAsync(final String path, final int targetPx, final ImageView iv, final View placeholder) {
-        if (path == null || path.isEmpty()) {
-            return;
-        }
-        final File file = new File(path);
-        if (!file.isFile() || file.length() <= 0L) {
+    private void loadThumbnailAsync(final String path, final int targetPx, final ImageView iv, final View placeholder, final int gen) {
+        if (path == null || path.isEmpty() || dismissed) {
             return;
         }
         THUMB_EXECUTOR.execute(() -> {
+            if (dismissed || gen != renderGeneration) {
+                return;
+            }
+            final File file = new File(path);
+            if (!file.isFile() || file.length() <= 0L) {
+                return;
+            }
             final Bitmap bmp = decodeSampledBitmap(file, targetPx, targetPx);
             if (bmp != null) {
                 mainHandler.post(() -> {
-                    if (hostActivity.isFinishing() || hostActivity.isDestroyed()) {
+                    if (dismissed || gen != renderGeneration
+                            || hostActivity.isFinishing() || hostActivity.isDestroyed()) {
+                        if (!bmp.isRecycled()) {
+                            bmp.recycle();
+                        }
                         return;
                     }
                     iv.setImageBitmap(bmp);
+                    activeThumbViews.add(iv);
+                    activeThumbBitmaps.add(bmp);
                     if (placeholder != null) {
                         placeholder.setVisibility(View.GONE);
                     }
@@ -468,6 +510,9 @@ public final class LocketBookmarksDialog extends LocketBaseSheetDialog {
         private final LocketBookmarksStore.BookmarkEntry entry;
         private final Runnable onRemoved;
         private final Handler mainHandler = new Handler(Looper.getMainLooper());
+        private ImageView previewView;
+        private Bitmap previewBitmap;
+        private boolean detailDismissed = false;
 
         BookmarkDetailDialog(
                 Activity hostActivity,
@@ -479,6 +524,21 @@ public final class LocketBookmarksDialog extends LocketBaseSheetDialog {
             this.entry = entry;
             this.onRemoved = onRemoved;
             buildDetailUi();
+        }
+
+        @Override
+        protected void onSheetDismissed() {
+            detailDismissed = true;
+            if (previewView != null) {
+                previewView.setImageDrawable(null);
+                previewView = null;
+            }
+            if (previewBitmap != null) {
+                if (!previewBitmap.isRecycled()) {
+                    previewBitmap.recycle();
+                }
+                previewBitmap = null;
+            }
         }
 
         @Override
@@ -510,23 +570,38 @@ public final class LocketBookmarksDialog extends LocketBaseSheetDialog {
             content.setPadding(theme.dp(16), theme.dp(8), theme.dp(16), theme.dp(22));
 
             // Preview image if locally cached
-            final File localImg = entry.localImagePath.isEmpty() ? null : new File(entry.localImagePath);
-            if (localImg != null && localImg.isFile() && localImg.length() > 0L) {
+            final String localImgPath = entry.localImagePath;
+            if (!localImgPath.isEmpty()) {
                 final ImageView preview = new ImageView(hostActivity);
                 preview.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                preview.setVisibility(View.GONE);
                 int h = theme.dp(220);
                 LinearLayout.LayoutParams pLp = new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, h);
                 pLp.bottomMargin = theme.dp(12);
                 preview.setLayoutParams(pLp);
                 content.addView(preview);
+                this.previewView = preview;
                 THUMB_EXECUTOR.execute(() -> {
+                    if (detailDismissed) {
+                        return;
+                    }
+                    final File localImg = new File(localImgPath);
+                    if (!localImg.isFile() || localImg.length() <= 0L) {
+                        return;
+                    }
                     final Bitmap bmp = decodeSampledBitmap(localImg, theme.dp(320), h);
                     if (bmp != null) {
                         mainHandler.post(() -> {
-                            if (!hostActivity.isFinishing() && !hostActivity.isDestroyed()) {
-                                preview.setImageBitmap(bmp);
+                            if (detailDismissed || hostActivity.isFinishing() || hostActivity.isDestroyed()) {
+                                if (!bmp.isRecycled()) {
+                                    bmp.recycle();
+                                }
+                                return;
                             }
+                            previewBitmap = bmp;
+                            preview.setImageBitmap(bmp);
+                            preview.setVisibility(View.VISIBLE);
                         });
                     }
                 });

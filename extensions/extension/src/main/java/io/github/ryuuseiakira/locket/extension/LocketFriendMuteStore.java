@@ -138,7 +138,8 @@ public final class LocketFriendMuteStore {
         Context app = context.getApplicationContext();
         Context effective = app != null ? app : context;
         File dir = effective.getFilesDir();
-        boolean needPrefsSeed = false;
+        final boolean needLoad;
+        final boolean needPrefsSeed;
         synchronized (LOCK) {
             if (dir != null && !dir.equals(storeDir)) {
                 storeDir = dir;
@@ -146,14 +147,25 @@ public final class LocketFriendMuteStore {
                 prefsSeeded = false;
                 ENTRIES.clear();
             }
-            ensureLoadedLocked();
+            needLoad = !loaded;
             if (!prefsSeeded) {
                 prefsSeeded = true;
                 needPrefsSeed = true;
+            } else {
+                needPrefsSeed = false;
             }
         }
-        if (needPrefsSeed) {
-            seedFromStockDataPrefs(effective);
+        if (needLoad || needPrefsSeed) {
+            IO_EXECUTOR.execute(() -> {
+                if (needLoad) {
+                    synchronized (LOCK) {
+                        ensureLoadedLocked();
+                    }
+                }
+                if (needPrefsSeed) {
+                    seedFromStockDataPrefs(effective);
+                }
+            });
         }
     }
 

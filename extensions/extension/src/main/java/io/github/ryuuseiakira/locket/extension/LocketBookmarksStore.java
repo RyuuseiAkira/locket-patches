@@ -213,13 +213,21 @@ public final class LocketBookmarksStore {
         if (dir == null) {
             return;
         }
+        final boolean needLoad;
         synchronized (LOCK) {
             if (!dir.equals(rootFilesDir)) {
                 rootFilesDir = dir;
                 loaded = false;
                 ENTRIES.clear();
             }
-            ensureLoadedLocked();
+            needLoad = !loaded;
+        }
+        if (needLoad) {
+            IO_EXECUTOR.execute(() -> {
+                synchronized (LOCK) {
+                    ensureLoadedLocked();
+                }
+            });
         }
     }
 

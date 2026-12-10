@@ -118,6 +118,7 @@ public final class LocketRecipientStore {
         if (dir == null) {
             return;
         }
+        final boolean needLoad;
         synchronized (LOCK) {
             if (!dir.equals(storeDir)) {
                 storeDir = dir;
@@ -126,7 +127,14 @@ public final class LocketRecipientStore {
                 activePresetName = "";
                 PRESETS.clear();
             }
-            ensureLoadedLocked();
+            needLoad = !loaded;
+        }
+        if (needLoad) {
+            IO_EXECUTOR.execute(() -> {
+                synchronized (LOCK) {
+                    ensureLoadedLocked();
+                }
+            });
         }
     }
 

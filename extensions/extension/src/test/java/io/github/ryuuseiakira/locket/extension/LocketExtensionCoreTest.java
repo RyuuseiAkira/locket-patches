@@ -17,10 +17,12 @@ import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -1562,6 +1564,51 @@ class LocketExtensionCoreTest {
             return true;
         }
         return false;
+    }
+
+    @Test
+    void searchFilterMemoizesFriendNamesAndChatExporterCachesMetadataAndBuildsParameterizedGroupWhereClause() {
+        // 1. LocketBulkSaveManager.filterMomentsForSearch short-circuits caption/UID matches and works repeatedly
+        List<LocketBulkSaveManager.MomentItem> moments = Arrays.asList(
+                new LocketBulkSaveManager.MomentItem("m1", "uid_alice", "", "https://firebasestorage.googleapis.com/1.jpg", 1_700_000_000_000L, "Match Caption"),
+                new LocketBulkSaveManager.MomentItem("m2", "uid_bob", "https://firebasestorage.googleapis.com/2.mp4", "", 1_700_000_500_000L, "Other text"),
+                new LocketBulkSaveManager.MomentItem("m3", "uid_bob", "", "https://firebasestorage.googleapis.com/3.jpg", 1_700_001_000_000L, "Match Caption")
+        );
+        List<LocketBulkSaveManager.MomentItem> hits = LocketBulkSaveManager.filterMomentsForSearch(
+                null, moments, "match caption", LocketBulkSaveManager.MediaFilter.ALL, 10
+        );
+        assertEquals(2, hits.size());
+        assertEquals("m3", hits.get(0).uid);
+        assertEquals("m1", hits.get(1).uid);
+
+        // 2. ExportThread caches unsentCount & lastTimestampMs on construction
+        List<LocketChatExporter.ExportMessage> msgs = Arrays.asList(
+                new LocketChatExporter.ExportMessage("1", "u1", "Alice", "hi", 1000L, false),
+                new LocketChatExporter.ExportMessage("2", "u2", "Bob", "bye", 5000L, true)
+        );
+        LocketChatExporter.ExportThread thread = new LocketChatExporter.ExportThread("group:g1", true, "Friends", msgs);
+        assertEquals(1, thread.unsentCount());
+        assertEquals(5000L, thread.lastTimestampMs());
+        LocketChatExporter.ThreadSummary summary = thread.toSummary();
+        assertEquals(1, summary.unsentCount);
+        assertEquals(5000L, summary.lastTimestampMs);
+
+        // 3. Parameterized SQLite WHERE builder separates group: / raw IDs vs DM-only selections
+        List<String> args = new ArrayList<>();
+        assertEquals("", LocketChatExporter.buildGroupIdWhereClause("group_id", Collections.emptySet(), args));
+        assertTrue(args.isEmpty());
+
+        args.clear();
+        assertNull(LocketChatExporter.buildGroupIdWhereClause("group_id", Collections.singleton("dm:u123"), args));
+
+        args.clear();
+        String where = LocketChatExporter.buildGroupIdWhereClause(
+                "group_id",
+                new LinkedHashSet<>(Arrays.asList("group:g1", "dm:u123", "g'; DROP TABLE messages;--")),
+                args
+        );
+        assertEquals(" WHERE \"group_id\" IN (?,?)", where);
+        assertEquals(Arrays.asList("g1", "g'; DROP TABLE messages;--"), args);
     }
 
     private static String repeat(char c, int count) {

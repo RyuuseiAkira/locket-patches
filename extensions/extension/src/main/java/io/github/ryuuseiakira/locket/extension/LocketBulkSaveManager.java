@@ -43,6 +43,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.Iterator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -1664,6 +1665,10 @@ public final class LocketBulkSaveManager {
         }
         MediaFilter filter = mediaFilter != null ? mediaFilter : MediaFilter.ALL;
         String needle = normalizeForOfflineSearch(query);
+        if (!needle.isEmpty() && context != null) {
+            LocketFriendMuteStore.init(context);
+        }
+        Map<String, String> friendNormCache = !needle.isEmpty() && context != null ? new HashMap<>() : null;
         List<MomentItem> matches = new ArrayList<>();
         for (MomentItem item : source) {
             if (item == null) {
@@ -1677,19 +1682,24 @@ public final class LocketBulkSaveManager {
             }
             if (!needle.isEmpty()) {
                 String captionNorm = normalizeForOfflineSearch(item.caption);
-                String friendName = context != null && !item.authorUid.isEmpty()
-                        ? LocketFriendMuteStore.resolveDisplayName(context, item.authorUid)
-                        : "";
-                String friendNorm = normalizeForOfflineSearch(friendName);
                 String uidNorm = item.authorUid.toLowerCase(Locale.US);
-                String dateNorm = item.timestampMs > 0L
-                        ? formatMomentDate(item.timestampMs).toLowerCase(Locale.US)
-                        : "";
-                if (!captionNorm.contains(needle)
-                        && !friendNorm.contains(needle)
-                        && !uidNorm.contains(needle)
-                        && !dateNorm.contains(needle)) {
-                    continue;
+                if (!captionNorm.contains(needle) && !uidNorm.contains(needle)) {
+                    boolean matchedExtra = false;
+                    if (item.timestampMs > 0L
+                            && formatMomentDate(item.timestampMs).toLowerCase(Locale.US).contains(needle)) {
+                        matchedExtra = true;
+                    } else if (friendNormCache != null && !item.authorUid.isEmpty()) {
+                        String friendNorm = friendNormCache.get(item.authorUid);
+                        if (friendNorm == null) {
+                            String friendName = LocketFriendMuteStore.resolveDisplayName(null, item.authorUid);
+                            friendNorm = normalizeForOfflineSearch(friendName);
+                            friendNormCache.put(item.authorUid, friendNorm);
+                        }
+                        matchedExtra = friendNorm.contains(needle);
+                    }
+                    if (!matchedExtra) {
+                        continue;
+                    }
                 }
             }
             matches.add(item);

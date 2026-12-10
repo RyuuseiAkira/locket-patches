@@ -272,6 +272,8 @@ final class LocketPatchesDialog extends LocketBaseSheetDialog {
         if (appCtx == null) {
             return;
         }
+        final boolean needCustomFont = customFontImportSubtitle != null;
+        final boolean needClearLogs = clearLogsSubtitle != null;
         final boolean needDrafts = savedDraftsSubtitle != null;
         final boolean needRecipients = recipientPresetsSubtitle != null || recipientPresetsOptionChip != null;
         final boolean needBookmarks = bookmarksVaultSubtitle != null || bookmarksVaultOptionChip != null;
@@ -280,11 +282,14 @@ final class LocketPatchesDialog extends LocketBaseSheetDialog {
         final boolean needVip = vipAutoSaveSubtitle != null;
         final boolean needMute = friendMuteSubtitle != null;
         final boolean needUnsent = clearUnsentSubtitle != null;
-        if (!needDrafts && !needRecipients && !needBookmarks && !needHistoryFilter
-                && !needBulk && !needVip && !needMute && !needUnsent) {
+        if (!needCustomFont && !needClearLogs && !needDrafts && !needRecipients
+                && !needBookmarks && !needHistoryFilter && !needBulk
+                && !needVip && !needMute && !needUnsent) {
             return;
         }
         DIALOG_IO_EXECUTOR.execute(() -> {
+            final String customFontText = needCustomFont ? buildCustomFontImportSubtitle() : null;
+            final String clearLogsText = needClearLogs ? buildClearLogsSubtitle() : null;
             if (needDrafts) {
                 LocketDraftStore.init(appCtx);
             }
@@ -316,6 +321,12 @@ final class LocketPatchesDialog extends LocketBaseSheetDialog {
             hostActivity.runOnUiThread(() -> {
                 if (!isShowing() || hostActivity.isFinishing() || hostActivity.isDestroyed()) {
                     return;
+                }
+                if (customFontText != null && customFontImportSubtitle != null) {
+                    customFontImportSubtitle.setText(customFontText);
+                }
+                if (clearLogsText != null && clearLogsSubtitle != null) {
+                    clearLogsSubtitle.setText(clearLogsText);
                 }
                 if (draftsText != null && savedDraftsSubtitle != null) {
                     savedDraftsSubtitle.setText(draftsText);
@@ -592,7 +603,7 @@ final class LocketPatchesDialog extends LocketBaseSheetDialog {
                         LocketTheme.COLOR_GOLD,
                         LocketTheme.COLOR_GOLD_TINT,
                         "Import custom font (.ttf / .otf)",
-                        buildCustomFontImportSubtitle(),
+                        "Select a .ttf or .otf file from device storage",
                         LocketTheme.COLOR_WHITE,
                         () -> LocketFonts.launchFontFilePicker(hostActivity, () -> {
                             if (customFontImportSubtitle != null) {
@@ -1231,7 +1242,7 @@ final class LocketPatchesDialog extends LocketBaseSheetDialog {
                 LocketTheme.COLOR_WHITE,
                 LocketTheme.COLOR_WHITE_08,
                 "Clear saved logs",
-                buildClearLogsSubtitle(),
+                "Tap to erase local diagnostic history",
                 LocketTheme.COLOR_WHITE,
                 this::clearSavedLogs
         );
@@ -2309,7 +2320,7 @@ final class LocketPatchesDialog extends LocketBaseSheetDialog {
             recipientPresetsOptionChip = ui.addOptionValueRow(
                     createdGroup.trayContainer,
                     "Manage recipient presets",
-                    buildRecipientPresetsChipLabel(hostActivity),
+                    "Manage",
                     false,
                     this::openRecipientPresetsDialog
             );
