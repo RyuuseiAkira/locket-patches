@@ -51,7 +51,7 @@ internal fun isValidCustomPresetsSpec(raw: String): Boolean {
     for (entry in entries) {
         val parts = entry.split('|').map { it.trim() }
         if (parts.size !in 2..6 || parts.size == 3) return false
-        if (parts[0].isEmpty() || parts[1].isEmpty()) return false
+        if (parts[1].isEmpty()) return false
         for (i in 2 until parts.size) {
             val hex = parts[i]
             if (hex.isNotEmpty() && !CUSTOM_PRESET_HEX_REGEX.matches(hex)) {
@@ -125,7 +125,7 @@ val captionOverlaysAndCopyPatch = patch(
         key = "customPresets",
         default = "",
         title = "Custom gradient captions (optional)",
-        description = "Semicolon-separated custom cards using 'emoji|Text|#fromHex|#toHex[|#midHex|#textColorHex]' (e.g. '🚀|To the moon|#0F2027|#2C5364;☕|Coffee break'). Leave blank to configure live in-app.",
+        description = "Semicolon-separated custom cards using '[emoji]|Text|#fromHex|#toHex[|#midHex|#textColorHex]' (omit emoji for text-only, e.g. '🚀|To the moon|#0F2027|#2C5364;|Minimal|#FF512F|#F09819'). Leave blank to configure live in-app.",
         required = false,
     ) { value -> value == null || isValidCustomPresetsSpec(value) }
 

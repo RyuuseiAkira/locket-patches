@@ -88,6 +88,22 @@ class CaptionOverlaysAndCopyPatchTest {
         assertFalse(isValidCustomPresetsSpec("🚀|Bad|#ZZZZZZ|#2C5364"))
         assertFalse(isValidCustomPresetsSpec("only_one_part"))
         assertFalse(isValidCustomPresetsSpec("🚀|ThreeParts|#0F2027"))
+        assertTrue(isValidCustomPresetsSpec("|Minimal|#FF512F|#F09819"))
+        assertTrue(isValidCustomPresetsSpec("|Plain text"))
+        assertTrue(isValidCustomPresetsSpec("|3-stop|#00C6FF|#F107A3|#7B2FF7|#101010E6"))
+        assertTrue(isValidCustomPresetsSpec("|Custom color|#FF512F|#F09819||#101010E6"))
+        assertFalse(isValidCustomPresetsSpec("|"))
+        assertFalse(isValidCustomPresetsSpec("|   |#FF512F|#F09819"))
+        assertFalse(isValidCustomPresetsSpec("|ThreeParts|#0F2027"))
+
+        val presetsJava = File(
+            repoRoot,
+            "extensions/extension/src/main/java/io/github/ryuuseiakira/locket/extension/LocketCaptionPresets.java",
+        ).readText()
+        assertTrue(
+            presetsJava.contains("if (c.hasEmoji())") && presetsJava.contains("""caption.put("icon", icon);"""),
+            "LocketCaptionPresets must only attach icon JSON when c.hasEmoji() is true.",
+        )
     }
 
     @Test

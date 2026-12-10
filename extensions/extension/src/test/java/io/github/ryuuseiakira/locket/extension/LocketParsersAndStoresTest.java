@@ -188,6 +188,52 @@ class LocketParsersAndStoresTest {
         LocketCaptionPresets.setPatchCustomPresets("");
     }
 
+    @Test
+    void captionPresetsSupportNoEmojiCardsAndPreserveLegacySingleFieldDefault() {
+        LocketCaptionPresets.CustomCard blankEmoji = new LocketCaptionPresets.CustomCard(
+                "", "Minimal", "#FF512F", "#F09819");
+        LocketCaptionPresets.CustomCard nullEmoji = new LocketCaptionPresets.CustomCard(
+                null, "NullEmoji", "#FF512F", "#F09819");
+        LocketCaptionPresets.CustomCard withEmoji = new LocketCaptionPresets.CustomCard(
+                "🔥", "WithEmoji", "#FF512F", "#F09819");
+
+        assertEquals("", blankEmoji.emoji);
+        assertFalse(blankEmoji.hasEmoji());
+        assertEquals("", nullEmoji.emoji);
+        assertFalse(nullEmoji.hasEmoji());
+        assertTrue(withEmoji.hasEmoji());
+
+        List<LocketCaptionPresets.CustomCard> parsed = LocketCaptionPresets.parseCustomCards(
+                "|Minimal|#FF512F|#F09819;|ThreeStop|#00C6FF|#F107A3|#7B2FF7|#101010E6;🔥|Vibes|#FF0000|#00FF00;LegacyOnly"
+        );
+        assertEquals(4, parsed.size());
+
+        assertEquals("", parsed.get(0).emoji);
+        assertFalse(parsed.get(0).hasEmoji());
+        assertEquals("Minimal", parsed.get(0).text);
+        assertEquals("#FF512F", parsed.get(0).fromHex);
+        assertEquals("#F09819", parsed.get(0).toHex);
+
+        assertEquals("", parsed.get(1).emoji);
+        assertFalse(parsed.get(1).hasEmoji());
+        assertEquals("ThreeStop", parsed.get(1).text);
+        assertEquals("#7B2FF7", parsed.get(1).midHex);
+        assertEquals("#101010E6", parsed.get(1).textColorHex);
+
+        assertEquals("🔥", parsed.get(2).emoji);
+        assertTrue(parsed.get(2).hasEmoji());
+
+        assertEquals("\u2728", parsed.get(3).emoji);
+        assertTrue(parsed.get(3).hasEmoji());
+        assertEquals("LegacyOnly", parsed.get(3).text);
+
+        assertEquals("|Minimal|#FF512F|#F09819",
+                LocketCaptionPresets.sanitizeCustomSpec("|Minimal|#FF512F|#F09819"));
+        assertEquals("|ThreeStop|#00C6FF|#F107A3|#7B2FF7|#101010E6",
+                LocketCaptionPresets.sanitizeCustomSpec("|ThreeStop|#00C6FF|#F107A3|#7B2FF7|#101010E6"));
+        assertEquals("", LocketCaptionPresets.sanitizeCustomSpec("|   |#FF512F|#F09819"));
+    }
+
     // -------------------------------------------------------------------------
     // LocketBackdropTheme
     // -------------------------------------------------------------------------
