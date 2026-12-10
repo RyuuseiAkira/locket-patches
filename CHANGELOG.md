@@ -1,3 +1,19 @@
+## [2.0.0-dev.9](https://github.com/RyuuseiAkira/locket-patches/compare/v2.0.0-dev.8...v2.0.0-dev.9) (2026-12-10)
+
+### 🔧 Improvements
+
+* **hermes:** harden stack-top validation, stream final HBC, zero-copy string scans ([2f6aee0](https://github.com/RyuuseiAkira/locket-patches/commit/2f6aee019b2c982e87cb7b8c57ec75615f04b7a3))
+* **ui,stores:** recycle bookmark thumbs, cache theme/animations, async init and search/export opts ([4f7e64c](https://github.com/RyuuseiAkira/locket-patches/commit/4f7e64ce555109ccab0cf0dd2b8130f755f887eb))
+
+### 🐛 Bug Fixes
+
+* **applock,ui:** prevent permission lockout, fix dialog lock bypass, extract LocketBaseSheetDialog ([ac80cac](https://github.com/RyuuseiAkira/locket-patches/commit/ac80cacfa8dc327d2b252ece8dce75e76bd444a9))
+* **dex:** harden register/privacy/Media3/widget hooks and remove API-34 MainActivity synthesis ([410def0](https://github.com/RyuuseiAkira/locket-patches/commit/410def07118ff9a1f1665293824d8490574e807b))
+* **parser,build:** enforce ASCII hex in JSON parser, harden registry generator, add store/parser tests ([70448af](https://github.com/RyuuseiAkira/locket-patches/commit/70448af24ee73763d0a8910b4b1d5679ff908244))
+* **security:** enforce media SSRF allowlist and defer avatar fetch until show ([df68a76](https://github.com/RyuuseiAkira/locket-patches/commit/df68a7613cee84eee9615f09aef5c68e50bacb7b))
+* **settings,camera:** wire live custom presets & cover mode, fix patch count and 100% torch ([00b0414](https://github.com/RyuuseiAkira/locket-patches/commit/00b041420b8813a9c8aefaee9de8f9eb8177dbde))
+* **stores:** fix compaction/import races, photos-only poster filter, extract LocketStoreIo & LocketGallerySaver ([08043c0](https://github.com/RyuuseiAkira/locket-patches/commit/08043c071249026329d129cb4a09359a5f26acc3))
+
 ## [2.0.0-dev.8](https://github.com/RyuuseiAkira/locket-patches/compare/v2.0.0-dev.7...v2.0.0-dev.8) (2026-12-10)
 
 ### 🐛 Bug Fixes
