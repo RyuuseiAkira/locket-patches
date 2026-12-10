@@ -1,3 +1,9 @@
+## [2.0.0-dev.7](https://github.com/RyuuseiAkira/locket-patches/compare/v2.0.0-dev.6...v2.0.0-dev.7) (2026-12-10)
+
+### 🐛 Bug Fixes
+
+* **pill:** replace missing ic_gold icon and hide quick-action pills in cover mode ([8b08e84](https://github.com/RyuuseiAkira/locket-patches/commit/8b08e848ac8e9552e23bc5b302aac13ca7a1553e))
+
 ## [2.0.0-dev.6](https://github.com/RyuuseiAkira/locket-patches/compare/v2.0.0-dev.5...v2.0.0-dev.6) (2026-12-09)
 
 ### ✨ New Features
