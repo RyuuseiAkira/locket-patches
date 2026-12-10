@@ -1,11 +1,11 @@
 # Unlock all caption overlays
 
-**Patch name:** `Unlock all caption overlays` · **Default:** `ON` · **In-App Settings:** `Restart` for the main unlock toggle (under **CAPTIONS**); Custom Caption Card Studio edits apply **Live** with zero restart (under **TOOLS** or the in-app Captions picker)
+**Patch name:** `Caption overlays, polls & copy` *(sub-feature: Unlock all caption overlays)* · **Default:** `ON` · **In-App Settings:** `Restart` for the main unlock toggle (under **CAPTIONS**); Custom Caption Card Studio edits apply **Live** with zero restart (under **TOOLS** or the in-app Captions picker)
 
 ## Target
 
 - **App:** Locket Widget (`com.locket.Locket`)
-- **Confirmed versions:** `1.247.3`, `1.247.1`
+- **Confirmed versions:** `1.247.3`, `1.247.2`, `1.247.1`
 - **Runtime:** Hermes HBC v96 (`assets/index.android.bundle`) + DEX (`UniversalFirebaseConfigModule.getAllValuesForApp`) + `LocketCaptionPresets` + `LocketCustomCaptionsDialog` + `LocketColorPickerView`
 
 ## Options
@@ -16,6 +16,10 @@
 | **Keep holiday & seasonal captions year-round** | `keepHolidayCaptions` | `true` | Keeps holiday and dated Remote Config captions available year-round outside their seasonal date and daily hour windows (independently toggleable in Settings under **Keep holiday captions**) |
 | **Enable custom caption presets** | `customCaptionPresets` | `true` | Appends your custom 2-stop & 3-stop gradient caption cards (`⭐ Custom`) inside Locket's in-app caption picker alongside live Firebase overlays (manage cards live in **Tools → Custom caption presets**) |
 | **Custom gradient captions (optional)** | `customPresets` | `""` | Semicolon-separated custom cards using `[emoji]\|Text\|#fromHex\|#toHex[\|#midHex\|#textColorHex]` (omit emoji for text-only, e.g. `\|Minimal\|#FF512F\|#F09819`; 4-field legacy specs remain 100% compatible; leave blank to configure live in-app) |
+| **Unlock Interactive Poll caption** | `includePollCaption` | `true` | Adds Locket's native 2-emoji interactive voting Poll creator to the caption overlay drawer |
+| **Unlock Live Streak Flame caption** | `includeStreakCaption` | `true` | Adds Locket's native live flame streak badge to the caption overlay drawer |
+| **Unlock Zodiac Star Sign caption** | `includeStarSignCaption` | `true` | Adds Locket's seasonal Zodiac star-sign overlay card to the caption overlay drawer |
+| **Default Zodiac Star Sign** | `zodiacOverrideSign` | `"auto"` | Overrides the seasonal Star Sign caption card to any of the 12 Zodiac signs year-round |
 
 ## Mechanism
 
