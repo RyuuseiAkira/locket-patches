@@ -1936,7 +1936,6 @@ internal object HistorySearchAndBookmarksRewriter {
         val momentKeyId = stringIds.getValue("moment")
         val authUserIdKeyId = stringIds.getValue("authUserId")
         val bmKeyId = stringIds.getValue("bm")
-        val bKeyId = stringIds.getValue("b")
         val sKeyId = stringIds.getValue("s")
         val vKeyId = stringIds.getValue("v")
         val canonicalUidId = stringIds.getValue("canonical_uid")
@@ -1947,8 +1946,6 @@ internal object HistorySearchAndBookmarksRewriter {
         val tintColorId = stringIds.getValue("tintColor")
         val widthId = stringIds.getValue("width")
         val heightId = stringIds.getValue("height")
-        val icHeartOutlineId = stringIds.getValue("ic_heart_outline")
-        val icGoldHeartId = stringIds.getValue("ic_gold_heart")
         val icBookmarkOutlineId = stringIds.getValue("bookmark-outline")
         val icBookmarkFilledId = stringIds.getValue("bookmark-filled")
         val icSearchId = stringIds.getValue("ic_search")
@@ -2152,10 +2149,6 @@ internal object HistorySearchAndBookmarksRewriter {
             val lblStartBuild = asm.createLabel("hdrStartBuild")
             val lblSkipQuickPill = asm.createLabel("hdrSkipQuick")
             val lblBmNotSaved = asm.createLabel("hdrBmUnsaved")
-            val lblAfterBmColor = asm.createLabel("hdrAfterBmCol")
-            val lblIcon2 = asm.createLabel("hdrIcon2")
-            val lblBmFeedIdle = asm.createLabel("hdrBmFeedIdle")
-            val lblBmFeedPush = asm.createLabel("hdrBmFeedPush")
             val lblIcon3 = asm.createLabel("hdrIcon3")
             val lblSearchIdle = asm.createLabel("hdrSearchIdle")
             val lblSearchPush = asm.createLabel("hdrSearchPush")
@@ -2378,62 +2371,34 @@ internal object HistorySearchAndBookmarksRewriter {
 
             asm.newArray(rBtns, 0)
 
-            // Quick Icon 1: Bookmark current moment (tap = bookmark, hold = bookmarks feed)
-            asm.jmpFalse(rBmEnabled, lblIcon2)
+            // Quick Icon 1: Unified Bookmark ribbon (tap = bookmark, hold = bookmarks feed)
+            asm.jmpFalse(rBmEnabled, lblIcon3)
             asm.getProp(t0, rPillCfg, t1, bmKeyId)
             asm.loadConstOp(OP_LOAD_CONST_FALSE, t1)
-            asm.jStrictEqual(t0, t1, lblIcon2)
+            asm.jStrictEqual(t0, t1, lblIcon3)
             asm.jmpFalse(rMoment, lblBmNotSaved)
             asm.getProp(t0, rMoment, t1, canonicalUidId)
             asm.jmpFalse(t0, lblBmNotSaved)
             asm.getByVal(t0, rBmMap, t0)
             asm.jmpFalse(t0, lblBmNotSaved)
             emitPushQuickActionIcon(
-                iconNameId = icGoldHeartId,
-                tintHexId = goldHexId,
-                sizeDp = 16,
-                tapAction = 4,
-                holdAction = 5,
-                keyStrId = bookmarkId,
-            )
-            asm.jmp(lblAfterBmColor)
-            asm.bind(lblBmNotSaved)
-            emitPushQuickActionIcon(
-                iconNameId = icHeartOutlineId,
-                tintHexId = whiteHexId,
-                sizeDp = 16,
-                tapAction = 4,
-                holdAction = 5,
-                keyStrId = bookmarkId,
-            )
-            asm.bind(lblAfterBmColor)
-
-            // Quick Icon 2: Bookmarks Feed toggle (tap = feed mode, hold = Bookmarks Vault)
-            asm.bind(lblIcon2)
-            asm.jmpFalse(rBmEnabled, lblIcon3)
-            asm.getProp(t0, rPillCfg, t1, bKeyId)
-            asm.loadConstOp(OP_LOAD_CONST_FALSE, t1)
-            asm.jStrictEqual(t0, t1, lblIcon3)
-            asm.jmpFalse(rHasBm, lblBmFeedIdle)
-            emitPushQuickActionIcon(
                 iconNameId = icBookmarkFilledId,
                 tintHexId = goldHexId,
                 sizeDp = 19,
-                tapAction = 5,
-                holdAction = 6,
-                keyStrId = bookmarksId,
+                tapAction = 4,
+                holdAction = 5,
+                keyStrId = bookmarkId,
             )
-            asm.jmp(lblBmFeedPush)
-            asm.bind(lblBmFeedIdle)
+            asm.jmp(lblIcon3)
+            asm.bind(lblBmNotSaved)
             emitPushQuickActionIcon(
                 iconNameId = icBookmarkOutlineId,
                 tintHexId = whiteHexId,
                 sizeDp = 19,
-                tapAction = 5,
-                holdAction = 6,
-                keyStrId = bookmarksId,
+                tapAction = 4,
+                holdAction = 5,
+                keyStrId = bookmarkId,
             )
-            asm.bind(lblBmFeedPush)
 
             // Quick Icon 3: Search & Filter (tap = search modal, hold = clear search)
             asm.bind(lblIcon3)
@@ -2707,7 +2672,6 @@ internal object HistorySearchAndBookmarksRewriter {
         val lblAction3InitRev = asm.createLabel("hdrAct3Init")
         val lblAction4 = asm.createLabel("hdrAct4")
         val lblAction5 = asm.createLabel("hdrAct5")
-        val lblAction6 = asm.createLabel("hdrAct6")
         val lblAction7 = asm.createLabel("hdrAct7")
         val lblAction8 = asm.createLabel("hdrAct8")
         val lblRetUndef = asm.createLabel("hdrBridgeRet")
@@ -2720,7 +2684,6 @@ internal object HistorySearchAndBookmarksRewriter {
             3 to lblAction3,
             4 to lblAction4,
             5 to lblAction5,
-            6 to lblAction6,
             7 to lblAction7,
             8 to lblAction8,
         )) {
@@ -2796,9 +2759,8 @@ internal object HistorySearchAndBookmarksRewriter {
         )
         asm.jmp(lblRetUndef)
 
-        // this === 5 -> Bookmarks Feed mode toggle; this === 6 -> Bookmarks Vault dialog (long press); this === 7 -> Search modal
+        // this === 5 -> Bookmarks Feed mode toggle (long press); this === 7 -> Search modal
         emitSimpleBridgeAction(lblAction5, listOf("locket", ":", "open", ":", "bookmarks", "_", "mode"))
-        emitSimpleBridgeAction(lblAction6, listOf("locket", ":", "open", ":", "bookmarks"))
         emitSimpleBridgeAction(lblAction7, listOf("locket", ":", "open", ":", "history", "_", "filter"))
 
         // this === 8 -> VIP confirm tap ("locket:open:vip_confirm:" + String(moment.user))

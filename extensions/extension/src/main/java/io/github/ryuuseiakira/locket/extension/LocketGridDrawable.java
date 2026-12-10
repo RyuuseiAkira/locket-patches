@@ -972,7 +972,7 @@ public final class LocketGridDrawable extends Drawable {
         }
         boolean showBookmarks = LocketPatchesSettings.isApplied(LocketPatchFeature.BOOKMARKS_VAULT)
                 && LocketPatchesSettings.isActive(LocketPatchFeature.BOOKMARKS_VAULT)
-                && LocketPatchesSettings.getOptionBoolean(LocketPatchOption.PILL_SHOW_BOOKMARKS_VIEW_ICON);
+                && LocketPatchesSettings.getOptionBoolean(LocketPatchOption.PILL_SHOW_BOOKMARK_ICON);
         boolean showSearch = LocketPatchesSettings.isApplied(LocketPatchFeature.HISTORY_SEARCH_FILTER)
                 && LocketPatchesSettings.isActive(LocketPatchFeature.HISTORY_SEARCH_FILTER)
                 && LocketPatchesSettings.getOptionBoolean(LocketPatchOption.PILL_SHOW_SEARCH_ICON);

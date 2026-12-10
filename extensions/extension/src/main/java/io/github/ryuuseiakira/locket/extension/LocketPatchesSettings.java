@@ -371,12 +371,10 @@ public final class LocketPatchesSettings {
         boolean active = !isPaused() && isEnabled(LocketPatchFeature.BOOKMARKS_VAULT);
         boolean pill = active && getOptionBoolean(LocketPatchOption.SHOW_MOMENT_ACTION_PILL);
         boolean bm = active && getOptionBoolean(LocketPatchOption.PILL_SHOW_BOOKMARK_ICON);
-        boolean b = active && getOptionBoolean(LocketPatchOption.PILL_SHOW_BOOKMARKS_VIEW_ICON);
         boolean s = active && getOptionBoolean(LocketPatchOption.PILL_SHOW_SEARCH_ICON);
         boolean v = active && getOptionBoolean(LocketPatchOption.PILL_SHOW_VIP_ICON);
         return "{\"pill\":" + pill
                 + ",\"bm\":" + bm
-                + ",\"b\":" + b
                 + ",\"s\":" + s
                 + ",\"v\":" + v + "}";
     }
@@ -481,6 +479,12 @@ public final class LocketPatchesSettings {
                 || isApplied(LocketPatchFeature.MICROPHONE_AUDIO)
                 || isApplied(LocketPatchFeature.CAMERA_EXPOSURE_FOCUS)
                 || isApplied(LocketPatchFeature.MOMENT_DRAFTS);
+    }
+
+    /** True when the History/Viewfinder quick-action pill feature is applied. */
+    public static boolean hasAnyQuickActionPillFeatureApplied() {
+        return isApplied(LocketPatchFeature.BOOKMARKS_VAULT)
+                || isApplied(LocketPatchFeature.HISTORY_SEARCH_FILTER);
     }
 
     public static boolean isEnabled(LocketPatchFeature feature) {
@@ -1031,7 +1035,8 @@ public final class LocketPatchesSettings {
         StringBuilder sb = new StringBuilder(64);
         for (int i = 0; i < options.size(); i++) {
             LocketPatchOption opt = options.get(i);
-            if (LocketPatchOption.isViewfinderIconQuickToggle(opt)) {
+            if (LocketPatchOption.isViewfinderIconQuickToggle(opt)
+                    || LocketPatchOption.isQuickActionPillOption(opt)) {
                 continue;
             }
             if (sb.length() > 0) {
@@ -1279,8 +1284,6 @@ public final class LocketPatchesSettings {
                 return getOptionBoolean(option) ? "Pill ON" : "Pill OFF";
             case PILL_SHOW_BOOKMARK_ICON:
                 return getOptionBoolean(option) ? "Bookmark icon ON" : "Bookmark icon OFF";
-            case PILL_SHOW_BOOKMARKS_VIEW_ICON:
-                return getOptionBoolean(option) ? "Vault icon ON" : "Vault icon OFF";
             case PILL_SHOW_SEARCH_ICON:
                 return getOptionBoolean(option) ? "Search icon ON" : "Search icon OFF";
             case PILL_SHOW_VIP_ICON:

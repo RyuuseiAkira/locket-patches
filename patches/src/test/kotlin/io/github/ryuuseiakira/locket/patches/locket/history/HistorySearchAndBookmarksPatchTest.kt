@@ -523,7 +523,7 @@ class HistorySearchAndBookmarksPatchTest {
                     "useState", "mode", "m", "filter", "bookmark", "q", "media", "from", "all",
                     "TouchableOpacity", "Text", "View", "jsx", "jsxs",
                     "LocketVectorDrawable", "resourceName", "resizeMode", "contain", "tintColor", "width", "height",
-                    "bookmark-outline", "bookmark-filled", "ic_heart_outline", "ic_gold_heart", "ic_search", "ic_activity_sparkles", "ic_close",
+                    "bookmark-outline", "bookmark-filled", "ic_search", "ic_activity_sparkles", "ic_close",
                     "historyZoomStyle", "default",
                     "layoutState", "active", "position", "absolute", "pointerEvents", "box-none",
                     "useDimensions", "REACTION_BAR_HEIGHT", "appHeight", "appWidth", "headerHeight", "insets",
@@ -537,12 +537,19 @@ class HistorySearchAndBookmarksPatchTest {
             for ((k, sid) in hdrStrs) {
                 assertTrue(sid in hdrFound, "$name HistoryHeader must reference '$k'.")
             }
+            val unusedHeartStrs = doc.resolveStringIds(setOf("ic_heart_outline", "ic_gold_heart"))
+            for ((k, sid) in unusedHeartStrs) {
+                assertFalse(
+                    sid in hdrFound,
+                    "$name HistoryHeader must use the unified bookmark ribbon, not '$k'.",
+                )
+            }
 
             val hdrIdOpStrings = collectIdOpStrings(hdrCode)
             for (nonId in listOf(
                 "saved", "#FFB800", "rgba(255, 255, 255, 0.84)", "600",
                 "rgba(255, 255, 255, 0.08)", "rgba(255, 255, 255, 0.12)",
-                "bookmark-outline", "bookmark-filled", "ic_heart_outline", "ic_gold_heart", "ic_search", "ic_activity_sparkles", "ic_close",
+                "bookmark-outline", "bookmark-filled", "ic_search", "ic_activity_sparkles", "ic_close",
             )) {
                 assertFalse(
                     hdrStrs.getValue(nonId) in hdrIdOpStrings,
