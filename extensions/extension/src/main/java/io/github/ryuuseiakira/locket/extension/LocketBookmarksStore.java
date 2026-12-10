@@ -1163,53 +1163,11 @@ public final class LocketBookmarksStore {
     }
 
     private static void writeAtomicUtf8Locked(File target, String content) {
-        File parent = target.getParentFile();
-        if (parent != null && !parent.exists() && !parent.mkdirs() && !parent.isDirectory()) {
-            return;
-        }
-        File tmp = new File(parent, INDEX_FILE_NAME + ".tmp");
-        try (FileOutputStream fos = new FileOutputStream(tmp, false)) {
-            fos.write(content.getBytes(StandardCharsets.UTF_8));
-            fos.flush();
-            fos.getFD().sync();
-        } catch (IOException ex) {
-            LocketPatchesLogger.warn("Bookmarks", "Failed writing bookmarks temp file: " + ex.getMessage());
-            //noinspection ResultOfMethodCallIgnored
-            tmp.delete();
-            return;
-        }
-        if (!tmp.renameTo(target)) {
-            if (target.exists() && !target.delete()) {
-                LocketPatchesLogger.warn("Bookmarks", "Failed replacing bookmarks index.json");
-                return;
-            }
-            if (!tmp.renameTo(target)) {
-                LocketPatchesLogger.warn("Bookmarks", "Failed renaming bookmarks temp file");
-            }
-        }
+        LocketStoreIo.writeAtomicUtf8(target, INDEX_FILE_NAME + ".tmp", content, "Bookmarks");
     }
 
     private static String readFileUtf8(File file) {
-        if (file == null || file.length() > MAX_INDEX_FILE_BYTES) {
-            return null;
-        }
-        try (FileInputStream fis = new FileInputStream(file);
-             ByteArrayOutputStream baos = new ByteArrayOutputStream()) {
-            byte[] buf = new byte[4096];
-            int total = 0;
-            int n;
-            while ((n = fis.read(buf)) >= 0) {
-                total += n;
-                if (total > MAX_INDEX_FILE_BYTES) {
-                    return null;
-                }
-                baos.write(buf, 0, n);
-            }
-            return new String(baos.toByteArray(), StandardCharsets.UTF_8);
-        } catch (IOException ex) {
-            LocketPatchesLogger.warn("Bookmarks", "Failed reading bookmarks index.json: " + ex.getMessage());
-            return null;
-        }
+        return LocketStoreIo.readUtf8Bounded(file, MAX_INDEX_FILE_BYTES, "Bookmarks");
     }
 
     // -------------------------------------------------------------------------
@@ -1582,111 +1540,20 @@ public final class LocketBookmarksStore {
             long timestampMs
     ) throws IOException {
         long maxBytes = isVideo ? MAX_VIDEO_BYTES : MAX_IMAGE_BYTES;
-        if (Build.VERSION.SDK_INT >= 29) {
-            ContentResolver resolver = context.getContentResolver();
-            Uri collection = isVideo
-                    ? MediaStore.Video.Media.EXTERNAL_CONTENT_URI
-                    : MediaStore.Images.Media.EXTERNAL_CONTENT_URI;
-            ContentValues values = new ContentValues();
-            values.put(MediaStore.MediaColumns.DISPLAY_NAME, fileName);
-            values.put(MediaStore.MediaColumns.MIME_TYPE, mimeType);
-            values.put(MEDIASTORE_COL_RELATIVE_PATH, GALLERY_REL_PATH);
-            values.put(MEDIASTORE_COL_IS_PENDING, 1);
-            values.put(MEDIASTORE_COL_DATE_TAKEN, timestampMs);
-            values.put(MediaStore.MediaColumns.DATE_ADDED, timestampMs / 1000L);
-            values.put(MediaStore.MediaColumns.DATE_MODIFIED, timestampMs / 1000L);
-            Uri uri = resolver.insert(collection, values);
-            if (uri == null) {
-                return false;
-            }
-            boolean ok = false;
-            try {
-                try (OutputStream out = resolver.openOutputStream(uri)) {
-                    if (out == null) {
-                        return false;
-                    }
-                    ok = copyBounded(in, out, maxBytes);
-                    out.flush();
-                }
-                if (ok) {
-                    ContentValues done = new ContentValues();
-                    done.put(MEDIASTORE_COL_IS_PENDING, 0);
-                    resolver.update(uri, done, null, null);
-                }
-                return ok;
-            } finally {
-                if (!ok) {
-                    try {
-                        resolver.delete(uri, null, null);
-                    } catch (RuntimeException ignored) {
-                    }
-                }
-            }
-        }
-        return writeStreamToGalleryLegacy(context, in, fileName, mimeType, maxBytes, timestampMs);
-    }
-
-    @SuppressWarnings("deprecation")
-    private static boolean writeStreamToGalleryLegacy(
-            Context context,
-            InputStream in,
-            String fileName,
-            String mimeType,
-            long maxBytes,
-            long timestampMs
-    ) throws IOException {
-        File dcim = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM);
-        File targetDir = new File(new File(dcim, "Locket"), "Bookmarks");
-        if (!targetDir.exists() && !targetDir.mkdirs() && !targetDir.isDirectory()) {
-            return false;
-        }
-        File partFile = new File(targetDir, fileName + ".part." + PART_SEQ.incrementAndGet());
-        boolean committed = false;
-        try {
-            try (FileOutputStream fos = new FileOutputStream(partFile, false)) {
-                if (!copyBounded(in, fos, maxBytes)) {
-                    return false;
-                }
-                fos.flush();
-                fos.getFD().sync();
-            }
-            File finalFile = resolveUniqueFile(targetDir, fileName);
-            if (!partFile.renameTo(finalFile)) {
-                return false;
-            }
-            committed = true;
-            //noinspection ResultOfMethodCallIgnored
-            finalFile.setLastModified(timestampMs);
-            MediaScannerConnection.scanFile(
-                    context,
-                    new String[]{finalFile.getAbsolutePath()},
-                    new String[]{mimeType},
-                    null
-            );
-            return true;
-        } finally {
-            if (!committed && partFile.exists()) {
-                //noinspection ResultOfMethodCallIgnored
-                partFile.delete();
-            }
-        }
-    }
-
-    private static File resolveUniqueFile(File dir, String desiredName) {
-        File candidate = new File(dir, desiredName);
-        if (!candidate.exists()) {
-            return candidate;
-        }
-        int dot = desiredName.lastIndexOf('.');
-        String stem = dot > 0 ? desiredName.substring(0, dot) : desiredName;
-        String ext = dot > 0 ? desiredName.substring(dot) : "";
-        for (int n = 1; n <= 999; n++) {
-            File alt = new File(dir, stem + "_" + n + ext);
-            if (!alt.exists()) {
-                return alt;
-            }
-        }
-        return candidate;
+        return LocketGallerySaver.saveStreamToGallery(
+                context,
+                in,
+                "Locket/Bookmarks",
+                fileName,
+                mimeType,
+                isVideo,
+                timestampMs,
+                maxBytes,
+                false,
+                true,
+                null,
+                "Bookmarks"
+        );
     }
 
     private static String buildGalleryFileName(long timestampMs, String uid, String ext) {

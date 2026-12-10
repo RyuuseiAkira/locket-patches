@@ -586,44 +586,12 @@ public final class LocketRecipientStore {
                 }
                 return;
             }
-            File parent = target.getParentFile();
-            if (parent != null && !parent.exists()) {
-                parent.mkdirs();
-            }
-            File tmp = new File(parent, FILE_NAME + ".tmp");
-            try (FileOutputStream fos = new FileOutputStream(tmp)) {
-                fos.write(snapshot.getBytes(StandardCharsets.UTF_8));
-                fos.getFD().sync();
-            } catch (IOException ex) {
-                LocketPatchesLogger.warn("Recipients", "Failed writing temp recipient store: " + ex.getMessage());
-                tmp.delete();
-                return;
-            }
-            if (!tmp.renameTo(target)) {
-                if (target.exists()) {
-                    target.delete();
-                }
-                if (!tmp.renameTo(target)) {
-                    LocketPatchesLogger.warn("Recipients", "Failed replacing recipient store file");
-                    tmp.delete();
-                }
-            }
+            LocketStoreIo.writeAtomicUtf8(target, FILE_NAME + ".tmp", snapshot, "Recipients");
         }
     }
 
     private static String readFileUtf8(File file) {
-        try (FileInputStream fis = new FileInputStream(file);
-             ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-            byte[] buf = new byte[4096];
-            int n;
-            while ((n = fis.read(buf)) > 0) {
-                out.write(buf, 0, n);
-            }
-            return new String(out.toByteArray(), StandardCharsets.UTF_8);
-        } catch (IOException ex) {
-            LocketPatchesLogger.warn("Recipients", "Failed reading recipient store: " + ex.getMessage());
-            return null;
-        }
+        return LocketStoreIo.readUtf8Bounded(file, 2 * 1024 * 1024L, "Recipients");
     }
 
     static Selection parseSelectionJson(String raw) {

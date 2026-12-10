@@ -1313,12 +1313,12 @@ public final class LocketChatExporter {
             if (result.isEmpty()) {
                 File primary = new File(context.getFilesDir(), PRIMARY_VAULT_FILE_NAME);
                 if (primary.isFile()) {
-                    mergeVaultJsonIntoMap(readUtf8Bounded(primary, 4 * 1024 * 1024), result);
+                    mergeVaultJsonIntoMap(readUtf8Bounded(primary, 8 * 1024 * 1024), result);
                 }
             }
             File alt = new File(context.getFilesDir(), ALT_VAULT_FILE_NAME);
             if (alt.isFile()) {
-                mergeVaultJsonIntoMap(readUtf8Bounded(alt, 4 * 1024 * 1024), result);
+                mergeVaultJsonIntoMap(readUtf8Bounded(alt, 8 * 1024 * 1024), result);
             }
         }
         return result;

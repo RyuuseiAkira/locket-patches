@@ -271,17 +271,20 @@ public final class LocketVipStore {
         }
         final File target;
         final byte[] snapshotBytes;
+        final long gen;
         synchronized (LOCK) {
             ensureLoadedLocked();
             VIP_UIDS.clear();
             VIP_UIDS.addAll(imported);
-            VIP_PERSIST_GEN.incrementAndGet();
+            gen = VIP_PERSIST_GEN.incrementAndGet();
             target = vipFile();
             snapshotBytes = buildVipListBytesLocked();
         }
         if (target != null) {
             synchronized (IO_LOCK) {
-                writeBytesAtomicallyLocked(target, VIP_FILE_NAME + ".tmp", snapshotBytes, "Persist VIP list");
+                if (gen == VIP_PERSIST_GEN.get()) {
+                    LocketStoreIo.writeAtomicBytes(target, VIP_FILE_NAME + ".tmp", snapshotBytes, "VipAutoSave");
+                }
             }
         }
         pushLiveVipMap();
@@ -299,18 +302,32 @@ public final class LocketVipStore {
             setStorageDirOnly(context);
         }
         final File lf;
+        final long gen;
         synchronized (LOCK) {
             SAVED_MOMENT_IDS.clear();
-            LEDGER_PERSIST_GEN.incrementAndGet();
+            gen = LEDGER_PERSIST_GEN.incrementAndGet();
             lf = ledgerFile();
         }
-        if (lf != null) {
-            synchronized (IO_LOCK) {
-                if (lf.exists()) {
-                    //noinspection ResultOfMethodCallIgnored
-                    lf.delete();
-                }
+        deleteLedgerIfGenMatches(lf, gen);
+    }
+
+    static long bumpLedgerPersistGenForTest() {
+        return LEDGER_PERSIST_GEN.incrementAndGet();
+    }
+
+    static boolean deleteLedgerIfGenMatches(File lf, long gen) {
+        if (lf == null) {
+            return false;
+        }
+        synchronized (IO_LOCK) {
+            if (gen != LEDGER_PERSIST_GEN.get()) {
+                return false;
             }
+            if (lf.exists()) {
+                //noinspection ResultOfMethodCallIgnored
+                lf.delete();
+            }
+            return true;
         }
     }
 
@@ -508,139 +525,29 @@ public final class LocketVipStore {
             String[] extAndMime = LocketBulkSaveManager.resolveExtensionAndMime(isVideo, finalUrl, contentType);
             String fileName = "Locket_VIP_" + authorTag + "_" + ts + "_" + shortHash(item.uid) + extAndMime[0];
             try (InputStream in = conn.getInputStream()) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    return saveViaMediaStore(ctx, in, fileName, extAndMime[1], isVideo, dateMs, useSubfolder);
+                String dcimSubfolder = useSubfolder ? "Locket/VIP" : "Locket";
+                boolean saved = LocketGallerySaver.saveStreamToGallery(
+                        ctx,
+                        in,
+                        dcimSubfolder,
+                        fileName,
+                        extAndMime[1],
+                        isVideo,
+                        dateMs,
+                        MAX_MEDIA_BYTES,
+                        false,
+                        false,
+                        out -> LocketGallerySaver.copyBoundedNonEmpty(in, out, MAX_MEDIA_BYTES, true),
+                        "VipAutoSave"
+                );
+                if (saved) {
+                    LocketPatchesLogger.info("VipAutoSave", "Archived VIP moment -> DCIM/" + dcimSubfolder + "/" + fileName);
                 }
-                return saveViaLegacyDir(ctx, in, fileName, extAndMime[1], dateMs, useSubfolder);
+                return saved;
             }
         } finally {
             conn.disconnect();
         }
-    }
-
-    private static boolean saveViaMediaStore(
-            Context ctx,
-            InputStream in,
-            String fileName,
-            String mime,
-            boolean isVideo,
-            long dateMs,
-            boolean useSubfolder
-    ) throws IOException {
-        ContentResolver cr = ctx.getContentResolver();
-        ContentValues cv = new ContentValues();
-        cv.put(MediaStore.MediaColumns.DISPLAY_NAME, fileName);
-        cv.put(MediaStore.MediaColumns.MIME_TYPE, mime);
-        String relPath = useSubfolder
-                ? (Environment.DIRECTORY_DCIM + "/Locket/VIP")
-                : (Environment.DIRECTORY_DCIM + "/Locket");
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            cv.put(MediaStore.MediaColumns.RELATIVE_PATH, relPath);
-            cv.put(COL_DATE_TAKEN, dateMs);
-            cv.put(MediaStore.MediaColumns.IS_PENDING, 1);
-        }
-
-        Uri collection = isVideo
-                ? MediaStore.Video.Media.EXTERNAL_CONTENT_URI
-                : MediaStore.Images.Media.EXTERNAL_CONTENT_URI;
-        Uri uri = cr.insert(collection, cv);
-        if (uri == null) {
-            return false;
-        }
-        boolean committed = false;
-        try {
-            try (OutputStream out = cr.openOutputStream(uri)) {
-                if (out == null) {
-                    return false;
-                }
-                copyBounded(in, out);
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                ContentValues done = new ContentValues();
-                done.put(MediaStore.MediaColumns.IS_PENDING, 0);
-                cr.update(uri, done, null, null);
-            }
-            committed = true;
-            LocketPatchesLogger.info("VipAutoSave", "Archived VIP moment -> " + relPath + "/" + fileName);
-            return true;
-        } finally {
-            if (!committed) {
-                try {
-                    cr.delete(uri, null, null);
-                } catch (Throwable ignored) {
-                }
-            }
-        }
-    }
-
-    @SuppressWarnings("deprecation")
-    private static boolean saveViaLegacyDir(
-            Context ctx,
-            InputStream in,
-            String fileName,
-            String mime,
-            long dateMs,
-            boolean useSubfolder
-    ) throws IOException {
-        File dcim = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM);
-        File dir = useSubfolder ? new File(new File(dcim, "Locket"), "VIP") : new File(dcim, "Locket");
-        if (!dir.exists() && !dir.mkdirs() && !dir.isDirectory()) {
-            return false;
-        }
-        File outFile = new File(dir, fileName);
-        File partFile = new File(dir, fileName + ".part");
-        boolean committed = false;
-        try {
-            try (FileOutputStream fos = new FileOutputStream(partFile, false)) {
-                copyBounded(in, fos);
-                fos.getFD().sync();
-            }
-            if (!partFile.renameTo(outFile)) {
-                if (outFile.exists() && !outFile.delete()) {
-                    return false;
-                }
-                if (!partFile.renameTo(outFile)) {
-                    return false;
-                }
-            }
-            committed = true;
-            if (dateMs > 0L) {
-                //noinspection ResultOfMethodCallIgnored
-                outFile.setLastModified(dateMs);
-            }
-            MediaScannerConnection.scanFile(ctx, new String[]{outFile.getAbsolutePath()}, new String[]{mime}, null);
-            LocketPatchesLogger.info("VipAutoSave", "Archived VIP moment -> " + outFile.getAbsolutePath());
-            return true;
-        } finally {
-            if (!committed) {
-                if (partFile.exists()) {
-                    //noinspection ResultOfMethodCallIgnored
-                    partFile.delete();
-                }
-                if (outFile.exists() && outFile.length() == 0L) {
-                    //noinspection ResultOfMethodCallIgnored
-                    outFile.delete();
-                }
-            }
-        }
-    }
-
-    private static long copyBounded(InputStream in, OutputStream out) throws IOException {
-        byte[] buf = new byte[32 * 1024];
-        long total = 0L;
-        int n;
-        while ((n = in.read(buf)) != -1) {
-            total += n;
-            if (total > MAX_MEDIA_BYTES) {
-                throw new IOException("VIP media exceeded 80 MB safety limit");
-            }
-            out.write(buf, 0, n);
-        }
-        if (total <= 0L) {
-            throw new IOException("VIP media stream was empty (0 bytes)");
-        }
-        out.flush();
-        return total;
     }
 
     public static String sanitizeFileTag(String name) {
@@ -815,43 +722,21 @@ public final class LocketVipStore {
     }
 
     private static List<String> readLinesBoundedLocked(File file, long maxBytes) {
-        if (file == null || !file.isFile() || file.length() > maxBytes) {
-            if (file != null && file.length() > maxBytes) {
-                LocketPatchesLogger.warn("VipAutoSave", "Store file exceeded 2 MiB safety cap: " + file.getName());
-            }
+        String text = LocketStoreIo.readUtf8Bounded(file, maxBytes, "VipAutoSave");
+        if (text == null || text.isEmpty()) {
             return Collections.emptyList();
         }
         List<String> lines = new ArrayList<>();
-        try (InputStream fis = new FileInputStream(file)) {
-            java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream();
-            byte[] buf = new byte[4096];
-            long total = 0L;
-            int n;
-            while ((n = fis.read(buf)) != -1) {
-                if (n == 0) {
-                    continue;
-                }
-                total += n;
-                if (total > maxBytes) {
-                    LocketPatchesLogger.warn("VipAutoSave", "Store stream exceeded 2 MiB safety cap: " + file.getName());
-                    return Collections.emptyList();
-                }
-                baos.write(buf, 0, n);
+        int start = 0;
+        int len = text.length();
+        while (start < len) {
+            int nl = text.indexOf('\n', start);
+            if (nl < 0) {
+                lines.add(text.substring(start));
+                break;
             }
-            String text = new String(baos.toByteArray(), StandardCharsets.UTF_8);
-            int start = 0;
-            int len = text.length();
-            while (start < len) {
-                int nl = text.indexOf('\n', start);
-                if (nl < 0) {
-                    lines.add(text.substring(start));
-                    break;
-                }
-                lines.add(text.substring(start, nl));
-                start = nl + 1;
-            }
-        } catch (Throwable ignored) {
-            return Collections.emptyList();
+            lines.add(text.substring(start, nl));
+            start = nl + 1;
         }
         return lines;
     }
@@ -904,35 +789,7 @@ public final class LocketVipStore {
     }
 
     private static void writeBytesAtomicallyLocked(File target, String tmpName, byte[] data, String opLabel) {
-        if (target == null || data == null) {
-            return;
-        }
-        try {
-            File parent = target.getParentFile();
-            if (parent != null && !parent.exists() && !parent.mkdirs() && !parent.isDirectory()) {
-                return;
-            }
-            File tmp = new File(parent, tmpName);
-            try (FileOutputStream fos = new FileOutputStream(tmp, false)) {
-                fos.write(data);
-                fos.flush();
-                fos.getFD().sync();
-            }
-            if (!tmp.renameTo(target)) {
-                if (target.exists() && target.delete() && tmp.renameTo(target)) {
-                    return;
-                }
-                try (FileOutputStream fos = new FileOutputStream(target, false)) {
-                    fos.write(data);
-                    fos.flush();
-                    fos.getFD().sync();
-                }
-                //noinspection ResultOfMethodCallIgnored
-                tmp.delete();
-            }
-        } catch (Throwable t) {
-            LocketPatchesLogger.warn("VipAutoSave", opLabel + " failed: " + t.getMessage());
-        }
+        LocketStoreIo.writeAtomicBytes(target, tmpName, data, "VipAutoSave");
     }
 
     private static File vipFile() {
