@@ -398,13 +398,6 @@ public final class LocketAppLock {
         }
     }
 
-    /**
-     * Backwards-compatible alias for {@link #onChatTabEntered()}.
-     */
-    public static void onChatRouteEntered() {
-        onChatTabEntered();
-    }
-
     /** Triggered by Hermes {@code HomeTabs} {@code focus} ({@code locket:lock:chat}) on entering {@code ConversationStack}. */
     public static void onChatTabEntered() {
         synchronized (LOCK) {

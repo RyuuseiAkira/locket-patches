@@ -687,14 +687,10 @@ internal object ChatGhostRewriter {
 
         asm.bind(lblJumpLocal)
         asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, undefinedReg)
-        val jmpLocalOff = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(localOnlyPc - jmpLocalOff)
+        asm.jmpAbsolute(localOnlyPc)
 
         asm.bind(lblRunRpc)
-        val jmpOrigOff = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(origRpcPc - jmpOrigOff)
+        asm.jmpAbsolute(origRpcPc)
 
         return HbcRelocator.relocateSmallFunction(
             doc = doc,
@@ -789,9 +785,7 @@ internal object ChatGhostRewriter {
         asm.putNewOwnById(rEntry, actionsReg, actionsId)
         asm.putNewOwnById(rEntry, tsReg, timestampId)
         asm.putByVal(rTmp1, groupIdReg, rEntry)
-        val jmpBackOff = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(resumePc - jmpBackOff)
+        asm.jmpAbsolute(resumePc)
 
         val finalCode = asm.finish()
         HbcOpcodes.writeU32Le(finalCode, stubOff + 1, (trampPc - stubOff).toLong() and 0xffffffffL)
@@ -1091,13 +1085,9 @@ internal object ChatGhostRewriter {
             onFalse = lblRunMemo,
         )
         asm.bind(lblSkipMemo)
-        val jmpBlockOff = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(blockFinalAbs - jmpBlockOff)
+        asm.jmpAbsolute(blockFinalAbs)
         asm.bind(lblRunMemo)
-        val jmpMemoResumeOff = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(memoResumeAbs - jmpMemoResumeOff)
+        asm.jmpAbsolute(memoResumeAbs)
 
         // Trampoline 2 (before Call3 jsx(ConversationBaseHeader, propsReg)): attach uid & data when active
         val tramp2Pc = asm.pc
@@ -1126,9 +1116,7 @@ internal object ChatGhostRewriter {
         asm.putNewOwnById(propsReg, rS2, dataId)
 
         asm.bind(lblResumeCall)
-        val jmpCallResumeOff = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(callResumeAbs - jmpCallResumeOff)
+        asm.jmpAbsolute(callResumeAbs)
 
         val finalCode = asm.finish()
         HbcOpcodes.writeU32Le(finalCode, absMemoStub + 1, (tramp1Pc - absMemoStub).toLong() and 0xffffffffL)
@@ -1300,13 +1288,9 @@ internal object ChatGhostRewriter {
         asm.bind(lblCheckUid1)
         asm.getById(rA, rProps, uidId)
         asm.jmpFalse(rA, lblRunMemo)
-        val jmpBlockOff = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(blockFinalAbs - jmpBlockOff)
+        asm.jmpAbsolute(blockFinalAbs)
         asm.bind(lblRunMemo)
-        val jmpMemoResumeOff = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(memoResumeAbs - jmpMemoResumeOff)
+        asm.jmpAbsolute(memoResumeAbs)
 
         // Trampoline 2 (before PutNewOwnById 'headerRight'): compute unread & bind descriptor onto headerRightFn!
         val tramp2Pc = asm.pc
@@ -1393,9 +1377,7 @@ internal object ChatGhostRewriter {
         asm.call3(hrValReg, rD, rC, rF, rE)
 
         asm.bind(lblResumeHr)
-        val jmpHrResumeOff = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(hrResumeAbs - jmpHrResumeOff)
+        asm.jmpAbsolute(hrResumeAbs)
 
         val finalCode = asm.finish()
         HbcOpcodes.writeU32Le(finalCode, absMemoStub + 1, (tramp1Pc - absMemoStub).toLong() and 0xffffffffL)
@@ -1618,9 +1600,7 @@ internal object ChatGhostRewriter {
         asm.call2(rA, rA, rB, rC) // rA = [ackedTs, setAckedTs]
         asm.loadConstInt(rC, 1)
         asm.getByVal(rSetAck, rA, rC)
-        val jmpHookBackOff = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(hookResumePc - jmpHookBackOff)
+        asm.jmpAbsolute(hookResumePc)
 
         // Trampoline 2 (memoCheckPc): if read_receipts && rMember -> jump to blockFinalPc
         val tramp2Pc = asm.pc
@@ -1639,13 +1619,9 @@ internal object ChatGhostRewriter {
         )
         asm.bind(lblMemoCheckMember)
         asm.jmpFalse(rMember, lblMemoResume)
-        val jmpBlockOff = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(blockFinalPc - jmpBlockOff)
+        asm.jmpAbsolute(blockFinalPc)
         asm.bind(lblMemoResume)
-        val jmpMemoBackOff = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(memoResumePc - jmpMemoBackOff)
+        asm.jmpAbsolute(memoResumePc)
 
         // Trampoline 3 (before Call3 jsx(Header, headerPropsReg)): compute Group unread state & attach headerRight
         val tramp3Pc = asm.pc
@@ -1791,9 +1767,7 @@ internal object ChatGhostRewriter {
         asm.putNewOwnById(headerPropsReg, rC, headerRightId)
 
         asm.bind(lblResumeCall)
-        val jmpCallBackOff = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(callResumePc - jmpCallBackOff)
+        asm.jmpAbsolute(callResumePc)
 
         val finalCode = asm.finish()
         HbcOpcodes.writeU32Le(finalCode, hookStubPc + 1, (tramp1Pc - hookStubPc).toLong() and 0xffffffffL)
@@ -1966,9 +1940,7 @@ internal object ChatGhostRewriter {
         asm.putByVal(s0, s1, dispatchReg)
         asm.loadConstString(s1, viewedUidsId)
         asm.putByVal(s0, s1, viewedReg)
-        val jmpBackOff = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(resumePc - jmpBackOff)
+        asm.jmpAbsolute(resumePc)
 
         val finalCode = asm.finish()
         HbcOpcodes.writeU32Le(finalCode, stubOff + 1, (trampPc - stubOff).toLong() and 0xffffffffL)
@@ -2769,9 +2741,7 @@ internal object ChatGhostRewriter {
         asm.call3(s6, s5, s4, s3, s2)
 
         asm.bind(lblBack)
-        val backOff = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(resumePc - backOff)
+        asm.jmpAbsolute(resumePc)
 
         val finalCode = asm.finish()
         HbcOpcodes.writeU32Le(finalCode, stubOff + 1, (trampPc - stubOff).toLong() and 0xffffffffL)
@@ -2956,9 +2926,7 @@ internal object ChatGhostRewriter {
         asm.call3(7, 6, 5, 4, 3)
 
         asm.bind(lblBack)
-        val backOff = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(resumePc - backOff)
+        asm.jmpAbsolute(resumePc)
 
         val finalCode = asm.finish()
         HbcOpcodes.writeU32Le(finalCode, stubOff + 1, (trampPc - stubOff).toLong() and 0xffffffffL)

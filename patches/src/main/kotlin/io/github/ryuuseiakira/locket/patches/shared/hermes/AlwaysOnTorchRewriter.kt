@@ -591,9 +591,7 @@ internal object AlwaysOnTorchRewriter {
         )
 
         asm.bind(lblResume)
-        val backOff = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(resumePc - backOff)
+        asm.jmpAbsolute(resumePc)
 
         return HbcRelocator.relocateSmallFunction(
             doc = doc,
@@ -858,9 +856,7 @@ internal object AlwaysOnTorchRewriter {
         asm.call2(s3, s1, s2, s3)
 
         asm.bind(lblBack)
-        val backOff = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(resumePc - backOff)
+        asm.jmpAbsolute(resumePc)
 
         return HbcRelocator.relocateSmallFunction(
             doc = doc,
@@ -1120,9 +1116,7 @@ internal object AlwaysOnTorchRewriter {
         }
 
         asm.bind(lblBack)
-        val backOff = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(resumePc - backOff)
+        asm.jmpAbsolute(resumePc)
 
         return HbcRelocator.relocateSmallFunction(
             doc = doc,
@@ -1517,9 +1511,7 @@ internal object AlwaysOnTorchRewriter {
         asm.getProp(dst = rYellowColor, obj = rYellowColor, keyScratchReg = s0, stringId = yellowId)
 
         asm.bind(lblBack1)
-        val back1Off = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(resume1Pc - back1Off)
+        asm.jmpAbsolute(resume1Pc)
 
         // Trampoline 2 (before CameraOverlayButton Call3): attach onLongPress, delayLongPress, and active pill style.
         val tramp2Pc = asm.pc
@@ -1570,9 +1562,7 @@ internal object AlwaysOnTorchRewriter {
         asm.putByVal(btnPropsReg, s2, s0)
 
         asm.bind(lblBack2)
-        val back2Off = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(resume2Pc - back2Off)
+        asm.jmpAbsolute(resume2Pc)
 
         val finalCode = asm.finish()
         HbcOpcodes.writeU32Le(finalCode, stub1Off + 1, (tramp1Pc - stub1Off).toLong() and 0xffffffffL)
@@ -1766,9 +1756,7 @@ internal object AlwaysOnTorchRewriter {
         asm.getProp(dst = rGoldColor, obj = rGoldColor, keyScratchReg = s0, stringId = goldPrimaryId)
 
         asm.bind(lblBack1)
-        val back1Off = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(resume1Pc - back1Off)
+        asm.jmpAbsolute(resume1Pc)
 
         // Trampoline 2 (at iconJoinPc): when rIsTorch is true, use ic_flash_big_on.
         val tramp2Pc = asm.pc
@@ -1776,9 +1764,7 @@ internal object AlwaysOnTorchRewriter {
         asm.jmpFalse(rIsTorch, lblBack2)
         asm.loadConstString(iconNameReg, icFlashBigOnId)
         asm.bind(lblBack2)
-        val back2Off = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(resume2Pc - back2Off)
+        asm.jmpAbsolute(resume2Pc)
 
         // Trampoline 3 (before IconButton Call3): attach onLongPress, delayLongPress, and active pill style.
         val tramp3Pc = asm.pc
@@ -1833,9 +1819,7 @@ internal object AlwaysOnTorchRewriter {
         asm.putByVal(iconBtnPropsReg, s2, s1)
 
         asm.bind(lblBack3)
-        val back3Off = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(resume3Pc - back3Off)
+        asm.jmpAbsolute(resume3Pc)
 
         val finalCode = asm.finish()
         HbcOpcodes.writeU32Le(finalCode, stub1Off + 1, (tramp1Pc - stub1Off).toLong() and 0xffffffffL)

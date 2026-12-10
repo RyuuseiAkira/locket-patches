@@ -175,7 +175,7 @@ class ExtensionSyncTest {
 
     @Test
     fun `patch feature IDs, runtime config keys, and DEX hooks stay 1-to-1 with LocketPatchFeature`() {
-        val repoRoot = checkNotNull(locateRepoRoot()) {
+        val repoRoot = checkNotNull(HbcTestFixtures.locateRepoRoot()) {
             "Could not locate repository root from user.dir=${System.getProperty("user.dir")}"
         }
         val patchesRoot = File(repoRoot, "patches/src/main/kotlin/io/github/ryuuseiakira/locket/patches/locket")
@@ -446,7 +446,7 @@ class ExtensionSyncTest {
 
     @Test
     fun `settings dialog credits section stays synced with patches build metadata and public Android APIs`() {
-        val repoRoot = checkNotNull(locateRepoRoot()) {
+        val repoRoot = checkNotNull(HbcTestFixtures.locateRepoRoot()) {
             "Could not locate repository root from user.dir=${System.getProperty("user.dir")}"
         }
         val extRoot = File(repoRoot, "extensions/extension/src/main/java/io/github/ryuuseiakira/locket/extension")
@@ -535,7 +535,7 @@ class ExtensionSyncTest {
 
     @Test
     fun `all extension Dialog subclasses initialize content view before accessing WindowInsetsController`() {
-        val repoRoot = checkNotNull(locateRepoRoot()) {
+        val repoRoot = checkNotNull(HbcTestFixtures.locateRepoRoot()) {
             "Could not locate repository root from user.dir=${System.getProperty("user.dir")}"
         }
         val extRoot = File(repoRoot, "extensions/extension/src/main/java/io/github/ryuuseiakira/locket/extension")
@@ -716,7 +716,7 @@ class ExtensionSyncTest {
 
     @Test
     fun `backup manager preserves spoofer, VIP friends, custom captions, and syncs live subsystems`() {
-        val repoRoot = checkNotNull(locateRepoRoot()) {
+        val repoRoot = checkNotNull(HbcTestFixtures.locateRepoRoot()) {
             "Could not locate repository root from user.dir=${System.getProperty("user.dir")}"
         }
         val extRoot = File(repoRoot, "extensions/extension/src/main/java/io/github/ryuuseiakira/locket/extension")
@@ -843,26 +843,10 @@ class ExtensionSyncTest {
         return null
     }
 
-    private fun locateRepoRoot(): File? {
-        var dir: File? = File(System.getProperty("user.dir")).canonicalFile
-        repeat(4) {
-            if (dir != null) {
-                if (File(dir, "extensions/extension/src/main/java").isDirectory) {
-                    return dir
-                }
-                val nested = File(dir, "locket-patches")
-                if (File(nested, "extensions/extension/src/main/java").isDirectory) {
-                    return nested
-                }
-            }
-            dir = dir?.parentFile
-        }
-        return null
-    }
 
     @Test
     fun `LocketPatchFeature distinct patchGroup count matches total Morphe patch count`() {
-        val repoRoot = locateRepoRoot() ?: return
+        val repoRoot = HbcTestFixtures.locateRepoRoot() ?: return
         val featureFile = File(
             repoRoot,
             "extensions/extension/src/main/java/io/github/ryuuseiakira/locket/extension/LocketPatchFeature.java",

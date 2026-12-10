@@ -53,7 +53,7 @@ class HistorySearchAndBookmarksPatchTest {
             expectedDesc.contains("sorted Custom category (Bookmark/Saved, Bookmarks Vault, Search) in the History Share & overflow menus"),
             "historySearchAndBookmarksPatch description must document the sorted Custom category in Share & overflow menus.",
         )
-        val repoRoot = checkNotNull(locateRepoRoot()) {
+        val repoRoot = checkNotNull(HbcTestFixtures.locateRepoRoot()) {
             "Could not locate repo root from user.dir=${System.getProperty("user.dir")}"
         }
         val patchesListJson = File(repoRoot, "patches-list.json").readText()
@@ -84,7 +84,7 @@ class HistorySearchAndBookmarksPatchTest {
         assertEquals("history_search_filter", PatchFeatureId.HISTORY_SEARCH_FILTER)
         assertEquals("bookmarks_vault", PatchFeatureId.BOOKMARKS_VAULT)
 
-        val repoRoot = checkNotNull(locateRepoRoot()) {
+        val repoRoot = checkNotNull(HbcTestFixtures.locateRepoRoot()) {
             "Could not locate repo root from user.dir=${System.getProperty("user.dir")}"
         }
         val featJava = File(
@@ -272,7 +272,7 @@ class HistorySearchAndBookmarksPatchTest {
         )
 
         // 2c. Verify Java bridge routes locket:open:bookmarks gated on BOOKMARKS_VAULT
-        val repoRoot = checkNotNull(locateRepoRoot())
+        val repoRoot = checkNotNull(HbcTestFixtures.locateRepoRoot())
         val bridgeJava = File(
             repoRoot,
             "extensions/extension/src/main/java/io/github/ryuuseiakira/locket/extension/LocketBridgeDispatcher.java",
@@ -379,7 +379,7 @@ class HistorySearchAndBookmarksPatchTest {
     @Test
     fun `CommandChannel handles pill, snapshots, saved, and mode rev updates with 0 new HBC strings`() {
         val rawBundle = HbcTestFixtures.requireRealBundle()
-        val bundle12473 = locateRepoRoot()?.parentFile
+        val bundle12473 = HbcTestFixtures.locateRepoRoot()?.parentFile
             ?.let { File(it, "sandbox/out/bundle_12473.hbc") }
             ?.takeIf { it.isFile }
         val targets = listOfNotNull("bundle_12472" to rawBundle, bundle12473?.let { "bundle_12473" to it.readBytes() })
@@ -433,7 +433,7 @@ class HistorySearchAndBookmarksPatchTest {
     @Test
     fun `HistorySearchFilter merges bookmark snapshots in FilterEffect and adds HistoryHeader mode indicators across 12472 and 12473`() {
         val raw12472 = HbcTestFixtures.requireRealBundle()
-        val bundle12473File = locateRepoRoot()?.parentFile
+        val bundle12473File = HbcTestFixtures.locateRepoRoot()?.parentFile
             ?.let { File(it, "sandbox/out/bundle_12473.hbc") }
         val targets = buildList {
             add("bundle_12472" to raw12472)
@@ -593,7 +593,7 @@ class HistorySearchAndBookmarksPatchTest {
     @Test
     fun `BookmarksVault publishes active HistoryCell moment keeping frameSize 59 and commutes with KeepDeletedLockets across 12472 and 12473`() {
         val raw12472 = HbcTestFixtures.requireRealBundle()
-        val bundle12473File = locateRepoRoot()?.parentFile
+        val bundle12473File = HbcTestFixtures.locateRepoRoot()?.parentFile
             ?.let { File(it, "sandbox/out/bundle_12473.hbc") }
         val targets = buildList {
             add("bundle_12472" to raw12472)
@@ -730,15 +730,4 @@ class HistorySearchAndBookmarksPatchTest {
         return out
     }
 
-    private fun locateRepoRoot(): File? {
-        var cur: File? = File(System.getProperty("user.dir")).absoluteFile
-        repeat(6) {
-            val candidate = cur ?: return null
-            if (File(candidate, "extensions/extension").isDirectory && File(candidate, "patches").isDirectory) {
-                return candidate
-            }
-            cur = candidate.parentFile
-        }
-        return null
-    }
 }

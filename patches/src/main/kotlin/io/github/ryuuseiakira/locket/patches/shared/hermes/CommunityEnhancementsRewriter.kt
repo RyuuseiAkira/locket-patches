@@ -545,9 +545,7 @@ internal object CommunityEnhancementsRewriter {
         asm.bind(lblSetSpeed)
         asm.loadConstString(dstReg, speedId)
         asm.bind(lblBack)
-        val backOff = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(resumePc - backOff)
+        asm.jmpAbsolute(resumePc)
 
         val finalCode = asm.finish()
         HbcOpcodes.writeU32Le(finalCode, stubOff + 1, (trampPc - stubOff).toLong() and 0xffffffffL)
@@ -758,9 +756,7 @@ internal object CommunityEnhancementsRewriter {
         asm.putByVal(d2, uidReg, d3)
 
         asm.bind(lblBack)
-        val backOff = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(resumePc - backOff)
+        asm.jmpAbsolute(resumePc)
 
         val finalCode = asm.finish()
         HbcOpcodes.writeU32Le(finalCode, stubOff + 1, (trampPc - stubOff).toLong() and 0xffffffffL)
@@ -1276,9 +1272,7 @@ internal object CommunityEnhancementsRewriter {
 
         asm.bind(lblPutBadge)
         asm.putOwnByIndex(cardChildrenReg, s7, 2)
-        val backOff = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(resumePc - backOff)
+        asm.jmpAbsolute(resumePc)
 
         val finalCode = asm.finish()
         HbcOpcodes.writeU32Le(finalCode, stubOff + 1, (trampPc - stubOff).toLong() and 0xffffffffL)
@@ -1463,9 +1457,7 @@ internal object CommunityEnhancementsRewriter {
         asm.ret(s0)
 
         asm.bind(lblResume)
-        val backOff = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(resumePc - backOff)
+        asm.jmpAbsolute(resumePc)
 
         val finalCode = asm.finish()
         HbcOpcodes.writeU32Le(finalCode, stubOff + 1, (trampPc - stubOff).toLong() and 0xffffffffL)

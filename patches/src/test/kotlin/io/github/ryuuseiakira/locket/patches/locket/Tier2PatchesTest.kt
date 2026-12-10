@@ -3,6 +3,7 @@
 
 package io.github.ryuuseiakira.locket.patches.locket
 
+import io.github.ryuuseiakira.locket.patches.shared.HbcTestFixtures
 import app.morphe.patches.all.misc.fix.spoofsignature.spoofSignaturePatch
 import io.github.ryuuseiakira.locket.patches.locket.camera.cameraCaptureStabilityPatch
 import io.github.ryuuseiakira.locket.patches.locket.camera.cameraExposureAndFocusPatch
@@ -133,7 +134,7 @@ class Tier2PatchesTest {
         assertEquals("spoof_location_enabled", PatchOptionId.SPOOF_LOCATION_ENABLED)
         assertEquals("camera_jpeg_quality_pct", PatchOptionId.CAMERA_JPEG_QUALITY_PCT)
 
-        val repoRoot = checkNotNull(locateRepoRoot()) {
+        val repoRoot = checkNotNull(HbcTestFixtures.locateRepoRoot()) {
             "Could not locate repository root from user.dir=${System.getProperty("user.dir")}"
         }
         val extRoot = File(repoRoot, "extensions/extension/src/main/java/io/github/ryuuseiakira/locket/extension")
@@ -169,20 +170,4 @@ class Tier2PatchesTest {
         )
     }
 
-    private fun locateRepoRoot(): File? {
-        var dir: File? = File(System.getProperty("user.dir")).canonicalFile
-        repeat(4) {
-            if (dir != null) {
-                if (File(dir, "extensions/extension/src/main/java").isDirectory) {
-                    return dir
-                }
-                val nested = File(dir, "locket-patches")
-                if (File(nested, "extensions/extension/src/main/java").isDirectory) {
-                    return nested
-                }
-            }
-            dir = dir?.parentFile
-        }
-        return null
-    }
 }

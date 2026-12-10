@@ -82,7 +82,7 @@ class ComposerSafetyAndRecipientsPatchTest {
         assertEquals("recipients_mode", PatchOptionId.RECIPIENTS_MODE)
         assertEquals("confirm_send_scope", PatchOptionId.CONFIRM_SEND_SCOPE)
 
-        val repoRoot = checkNotNull(locateRepoRoot()) {
+        val repoRoot = checkNotNull(HbcTestFixtures.locateRepoRoot()) {
             "Could not locate repo root from user.dir=${System.getProperty("user.dir")}"
         }
         val featJava = File(
@@ -173,7 +173,7 @@ class ComposerSafetyAndRecipientsPatchTest {
         }
 
         // Verify LocketRecipientPresetsDialog guards duplicate rename collisions and preserves active preset on inactive edit.
-        val repoRoot = checkNotNull(locateRepoRoot())
+        val repoRoot = checkNotNull(HbcTestFixtures.locateRepoRoot())
         val presetsDialogSrc = File(
             repoRoot,
             "extensions/extension/src/main/java/io/github/ryuuseiakira/locket/extension/LocketRecipientPresetsDialog.java",
@@ -249,12 +249,4 @@ class ComposerSafetyAndRecipientsPatchTest {
         assertEquals(24, revDoc.readFunctionMeta(hosIdx).frameSize, "REV handleOptimisticSend frameSize must remain 24.")
     }
 
-    private fun locateRepoRoot(): File? {
-        var dir: File? = File(System.getProperty("user.dir")).canonicalFile
-        repeat(4) {
-            if (dir != null && File(dir, "extensions/extension/src/main/java").isDirectory) return dir
-            dir = dir?.parentFile
-        }
-        return null
-    }
 }

@@ -462,9 +462,7 @@ internal object CaptionSpooferRewriter {
         val trampTryEnd = asm.pc
 
         asm.bind(lblResume)
-        val backOff = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(resumePc - backOff)
+        asm.jmpAbsolute(resumePc)
 
         asm.bind(lblAllow)
         asm.loadConstOp(OP_LOAD_CONST_TRUE, s0)
@@ -593,9 +591,7 @@ internal object CaptionSpooferRewriter {
         asm.mov(mmddReg, s0)
 
         asm.bind(lblResume)
-        val backOff = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(resumePc - backOff)
+        asm.jmpAbsolute(resumePc)
 
         return HbcRelocator.relocateSmallFunction(
             doc = doc,

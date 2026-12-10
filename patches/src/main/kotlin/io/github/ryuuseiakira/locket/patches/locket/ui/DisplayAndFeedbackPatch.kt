@@ -71,7 +71,7 @@ val displayAndFeedbackPatch = patch(
         title = "FlashList fast gallery",
         description = "Enables Locket's high-performance FlashList gallery grid recycler for smoother 120Hz scrolling in History (applies on restart).",
         required = false,
-    ) { value -> value == null || value == true || value == false }
+    )
 
     execute {
         markFeatureAppliedInMainApplication(PatchFeatureId.BACKGROUND_BLUR)

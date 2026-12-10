@@ -121,97 +121,109 @@ internal class CallMatch(
  */
 internal object HbcDecoder {
 
-    fun decodeGetById(code: ByteArray, pos: Int, codeEnd: Int = code.size): GetByIdMatch? = when (code[pos]) {
-        OP_GET_BY_ID_SHORT -> if (pos + 5 <= codeEnd) {
-            GetByIdMatch(
-                dstReg = code[pos + 1].toInt() and 0xff,
-                objReg = code[pos + 2].toInt() and 0xff,
-                cacheIdx = code[pos + 3].toInt() and 0xff,
-                stringId = code[pos + 4].toInt() and 0xff,
-                idOffset = pos + 4,
-                idWidth = 1,
-                len = 5,
-            )
-        } else null
-        OP_GET_BY_ID, OP_TRY_GET_BY_ID -> if (pos + 6 <= codeEnd) {
-            GetByIdMatch(
-                dstReg = code[pos + 1].toInt() and 0xff,
-                objReg = code[pos + 2].toInt() and 0xff,
-                cacheIdx = code[pos + 3].toInt() and 0xff,
-                stringId = HbcOpcodes.readU16Le(code, pos + 4),
-                idOffset = pos + 4,
-                idWidth = 2,
-                len = 6,
-            )
-        } else null
-        OP_GET_BY_ID_LONG, OP_TRY_GET_BY_ID_LONG -> if (pos + 8 <= codeEnd) {
-            GetByIdMatch(
-                dstReg = code[pos + 1].toInt() and 0xff,
-                objReg = code[pos + 2].toInt() and 0xff,
-                cacheIdx = code[pos + 3].toInt() and 0xff,
-                stringId = HbcOpcodes.readU32Le(code, pos + 4).toInt(),
-                idOffset = pos + 4,
-                idWidth = 4,
-                len = 8,
-            )
-        } else null
-        else -> null
+    fun decodeGetById(code: ByteArray, pos: Int, codeEnd: Int = code.size): GetByIdMatch? {
+        val end = minOf(codeEnd, code.size)
+        if (pos < 0 || pos >= end) return null
+        return when (code[pos]) {
+            OP_GET_BY_ID_SHORT -> if (pos + 5 <= end) {
+                GetByIdMatch(
+                    dstReg = code[pos + 1].toInt() and 0xff,
+                    objReg = code[pos + 2].toInt() and 0xff,
+                    cacheIdx = code[pos + 3].toInt() and 0xff,
+                    stringId = code[pos + 4].toInt() and 0xff,
+                    idOffset = pos + 4,
+                    idWidth = 1,
+                    len = 5,
+                )
+            } else null
+            OP_GET_BY_ID, OP_TRY_GET_BY_ID -> if (pos + 6 <= end) {
+                GetByIdMatch(
+                    dstReg = code[pos + 1].toInt() and 0xff,
+                    objReg = code[pos + 2].toInt() and 0xff,
+                    cacheIdx = code[pos + 3].toInt() and 0xff,
+                    stringId = HbcOpcodes.readU16Le(code, pos + 4),
+                    idOffset = pos + 4,
+                    idWidth = 2,
+                    len = 6,
+                )
+            } else null
+            OP_GET_BY_ID_LONG, OP_TRY_GET_BY_ID_LONG -> if (pos + 8 <= end) {
+                GetByIdMatch(
+                    dstReg = code[pos + 1].toInt() and 0xff,
+                    objReg = code[pos + 2].toInt() and 0xff,
+                    cacheIdx = code[pos + 3].toInt() and 0xff,
+                    stringId = HbcOpcodes.readU32Le(code, pos + 4).toInt(),
+                    idOffset = pos + 4,
+                    idWidth = 4,
+                    len = 8,
+                )
+            } else null
+            else -> null
+        }
     }
 
-    fun decodePutById(code: ByteArray, pos: Int, codeEnd: Int = code.size): PutByIdMatch? = when (code[pos]) {
-        OP_PUT_BY_ID, OP_TRY_PUT_BY_ID -> if (pos + 6 <= codeEnd) {
-            PutByIdMatch(
-                objReg = code[pos + 1].toInt() and 0xff,
-                valReg = code[pos + 2].toInt() and 0xff,
-                cacheIdx = code[pos + 3].toInt() and 0xff,
-                stringId = HbcOpcodes.readU16Le(code, pos + 4),
-                len = 6,
-            )
-        } else null
-        OP_PUT_BY_ID_LONG, OP_TRY_PUT_BY_ID_LONG -> if (pos + 8 <= codeEnd) {
-            PutByIdMatch(
-                objReg = code[pos + 1].toInt() and 0xff,
-                valReg = code[pos + 2].toInt() and 0xff,
-                cacheIdx = code[pos + 3].toInt() and 0xff,
-                stringId = HbcOpcodes.readU32Le(code, pos + 4).toInt(),
-                len = 8,
-            )
-        } else null
-        else -> null
+    fun decodePutById(code: ByteArray, pos: Int, codeEnd: Int = code.size): PutByIdMatch? {
+        val end = minOf(codeEnd, code.size)
+        if (pos < 0 || pos >= end) return null
+        return when (code[pos]) {
+            OP_PUT_BY_ID, OP_TRY_PUT_BY_ID -> if (pos + 6 <= end) {
+                PutByIdMatch(
+                    objReg = code[pos + 1].toInt() and 0xff,
+                    valReg = code[pos + 2].toInt() and 0xff,
+                    cacheIdx = code[pos + 3].toInt() and 0xff,
+                    stringId = HbcOpcodes.readU16Le(code, pos + 4),
+                    len = 6,
+                )
+            } else null
+            OP_PUT_BY_ID_LONG, OP_TRY_PUT_BY_ID_LONG -> if (pos + 8 <= end) {
+                PutByIdMatch(
+                    objReg = code[pos + 1].toInt() and 0xff,
+                    valReg = code[pos + 2].toInt() and 0xff,
+                    cacheIdx = code[pos + 3].toInt() and 0xff,
+                    stringId = HbcOpcodes.readU32Le(code, pos + 4).toInt(),
+                    len = 8,
+                )
+            } else null
+            else -> null
+        }
     }
 
-    fun decodePutNewOwnById(code: ByteArray, pos: Int, codeEnd: Int = code.size): PutNewOwnMatch? = when (code[pos]) {
-        OP_PUT_NEW_OWN_BY_ID_SHORT -> if (pos + 4 <= codeEnd) {
-            PutNewOwnMatch(
-                objReg = code[pos + 1].toInt() and 0xff,
-                valReg = code[pos + 2].toInt() and 0xff,
-                stringId = code[pos + 3].toInt() and 0xff,
-                idOffset = pos + 3,
-                idWidth = 1,
-                len = 4,
-            )
-        } else null
-        OP_PUT_NEW_OWN_BY_ID, OP_PUT_NEW_OWN_NE_BY_ID -> if (pos + 5 <= codeEnd) {
-            PutNewOwnMatch(
-                objReg = code[pos + 1].toInt() and 0xff,
-                valReg = code[pos + 2].toInt() and 0xff,
-                stringId = HbcOpcodes.readU16Le(code, pos + 3),
-                idOffset = pos + 3,
-                idWidth = 2,
-                len = 5,
-            )
-        } else null
-        OP_PUT_NEW_OWN_BY_ID_LONG, OP_PUT_NEW_OWN_NE_BY_ID_LONG -> if (pos + 7 <= codeEnd) {
-            PutNewOwnMatch(
-                objReg = code[pos + 1].toInt() and 0xff,
-                valReg = code[pos + 2].toInt() and 0xff,
-                stringId = HbcOpcodes.readU32Le(code, pos + 3).toInt(),
-                idOffset = pos + 3,
-                idWidth = 4,
-                len = 7,
-            )
-        } else null
-        else -> null
+    fun decodePutNewOwnById(code: ByteArray, pos: Int, codeEnd: Int = code.size): PutNewOwnMatch? {
+        val end = minOf(codeEnd, code.size)
+        if (pos < 0 || pos >= end) return null
+        return when (code[pos]) {
+            OP_PUT_NEW_OWN_BY_ID_SHORT -> if (pos + 4 <= end) {
+                PutNewOwnMatch(
+                    objReg = code[pos + 1].toInt() and 0xff,
+                    valReg = code[pos + 2].toInt() and 0xff,
+                    stringId = code[pos + 3].toInt() and 0xff,
+                    idOffset = pos + 3,
+                    idWidth = 1,
+                    len = 4,
+                )
+            } else null
+            OP_PUT_NEW_OWN_BY_ID, OP_PUT_NEW_OWN_NE_BY_ID -> if (pos + 5 <= end) {
+                PutNewOwnMatch(
+                    objReg = code[pos + 1].toInt() and 0xff,
+                    valReg = code[pos + 2].toInt() and 0xff,
+                    stringId = HbcOpcodes.readU16Le(code, pos + 3),
+                    idOffset = pos + 3,
+                    idWidth = 2,
+                    len = 5,
+                )
+            } else null
+            OP_PUT_NEW_OWN_BY_ID_LONG, OP_PUT_NEW_OWN_NE_BY_ID_LONG -> if (pos + 7 <= end) {
+                PutNewOwnMatch(
+                    objReg = code[pos + 1].toInt() and 0xff,
+                    valReg = code[pos + 2].toInt() and 0xff,
+                    stringId = HbcOpcodes.readU32Le(code, pos + 3).toInt(),
+                    idOffset = pos + 3,
+                    idWidth = 4,
+                    len = 7,
+                )
+            } else null
+            else -> null
+        }
     }
 
     fun decodeLoadFromEnvironment(code: ByteArray, pos: Int, codeEnd: Int = code.size): LoadEnvMatch? = when (code[pos]) {
@@ -386,10 +398,18 @@ internal object HbcDecoder {
         else -> null
     }
 
-    /**
-     * Matches `LoadConstString[LongIndex]` at [pos] for [expectedId].
-     * Returns instruction byte length (`4` or `6`) on match, or `null` on non-match (never `0`).
-     */
+    /** Reads the string table ID from `LoadConstString[LongIndex]` at [pos], or `null` otherwise. */
+    fun readLoadConstStringId(code: ByteArray, pos: Int, codeEnd: Int = code.size): Int? {
+        val end = minOf(codeEnd, code.size)
+        if (pos < 0 || pos >= end) return null
+        return when (code[pos]) {
+            OP_LOAD_CONST_STRING -> if (pos + 4 <= end) HbcOpcodes.readU16Le(code, pos + 2) else null
+            OP_LOAD_CONST_STRING_LONG_INDEX -> if (pos + 6 <= end) HbcOpcodes.readI32Le(code, pos + 2) else null
+            else -> null
+        }
+    }
+
+    /** Matches `LoadConstString[LongIndex]` at [pos] for [expectedId]. */
     fun matchLoadConstString(code: ByteArray, pos: Int, expectedId: Int, codeEnd: Int = code.size): Int? = when (code[pos]) {
         OP_LOAD_CONST_STRING -> if (pos + 4 <= codeEnd && HbcOpcodes.readU16Le(code, pos + 2) == expectedId) 4 else null
         OP_LOAD_CONST_STRING_LONG_INDEX -> if (pos + 6 <= codeEnd && HbcOpcodes.readU32Le(code, pos + 2).toInt() == expectedId) 6 else null

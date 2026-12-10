@@ -66,7 +66,7 @@ class Community79eePatchesTest {
 
     @Test
     fun `CustomFontPatch uses structural non-obfuscated fingerprint and icon-safe LocketFonts override`() {
-        val repoRoot = checkNotNull(locateRepoRoot())
+        val repoRoot = checkNotNull(HbcTestFixtures.locateRepoRoot())
         val customFontKt = File(
             repoRoot,
             "patches/src/main/kotlin/io/github/ryuuseiakira/locket/patches/locket/ui/CustomFontPatch.kt",
@@ -163,20 +163,4 @@ class Community79eePatchesTest {
         }
     }
 
-    private fun locateRepoRoot(): File? {
-        var dir: File? = File(System.getProperty("user.dir")).canonicalFile
-        repeat(4) {
-            if (dir != null) {
-                if (File(dir, "extensions/extension/src/main/java").isDirectory) {
-                    return dir
-                }
-                val nested = File(dir, "locket-patches")
-                if (File(nested, "extensions/extension/src/main/java").isDirectory) {
-                    return nested
-                }
-            }
-            dir = dir?.parentFile
-        }
-        return null
-    }
 }

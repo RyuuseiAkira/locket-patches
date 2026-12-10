@@ -52,7 +52,7 @@ class VideoPlaybackControlPatchTest {
         assertEquals(false, startMutedOpt.default)
 
         val expectedDesc = checkNotNull(videoPlaybackControlPatch.description)
-        val repoRoot = checkNotNull(locateRepoRoot()) {
+        val repoRoot = checkNotNull(HbcTestFixtures.locateRepoRoot()) {
             "Could not locate repository root from user.dir=${System.getProperty("user.dir")}"
         }
         val patchesListJson = File(repoRoot, "patches-list.json").readText()
@@ -80,7 +80,7 @@ class VideoPlaybackControlPatchTest {
 
     @Test
     fun `Kotlin shared IDs stay in parity with Java LocketPatchFeature and LocketPatchOption registry`() {
-        val repoRoot = checkNotNull(locateRepoRoot()) {
+        val repoRoot = checkNotNull(HbcTestFixtures.locateRepoRoot()) {
             "Could not locate repository root from user.dir=${System.getProperty("user.dir")}"
         }
         val extRoot = File(repoRoot, "extensions/extension/src/main/java/io/github/ryuuseiakira/locket/extension")
@@ -362,20 +362,4 @@ class VideoPlaybackControlPatchTest {
         }
     }
 
-    private fun locateRepoRoot(): File? {
-        var dir: File? = File(System.getProperty("user.dir")).canonicalFile
-        repeat(4) {
-            if (dir != null) {
-                if (File(dir, "extensions/extension/src/main/java").isDirectory) {
-                    return dir
-                }
-                val nested = File(dir, "locket-patches")
-                if (File(nested, "extensions/extension/src/main/java").isDirectory) {
-                    return nested
-                }
-            }
-            dir = dir?.parentFile
-        }
-        return null
-    }
 }

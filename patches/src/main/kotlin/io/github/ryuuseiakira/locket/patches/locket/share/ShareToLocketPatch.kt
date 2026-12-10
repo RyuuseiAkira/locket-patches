@@ -3,9 +3,7 @@
 
 package io.github.ryuuseiakira.locket.patches.locket.share
 
-import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.patch
-import app.morphe.patcher.patch.resourceXml
 import app.morphe.patches.all.misc.fix.spoofsignature.spoofSignaturePatch
 import io.github.ryuuseiakira.locket.patches.locket.settings.locketSettingsMenuPatch
 import io.github.ryuuseiakira.locket.patches.shared.Constants.CATEGORY_CAMERA_MEDIA
@@ -15,6 +13,7 @@ import io.github.ryuuseiakira.locket.patches.shared.ensureMainActivityShareInten
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HermesMutation
 import io.github.ryuuseiakira.locket.patches.shared.markFeatureAppliedInMainApplication
 import io.github.ryuuseiakira.locket.patches.shared.queueBundleMutations
+import io.github.ryuuseiakira.locket.patches.shared.withManifestApplication
 
 /**
  * Attachment: `AndroidManifest.xml` (`ACTION_SEND` `<intent-filter>` for image and video MIME types
@@ -41,10 +40,8 @@ val shareToLocketPatch = patch(
     execute {
         markFeatureAppliedInMainApplication(PatchFeatureId.SHARE_TO_LOCKET)
 
-        resourceXml("AndroidManifest.xml").use { manifest ->
-            val application = manifest.elements("application").firstOrNull()
-                ?: throw PatchException("AndroidManifest.xml does not contain an <application> element.")
-            application.ensureMainActivityShareIntentFilter()
+        withManifestApplication {
+            ensureMainActivityShareIntentFilter()
         }
 
         queueBundleMutations(

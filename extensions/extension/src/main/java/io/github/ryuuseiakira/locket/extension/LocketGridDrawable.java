@@ -612,29 +612,6 @@ public final class LocketGridDrawable extends Drawable {
         }
     }
 
-    public static int getCaptureStage() {
-        return captureStage;
-    }
-
-    /** Returns {@code true} if {@code view} shares a window root with any attached {@code PreviewView}. */
-    public static boolean hasLivePreviewInRoot(View view) {
-        if (view == null) {
-            return false;
-        }
-        View root = view.getRootView();
-        if (root == null) {
-            return false;
-        }
-        synchronized (LOCK) {
-            for (View attached : ATTACHED.keySet()) {
-                if (attached != null && attached.isAttachedToWindow() && attached.getRootView() == root) {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
     /** Returns {@code true} if at least one tracked {@code PreviewView} is currently attached to a window. */
     public static boolean hasAnyAttachedPreview() {
         synchronized (LOCK) {
@@ -816,10 +793,6 @@ public final class LocketGridDrawable extends Drawable {
         int secCeil = (int) ((remaining + 999L) / 1000L);
         float fraction = (float) remaining / (float) durationMs;
         return new float[]{(float) secCeil, Math.max(0f, Math.min(1f, fraction))};
-    }
-
-    static boolean isTimerActive() {
-        return isTimerActiveNow();
     }
 
     private static boolean isTimerActiveNow() {

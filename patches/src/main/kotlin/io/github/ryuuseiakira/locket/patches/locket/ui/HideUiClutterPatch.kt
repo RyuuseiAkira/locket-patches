@@ -41,7 +41,7 @@ val hideUiClutterPatch = patch(
         title = "Hide upgrade & invite prompts",
         description = "Hides Gold subscription banners, feature discovery popups, settings upsells, and rewarded referral prompts.",
         required = false,
-    ) { value -> value == null || value == true || value == false }
+    )
 
     val hideRollcallBanners by booleanOption(
         key = "hideRollcallBanners",
@@ -49,7 +49,7 @@ val hideUiClutterPatch = patch(
         title = "Hide Rollcall promotional banners",
         description = "Hides intrusive Rollcall promotional banners on the Home camera and Profile screens without breaking friends' Rollcall posts.",
         required = false,
-    ) { value -> value == null || value == true || value == false }
+    )
 
     val hideHistoryFriendCard by booleanOption(
         key = "hideHistoryFriendCard",
@@ -57,7 +57,7 @@ val hideUiClutterPatch = patch(
         title = "Hide History friend-suggestion cards & tooltips",
         description = "Removes injected friend-suggestion cards from the History feed and dismisses nagging QR & username discovery tooltips.",
         required = false,
-    ) { value -> value == null || value == true || value == false }
+    )
 
     execute {
         val mutations = mutableListOf<HermesMutation>()

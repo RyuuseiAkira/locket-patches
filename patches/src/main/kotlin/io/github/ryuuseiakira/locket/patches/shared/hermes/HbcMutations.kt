@@ -132,32 +132,6 @@ sealed class HermesMutation {
             listOf(SimpleMutationsRewriter.applyGeneratorEarlyReturn(doc, stringIds, this))
     }
 
-    data class ReplaceCallStringConst(
-        val functionName: String,
-        val calleeName: String,
-        val fromValue: String,
-        val toValue: String,
-        val requiredStrings: List<String> = emptyList(),
-    ) : HermesMutation() {
-        override val label: String
-            get() = "ReplaceCallStringConst($functionName:$calleeName:$fromValue->$toValue)"
-
-        override val singletonKey: KClass<out HermesMutation>?
-            get() = null
-
-        override fun collectRequiredStrings(out: MutableSet<String>) {
-            out.addAllOf(functionName, calleeName, fromValue, toValue)
-            out.addAll(requiredStrings)
-        }
-
-        override fun collectWantedFunctionNameIds(stringIds: Map<String, Int>, out: MutableSet<Int>) {
-            out.add(stringIds.getValue(functionName))
-        }
-
-        override fun apply(doc: HbcDocument, stringIds: Map<String, Int>): List<AppliedSite> =
-            listOf(SimpleMutationsRewriter.applyReplaceCallStringConst(doc, stringIds, this))
-    }
-
     data class ForceEntryJumpTrue(
         val functionName: String,
         val requiredStrings: List<String> = emptyList(),

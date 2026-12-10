@@ -21,7 +21,6 @@ class HermesMutationContractTest {
         HermesMutation.RemoteConfigReturnConst::class,
         HermesMutation.FunctionEarlyReturn::class,
         HermesMutation.GeneratorEarlyReturn::class,
-        HermesMutation.ReplaceCallStringConst::class,
         HermesMutation.ForceEntryJumpTrue::class,
         HermesMutation.GuardWithRNFBConfig::class,
         HermesMutation.GuardIntWithRNFBConfig::class,
@@ -32,7 +31,6 @@ class HermesMutationContractTest {
         HermesMutation.RemoteConfigReturnConst("fnA", "getBoolean", "cfg_key", HbcOpcodes.OP_LOAD_CONST_TRUE),
         HermesMutation.FunctionEarlyReturn("fnB", byteArrayOf(HbcOpcodes.OP_LOAD_CONST_TRUE, 0, HbcOpcodes.OP_RET, 0)),
         HermesMutation.GeneratorEarlyReturn("fnC", listOf("req_str"), HbcOpcodes.OP_LOAD_CONST_FALSE),
-        HermesMutation.ReplaceCallStringConst("fnD", "calleeFn", "oldVal", "newVal"),
         HermesMutation.ForceEntryJumpTrue("fnE"),
         HermesMutation.EnableCameraRollVideoUpload(),
         HermesMutation.GuardWithRNFBConfig("fnF", "cfg_bool", HbcOpcodes.OP_LOAD_CONST_TRUE),
@@ -162,7 +160,7 @@ class HermesMutationContractTest {
     }
 
     @Test
-    fun `singletonKey is null only for the 8 repeatable mutations and non-null for every singleton`() {
+    fun `singletonKey is null only for the 7 repeatable mutations and non-null for every singleton`() {
         val requiredSingletons = setOf(
             HermesMutation.CommandChannel::class,
             HermesMutation.FriendDirectorySync::class,

@@ -103,7 +103,7 @@ val captionOverlaysAndCopyPatch = patch(
         title = "Unlock Now Playing Music caption",
         description = "Brings back the iOS-gated Now Playing music caption card in the Android caption picker.",
         required = false,
-    ) { value -> value == null || value == true || value == false }
+    )
 
     val keepHolidayCaptions by booleanOption(
         key = "keepHolidayCaptions",
@@ -111,7 +111,7 @@ val captionOverlaysAndCopyPatch = patch(
         title = "Keep holiday & seasonal captions year-round",
         description = "Keeps holiday and dated Remote Config captions available year-round outside their seasonal date and daily hour windows.",
         required = false,
-    ) { value -> value == null || value == true || value == false }
+    )
 
     val customCaptionPresets by booleanOption(
         key = "customCaptionPresets",
@@ -119,7 +119,7 @@ val captionOverlaysAndCopyPatch = patch(
         title = "Enable custom caption presets",
         description = "Appends your custom 2-stop & 3-stop gradient caption cards (⭐ Custom) inside Locket's in-app caption list alongside live Firebase overlays (manage cards live in Tools -> Custom caption presets).",
         required = false,
-    ) { value -> value == null || value == true || value == false }
+    )
 
     val customPresets by stringOption(
         key = "customPresets",
@@ -135,7 +135,7 @@ val captionOverlaysAndCopyPatch = patch(
         title = "Unlock Interactive Poll caption",
         description = "Adds Locket's native 2-emoji interactive voting Poll creator to the caption overlay drawer.",
         required = false,
-    ) { value -> value == null || value == true || value == false }
+    )
 
     val includeStreakCaption by booleanOption(
         key = "includeStreakCaption",
@@ -143,7 +143,7 @@ val captionOverlaysAndCopyPatch = patch(
         title = "Unlock Live Streak Flame caption",
         description = "Adds Locket's native live flame streak badge to the caption overlay drawer.",
         required = false,
-    ) { value -> value == null || value == true || value == false }
+    )
 
     val includeStarSignCaption by booleanOption(
         key = "includeStarSignCaption",
@@ -151,7 +151,7 @@ val captionOverlaysAndCopyPatch = patch(
         title = "Unlock Zodiac Star Sign caption",
         description = "Adds Locket's seasonal Zodiac star-sign overlay card to the caption overlay drawer.",
         required = false,
-    ) { value -> value == null || value == true || value == false }
+    )
 
     val zodiacOverrideSign by stringOption(
         key = "zodiacOverrideSign",

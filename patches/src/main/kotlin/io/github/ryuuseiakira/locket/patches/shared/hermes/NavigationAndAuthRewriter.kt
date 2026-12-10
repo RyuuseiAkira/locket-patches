@@ -119,7 +119,6 @@ internal object NavigationAndAuthRewriter {
         asm.jStrictNotEqual(nameReg, s0, lblCheckHome)
         emitVolumeBridgeSignal(
             asm = asm,
-            doc = doc,
             stringIds = stringIds,
             rMod = s0,
             rTmp0 = s1,
@@ -134,7 +133,6 @@ internal object NavigationAndAuthRewriter {
         asm.jStrictNotEqual(nameReg, s0, lblBack)
         emitVolumeBridgeSignal(
             asm = asm,
-            doc = doc,
             stringIds = stringIds,
             rMod = s0,
             rTmp0 = s1,
@@ -144,9 +142,7 @@ internal object NavigationAndAuthRewriter {
         )
 
         asm.bind(lblBack)
-        val backPc = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(resumePc - backPc)
+        asm.jmpAbsolute(resumePc)
 
         val finalCode = asm.finish()
         HbcOpcodes.writeU32Le(finalCode, jmpSitePc + 1, (trampStartPc - jmpSitePc).toLong() and 0xffffffffL)
@@ -236,7 +232,6 @@ internal object NavigationAndAuthRewriter {
         asm.putByVal(s0, s1, s2)
         emitVolumeBridgeSignal(
             asm = asm,
-            doc = doc,
             stringIds = stringIds,
             rMod = s0,
             rTmp0 = s1,
@@ -253,7 +248,6 @@ internal object NavigationAndAuthRewriter {
         asm.putByVal(s0, s1, s2)
         emitVolumeBridgeSignal(
             asm = asm,
-            doc = doc,
             stringIds = stringIds,
             rMod = s0,
             rTmp0 = s1,
@@ -263,9 +257,7 @@ internal object NavigationAndAuthRewriter {
         )
 
         asm.bind(lblBack)
-        val backPc = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(resumePc - backPc)
+        asm.jmpAbsolute(resumePc)
 
         val finalCode = asm.finish()
         HbcOpcodes.writeU32Le(finalCode, jmpSitePc + 1, (trampStartPc - jmpSitePc).toLong() and 0xffffffffL)
@@ -397,9 +389,7 @@ internal object NavigationAndAuthRewriter {
         asm.putByVal(propsReg, s2, s3)
 
         asm.bind(lblBack)
-        val backPc = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(resumePc - backPc)
+        asm.jmpAbsolute(resumePc)
 
         val finalCode = asm.finish()
         HbcOpcodes.writeU32Le(finalCode, jmpSitePc + 1, (trampStartPc - jmpSitePc).toLong() and 0xffffffffL)

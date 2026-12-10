@@ -28,6 +28,7 @@ import com.android.tools.smali.dexlib2.immutable.ImmutableMethodParameter
 private const val REACT_PROMISE_TYPE = "Lcom/facebook/react/bridge/Promise;"
 private const val STRING_TYPE = "Ljava/lang/String;"
 private const val MAP_TYPE = "Ljava/util/Map;"
+private const val NOTIFICATION_HANDLER_CLASS = "Lcom/locket/Locket/NotificationHandler;"
 
 internal val mainApplicationOnCreateFingerprint = Fingerprint(
     definingClass = "Lcom/locket/Locket/MainApplication;",
@@ -807,4 +808,66 @@ internal fun installOverlayFallbackCallableHook() {
         }
         method.addInstructions(0, interceptSmali)
     }
+}
+
+internal data class FcmOnMessageReceivedInfo(
+    val method: MutableMethod,
+    val remoteMessageType: String,
+    val getDataRef: MethodReference,
+    val getNotifMethod: MutableMethod?,
+)
+
+/**
+ * Resolves `NotificationHandler.onMessageReceived(RemoteMessage)V`, its `RemoteMessage.getData()Map`
+ * call, and the nullable `RemoteMessage.getNotification()` getter (if retained by R8).
+ */
+internal fun resolveFcmOnMessageReceived(minLocalRegisters: Int): FcmOnMessageReceivedInfo {
+    val notificationHandler = mutableClassDefBy(NOTIFICATION_HANDLER_CLASS)
+    val onMessageReceived = notificationHandler.methods.firstOrNull { method ->
+        method.name == "onMessageReceived" &&
+            method.returnType == "V" &&
+            method.parameterTypes.size == 1 &&
+            method.implementation != null
+    } ?: throw PatchException("Could not locate onMessageReceived(RemoteMessage)V on $NOTIFICATION_HANDLER_CLASS.")
+
+    if (onMessageReceived.localRegisterCount() < minLocalRegisters) {
+        val plural = if (minLocalRegisters == 1) "" else "s"
+        throw PatchException(
+            "$NOTIFICATION_HANDLER_CLASS->onMessageReceived needs >= $minLocalRegisters local register$plural.",
+        )
+    }
+
+    val remoteMessageType = onMessageReceived.parameterTypes[0].toString()
+    val getDataRef = onMessageReceived.instructions.firstNotNullOfOrNull { insn ->
+        if (insn.opcode == Opcode.INVOKE_VIRTUAL) {
+            val ref = (insn as? ReferenceInstruction)?.reference as? MethodReference
+            if (ref != null &&
+                ref.definingClass == remoteMessageType &&
+                ref.parameterTypes.isEmpty() &&
+                ref.returnType == MAP_TYPE
+            ) {
+                ref
+            } else {
+                null
+            }
+        } else {
+            null
+        }
+    } ?: throw PatchException("Could not locate getData()Map on $remoteMessageType from $NOTIFICATION_HANDLER_CLASS.")
+
+    val remoteMessageClass = runCatching { mutableClassDefBy(remoteMessageType) }.getOrNull()
+    val innerPrefix = remoteMessageType.removeSuffix(";") + "$"
+    val getNotifMethod = remoteMessageClass?.methods?.filter { method ->
+        !AccessFlags.STATIC.isSet(method.accessFlags) &&
+            method.parameterTypes.isEmpty() &&
+            method.returnType.startsWith(innerPrefix) &&
+            method.returnType.endsWith(";")
+    }.orEmpty().singleOrNull()
+
+    return FcmOnMessageReceivedInfo(
+        method = onMessageReceived,
+        remoteMessageType = remoteMessageType,
+        getDataRef = getDataRef,
+        getNotifMethod = getNotifMethod,
+    )
 }

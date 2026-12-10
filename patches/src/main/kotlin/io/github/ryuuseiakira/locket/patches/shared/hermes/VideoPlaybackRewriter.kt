@@ -184,9 +184,7 @@ internal object VideoPlaybackRewriter {
         asm.loadConstString(videoUrlsReg, emptyStrId)
 
         asm.bind(lblBack)
-        val backOff = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(resumePc - backOff)
+        asm.jmpAbsolute(resumePc)
 
         val finalCode = asm.finish()
         HbcOpcodes.writeU32Le(finalCode, stubOff + 1, (trampPc - stubOff).toLong() and 0xffffffffL)
@@ -2511,15 +2509,11 @@ internal object VideoPlaybackRewriter {
         asm.emitByte(rTmp)
 
         asm.bind(lblDone)
-        val doneOff = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(afterBlockPc - doneOff)
+        asm.jmpAbsolute(afterBlockPc)
 
         // Inactive (toggled OFF or Master Paused): jump to stock focus block.
         asm.bind(lblStock)
-        val stockOff = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(resumeStockPc - stockOff)
+        asm.jmpAbsolute(resumeStockPc)
 
         val finalCode = asm.finish()
         HbcOpcodes.writeU32Le(finalCode, stubOff + 1, (trampPc - stubOff).toLong() and 0xffffffffL)
@@ -2659,9 +2653,7 @@ internal object VideoPlaybackRewriter {
         asm.putByVal(propsReg, s2, s3)
 
         asm.bind(lblBack)
-        val backOff = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(resumePc - backOff)
+        asm.jmpAbsolute(resumePc)
 
         val finalCode = asm.finish()
         HbcOpcodes.writeU32Le(finalCode, stubOff + 1, (trampPc - stubOff).toLong() and 0xffffffffL)

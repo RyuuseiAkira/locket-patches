@@ -10,19 +10,9 @@ import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_CREATE_
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_CREATE_GENERATOR_CLOSURE
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_CREATE_GENERATOR_CLOSURE_LONG_INDEX
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_CREATE_GENERATOR_LONG_INDEX
-import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_GET_BY_ID
-import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_GET_BY_ID_LONG
-import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_GET_BY_ID_SHORT
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_GET_ENVIRONMENT
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_JSTRICT_NOT_EQUAL
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_JSTRICT_NOT_EQUAL_LONG
-import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_STRING
-import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_LOAD_CONST_STRING_LONG_INDEX
-import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_PUT_BY_ID
-import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_PUT_BY_ID_LONG
-import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_PUT_NEW_OWN_BY_ID
-import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_PUT_NEW_OWN_BY_ID_LONG
-import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_PUT_NEW_OWN_BY_ID_SHORT
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_RET
 
 /** Four fresh scratch registers allocated above a function's live register range plus the expanded frame size. */
@@ -261,41 +251,20 @@ internal object HbcRewriterUtils {
     }
 
     /** Reads the string table ID from `LoadConstString[LongIndex]` at [pos], or `null` otherwise. */
-    fun readLoadConstStringId(code: ByteArray, pos: Int, codeEnd: Int = code.size): Int? {
-        val end = minOf(codeEnd, code.size)
-        if (pos < 0 || pos >= end) return null
-        return when (code[pos]) {
-            OP_LOAD_CONST_STRING -> if (pos + 4 <= end) HbcOpcodes.readU16Le(code, pos + 2) else null
-            OP_LOAD_CONST_STRING_LONG_INDEX -> if (pos + 6 <= end) HbcOpcodes.readI32Le(code, pos + 2) else null
-            else -> null
-        }
-    }
+    fun readLoadConstStringId(code: ByteArray, pos: Int, codeEnd: Int = code.size): Int? =
+        HbcDecoder.readLoadConstStringId(code, pos, codeEnd)
 
     /** Reads the string table ID from `GetById[Short|Long]` at [pos], or `null` otherwise. */
-    fun readGetByIdStringId(code: ByteArray, pos: Int): Int? = when (code[pos]) {
-        OP_GET_BY_ID_SHORT -> if (pos + 5 <= code.size) code[pos + 4].toInt() and 0xff else null
-        OP_GET_BY_ID -> if (pos + 6 <= code.size) HbcOpcodes.readU16Le(code, pos + 4) else null
-        OP_GET_BY_ID_LONG -> if (pos + 8 <= code.size) HbcOpcodes.readI32Le(code, pos + 4) else null
-        else -> null
-    }
+    fun readGetByIdStringId(code: ByteArray, pos: Int): Int? =
+        HbcDecoder.decodeGetById(code, pos)?.stringId
 
     /** Reads the string table ID from `PutNewOwnById[Short|Long]` at [pos], or `null` otherwise. */
-    fun readPutNewOwnByIdStringId(code: ByteArray, pos: Int): Int? = when (code[pos]) {
-        OP_PUT_NEW_OWN_BY_ID_SHORT -> if (pos + 4 <= code.size) code[pos + 3].toInt() and 0xff else null
-        OP_PUT_NEW_OWN_BY_ID -> if (pos + 5 <= code.size) HbcOpcodes.readU16Le(code, pos + 3) else null
-        OP_PUT_NEW_OWN_BY_ID_LONG -> if (pos + 7 <= code.size) HbcOpcodes.readI32Le(code, pos + 3) else null
-        else -> null
-    }
+    fun readPutNewOwnByIdStringId(code: ByteArray, pos: Int): Int? =
+        HbcDecoder.decodePutNewOwnById(code, pos)?.stringId
 
     /** Reads the string table ID from `PutById[Long]` at [pos], or `null` otherwise. */
-    fun readPutByIdStringId(code: ByteArray, pos: Int): Int? {
-        if (pos < 0 || pos >= code.size) return null
-        return when (code[pos]) {
-            OP_PUT_BY_ID -> if (pos + 6 <= code.size) HbcOpcodes.readU16Le(code, pos + 4) else null
-            OP_PUT_BY_ID_LONG -> if (pos + 8 <= code.size) HbcOpcodes.readI32Le(code, pos + 4) else null
-            else -> null
-        }
-    }
+    fun readPutByIdStringId(code: ByteArray, pos: Int): Int? =
+        HbcDecoder.decodePutById(code, pos)?.stringId
 
     /**
      * Validates that [fn] is a non-overflowed `SmallFuncHeader` without debug info, and optionally

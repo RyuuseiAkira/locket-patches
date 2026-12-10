@@ -46,12 +46,12 @@ class ReviewFixesRegressionTest {
         }
         assertTrue(validatedOptionalOptions >= 55, "Expected at least 55 optional patch-time options validated across all 58 patches, got $validatedOptionalOptions.")
 
-        val repoRoot = checkNotNull(locateRepoRoot()) {
+        val repoRoot = checkNotNull(HbcTestFixtures.locateRepoRoot()) {
             "Could not locate repository root from user.dir=${System.getProperty("user.dir")}"
         }
         val patchesRoot = File(repoRoot, "patches/src/main/kotlin/io/github/ryuuseiakira/locket/patches/locket")
         val optionBlockRegex = Regex(
-            """\b(?:intOption|booleanOption|stringOption)\s*\((.*?)\)\s*\{(.*?)\}""",
+            """\b(?:intOption|booleanOption|stringOption)\s*\(((?:[^()]|\([^()]*\))*)\)[ \t]*\{(.*?)\}""",
             RegexOption.DOT_MATCHES_ALL,
         )
         for (file in patchesRoot.walkTopDown().filter { it.isFile && it.extension == "kt" }) {
@@ -72,7 +72,7 @@ class ReviewFixesRegressionTest {
 
     @Test
     fun `all 5 viewfinder drawer patches queue ViewfinderDrawerStageSync`() {
-        val repoRoot = checkNotNull(locateRepoRoot()) {
+        val repoRoot = checkNotNull(HbcTestFixtures.locateRepoRoot()) {
             "Could not locate repository root from user.dir=${System.getProperty("user.dir")}"
         }
         val cameraDir = File(repoRoot, "patches/src/main/kotlin/io/github/ryuuseiakira/locket/patches/locket/camera")
@@ -94,7 +94,7 @@ class ReviewFixesRegressionTest {
 
     @Test
     fun `HermesPatcher deduplicates all singleton mutations and validates UnlockMonthlyRewind247 and VideoPlaybackControl on real bundle`() {
-        val repoRoot = checkNotNull(locateRepoRoot()) {
+        val repoRoot = checkNotNull(HbcTestFixtures.locateRepoRoot()) {
             "Could not locate repository root from user.dir=${System.getProperty("user.dir")}"
         }
         val hbcMutationsText = File(
@@ -156,7 +156,7 @@ class ReviewFixesRegressionTest {
 
     @Test
     fun `critical Wave A-D review fixes stay enforced across Java extension and DEX helpers`() {
-        val repoRoot = checkNotNull(locateRepoRoot()) {
+        val repoRoot = checkNotNull(HbcTestFixtures.locateRepoRoot()) {
             "Could not locate repository root from user.dir=${System.getProperty("user.dir")}"
         }
         val extRoot = File(repoRoot, "extensions/extension/src/main/java/io/github/ryuuseiakira/locket/extension")
@@ -290,7 +290,7 @@ class ReviewFixesRegressionTest {
 
     @Test
     fun `RNFB getAllValuesForApp hooks preserve branch labels via replaceAndShiftPreservingLabels`() {
-        val repoRoot = checkNotNull(locateRepoRoot()) {
+        val repoRoot = checkNotNull(HbcTestFixtures.locateRepoRoot()) {
             "Could not locate repository root from user.dir=${System.getProperty("user.dir")}"
         }
         val dexRegisterUtils = File(
@@ -356,7 +356,7 @@ class ReviewFixesRegressionTest {
 
     @Test
     fun `video upload 10 MiB hardening hooks and 120s recording bounds stay wired`() {
-        val repoRoot = checkNotNull(locateRepoRoot()) {
+        val repoRoot = checkNotNull(HbcTestFixtures.locateRepoRoot()) {
             "Could not locate repository root from user.dir=${System.getProperty("user.dir")}"
         }
         val videoHelper = File(
@@ -444,7 +444,7 @@ class ReviewFixesRegressionTest {
 
     @Test
     fun `GUI overhaul F1-F10 contracts stay enforced across dialogs, sheet components, and viewfinder drawable`() {
-        val repoRoot = checkNotNull(locateRepoRoot()) {
+        val repoRoot = checkNotNull(HbcTestFixtures.locateRepoRoot()) {
             "Could not locate repository root from user.dir=${System.getProperty("user.dir")}"
         }
         val extRoot = File(repoRoot, "extensions/extension/src/main/java/io/github/ryuuseiakira/locket/extension")
@@ -628,7 +628,7 @@ class ReviewFixesRegressionTest {
 
     @Test
     fun `adversarial review P1 regression guards across runtime DEX UI and CI workflows`() {
-        val root = locateRepoRoot() ?: return
+        val root = HbcTestFixtures.locateRepoRoot() ?: return
         val extRoot = File(root, "extensions/extension/src/main/java/io/github/ryuuseiakira/locket/extension")
         val patchesRoot = File(root, "patches/src/main/kotlin/io/github/ryuuseiakira/locket/patches/locket")
         val workflowsRoot = File(root, ".github/workflows")
@@ -799,20 +799,4 @@ class ReviewFixesRegressionTest {
         )
     }
 
-    private fun locateRepoRoot(): File? {
-        var dir: File? = File(System.getProperty("user.dir")).canonicalFile
-        repeat(4) {
-            if (dir != null) {
-                if (File(dir, "extensions/extension/src/main/java").isDirectory) {
-                    return dir
-                }
-                val nested = File(dir, "locket-patches")
-                if (File(nested, "extensions/extension/src/main/java").isDirectory) {
-                    return nested
-                }
-            }
-            dir = dir?.parentFile
-        }
-        return null
-    }
 }

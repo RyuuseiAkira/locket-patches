@@ -888,9 +888,7 @@ internal object FeedAndSocialRewriter {
 
         asm.bind(lblDone)
         asm.bind(lblReturn)
-        val backJmpPc = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(putMovedPc - backJmpPc)
+        asm.jmpAbsolute(putMovedPc)
 
         val finalCode = asm.finish()
         HbcOpcodes.writeU32Le(finalCode, jmpSitePc + 1, (trampStartPc - jmpSitePc).toLong() and 0xffffffffL)
@@ -1453,9 +1451,7 @@ internal object FeedAndSocialRewriter {
         asm.loadConstOp(OP_LOAD_CONST_TRUE, scratch.r1)
         asm.putByVal(objReg, scratch.r0, scratch.r1)
         asm.bind(lblReturn)
-        val backPc = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(resumePc - backPc)
+        asm.jmpAbsolute(resumePc)
 
         val finalCode = asm.finish()
         HbcOpcodes.writeU32Le(finalCode, jmpSitePc + 1, (trampStartPc - jmpSitePc).toLong() and 0xffffffffL)
@@ -1664,9 +1660,7 @@ internal object FeedAndSocialRewriter {
         )
 
         asm.bind(lblSkip)
-        val backOff = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(resumePc - backOff)
+        asm.jmpAbsolute(resumePc)
 
         val finalCode = asm.finish()
         HbcOpcodes.writeU32Le(finalCode, stubOff + 1, (trampPc - stubOff).toLong() and 0xffffffffL)
@@ -1996,9 +1990,7 @@ internal object FeedAndSocialRewriter {
         asm.loadConstString(s1, authUserIdId)
         asm.putByVal(s0, s1, s2)
 
-        val backOff = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(resumePc - backOff)
+        asm.jmpAbsolute(resumePc)
 
         val finalCode = asm.finish()
         HbcOpcodes.writeU32Le(finalCode, stubOff + 1, (trampPc - stubOff).toLong() and 0xffffffffL)
@@ -2085,9 +2077,7 @@ internal object FeedAndSocialRewriter {
         asm.loadConstString(s1, authUserIdId)
         asm.putByVal(s0, s1, authReg)
 
-        val backOff = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(resumePc - backOff)
+        asm.jmpAbsolute(resumePc)
 
         val finalCode = asm.finish()
         HbcOpcodes.writeU32Le(finalCode, stubOff + 1, (trampPc - stubOff).toLong() and 0xffffffffL)

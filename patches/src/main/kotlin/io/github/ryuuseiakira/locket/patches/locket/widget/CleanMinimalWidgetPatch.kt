@@ -16,7 +16,6 @@ import app.morphe.patcher.patch.booleanOption
 import app.morphe.patcher.patch.intOption
 import app.morphe.patcher.patch.mutableClassDefBy
 import app.morphe.patcher.patch.patch
-import app.morphe.patcher.patch.resourceXml
 import app.morphe.patcher.util.proxy.mutableTypes.MutableClass
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod.Companion.toMutable
@@ -46,6 +45,7 @@ import io.github.ryuuseiakira.locket.patches.shared.findDeadLocalRegister
 import io.github.ryuuseiakira.locket.patches.shared.hookBeforeInstructionPreservingLabels
 import io.github.ryuuseiakira.locket.patches.shared.localRegisterCount
 import io.github.ryuuseiakira.locket.patches.shared.markFeatureAppliedInMainApplication
+import io.github.ryuuseiakira.locket.patches.shared.withManifestApplication
 import io.github.ryuuseiakira.locket.patches.shared.smaliRegisterName
 
 private const val CONTEXT_TYPE = "Landroid/content/Context;"
@@ -98,7 +98,7 @@ val cleanMinimalWidgetPatch = patch(
         title = "Hide widget captions & overlays",
         description = "Hides text, music, weather, location, and review overlays on the home-screen widget.",
         required = false,
-    ) { value -> value == null || value == true || value == false }
+    )
 
     val hideSenderAvatar by booleanOption(
         key = "hideSenderAvatar",
@@ -106,7 +106,7 @@ val cleanMinimalWidgetPatch = patch(
         title = "Hide sender avatar badge",
         description = "Hides the sender's circular profile photo in the bottom-left corner of the widget.",
         required = false,
-    ) { value -> value == null || value == true || value == false }
+    )
 
     val hideBadges by booleanOption(
         key = "hideBadges",
@@ -114,7 +114,7 @@ val cleanMinimalWidgetPatch = patch(
         title = "Hide unread & streak badges",
         description = "Hides the top-right unread count pill and top-left streak flame badge on the widget.",
         required = false,
-    ) { value -> value == null || value == true || value == false }
+    )
 
     val hideFrame by booleanOption(
         key = "hideFrame",
@@ -122,7 +122,7 @@ val cleanMinimalWidgetPatch = patch(
         title = "Hide decorative widget frame",
         description = "Strips decorative seasonal/Gold borders around the home-screen widget photo.",
         required = false,
-    ) { value -> value == null || value == true || value == false }
+    )
 
     val privacyBlur by booleanOption(
         key = "privacyBlur",
@@ -130,7 +130,7 @@ val cleanMinimalWidgetPatch = patch(
         title = "Enable Widget Privacy Blur",
         description = "Blurs the live home-screen widget photo and hides captions/avatar (also toggleable via Quick Settings 'Locket Blur' tile).",
         required = false,
-    ) { value -> value == null || value == true || value == false }
+    )
 
     val privacyBlurStrength by intOption(
         key = "privacyBlurStrength",
@@ -174,10 +174,8 @@ val cleanMinimalWidgetPatch = patch(
         )
 
         // Register non-root Quick Settings "Locket Blur" tile in AndroidManifest.xml.
-        resourceXml("AndroidManifest.xml").use { manifest ->
-            val application = manifest.elements("application").firstOrNull()
-                ?: throw PatchException("AndroidManifest.xml does not contain an <application> element.")
-            application.ensureQuickSettingsTileService(
+        withManifestApplication {
+            ensureQuickSettingsTileService(
                 serviceName = LOCKET_WIDGET_BLUR_TILE_SERVICE_NAME,
                 label = "Locket Blur",
                 iconRes = "@drawable/media3_icon_heart_filled",

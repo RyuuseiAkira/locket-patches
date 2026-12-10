@@ -66,7 +66,7 @@ val momentSaveSharePatch = patch(
         title = "Auto-save VIP friends' incoming moments",
         description = "Automatically archive incoming photos & videos from starred VIP friends in full resolution with deduplication (star VIP friends in Tools -> Manage VIP auto-save friends).",
         required = false,
-    ) { value -> value == null || value == true || value == false }
+    )
 
     val vipSubfolder by booleanOption(
         key = "vipSubfolder",
@@ -74,7 +74,7 @@ val momentSaveSharePatch = patch(
         title = "Save into DCIM/Locket/VIP subfolder",
         description = "Keeps VIP friends' auto-saved moments in a dedicated VIP album folder.",
         required = false,
-    ) { value -> value == null || value == true || value == false }
+    )
 
     execute {
         markFeatureAppliedInMainApplication(PatchFeatureId.SAVE_MOMENTS)

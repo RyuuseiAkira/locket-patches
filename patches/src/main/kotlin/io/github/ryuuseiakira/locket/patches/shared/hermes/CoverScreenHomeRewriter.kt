@@ -1239,9 +1239,7 @@ internal object CoverScreenHomeRewriter {
 
         asm.bind(lblCompactResume)
         run {
-            val jmpPc = asm.pc
-            asm.emitByte(OP_JMP_LONG)
-            asm.emitI32Le(resumeCompactPc - jmpPc)
+            asm.jmpAbsolute(resumeCompactPc)
         }
 
         // Trampoline B (at final Ret AFTER all hooks!):
@@ -1258,9 +1256,7 @@ internal object CoverScreenHomeRewriter {
 
         asm.bind(lblRetStock)
         run {
-            val jmpPc = asm.pc
-            asm.emitByte(OP_JMP_LONG)
-            asm.emitI32Le(resumeRetPc - jmpPc)
+            asm.jmpAbsolute(resumeRetPc)
         }
 
         val finalCode = asm.finish()
@@ -1525,9 +1521,7 @@ internal object CoverScreenHomeRewriter {
 
         asm.bind(lblHookResume)
         run {
-            val jmpPc = asm.pc
-            asm.emitByte(OP_JMP_LONG)
-            asm.emitI32Le(resumeHookPc - jmpPc)
+            asm.jmpAbsolute(resumeHookPc)
         }
 
         // Trampoline B (at final Ret AFTER all hooks!):
@@ -1608,9 +1602,7 @@ internal object CoverScreenHomeRewriter {
 
         asm.bind(lblRetStock)
         run {
-            val jmpPc = asm.pc
-            asm.emitByte(OP_JMP_LONG)
-            asm.emitI32Le(resumeRetPc - jmpPc)
+            asm.jmpAbsolute(resumeRetPc)
         }
 
         val finalCode = asm.finish()

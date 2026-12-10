@@ -86,7 +86,7 @@ val videoToolkitPatch = patch(
         title = "Strip audio on video export",
         description = "Removes the audio track cleanly during Media3 export when sending silent videos.",
         required = false,
-    ) { value -> value == null || value == true || value == false }
+    )
 
     execute {
         val sizeMiB = maxVideoSizeMiB ?: 512

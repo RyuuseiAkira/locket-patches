@@ -495,9 +495,7 @@ internal object OverlaysRewriter {
         asm.mov(rChildren, rTmp0)
 
         asm.bind(lblBack)
-        val backPc = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(resumePc - backPc)
+        asm.jmpAbsolute(resumePc)
 
         val finalCode = asm.finish()
         HbcOpcodes.writeU32Le(finalCode, jmpSitePc + 1, (trampStartPc - jmpSitePc).toLong() and 0xffffffffL)
@@ -793,14 +791,10 @@ internal object OverlaysRewriter {
             }
             asm.jmpFalse(rLive, lblStockFallback)
             asm.call2(dst = rDst, callee = rParse, thisArg = rThis, arg0 = rLive)
-            val afterLivePc = asm.pc
-            asm.emitByte(OP_JMP_LONG)
-            asm.emitI32Le(resumeAfterCallPc - afterLivePc)
+            asm.jmpAbsolute(resumeAfterCallPc)
 
             asm.bind(lblStockFallback)
-            val backStockPc = asm.pc
-            asm.emitByte(OP_JMP_LONG)
-            asm.emitI32Le(resumeCallPc - backStockPc)
+            asm.jmpAbsolute(resumeCallPc)
 
             val finalCode = asm.finish()
             HbcOpcodes.writeU32Le(finalCode, jmpSitePc + 1, (trampStartPc - jmpSitePc).toLong() and 0xffffffffL)

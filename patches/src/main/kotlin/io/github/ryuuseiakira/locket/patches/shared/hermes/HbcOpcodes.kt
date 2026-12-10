@@ -183,20 +183,6 @@ object HbcOpcodes {
         return maxSlots
     }
 
-    /** True if [code] contains any lazy-arguments opcode (`0x81..0x83`) reading uninitialized registers as `undefined`. */
-    fun hasLazyArgumentsOp(code: ByteArray): Boolean {
-        var pos = 0
-        while (pos < code.size) {
-            val op = code[pos].toInt() and 0xff
-            if (op in 0x81..0x83) return true
-            pos += stepInstruction(code, pos, code.size)
-        }
-        return false
-    }
-
-    /** True if [op] is a jump opcode (`0x8e..0xbf`). Even opcodes are `Addr8` short jumps; odd are `Addr32` long jumps. */
-    fun isJumpOpcode(op: Byte): Boolean = (op.toInt() and 0xff) in 0x8e..0xbf
-
     fun isShortJumpOpcode(op: Byte): Boolean {
         val id = op.toInt() and 0xff
         return id in 0x8e..0xbf && (id and 1) == 0

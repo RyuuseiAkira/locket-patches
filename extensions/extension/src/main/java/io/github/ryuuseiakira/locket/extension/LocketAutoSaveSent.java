@@ -356,15 +356,6 @@ public final class LocketAutoSaveSent {
         }
     }
 
-    private static void closeQuietly(InputStream in) {
-        if (in != null) {
-            try {
-                in.close();
-            } catch (IOException ignored) {
-            }
-        }
-    }
-
     private static File resolveLocalFile(String localPath) {
         if (localPath.startsWith("file://")) {
             Uri uri = Uri.parse(localPath);

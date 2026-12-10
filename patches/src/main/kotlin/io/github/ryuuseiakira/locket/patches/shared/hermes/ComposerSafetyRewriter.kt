@@ -642,9 +642,7 @@ internal object ComposerSafetyRewriter {
 
         // 6. Allow send -> jump back to finish("send_intended") at resumePc.
         asm.bind(lblAllow)
-        val backOff = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(resumePc - backOff)
+        asm.jmpAbsolute(resumePc)
 
         return HbcRelocator.relocateSmallFunction(
             doc = doc,

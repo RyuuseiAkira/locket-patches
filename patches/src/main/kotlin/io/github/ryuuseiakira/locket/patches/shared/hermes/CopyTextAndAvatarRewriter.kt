@@ -162,9 +162,7 @@ internal object CopyTextAndAvatarRewriter {
         asm.call2(bodyReg, scratch.r0, bodyReg, scratch.r3)
 
         asm.bind(lblReturn)
-        val backPc = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(callMovedPc - backPc)
+        asm.jmpAbsolute(callMovedPc)
 
         val finalCode = asm.finish()
         HbcOpcodes.writeU32Le(finalCode, jmpSitePc + 1, (trampStartPc - jmpSitePc).toLong() and 0xffffffffL)
@@ -738,7 +736,6 @@ internal object CopyTextAndAvatarRewriter {
         // Resolve VolumeKeyModule into s1 (uses s2, s3 as scratch)
         emitLoadVolumeKeyModule(
             asm = asm,
-            doc = doc,
             stringIds = stringIds,
             rMod = s1,
             rTmp0 = s2,
@@ -797,9 +794,7 @@ internal object CopyTextAndAvatarRewriter {
         asm.call3(site.resultElemReg, s5, s0, s4, s2)
 
         asm.bind(lblBack)
-        val backPc = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(resumePc - backPc)
+        asm.jmpAbsolute(resumePc)
 
         val finalCode = asm.finish()
         HbcOpcodes.writeU32Le(finalCode, jmpSitePc + 1, (trampStartPc - jmpSitePc).toLong() and 0xffffffffL)
@@ -861,7 +856,6 @@ internal object CopyTextAndAvatarRewriter {
 
         emitLoadVolumeKeyModule(
             asm = asm,
-            doc = doc,
             stringIds = stringIds,
             rMod = s0,
             rTmp0 = s1,
@@ -904,9 +898,7 @@ internal object CopyTextAndAvatarRewriter {
         asm.putByVal(propsReg, s2, s1)
 
         asm.bind(lblBack)
-        val backPc = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(returnPc - backPc)
+        asm.jmpAbsolute(returnPc)
     }
 
     private data class DynamicTextCallSite(

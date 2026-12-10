@@ -14,7 +14,6 @@ import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.reference.FieldReference
-import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 import com.android.tools.smali.dexlib2.iface.reference.StringReference
 import io.github.ryuuseiakira.locket.patches.locket.settings.locketSettingsMenuPatch
 import io.github.ryuuseiakira.locket.patches.shared.Constants.CATEGORY_FEED_PRIVACY
@@ -27,8 +26,8 @@ import io.github.ryuuseiakira.locket.patches.shared.hermes.HermesMutation
 import io.github.ryuuseiakira.locket.patches.shared.localRegisterCount
 import io.github.ryuuseiakira.locket.patches.shared.markFeatureAppliedInMainApplication
 import io.github.ryuuseiakira.locket.patches.shared.queueBundleMutations
+import io.github.ryuuseiakira.locket.patches.shared.resolveFcmOnMessageReceived
 
-private const val NOTIFICATION_HANDLER_CLASS = "Lcom/locket/Locket/NotificationHandler;"
 private const val MAP_TYPE = "Ljava/util/Map;"
 private const val STRING_TYPE = "Ljava/lang/String;"
 
@@ -75,7 +74,7 @@ val friendMutePatch = patch(
         title = "Allow 1-on-1 direct messages",
         description = "Still deliver 1-on-1 DM notifications from muted friends while silencing their moments, Group Chats, and Rollcalls.",
         required = false,
-    ) { value -> value == null || value == true || value == false }
+    )
 
     execute {
         val resolvedAllowDms = allowDirectMessages ?: false
@@ -93,45 +92,8 @@ val friendMutePatch = patch(
             ),
         )
 
-        val notificationHandler = mutableClassDefBy(NOTIFICATION_HANDLER_CLASS)
-        val onMessageReceived = notificationHandler.methods.firstOrNull { method ->
-            method.name == "onMessageReceived" &&
-                method.returnType == "V" &&
-                method.parameterTypes.size == 1 &&
-                method.implementation != null
-        } ?: throw PatchException("Could not locate onMessageReceived(RemoteMessage)V on $NOTIFICATION_HANDLER_CLASS.")
-
-        if (onMessageReceived.localRegisterCount() < 2) {
-            throw PatchException("$NOTIFICATION_HANDLER_CLASS->onMessageReceived needs >= 2 local registers.")
-        }
-
-        val remoteMessageType = onMessageReceived.parameterTypes[0].toString()
-        val getDataRef = onMessageReceived.instructions.firstNotNullOfOrNull { insn ->
-            if (insn.opcode == Opcode.INVOKE_VIRTUAL) {
-                val ref = (insn as? ReferenceInstruction)?.reference as? MethodReference
-                if (ref != null &&
-                    ref.definingClass == remoteMessageType &&
-                    ref.parameterTypes.isEmpty() &&
-                    ref.returnType == MAP_TYPE
-                ) {
-                    ref
-                } else {
-                    null
-                }
-            } else {
-                null
-            }
-        } ?: throw PatchException("Could not locate getData()Map on $remoteMessageType from $NOTIFICATION_HANDLER_CLASS.")
-
-        val remoteMessageClass = runCatching { mutableClassDefBy(remoteMessageType) }.getOrNull()
-        val innerPrefix = remoteMessageType.removeSuffix(";") + "$"
-        val notifGetters = remoteMessageClass?.methods?.filter { method ->
-            !AccessFlags.STATIC.isSet(method.accessFlags) &&
-                method.parameterTypes.isEmpty() &&
-                method.returnType.startsWith(innerPrefix) &&
-                method.returnType.endsWith(";")
-        }.orEmpty()
-        val getNotifMethod = notifGetters.singleOrNull()
+        val (onMessageReceived, remoteMessageType, getDataRef, getNotifMethod) =
+            resolveFcmOnMessageReceived(minLocalRegisters = 2)
 
         val getTitleMethod = if (getNotifMethod != null) {
             val notifReturnType = getNotifMethod.returnType

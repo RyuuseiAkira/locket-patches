@@ -803,15 +803,11 @@ internal object MomentDraftsRewriter {
         )
         asm.bind(lblBypassHit)
         run {
-            val jmpPc = asm.pc
-            asm.emitByte(OP_JMP_LONG)
-            asm.emitI32Le(rebuildNewPc - jmpPc)
+            asm.jmpAbsolute(rebuildNewPc)
         }
         asm.bind(lblStockHit)
         run {
-            val jmpPc = asm.pc
-            asm.emitByte(OP_JMP_LONG)
-            asm.emitI32Le(resumeCacheHitPc - jmpPc)
+            asm.jmpAbsolute(resumeCacheHitPc)
         }
 
         // Trampoline B: append left gold DRAFT button onto childrenReg[2] when RNFBConfigModule[configKey] is truthy.
@@ -924,9 +920,7 @@ internal object MomentDraftsRewriter {
 
         asm.bind(lblResumeChildren)
         run {
-            val jmpPc = asm.pc
-            asm.emitByte(OP_JMP_LONG)
-            asm.emitI32Le(resumeChildrenPc - jmpPc)
+            asm.jmpAbsolute(resumeChildrenPc)
         }
 
         val finalCode = asm.finish()
@@ -1289,9 +1283,7 @@ internal object MomentDraftsRewriter {
         )
         asm.bind(lblStockHit)
         run {
-            val jmpPc = asm.pc
-            asm.emitByte(OP_JMP_LONG)
-            asm.emitI32Le(resumeCacheHitPc - jmpPc)
+            asm.jmpAbsolute(resumeCacheHitPc)
         }
 
         // Trampoline B (from rebuildPc or cache bypass): on unfolded screens, if mediaToUpload?.draftId && configKey -> wrap [origChild, draftBadge].
@@ -1388,16 +1380,12 @@ internal object MomentDraftsRewriter {
         asm.call3(outerElReg, s2, undefinedReg, s5, s7)
 
         run {
-            val jmpPc = asm.pc
-            asm.emitByte(OP_JMP_LONG)
-            asm.emitI32Le(afterCallNewPc - jmpPc)
+            asm.jmpAbsolute(afterCallNewPc)
         }
 
         asm.bind(lblStockRebuild)
         run {
-            val jmpPc = asm.pc
-            asm.emitByte(OP_JMP_LONG)
-            asm.emitI32Le(stockRebuildPc - jmpPc)
+            asm.jmpAbsolute(stockRebuildPc)
         }
 
         val finalCode = asm.finish()
@@ -1604,9 +1592,7 @@ internal object MomentDraftsRewriter {
         )
         asm.bind(lblStockHit)
         run {
-            val jmpPc = asm.pc
-            asm.emitByte(OP_JMP_LONG)
-            asm.emitI32Le(resumeCacheHitPc - jmpPc)
+            asm.jmpAbsolute(resumeCacheHitPc)
         }
 
         // Trampoline B (rebuildPc): on cache miss, check RNFBConfigModule[configKey] once before
@@ -1713,16 +1699,12 @@ internal object MomentDraftsRewriter {
         asm.call3(outerElReg, s2, undefReg, s5, s7)
 
         run {
-            val jmpPc = asm.pc
-            asm.emitByte(OP_JMP_LONG)
-            asm.emitI32Le(afterCallNewPc - jmpPc)
+            asm.jmpAbsolute(afterCallNewPc)
         }
 
         asm.bind(lblStockRebuild)
         run {
-            val jmpPc = asm.pc
-            asm.emitByte(OP_JMP_LONG)
-            asm.emitI32Le(stockRebuildPc - jmpPc)
+            asm.jmpAbsolute(stockRebuildPc)
         }
 
         val finalCode = asm.finish()

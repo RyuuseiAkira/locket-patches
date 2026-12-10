@@ -768,9 +768,7 @@ internal object CameraControlsRewriter {
         asm.ret(rT0)
 
         asm.bind(lblStockTap)
-        val backPc = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(stockTapPc - backPc)
+        asm.jmpAbsolute(stockTapPc)
 
         val finalCode = asm.finish()
         HbcOpcodes.writeU32Le(finalCode, jmpSitePc + 1, (trampStartPc - jmpSitePc).toLong() and 0xffffffffL)
@@ -1109,14 +1107,10 @@ internal object CameraControlsRewriter {
         asm.getByVal(rT0, rT0, rT1)
         asm.loadConstInt(rT1, 0)
         asm.jLessEqual(rT0, rT1, lblRunDepress)
-        val toHapticsPc = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(hapticsTailAbsPc - toHapticsPc)
+        asm.jmpAbsolute(hapticsTailAbsPc)
 
         asm.bind(lblRunDepress)
-        val toResumePc = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(resumeAbsPc - toResumePc)
+        asm.jmpAbsolute(resumeAbsPc)
 
         val finalCode = asm.finish()
         HbcOpcodes.writeU32Le(finalCode, absJmpSitePc + 1, (trampStartPc - absJmpSitePc).toLong() and 0xffffffffL)
@@ -1157,7 +1151,6 @@ internal object CameraControlsRewriter {
 
         emitLoadVolumeKeyModule(
             asm = asm,
-            doc = doc,
             stringIds = stringIds,
             rMod = rMod,
             rTmp0 = rTmp0,
@@ -1895,9 +1888,7 @@ internal object CameraControlsRewriter {
         asm.mov(colorReg, s0)
 
         asm.bind(lblBack)
-        val backPc = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(resumePc - backPc)
+        asm.jmpAbsolute(resumePc)
 
         val finalCode = asm.finish()
         HbcOpcodes.writeU32Le(finalCode, jmpSitePc + 1, (trampStartPc - jmpSitePc).toLong() and 0xffffffffL)
@@ -2000,14 +1991,10 @@ internal object CameraControlsRewriter {
         )
 
         asm.bind(lblSkip)
-        val skipJmpPc = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(skipCompletePc - skipJmpPc)
+        asm.jmpAbsolute(skipCompletePc)
 
         asm.bind(lblOrig)
-        val origJmpPc = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(resumeOrigPc - origJmpPc)
+        asm.jmpAbsolute(resumeOrigPc)
 
         val finalCode = asm.finish()
         HbcOpcodes.writeU32Le(finalCode, jmpSitePc + 1, (trampStartPc - jmpSitePc).toLong() and 0xffffffffL)
@@ -2133,7 +2120,6 @@ internal object CameraControlsRewriter {
         val tramp1Pc = asm.pc
         emitVolumeBridgeSignal(
             asm = asm,
-            doc = doc,
             stringIds = stringIds,
             rMod = s0,
             rTmp0 = s1,
@@ -2141,9 +2127,7 @@ internal object CameraControlsRewriter {
             rTmp2 = s3,
             parts = listOf("locket", ":", "flash", ":", "1"),
         )
-        val back1Pc = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(resume1Pc - back1Pc)
+        asm.jmpAbsolute(resume1Pc)
 
         // Trampoline 2: override 200ms pre-capture delay with RNFBConfigModule["brightness"] (default 500ms, clamped 200..1000).
         val tramp2Pc = asm.pc
@@ -2199,9 +2183,7 @@ internal object CameraControlsRewriter {
         asm.mov(sDelay, captureDelayReg)
 
         asm.bind(lblDone2)
-        val back2Pc = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(resume2Pc - back2Pc)
+        asm.jmpAbsolute(resume2Pc)
 
         // Trampoline 3: scale 800ms restore fallback timer to sDelay + 1200ms when active.
         val tramp3Pc = asm.pc
@@ -2225,9 +2207,7 @@ internal object CameraControlsRewriter {
         asm.add(restoreDelayReg, sDelay, s0)
 
         asm.bind(lblDone3)
-        val back3Pc = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(resume3Pc - back3Pc)
+        asm.jmpAbsolute(resume3Pc)
 
         val finalCode = asm.finish()
         HbcOpcodes.writeU32Le(finalCode, jmp1Pc + 1, (tramp1Pc - jmp1Pc).toLong() and 0xffffffffL)
@@ -2359,9 +2339,7 @@ internal object CameraControlsRewriter {
         asm.bind(lblSetDur)
         asm.loadConstInt(durationReg, 250)
         asm.bind(lblBackDur)
-        val backDurPc = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(resumeDurPc - backDurPc)
+        asm.jmpAbsolute(resumeDurPc)
 
         // Trampoline 2: withDelay hold 500ms -> 80ms when active.
         val trampDelayPc = asm.pc
@@ -2375,31 +2353,25 @@ internal object CameraControlsRewriter {
         asm.bind(lblSetDelay)
         asm.loadConstInt(delayReg, 80)
         asm.bind(lblBackDelay)
-        val backDelayPc = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(resumeDelayPc - backDelayPc)
+        asm.jmpAbsolute(resumeDelayPc)
 
         // Trampoline 3: emit locket:flash:0 on normal completion.
         val trampOffPc = asm.pc
         emitVolumeBridgeSignal(
-            asm = asm, doc = doc, stringIds = stringIds,
+            asm = asm, stringIds = stringIds,
             rMod = s0, rTmp0 = s1, rTmp1 = s2, rTmp2 = s3,
             parts = listOf("locket", ":", "flash", ":", "0"),
         )
-        val backOffPc = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(resumeOffPc - backOffPc)
+        asm.jmpAbsolute(resumeOffPc)
 
         // Trampoline 4: emit locket:flash:0 on error/reject exit before CompleteGenerator; Ret r1.
         val trampErrPc = asm.pc
         emitVolumeBridgeSignal(
-            asm = asm, doc = doc, stringIds = stringIds,
+            asm = asm, stringIds = stringIds,
             rMod = s0, rTmp0 = s1, rTmp1 = s2, rTmp2 = s3,
             parts = listOf("locket", ":", "flash", ":", "0"),
         )
-        val backErrPc = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(resumeErrPc - backErrPc)
+        asm.jmpAbsolute(resumeErrPc)
 
         val finalCode = asm.finish()
         HbcOpcodes.writeU32Le(finalCode, jmpDurPc + 1, (trampDurPc - jmpDurPc).toLong() and 0xffffffffL)
@@ -2540,9 +2512,7 @@ internal object CameraControlsRewriter {
         asm.loadConstOp(OP_LOAD_CONST_TRUE, rDst)
 
         asm.bind(lblResume)
-        val backOff = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(resumePc - backOff)
+        asm.jmpAbsolute(resumePc)
 
         return HbcRelocator.relocateSmallFunction(
             doc = doc,

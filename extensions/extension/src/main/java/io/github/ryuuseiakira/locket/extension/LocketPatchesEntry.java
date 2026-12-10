@@ -5,15 +5,11 @@ package io.github.ryuuseiakira.locket.extension;
 
 import android.app.Activity;
 import android.content.Intent;
-import android.content.pm.ShortcutInfo;
-import android.content.pm.ShortcutManager;
-import android.graphics.drawable.Icon;
 import android.net.Uri;
 import android.view.Window;
 import android.view.WindowManager;
 
 import java.lang.ref.WeakReference;
-import java.util.Collections;
 
 /**
  * Intercepts {@code com.locket.locket://x/extras} from the inserted "Locket Patches" row in

@@ -502,11 +502,6 @@ public final class LocketCaptionPresets {
         }
     }
 
-    /** Returns the cached Firebase base {@code overlay_items} JSON (with {@code ⭐ Custom} stripped), or {@code null}. */
-    public static String getCachedLiveBaseOverlayJson() {
-        return cachedLiveBaseOverlayJson;
-    }
-
     /** Returns {@code true} when the JS command channel is currently attached for instant live reload. */
     public static boolean isLiveReloadAvailable() {
         return LocketJsChannel.getAttachedModule() != null;

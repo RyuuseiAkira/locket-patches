@@ -3,6 +3,7 @@
 
 package io.github.ryuuseiakira.locket.patches.locket
 
+import io.github.ryuuseiakira.locket.patches.shared.HbcTestFixtures
 import app.morphe.patches.all.misc.fix.spoofsignature.spoofSignaturePatch
 import io.github.ryuuseiakira.locket.patches.locket.camera.captionOverlaysAndCopyPatch
 import io.github.ryuuseiakira.locket.patches.locket.camera.noCropGalleryFitPatch
@@ -75,7 +76,7 @@ class Tier3PatchesTest {
         assertEquals("video_no_crop_fit", PatchOptionId.VIDEO_NO_CROP_FIT)
         assertEquals("custom_caption_presets", PatchOptionId.CUSTOM_CAPTION_PRESETS)
 
-        val repoRoot = checkNotNull(locateRepoRoot()) {
+        val repoRoot = checkNotNull(HbcTestFixtures.locateRepoRoot()) {
             "Could not locate repository root from user.dir=${System.getProperty("user.dir")}"
         }
         val extRoot = File(repoRoot, "extensions/extension/src/main/java/io/github/ryuuseiakira/locket/extension")
@@ -180,20 +181,4 @@ class Tier3PatchesTest {
         assertEquals(110, optionConsts.size, "Expected 110 enum constants in LocketPatchOption.java.")
     }
 
-    private fun locateRepoRoot(): File? {
-        var dir: File? = File(System.getProperty("user.dir")).canonicalFile
-        repeat(4) {
-            if (dir != null) {
-                if (File(dir, "extensions/extension/src/main/java").isDirectory) {
-                    return dir
-                }
-                val nested = File(dir, "locket-patches")
-                if (File(nested, "extensions/extension/src/main/java").isDirectory) {
-                    return nested
-                }
-            }
-            dir = dir?.parentFile
-        }
-        return null
-    }
 }

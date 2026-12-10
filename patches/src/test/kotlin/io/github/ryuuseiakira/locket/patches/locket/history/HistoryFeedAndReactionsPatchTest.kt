@@ -228,7 +228,7 @@ class HistoryFeedAndReactionsPatchTest {
         assertEquals("double_tap_quick_react", PatchFeatureId.DOUBLE_TAP_QUICK_REACT)
         assertEquals("double_tap_react_emoji", PatchOptionId.DOUBLE_TAP_REACT_EMOJI)
 
-        val repoRoot = checkNotNull(locateRepoRoot()) {
+        val repoRoot = checkNotNull(HbcTestFixtures.locateRepoRoot()) {
             "Could not locate repository root from user.dir=${System.getProperty("user.dir")}"
         }
         val extRoot = File(repoRoot, "extensions/extension/src/main/java/io/github/ryuuseiakira/locket/extension")
@@ -428,20 +428,4 @@ class HistoryFeedAndReactionsPatchTest {
         }
     }
 
-    private fun locateRepoRoot(): File? {
-        var dir: File? = File(System.getProperty("user.dir")).canonicalFile
-        repeat(4) {
-            if (dir != null) {
-                if (File(dir, "extensions/extension/src/main/java").isDirectory) {
-                    return dir
-                }
-                val nested = File(dir, "locket-patches")
-                if (File(nested, "extensions/extension/src/main/java").isDirectory) {
-                    return nested
-                }
-            }
-            dir = dir?.parentFile
-        }
-        return null
-    }
 }

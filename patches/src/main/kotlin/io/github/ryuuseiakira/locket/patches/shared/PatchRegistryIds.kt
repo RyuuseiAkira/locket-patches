@@ -40,8 +40,6 @@ internal const val LOCKET_NOTIFICATION_PRIVACY_CLASS =
     "Lio/github/ryuuseiakira/locket/extension/LocketNotificationPrivacy;"
 internal const val LOCKET_CLEAN_WIDGET_CLASS =
     "Lio/github/ryuuseiakira/locket/extension/LocketCleanWidget;"
-internal const val LOCKET_DISPLAY_REFRESH_CLASS =
-    "Lio/github/ryuuseiakira/locket/extension/LocketDisplayRefresh;"
 internal const val LOCKET_BACKDROP_THEME_CLASS =
     "Lio/github/ryuuseiakira/locket/extension/LocketBackdropTheme;"
 internal const val LOCKET_CAMERA_PRO_CONTROLLER_CLASS =
@@ -56,8 +54,6 @@ internal const val LOCKET_VERSION_SPOOF_CLASS =
     "Lio/github/ryuuseiakira/locket/extension/LocketVersionSpoof;"
 internal const val LOCKET_PERFORMANCE_BOOST_CLASS =
     "Lio/github/ryuuseiakira/locket/extension/LocketPerformanceBoost;"
-internal const val LOCKET_DRAFT_STORE_CLASS =
-    "Lio/github/ryuuseiakira/locket/extension/LocketDraftStore;"
 internal const val LOCKET_SHORTCUTS_MANAGER_CLASS =
     "Lio/github/ryuuseiakira/locket/extension/LocketShortcutsManager;"
 internal const val LOCKET_QUICK_SNAP_TILE_SERVICE_NAME =

@@ -172,12 +172,6 @@ internal class HbcAssembler(
         buf.addByte(src)
     }
 
-    fun reifyArguments(dst: Int) {
-        checkReg8(dst, "dst")
-        buf.addByte(OP_REIFY_ARGUMENTS)
-        buf.addByte(dst)
-    }
-
     fun newObject(dst: Int) {
         checkReg8(dst, "dst")
         buf.addByte(OP_NEW_OBJECT)
@@ -522,6 +516,13 @@ internal class HbcAssembler(
         val instrOff = buf.size
         buf.addByte(OP_JMP_LONG)
         buf.addI32Le(resolveOrDefer(target, instrOff))
+    }
+
+    /** Emits `JmpLong` directly to an already-known byte offset [targetPc] within this assembler buffer. */
+    fun jmpAbsolute(targetPc: Int) {
+        val instrOff = buf.size
+        buf.addByte(OP_JMP_LONG)
+        buf.addI32Le(targetPc - instrOff)
     }
 
     fun jmpTrue(reg: Int, target: Label) {

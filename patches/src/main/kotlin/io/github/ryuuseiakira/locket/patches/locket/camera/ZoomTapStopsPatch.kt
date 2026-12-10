@@ -75,7 +75,7 @@ val zoomTapStopsPatch = patch(
         title = "Always show camera zoom button",
         description = "Shows Locket's camera zoom button on every Android device, even without an ultra-wide lens.",
         required = false,
-    ) { value -> value == null || value == true || value == false }
+    )
 
     execute {
         markFeatureAppliedInMainApplication(PatchFeatureId.ZOOM_TAP_STOPS)

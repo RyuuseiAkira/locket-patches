@@ -4,7 +4,23 @@
 package io.github.ryuuseiakira.locket.patches.shared
 
 import app.morphe.patcher.patch.PatchException
+import app.morphe.patcher.patch.resourceXml
 import app.morphe.patcher.xml.XmlElement
+
+@PublishedApi
+internal inline fun withManifestElement(tag: String, block: XmlElement.() -> Unit) {
+    resourceXml("AndroidManifest.xml").use { manifest ->
+        val element = manifest.elements(tag).firstOrNull()
+            ?: throw PatchException("AndroidManifest.xml does not contain a <$tag> element.")
+        element.block()
+    }
+}
+
+internal inline fun withManifestApplication(block: XmlElement.() -> Unit) =
+    withManifestElement("application", block)
+
+internal inline fun withManifestRoot(block: XmlElement.() -> Unit) =
+    withManifestElement("manifest", block)
 
 /** Sets `android:value` on an existing `<meta-data android:name="[name]">` child or appends one. */
 internal fun XmlElement.setOrAppendMetaData(name: String, value: String) {

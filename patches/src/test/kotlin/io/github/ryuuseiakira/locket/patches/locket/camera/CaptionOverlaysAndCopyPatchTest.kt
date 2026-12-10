@@ -62,7 +62,7 @@ class CaptionOverlaysAndCopyPatchTest {
 
     @Test
     fun `C6 androidMusicCaptionSendEnabled is guarded once exclusively and customPresets validator rejects malformed specs`() {
-        val repoRoot = checkNotNull(locateRepoRoot())
+        val repoRoot = checkNotNull(HbcTestFixtures.locateRepoRoot())
         val patchSrc = File(
             repoRoot,
             "patches/src/main/kotlin/io/github/ryuuseiakira/locket/patches/locket/camera/CaptionOverlaysAndCopyPatch.kt",
@@ -459,18 +459,6 @@ class CaptionOverlaysAndCopyPatchTest {
         }
     }
 
-    private fun locateRepoRoot(): File? {
-        var dir: File? = File(System.getProperty("user.dir")).canonicalFile
-        repeat(4) {
-            if (dir != null) {
-                if (File(dir, "extensions/extension/src/main/java").isDirectory) return dir
-                val nested = File(dir, "locket-patches")
-                if (File(nested, "extensions/extension/src/main/java").isDirectory) return nested
-            }
-            dir = dir?.parentFile
-        }
-        return null
-    }
 
     private fun discoverLocalBundles(): List<File> {
         val candidates = ArrayList<File>()

@@ -48,7 +48,7 @@ class ShareToLocketPatchTest {
     fun `SHARE_TO_LOCKET feature ID and default-ON LIVE contract stay locked`() {
         assertEquals("share_to_locket", PatchFeatureId.SHARE_TO_LOCKET)
 
-        val repoRoot = checkNotNull(locateRepoRoot()) {
+        val repoRoot = checkNotNull(HbcTestFixtures.locateRepoRoot()) {
             "Could not locate repository root from user.dir=${System.getProperty("user.dir")}"
         }
         val featJava = File(
@@ -311,12 +311,4 @@ class ShareToLocketPatchTest {
         }
     }
 
-    private fun locateRepoRoot(): File? {
-        var dir: File? = File(System.getProperty("user.dir")).canonicalFile
-        repeat(4) {
-            if (dir != null && File(dir, "extensions/extension/src/main/java").isDirectory) return dir
-            dir = dir?.parentFile
-        }
-        return null
-    }
 }

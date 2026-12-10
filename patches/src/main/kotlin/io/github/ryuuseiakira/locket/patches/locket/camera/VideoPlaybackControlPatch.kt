@@ -74,7 +74,7 @@ val videoPlaybackControlPatch = patch(
         title = "Start videos muted",
         description = "Mute full-screen video moments initially until you tap the bottom-right mute icon (OFF = play with sound; chat video replies always start muted).",
         required = false,
-    ) { value -> value == null || value == true || value == false }
+    )
 
     execute {
         val resolvedMode = autoplayMode ?: "always"

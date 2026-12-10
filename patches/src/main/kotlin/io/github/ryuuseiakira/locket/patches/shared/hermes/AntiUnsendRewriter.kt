@@ -125,9 +125,7 @@ internal object AntiUnsendRewriter {
         asm.bind(lblHaveVault)
         asm.loadConstString(s1, authUserIdId)
         asm.putByVal(s2, s1, authReg)
-        val backJmpPc = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(resumePc - backJmpPc)
+        asm.jmpAbsolute(resumePc)
 
         val finalCode = asm.finish()
         HbcOpcodes.writeU32Le(finalCode, jmpSitePc + 1, (trampStartPc - jmpSitePc).toLong() and 0xffffffffL)
@@ -1248,9 +1246,7 @@ internal object AntiUnsendRewriter {
         asm.loadParam(rConv, 1)
         asm.loadFromEnv(rState, rEnv, stateEnvSlot)
         asm.call4(rHub, rHub, rUndef, rMode, rConv, rState)
-        val backJmpPc = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(resumePc - backJmpPc)
+        asm.jmpAbsolute(resumePc)
 
         val finalCode = asm.finish()
         HbcOpcodes.writeU32Le(finalCode, jmpSitePc + 1, (trampStartPc - jmpSitePc).toLong() and 0xffffffffL)
@@ -1432,9 +1428,7 @@ internal object AntiUnsendRewriter {
         asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, t1Dead[1])
         asm.loadConstInt(t1Dead[2], 2)
         asm.call4(t1Dead[0], t1Dead[0], t1Dead[1], t1Dead[2], delUidReg, delMsgUidReg)
-        val jmp1Off = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(delResumePc - jmp1Off)
+        asm.jmpAbsolute(delResumePc)
 
         // Trampoline 2 (syncMessages entry): hubFn(5, syncConvUidReg)
         val tramp2Pc = asm.pc
@@ -1442,18 +1436,14 @@ internal object AntiUnsendRewriter {
         asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, t2Dead[1])
         asm.loadConstInt(t2Dead[2], 5)
         asm.call3(t2Dead[0], t2Dead[0], t2Dead[1], t2Dead[2], syncConvUidReg)
-        val jmp2Off = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(entryResumePc - jmp2Off)
+        asm.jmpAbsolute(entryResumePc)
 
         // Trampoline 3 (syncMessages post-push): hubFn(1, r2 /* action */, r0 /* state */)
         val tramp3Pc = asm.pc
         asm.createClosure(t3Dead[0], 1, hubFnIdx)
         asm.loadConstInt(t3Dead[1], 1)
         asm.call4(t3Dead[0], t3Dead[0], 5, t3Dead[1], 2, 0)
-        val jmp3Off = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(postResumePc - jmp3Off)
+        asm.jmpAbsolute(postResumePc)
 
         val finalCode = asm.finish()
         HbcOpcodes.writeU32Le(finalCode, delStubPc + 1, (tramp1Pc - delStubPc).toLong() and 0xffffffffL)
@@ -1579,9 +1569,7 @@ internal object AntiUnsendRewriter {
         asm.mov(whereSite.condReg, whereSite.eqReg)
 
         asm.bind(lblReturn)
-        val backJmpPc = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(whereCallMovedPc - backJmpPc)
+        asm.jmpAbsolute(whereCallMovedPc)
 
         val finalCode = asm.finish()
         HbcOpcodes.writeU32Le(finalCode, jmpSitePc + 1, (trampStartPc - jmpSitePc).toLong() and 0xffffffffL)
@@ -1936,7 +1924,6 @@ internal object AntiUnsendRewriter {
 
         emitLoadVolumeKeyModule(
             asm = asm,
-            doc = doc,
             stringIds = stringIds,
             rMod = rT0,
             rTmp0 = rT1,

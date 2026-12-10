@@ -95,7 +95,7 @@ val unlockGroupsAndRollcallPatch = patch(
         title = "Unlock Birthday frames & profile menu",
         description = "Enables Locket's Birthday profile menu entry and birthday frame overlay when available.",
         required = false,
-    ) { value -> value == null || value == true || value == false }
+    )
 
     execute {
         markFeatureAppliedInMainApplication(PatchFeatureId.UNLOCK_GROUPS_ROLLCALL)

@@ -75,7 +75,7 @@ val historyFeedAndReactionsPatch = patch(
         title = "Keep reaction animations",
         description = "Keeps emoji rain visible even when Android system animations are disabled.",
         required = false,
-    ) { value -> value == null || value == true || value == false }
+    )
 
     val use24Hour by booleanOption(
         key = "use24Hour",
@@ -83,7 +83,7 @@ val historyFeedAndReactionsPatch = patch(
         title = "24-hour clock",
         description = "Format exact timestamps using 24-hour time (14:32) instead of 12-hour AM/PM (can be changed in Akira Patches settings).",
         required = false,
-    ) { value -> value == null || value == true || value == false }
+    )
 
     val alwaysShowInChat by booleanOption(
         key = "alwaysShowInChat",
@@ -91,7 +91,7 @@ val historyFeedAndReactionsPatch = patch(
         title = "Always show chat timestamps",
         description = "Show a timestamp on every direct-message bubble instead of hiding timestamps between closely spaced messages.",
         required = false,
-    ) { value -> value == null || value == true || value == false }
+    )
 
     val alwaysOpenFromWidget by booleanOption(
         key = "alwaysOpenFromWidget",
@@ -99,7 +99,7 @@ val historyFeedAndReactionsPatch = patch(
         title = "Always open Catch Up on widget tap",
         description = "Opens the Catch Up swipe deck on every home-screen widget tap, even when there are no new unread friend moments.",
         required = false,
-    ) { value -> value == null || value == true || value == false }
+    )
 
     val defaultDoubleTapEmoji by stringOption(
         key = "defaultDoubleTapEmoji",

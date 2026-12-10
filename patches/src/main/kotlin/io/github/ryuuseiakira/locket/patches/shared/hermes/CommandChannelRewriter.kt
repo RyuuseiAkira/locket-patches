@@ -914,9 +914,107 @@ internal object CommandChannelRewriter {
      * Resolves and caches `VolumeKeyModule` onto `global["VolumeKeyModule"]` (trying Bridgeless
      * `__turboModuleProxy("VolumeKeyModule")` then Old Arch `nativeModuleProxy["VolumeKeyModule"]`).
      */
+    private fun emitLookupVolumeKeyModule(
+        asm: HbcAssembler,
+        stringIds: Map<String, Int>,
+        rMod: Int,
+        rGlobal: Int,
+        rProxy: Int,
+        rKey: Int,
+        includeNativeModules: Boolean,
+        legacyUsesByVal: Boolean,
+        onFound: HbcAssembler.Label,
+        onMissing: HbcAssembler.Label,
+    ) {
+        val nativeModulesId = if (includeNativeModules) stringIds["NativeModules"] else null
+        val turboId = stringIds["__turboModuleProxy"]
+        val nativeProxyId = stringIds["nativeModuleProxy"]
+        val volModId = stringIds.getValue("VolumeKeyModule")
+        require(nativeModulesId != null || turboId != null || nativeProxyId != null) {
+            "Bundle lacks NativeModules, '__turboModuleProxy', and 'nativeModuleProxy'."
+        }
+
+        val lblTryTurbo = asm.createLabel("vkTryTurbo")
+        val lblTryLegacy = asm.createLabel("vkTryLegacy")
+
+        if (nativeModulesId != null) {
+            asm.getProp(rProxy, rGlobal, rKey, nativeModulesId)
+            asm.jmpFalse(rProxy, lblTryTurbo)
+            asm.getProp(rMod, rProxy, rKey, volModId)
+            asm.jmpTrue(rMod, onFound)
+        }
+        asm.bind(lblTryTurbo)
+        if (turboId != null) {
+            val onTurboMiss = if (nativeProxyId != null) lblTryLegacy else onMissing
+            asm.getProp(rProxy, rGlobal, rKey, turboId)
+            asm.jmpFalse(rProxy, onTurboMiss)
+            asm.loadConstString(rKey, volModId)
+            asm.call2(rMod, rProxy, rGlobal, rKey)
+            if (nativeProxyId != null) {
+                asm.jmpTrue(rMod, onFound)
+            } else {
+                asm.jmpFalse(rMod, onMissing)
+                asm.jmp(onFound)
+            }
+        }
+        if (nativeProxyId != null) {
+            asm.bind(lblTryLegacy)
+            asm.getProp(rProxy, rGlobal, rKey, nativeProxyId)
+            asm.jmpFalse(rProxy, onMissing)
+            if (legacyUsesByVal) {
+                asm.loadConstString(rKey, volModId)
+                asm.getByVal(rMod, rProxy, rKey)
+            } else {
+                asm.getProp(rMod, rProxy, rKey, volModId)
+            }
+            asm.jmpTrue(rMod, onFound)
+        }
+        asm.jmp(onMissing)
+    }
+
+    private inline fun emitVolumeBridgeAddListener(
+        asm: HbcAssembler,
+        stringIds: Map<String, Int>,
+        rMod: Int,
+        rTmp0: Int,
+        rTmp1: Int,
+        rTmp2: Int,
+        includeNativeModules: Boolean,
+        emitPayload: () -> Unit,
+    ) {
+        val addListenerId = stringIds.getValue("addListener")
+        val lblHaveMod = asm.createLabel("vbHaveMod")
+        val lblDone = asm.createLabel("vbDone")
+
+        asm.getGlobalObject(rTmp0)
+        emitLookupVolumeKeyModule(
+            asm = asm,
+            stringIds = stringIds,
+            rMod = rMod,
+            rGlobal = rTmp0,
+            rProxy = rTmp1,
+            rKey = rTmp2,
+            includeNativeModules = includeNativeModules,
+            legacyUsesByVal = false,
+            onFound = lblHaveMod,
+            onMissing = lblDone,
+        )
+
+        asm.bind(lblHaveMod)
+        asm.getProp(rTmp0, rMod, rTmp2, addListenerId)
+        asm.jmpFalse(rTmp0, lblDone)
+        emitPayload()
+        asm.call2(rTmp2, rTmp0, rMod, rTmp1)
+
+        asm.bind(lblDone)
+    }
+
+    /**
+     * Resolves and caches `VolumeKeyModule` onto `global["VolumeKeyModule"]` (trying Bridgeless
+     * `__turboModuleProxy("VolumeKeyModule")` then Old Arch `nativeModuleProxy["VolumeKeyModule"]`).
+     */
     internal fun emitLoadVolumeKeyModule(
         asm: HbcAssembler,
-        doc: HbcDocument,
         stringIds: Map<String, Int>,
         rMod: Int,
         rTmp0: Int,
@@ -931,7 +1029,6 @@ internal object CommandChannelRewriter {
             "Bundle lacks both '__turboModuleProxy' and 'nativeModuleProxy'."
         }
 
-        val lblTryLegacy = asm.createLabel("vkTryLegacy")
         val lblCacheMod = asm.createLabel("vkCacheMod")
 
         // Fast path: rMod = global["VolumeKeyModule"]; if (rMod) goto onLoaded
@@ -940,27 +1037,18 @@ internal object CommandChannelRewriter {
         asm.getByVal(rMod, rTmp0, rTmp1)
         asm.jmpTrue(rMod, onLoaded)
 
-        if (turboProxyId != null) {
-            asm.getProp(dst = rMod, obj = rTmp0, keyScratchReg = rTmp1, stringId = turboProxyId)
-            asm.jmpFalse(rMod, if (legacyProxyId != null) lblTryLegacy else onMissing)
-            asm.loadConstString(rTmp1, modNameId)
-            asm.call2(dst = rMod, callee = rMod, thisArg = rTmp0, arg0 = rTmp1)
-            if (legacyProxyId != null) {
-                asm.jmpTrue(rMod, lblCacheMod)
-            } else {
-                asm.jmpFalse(rMod, onMissing)
-                asm.jmp(lblCacheMod)
-            }
-        }
-
-        if (legacyProxyId != null) {
-            asm.bind(lblTryLegacy)
-            asm.getProp(dst = rMod, obj = rTmp0, keyScratchReg = rTmp1, stringId = legacyProxyId)
-            asm.jmpFalse(rMod, onMissing)
-            asm.loadConstString(rTmp1, modNameId)
-            asm.getByVal(rMod, rMod, rTmp1)
-            asm.jmpFalse(rMod, onMissing)
-        }
+        emitLookupVolumeKeyModule(
+            asm = asm,
+            stringIds = stringIds,
+            rMod = rMod,
+            rGlobal = rTmp0,
+            rProxy = rMod,
+            rKey = rTmp1,
+            includeNativeModules = false,
+            legacyUsesByVal = true,
+            onFound = lblCacheMod,
+            onMissing = onMissing,
+        )
 
         asm.bind(lblCacheMod)
         asm.getGlobalObject(rTmp0)
@@ -975,7 +1063,6 @@ internal object CommandChannelRewriter {
      */
     internal fun emitVolumeBridgeSignal(
         asm: HbcAssembler,
-        doc: HbcDocument,
         stringIds: Map<String, Int>,
         rMod: Int,
         rTmp0: Int,
@@ -983,43 +1070,21 @@ internal object CommandChannelRewriter {
         rTmp2: Int,
         parts: List<String>,
     ) {
-        val turboId = stringIds["__turboModuleProxy"]
-        val nativeProxyId = stringIds["nativeModuleProxy"]
-        val volModId = stringIds.getValue("VolumeKeyModule")
-        val addListenerId = stringIds.getValue("addListener")
-
-        val lblHaveMod = asm.createLabel("vbHaveMod")
-        val lblTryLegacy = asm.createLabel("vbTryLegacy")
-        val lblDone = asm.createLabel("vbDone")
-
-        asm.getGlobalObject(rTmp0)
-        if (turboId != null) {
-            asm.getProp(rTmp1, rTmp0, rTmp2, turboId)
-            asm.jmpFalse(rTmp1, lblTryLegacy)
-            asm.loadConstString(rTmp2, volModId)
-            asm.call2(rMod, rTmp1, rTmp0, rTmp2)
-            asm.jmpTrue(rMod, lblHaveMod)
+        emitVolumeBridgeAddListener(
+            asm = asm,
+            stringIds = stringIds,
+            rMod = rMod,
+            rTmp0 = rTmp0,
+            rTmp1 = rTmp1,
+            rTmp2 = rTmp2,
+            includeNativeModules = false,
+        ) {
+            asm.loadConstString(rTmp1, stringIds.getValue(parts[0]))
+            for (i in 1 until parts.size) {
+                asm.loadConstString(rTmp2, stringIds.getValue(parts[i]))
+                asm.add(rTmp1, rTmp1, rTmp2)
+            }
         }
-        asm.bind(lblTryLegacy)
-        if (nativeProxyId != null) {
-            asm.getProp(rTmp1, rTmp0, rTmp2, nativeProxyId)
-            asm.jmpFalse(rTmp1, lblDone)
-            asm.getProp(rMod, rTmp1, rTmp2, volModId)
-            asm.jmpTrue(rMod, lblHaveMod)
-        }
-        asm.jmp(lblDone)
-
-        asm.bind(lblHaveMod)
-        asm.getProp(rTmp0, rMod, rTmp2, addListenerId)
-        asm.jmpFalse(rTmp0, lblDone)
-        asm.loadConstString(rTmp1, stringIds.getValue(parts[0]))
-        for (i in 1 until parts.size) {
-            asm.loadConstString(rTmp2, stringIds.getValue(parts[i]))
-            asm.add(rTmp1, rTmp1, rTmp2)
-        }
-        asm.call2(rTmp2, rTmp0, rMod, rTmp1)
-
-        asm.bind(lblDone)
     }
 
     /**
@@ -1037,54 +1102,24 @@ internal object CommandChannelRewriter {
         rTmp1: Int,
         rTmp2: Int,
     ) {
-        val nativeModulesId = stringIds["NativeModules"]
-        val turboId = stringIds["__turboModuleProxy"]
-        val nativeProxyId = stringIds["nativeModuleProxy"]
-        val volModId = stringIds.getValue("VolumeKeyModule")
-        val addListenerId = stringIds.getValue("addListener")
         val locketWordId = stringIds.getValue("locket")
         val colonId = stringIds.getValue(":")
 
-        val lblTryTurbo = asm.createLabel("vbpTryTurbo")
-        val lblTryLegacy = asm.createLabel("vbpTryLegacy")
-        val lblHaveMod = asm.createLabel("vbpHaveMod")
-        val lblDone = asm.createLabel("vbpDone")
-
-        asm.getGlobalObject(rTmp0)
-        if (nativeModulesId != null) {
-            asm.getProp(rTmp1, rTmp0, rTmp2, nativeModulesId)
-            asm.jmpFalse(rTmp1, lblTryTurbo)
-            asm.getProp(rMod, rTmp1, rTmp2, volModId)
-            asm.jmpTrue(rMod, lblHaveMod)
+        emitVolumeBridgeAddListener(
+            asm = asm,
+            stringIds = stringIds,
+            rMod = rMod,
+            rTmp0 = rTmp0,
+            rTmp1 = rTmp1,
+            rTmp2 = rTmp2,
+            includeNativeModules = true,
+        ) {
+            asm.loadConstString(rTmp1, locketWordId) // "locket" (StringKind::String — LoadConstString only)
+            asm.loadConstString(rTmp2, colonId)
+            asm.add(rTmp1, rTmp1, rTmp2)
+            asm.add(rTmp1, rTmp1, rTagStr)
+            asm.add(rTmp1, rTmp1, rTmp2)
+            asm.add(rTmp1, rTmp1, rPayloadStr)
         }
-        asm.bind(lblTryTurbo)
-        if (turboId != null) {
-            asm.getProp(rTmp1, rTmp0, rTmp2, turboId)
-            asm.jmpFalse(rTmp1, lblTryLegacy)
-            asm.loadConstString(rTmp2, volModId)
-            asm.call2(rMod, rTmp1, rTmp0, rTmp2)
-            asm.jmpTrue(rMod, lblHaveMod)
-        }
-        asm.bind(lblTryLegacy)
-        if (nativeProxyId != null) {
-            asm.getProp(rTmp1, rTmp0, rTmp2, nativeProxyId)
-            asm.jmpFalse(rTmp1, lblDone)
-            asm.getProp(rMod, rTmp1, rTmp2, volModId)
-            asm.jmpTrue(rMod, lblHaveMod)
-        }
-        asm.jmp(lblDone)
-
-        asm.bind(lblHaveMod)
-        asm.getProp(rTmp0, rMod, rTmp2, addListenerId)
-        asm.jmpFalse(rTmp0, lblDone)
-        asm.loadConstString(rTmp1, locketWordId) // "locket" (StringKind::String — LoadConstString only)
-        asm.loadConstString(rTmp2, colonId)
-        asm.add(rTmp1, rTmp1, rTmp2)
-        asm.add(rTmp1, rTmp1, rTagStr)
-        asm.add(rTmp1, rTmp1, rTmp2)
-        asm.add(rTmp1, rTmp1, rPayloadStr)
-        asm.call2(rTmp2, rTmp0, rMod, rTmp1)
-
-        asm.bind(lblDone)
     }
 }

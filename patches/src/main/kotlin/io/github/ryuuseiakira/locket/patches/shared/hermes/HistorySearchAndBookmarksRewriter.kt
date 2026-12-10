@@ -528,9 +528,7 @@ internal object HistorySearchAndBookmarksRewriter {
         asm.ret(scratch[0])
 
         asm.bind(lblAccept)
-        val backOff = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(resumePushPc - backOff)
+        asm.jmpAbsolute(resumePushPc)
 
         val finalCode = asm.finish()
         if (includeSnapshotMerge) {
@@ -804,9 +802,7 @@ internal object HistorySearchAndBookmarksRewriter {
         asm.ret(s[0])
 
         asm.bind(lblOrig)
-        val backOff = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(resumeOrigPc - backOff)
+        asm.jmpAbsolute(resumeOrigPc)
     }
 
     private fun emitReadMomentEpochSeconds(
@@ -1510,7 +1506,6 @@ internal object HistorySearchAndBookmarksRewriter {
 
         CommandChannelRewriter.emitVolumeBridgeSignal(
             asm = asm,
-            doc = doc,
             stringIds = stringIds,
             rMod = s0,
             rTmp0 = s1,
@@ -1880,27 +1875,21 @@ internal object HistorySearchAndBookmarksRewriter {
         asm.loadConstString(p2, stringIds.getValue("m"))
         asm.putByVal(p1, p2, p0)
         run {
-            val jmpOff = asm.pc
-            asm.emitByte(OP_JMP_LONG)
-            asm.emitI32Le(prologueResumePc - jmpOff)
+            asm.jmpAbsolute(prologueResumePc)
         }
 
         // Trampoline A1: save useDimensions() result into rSavedDims.
         val trampDimPc = asm.pc
         asm.mov(rSavedDims, dimDst)
         run {
-            val jmpOff = asm.pc
-            asm.emitByte(OP_JMP_LONG)
-            asm.emitI32Le(dimResumePc - jmpOff)
+            asm.jmpAbsolute(dimResumePc)
         }
 
         // Trampoline A2: save computed bottomReserve into rSavedBottomReserve.
         val trampBottomPc = asm.pc
         asm.mov(rSavedBottomReserve, bottomResDst)
         run {
-            val jmpOff = asm.pc
-            asm.emitByte(OP_JMP_LONG)
-            asm.emitI32Le(bottomResumePc - jmpOff)
+            asm.jmpAbsolute(bottomResumePc)
         }
 
         val jsxId = stringIds.getValue("jsx")
@@ -2584,9 +2573,7 @@ internal object HistorySearchAndBookmarksRewriter {
             asm.call2(t2, t1, childrenArrReg, t0)
 
             asm.bind(lblResumeRet)
-            val backChOff = asm.pc
-            asm.emitByte(OP_JMP_LONG)
-            asm.emitI32Le(chResumePc - backChOff)
+            asm.jmpAbsolute(chResumePc)
         }
 
         val finalCode = asm.finish()
@@ -2674,7 +2661,6 @@ internal object HistorySearchAndBookmarksRewriter {
             asm.bind(lbl)
             CommandChannelRewriter.emitVolumeBridgeSignal(
                 asm = asm,
-                doc = doc,
                 stringIds = stringIds,
                 rMod = s0,
                 rTmp0 = s1,
@@ -3087,9 +3073,7 @@ internal object HistorySearchAndBookmarksRewriter {
         asm.call2(d1, d0, rActionGroups, d6)
 
         asm.bind(lblResume)
-        val backOff = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(resumePc - backOff)
+        asm.jmpAbsolute(resumePc)
 
         val finalCode = asm.finish()
         HbcOpcodes.writeU32Le(finalCode, stubOff + 1, (trampPc - stubOff).toLong() and 0xffffffffL)
@@ -3563,9 +3547,7 @@ internal object HistorySearchAndBookmarksRewriter {
 
         asm.getById(hOnTilePress, rProps, stringIds.getValue("onTilePress"))
 
-        val back1Off = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(resume1Pc - back1Off)
+        asm.jmpAbsolute(resume1Pc)
 
         // ---- Trampoline 2: Sorted CUSTOM category appended onto rRowsArray ----
         val tramp2Pc = asm.pc
@@ -3892,9 +3874,7 @@ internal object HistorySearchAndBookmarksRewriter {
         asm.call2(t6, t5, rRowsArray, t4)
 
         asm.bind(lblResume2)
-        val back2Off = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(resume2Pc - back2Off)
+        asm.jmpAbsolute(resume2Pc)
 
         val finalCode = asm.finish()
         HbcOpcodes.writeU32Le(finalCode, stub1Off + 1, (tramp1Pc - stub1Off).toLong() and 0xffffffffL)
@@ -4157,9 +4137,7 @@ internal object HistorySearchAndBookmarksRewriter {
         asm.mov(rChildren, t1)
 
         asm.bind(lblResume)
-        val backOff = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(resumePc - backOff)
+        asm.jmpAbsolute(resumePc)
 
         val finalCode = asm.finish()
         HbcOpcodes.writeU32Le(finalCode, stubOff + 1, (trampPc - stubOff).toLong() and 0xffffffffL)
@@ -4287,9 +4265,7 @@ internal object HistorySearchAndBookmarksRewriter {
         asm.call2(a0, a2, a3, a1)
 
         asm.bind(lblDone)
-        val backAuthOff = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(authResumePc - backAuthOff)
+        asm.jmpAbsolute(authResumePc)
 
         val finalCode = asm.finish()
         HbcOpcodes.writeU32Le(finalCode, authStubOff + 1, (trampAuthPc - authStubOff).toLong() and 0xffffffffL)

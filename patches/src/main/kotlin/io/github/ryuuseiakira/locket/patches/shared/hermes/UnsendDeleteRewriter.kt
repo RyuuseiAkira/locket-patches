@@ -179,14 +179,10 @@ internal object UnsendDeleteRewriter {
         )
 
         asm.bind(lblBypass)
-        val jmpBypassOff = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(bypassCutoffPc - jmpBypassOff)
+        asm.jmpAbsolute(bypassCutoffPc)
 
         asm.bind(lblStock)
-        val jmpStockOff = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(stockCheckPc - jmpStockOff)
+        asm.jmpAbsolute(stockCheckPc)
 
         return HbcRelocator.relocateSmallFunction(
             doc = doc,
@@ -348,14 +344,10 @@ internal object UnsendDeleteRewriter {
         asm.bind(lblInjectUnsend)
         asm.loadConstString(labelKeyReg, unsendId)
         asm.loadConstOp(OP_LOAD_CONST_FALSE, isDisabledReg)
-        val jmpBuildOff = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(buildItemPc - jmpBuildOff)
+        asm.jmpAbsolute(buildItemPc)
 
         asm.bind(lblOrig)
-        val jmpOrigOff = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(origJmpTruePc - jmpOrigOff)
+        asm.jmpAbsolute(origJmpTruePc)
 
         val menuSites = HbcRelocator.relocateSmallFunction(
             doc = doc,
@@ -698,9 +690,7 @@ internal object UnsendDeleteRewriter {
         asm.loadParam(s2, 2)
         asm.call2(s0, s0, s1, s2)
 
-        val backOff = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(resumePc - backOff)
+        asm.jmpAbsolute(resumePc)
 
         return HbcRelocator.relocateSmallFunction(
             doc = doc,
@@ -848,9 +838,7 @@ internal object UnsendDeleteRewriter {
         asm.loadConstOp(OP_LOAD_CONST_TRUE, valReg)
 
         asm.bind(lblResume)
-        val backOff = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(resumePc - backOff)
+        asm.jmpAbsolute(resumePc)
 
         return HbcRelocator.relocateSmallFunction(
             doc = doc,
@@ -1024,9 +1012,7 @@ internal object UnsendDeleteRewriter {
         asm.ret(base + 4)
 
         asm.bind(lblResume)
-        val backOff = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(resumePc - backOff)
+        asm.jmpAbsolute(resumePc)
 
         return HbcRelocator.relocateSmallFunction(
             doc = doc,
