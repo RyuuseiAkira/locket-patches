@@ -318,6 +318,41 @@ class LocketExtensionCoreTest {
         assertEquals("", LocketBackupManager.sanitizeSpoofMusicArtUrl("https://example.com:8443/a.jpg"));
     }
 
+    @Test
+    void bookmarksUrlGuardRejectsLocalPrivateAndUntrustedHosts() {
+        assertTrue(LocketBookmarksStore.isSafeHttpsUrl(
+                "https://firebasestorage.googleapis.com/v0/b/locket-app.appspot.com/o/test.jpg"));
+        String[] badUrls = {
+                "",
+                "http://firebasestorage.googleapis.com/a.jpg",
+                "https://127.0.0.1:8443/a.jpg",
+                "https://169.254.169.254/latest/meta-data/",
+                "https://user:pass@firebasestorage.googleapis.com/a.jpg",
+                "https://evil.example/a.jpg",
+                "https://firebasestorage.googleapis.com/a.jpg\r\nX-Inject: 1",
+        };
+        for (String bad : badUrls) {
+            assertFalse(LocketBookmarksStore.isSafeHttpsUrl(bad), "Bookmarks guard must reject " + bad);
+        }
+    }
+
+    @Test
+    void backupArtUrlGuardRejectsShorthandOctalHexAndExpandedIpv6() {
+        String[] badArtUrls = {
+                "https://127.1/a.jpg",
+                "https://0177.0.0.1/a.jpg",
+                "https://012.0.0.1/a.jpg",
+                "https://0x7f.0.0.1/a.jpg",
+                "https://[0000:0000:0000:0000:0000:0000:0000:0001]/a.jpg",
+                "https://[0:0:0:0:0:ffff:127.0.0.1]/a.jpg",
+                "https://[2606:4700:4700::1111]/a.jpg",
+        };
+        for (String bad : badArtUrls) {
+            assertEquals("", LocketBackupManager.sanitizeSpoofMusicArtUrl(bad), "Backup sanitizer must reject " + bad);
+            assertEquals("", LocketMusicSpooferDialog.sanitizeArtUrl(bad), "Dialog sanitizer must reject " + bad);
+        }
+    }
+
     // -------------------------------------------------------------------------
     // LocketGridDrawable — Cover screen swipe-down top bar gesture math
     // -------------------------------------------------------------------------
@@ -443,7 +478,7 @@ class LocketExtensionCoreTest {
         LocketBookmarksStore.BookmarkEntry entry = new LocketBookmarksStore.BookmarkEntry(
                 "mom_1",
                 "user_1",
-                "https://cdn.example.com/thumb.jpg",
+                "https://firebasestorage.googleapis.com/thumb.jpg",
                 "http://insecure.example.com/vid.mp4",
                 "hello \"world\"\nline2",
                 1700000000L,
@@ -750,8 +785,8 @@ class LocketExtensionCoreTest {
         String spoofedJsPayload = "{"
                 + "\"canonical_uid\":\"mom_spoof\","
                 + "\"user\":\"friend_42\","
-                + "\"thumbnail_url\":\"https://cdn.example.com/t.jpg\","
-                + "\"video_url\":\"https://cdn.example.com/v.mp4\","
+                + "\"thumbnail_url\":\"https://firebasestorage.googleapis.com/t.jpg\","
+                + "\"video_url\":\"https://firebasestorage.googleapis.com/v.mp4\","
                 + "\"overlays\":[{\"data\":{\"text\":\"Overlay \\\"Hi\\\"\"}}],"
                 + "\"date\":{\"_seconds\":1700001234},"
                 + "\"group_id\":\"grp_9\","
@@ -762,8 +797,8 @@ class LocketExtensionCoreTest {
                 LocketBookmarksStore.parseMomentPayload(spoofedJsPayload, 1_700_002_000_000L, false);
         assertEquals("mom_spoof", untrusted.canonicalUid);
         assertEquals("friend_42", untrusted.userUid);
-        assertEquals("https://cdn.example.com/t.jpg", untrusted.thumbnailUrl);
-        assertEquals("https://cdn.example.com/v.mp4", untrusted.videoUrl);
+        assertEquals("https://firebasestorage.googleapis.com/t.jpg", untrusted.thumbnailUrl);
+        assertEquals("https://firebasestorage.googleapis.com/v.mp4", untrusted.videoUrl);
         assertEquals("Overlay \"Hi\"", untrusted.caption);
         assertEquals(1700001234L, untrusted.dateSeconds);
         assertEquals("grp_9", untrusted.groupId);
@@ -790,12 +825,12 @@ class LocketExtensionCoreTest {
 
         // 2. Full index serialization -> parseIndexJson -> disk reload roundtrip
         LocketBookmarksStore.BookmarkEntry e1 = new LocketBookmarksStore.BookmarkEntry(
-                "uid_a", "user_1", "https://cdn.example.com/a.jpg", "",
+                "uid_a", "user_1", "https://firebasestorage.googleapis.com/a.jpg", "",
                 "First \"cap\"\nline2 \\ end", 1700000100L, "", 1700000100000L,
                 "/cache/uid_a.jpg", ""
         );
         LocketBookmarksStore.BookmarkEntry e2 = new LocketBookmarksStore.BookmarkEntry(
-                "uid_b", "user_2", "https://cdn.example.com/b.jpg", "https://cdn.example.com/b.mp4",
+                "uid_b", "user_2", "https://firebasestorage.googleapis.com/b.jpg", "https://firebasestorage.googleapis.com/b.mp4",
                 "Second cap", 1700000200L, "grp_2", 1700000200000L,
                 "/cache/uid_b.jpg", "/cache/uid_b.mp4"
         );
@@ -833,7 +868,7 @@ class LocketExtensionCoreTest {
         LinkedHashMap<String, LocketBookmarksStore.BookmarkEntry> capMap = new LinkedHashMap<>();
         for (int i = 1; i <= 5; i++) {
             LocketBookmarksStore.BookmarkEntry item = new LocketBookmarksStore.BookmarkEntry(
-                    "uid_" + i, "u", "https://cdn.example.com/" + i + ".jpg", "", "",
+                    "uid_" + i, "u", "https://firebasestorage.googleapis.com/" + i + ".jpg", "", "",
                     1700000000L + i, "", 1700000000000L + i, "", ""
             );
             capMap.put(item.canonicalUid, item);
@@ -856,7 +891,7 @@ class LocketExtensionCoreTest {
         String multiOverlayPayload = "{"
                 + "\"canonical_uid\":\"mom_multi_1\","
                 + "\"user\":\"friend_7\","
-                + "\"thumbnail_url\":\"https://cdn.example.com/multi.jpg\","
+                + "\"thumbnail_url\":\"https://firebasestorage.googleapis.com/multi.jpg\","
                 + "\"caption\":\"Morning coffee\","
                 + "\"overlays\":["
                 + "{\"type\":\"text\",\"data\":{\"text\":\"Morning coffee\",\"caption\":\"Latte art\"},\"localImagePath\":\"/etc/passwd\"},"
@@ -885,7 +920,7 @@ class LocketExtensionCoreTest {
         String legacyIndexJson = "[{"
                 + "\"canonicalUid\":\"mom_legacy\","
                 + "\"userUid\":\"u_legacy\","
-                + "\"thumbnailUrl\":\"https://cdn.example.com/leg.jpg\","
+                + "\"thumbnailUrl\":\"https://firebasestorage.googleapis.com/leg.jpg\","
                 + "\"videoUrl\":\"\","
                 + "\"caption\":\"Legacy cap\","
                 + "\"dateSeconds\":1700001000,"
@@ -942,7 +977,7 @@ class LocketExtensionCoreTest {
             @SuppressWarnings("unchecked")
             java.util.Map<String, Object> second = (java.util.Map<String, Object>) snapshots.get(1);
             assertEquals("mom_legacy", second.get("canonical_uid"));
-            assertEquals("https://cdn.example.com/leg.jpg", second.get("thumbnail_url"));
+            assertEquals("https://firebasestorage.googleapis.com/leg.jpg", second.get("thumbnail_url"));
             assertTrue(second.get("overlays") instanceof List);
             assertEquals(0, ((List<?>) second.get("overlays")).size());
         } finally {

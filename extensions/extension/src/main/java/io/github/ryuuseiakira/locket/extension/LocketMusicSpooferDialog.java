@@ -114,114 +114,11 @@ public final class LocketMusicSpooferDialog extends Dialog {
     }
 
     /**
-     * Validates a custom album art URL: requires {@code https://}, rejects embedded userinfo,
-     * and rejects loopback, link-local, RFC1918, ULA, or raw non-public IP literals.
+     * Validates a custom album art URL: delegates to {@link LocketBackupManager#sanitizeSpoofMusicArtUrl}
+     * so dialog input and backup restore enforce identical SSRF and port rules.
      */
     public static String sanitizeArtUrl(String rawUrl) {
-        if (rawUrl == null) {
-            return "";
-        }
-        String trimmed = rawUrl.trim();
-        if (trimmed.isEmpty() || trimmed.length() > MAX_URL_LEN) {
-            return "";
-        }
-        try {
-            java.net.URI uri = new java.net.URI(trimmed);
-            String scheme = uri.getScheme();
-            if (scheme == null || !"https".equalsIgnoreCase(scheme)) {
-                return "";
-            }
-            if (uri.getRawUserInfo() != null) {
-                return "";
-            }
-            String host = uri.getHost();
-            if (host == null || host.isEmpty()) {
-                return "";
-            }
-            if (isPrivateOrLocalHost(host)) {
-                return "";
-            }
-            return trimmed;
-        } catch (java.net.URISyntaxException | IllegalArgumentException ignored) {
-            return "";
-        }
-    }
-
-    private static boolean isPrivateOrLocalHost(String rawHost) {
-        String host = rawHost.trim().toLowerCase(Locale.US);
-        if (host.startsWith("[") && host.endsWith("]") && host.length() >= 2) {
-            host = host.substring(1, host.length() - 1);
-        }
-        while (host.endsWith(".")) {
-            host = host.substring(0, host.length() - 1);
-        }
-        if (host.isEmpty()
-                || "localhost".equals(host)
-                || host.endsWith(".localhost")
-                || host.endsWith(".local")
-                || host.endsWith(".internal")) {
-            return true;
-        }
-        // IPv6 literal checks (loopback ::1, unspecified ::, link-local fe80::/10, ULA fc00::/7, IPv4-mapped ::ffff:)
-        if (host.indexOf(':') >= 0) {
-            if ("::1".equals(host) || "::".equals(host) || "0:0:0:0:0:0:0:1".equals(host)
-                    || host.startsWith("fe8") || host.startsWith("fe9")
-                    || host.startsWith("fea") || host.startsWith("feb")
-                    || host.startsWith("fc") || host.startsWith("fd")
-                    || host.startsWith("::ffff:")) {
-                return true;
-            }
-            return false;
-        }
-        // Reject integer/hex IP encodings or single-label hostnames without dots.
-        if (host.indexOf('.') < 0) {
-            return true;
-        }
-        String[] parts = host.split("\\.");
-        if (parts.length == 4) {
-            int[] octets = new int[4];
-            boolean allNumeric = true;
-            for (int i = 0; i < 4; i++) {
-                if (parts[i].isEmpty() || parts[i].length() > 3) {
-                    allNumeric = false;
-                    break;
-                }
-                int val = 0;
-                for (int j = 0; j < parts[i].length(); j++) {
-                    char ch = parts[i].charAt(j);
-                    if (ch < '0' || ch > '9') {
-                        allNumeric = false;
-                        break;
-                    }
-                    val = val * 10 + (ch - '0');
-                }
-                if (!allNumeric || val > 255) {
-                    allNumeric = false;
-                    break;
-                }
-                octets[i] = val;
-            }
-            if (allNumeric) {
-                int a = octets[0];
-                int b = octets[1];
-                if (a == 0 || a == 10 || a == 127) {
-                    return true;
-                }
-                if (a == 169 && b == 254) {
-                    return true;
-                }
-                if (a == 172 && b >= 16 && b <= 31) {
-                    return true;
-                }
-                if (a == 192 && b == 168) {
-                    return true;
-                }
-                if (a == 100 && b >= 64 && b <= 127) {
-                    return true;
-                }
-            }
-        }
-        return false;
+        return LocketBackupManager.sanitizeSpoofMusicArtUrl(rawUrl);
     }
 
     public static String getProvider() {

@@ -399,8 +399,15 @@ public final class LocketVipStore {
             return false;
         }
         String trimmed = url.trim();
-        if (trimmed.length() <= 8 || !trimmed.regionMatches(true, 0, "https://", 0, 8)) {
+        if (trimmed.length() <= 8 || trimmed.length() > 4096
+                || !trimmed.regionMatches(true, 0, "https://", 0, 8)) {
             return false;
+        }
+        for (int i = 0; i < trimmed.length(); i++) {
+            char ch = trimmed.charAt(i);
+            if (ch <= ' ' || ch == '\u007f') {
+                return false;
+            }
         }
         String afterScheme = trimmed.substring(8);
         int authEnd = afterScheme.length();

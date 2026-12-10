@@ -1167,62 +1167,41 @@ public final class LocketBackupManager {
                 || host.endsWith(".internal")) {
             return true;
         }
-        if (host.indexOf(':') >= 0) {
-            if ("::1".equals(host) || "::".equals(host) || "0:0:0:0:0:0:0:1".equals(host)
-                    || host.startsWith("fe8") || host.startsWith("fe9")
-                    || host.startsWith("fea") || host.startsWith("feb")
-                    || host.startsWith("fc") || host.startsWith("fd")
-                    || host.startsWith("ff")
-                    || host.startsWith("::ffff:")) {
-                return true;
-            }
-            return false;
-        }
-        if (host.indexOf('.') < 0) {
+        // Reject any IPv6 literal, single-label host, or malformed dot sequence.
+        if (host.indexOf(':') >= 0 || host.indexOf('.') < 0 || host.startsWith(".") || host.contains("..")) {
             return true;
         }
-        String[] parts = host.split("\\.");
-        if (parts.length == 4) {
-            int[] octets = new int[4];
-            boolean allNumeric = true;
-            for (int i = 0; i < 4; i++) {
-                if (parts[i].isEmpty() || parts[i].length() > 3) {
-                    allNumeric = false;
-                    break;
-                }
-                int val = 0;
-                for (int j = 0; j < parts[i].length(); j++) {
-                    char ch = parts[i].charAt(j);
-                    if (ch < '0' || ch > '9') {
-                        allNumeric = false;
-                        break;
-                    }
-                    val = val * 10 + (ch - '0');
-                }
-                if (!allNumeric || val > 255) {
-                    allNumeric = false;
-                    break;
-                }
-                octets[i] = val;
+        String[] parts = host.split("\\.", -1);
+        if (parts.length < 2) {
+            return true;
+        }
+        // Require valid DNS labels and an alphabetic TLD (>= 2 ASCII letters), blocking all
+        // shorthand, decimal, octal, and hex IPv4 literals (e.g., 127.1, 0177.0.0.1, 0x7f.0.0.1).
+        for (int i = 0; i < parts.length; i++) {
+            String label = parts[i];
+            if (label.isEmpty() || label.length() > 63 || label.startsWith("-") || label.endsWith("-")) {
+                return true;
             }
-            if (allNumeric) {
-                int a = octets[0];
-                int b = octets[1];
-                if (a == 0 || a == 10 || a == 127 || a >= 224) {
+            for (int j = 0; j < label.length(); j++) {
+                char ch = label.charAt(j);
+                boolean alpha = ch >= 'a' && ch <= 'z';
+                boolean digit = ch >= '0' && ch <= '9';
+                if (!alpha && !digit && ch != '-') {
                     return true;
                 }
-                if (a == 169 && b == 254) {
-                    return true;
-                }
-                if (a == 172 && b >= 16 && b <= 31) {
-                    return true;
-                }
-                if (a == 192 && b == 168) {
-                    return true;
-                }
-                if (a == 100 && b >= 64 && b <= 127) {
-                    return true;
-                }
+            }
+        }
+        String tld = parts[parts.length - 1];
+        if (tld.length() < 2) {
+            return true;
+        }
+        if (tld.startsWith("xn--")) {
+            return tld.length() <= 4;
+        }
+        for (int i = 0; i < tld.length(); i++) {
+            char ch = tld.charAt(i);
+            if (ch < 'a' || ch > 'z') {
+                return true;
             }
         }
         return false;

@@ -39,7 +39,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
-import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -86,10 +85,8 @@ public final class LocketBookmarksStore {
     private static final long MAX_VIDEO_BYTES = 100L * 1024L * 1024L;
     private static final int CONNECT_TIMEOUT_MS = 15_000;
     private static final int READ_TIMEOUT_MS = 30_000;
-    private static final int MAX_REDIRECTS = 5;
     private static final int IO_BUFFER_BYTES = 16 * 1024;
     private static final int PERMISSION_REQUEST_WRITE_STORAGE = 0x4C42;
-    private static final String USER_AGENT = "Locket/1.247.3 Android";
     private static final String GALLERY_REL_PATH = Environment.DIRECTORY_DCIM + "/Locket/Bookmarks";
     private static final String MEDIASTORE_COL_RELATIVE_PATH = "relative_path";
     private static final String MEDIASTORE_COL_IS_PENDING = "is_pending";
@@ -616,18 +613,9 @@ public final class LocketBookmarksStore {
         return sb.toString();
     }
 
-    /** Validates strict {@code https://}-only URL scheme (rejects http, file, javascript, etc.). */
+    /** Validates HTTPS URLs against Locket's strict media CDN host allowlist (anti-SSRF). */
     public static boolean isSafeHttpsUrl(String raw) {
-        if (raw == null) {
-            return false;
-        }
-        String trimmed = raw.trim();
-        if (trimmed.length() < 12 || trimmed.length() > 4096) {
-            return false;
-        }
-        return trimmed.regionMatches(true, 0, "https://", 0, 8)
-                && !trimmed.contains("\n")
-                && !trimmed.contains("\r");
+        return LocketVipStore.isAllowedMediaUrl(raw);
     }
 
     /** Sanitizes a UID into a safe filename stem (alphanumeric, {@code -}, {@code _}, max 64 chars). */
@@ -1313,7 +1301,7 @@ public final class LocketBookmarksStore {
         HttpURLConnection conn = null;
         boolean committed = false;
         try {
-            conn = openHttpsConnectionWithRedirects(urlStr);
+            conn = LocketBulkSaveManager.openValidatedMediaConnection(urlStr, CONNECT_TIMEOUT_MS, READ_TIMEOUT_MS);
             if (conn == null) {
                 return false;
             }
@@ -1354,38 +1342,6 @@ public final class LocketBookmarksStore {
                 partFile.delete();
             }
         }
-    }
-
-    private static HttpURLConnection openHttpsConnectionWithRedirects(String initialUrl) throws IOException {
-        String current = initialUrl;
-        for (int hop = 0; hop <= MAX_REDIRECTS; hop++) {
-            if (!isSafeHttpsUrl(current)) {
-                return null;
-            }
-            URL url = new URL(current);
-            HttpURLConnection conn = (HttpURLConnection) url.openConnection();
-            conn.setInstanceFollowRedirects(false);
-            conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
-            conn.setReadTimeout(READ_TIMEOUT_MS);
-            conn.setRequestProperty("User-Agent", USER_AGENT);
-            int status = conn.getResponseCode();
-            if (status == HttpURLConnection.HTTP_MOVED_PERM
-                    || status == HttpURLConnection.HTTP_MOVED_TEMP
-                    || status == HttpURLConnection.HTTP_SEE_OTHER
-                    || status == 307
-                    || status == 308) {
-                String loc = conn.getHeaderField("Location");
-                conn.disconnect();
-                if (loc == null || loc.trim().isEmpty()) {
-                    return null;
-                }
-                URL next = new URL(url, loc.trim());
-                current = next.toString();
-                continue;
-            }
-            return conn;
-        }
-        return null;
     }
 
     private static boolean copyBounded(InputStream in, OutputStream out, long maxBytes) throws IOException {
@@ -1570,7 +1526,7 @@ public final class LocketBookmarksStore {
         HttpURLConnection conn = null;
         File tempPhoto = null;
         try {
-            conn = openHttpsConnectionWithRedirects(urlStr);
+            conn = LocketBulkSaveManager.openValidatedMediaConnection(urlStr, CONNECT_TIMEOUT_MS, READ_TIMEOUT_MS);
             if (conn == null) {
                 return false;
             }
