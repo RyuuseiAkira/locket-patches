@@ -58,6 +58,7 @@ internal fun MutableMethod.isParamIntact(paramSlot: Int): Boolean {
 }
 
 private val SMALI_PARAM_REG_REGEX = Regex("""\bp(\d+)\b""")
+private val SMALI_PARAM_RANGE_REGEX = Regex("""\bp(\d+)\s*\.\.\s*p(\d+)\b""")
 private val SMALI_NON_OPERAND_REGEX = Regex("""#.*|L[^;\s]+;|->[^\r\n]*""")
 
 /** Formats a raw Dalvik register index (`0 until registerCount`) into its exact smali name (`vN` or `pN`). */
@@ -458,24 +459,44 @@ internal fun MutableMethod.hookBeforeAllReturns(
     if (returnIndices.isEmpty()) {
         throw PatchException("Expected ${returnOpcode.name} in $definingClass->$name.")
     }
-    // Check pre-hook D8/R8 parameter clobbering once before mutating instructions on void returns.
-    val clobberedParams = if (returnOpcode == Opcode.RETURN_VOID) {
-        (0 until parameterWordCount()).filterNot { isParamIntact(it) }.toSet()
-    } else {
-        emptySet()
-    }
+    // Check pre-hook D8/R8 parameter clobbering once before mutating instructions on all return opcodes.
+    val locals = localRegisterCount()
+    val clobberedParams = (0 until parameterWordCount()).filterNot { isParamIntact(it) }.toSet()
     for (retIdx in returnIndices) {
         val retInsn = instructions[retIdx]
+        val returnedParamSlots = if (returnOpcode != Opcode.RETURN_VOID && retInsn is OneRegisterInstruction) {
+            val reg = retInsn.registerA
+            buildSet {
+                if (reg >= locals) add(reg - locals)
+                if (returnOpcode == Opcode.RETURN_WIDE && reg + 1 >= locals) add(reg + 1 - locals)
+            }
+        } else {
+            emptySet()
+        }
+        val forbiddenParams = clobberedParams - returnedParamSlots
         val smali = smaliProvider(retIdx, retInsn)
-        if (clobberedParams.isNotEmpty()) {
+        if (forbiddenParams.isNotEmpty()) {
             for (line in smali.lineSequence()) {
                 val trimmed = line.trim()
                 if (trimmed.isEmpty() || trimmed.startsWith(":") || trimmed.startsWith("#")) continue
                 val operandsOnly = SMALI_NON_OPERAND_REGEX.replace(trimmed, " ")
+                for (m in SMALI_PARAM_RANGE_REGEX.findAll(operandsOnly)) {
+                    val start = m.groupValues[1].toInt()
+                    val end = m.groupValues[2].toInt()
+                    for (slot in start..end) {
+                        if (slot in forbiddenParams) {
+                            throw PatchException(
+                                "Parameter p$slot is clobbered in $definingClass->$name before ${returnOpcode.name} hook.",
+                            )
+                        }
+                    }
+                }
                 for (m in SMALI_PARAM_REG_REGEX.findAll(operandsOnly)) {
                     val slot = m.groupValues[1].toInt()
-                    if (slot in clobberedParams) {
-                        throw PatchException("Parameter p$slot is clobbered in $definingClass->$name before return-void hook.")
+                    if (slot in forbiddenParams) {
+                        throw PatchException(
+                            "Parameter p$slot is clobbered in $definingClass->$name before ${returnOpcode.name} hook.",
+                        )
                     }
                 }
             }
