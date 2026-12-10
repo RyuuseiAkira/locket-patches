@@ -1,3 +1,9 @@
+## [2.0.0-dev.8](https://github.com/RyuuseiAkira/locket-patches/compare/v2.0.0-dev.7...v2.0.0-dev.8) (2026-12-10)
+
+### 🐛 Bug Fixes
+
+* **history,viewfinder:** redesign and align quick-action pills ([86a7e0c](https://github.com/RyuuseiAkira/locket-patches/commit/86a7e0c1fde797977226b2b35ad9762190d7681f))
+
 ## [2.0.0-dev.7](https://github.com/RyuuseiAkira/locket-patches/compare/v2.0.0-dev.6...v2.0.0-dev.7) (2026-12-10)
 
 ### 🐛 Bug Fixes
