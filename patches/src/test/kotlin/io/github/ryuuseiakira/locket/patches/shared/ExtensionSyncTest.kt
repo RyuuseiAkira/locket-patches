@@ -860,4 +860,65 @@ class ExtensionSyncTest {
             "Distinct patchGroup count (${distinctGroups.size}) must match Morphe patch count (${allPatches.size}).",
         )
     }
+
+    @Test
+    fun `registry generator masks string and char interiors before matching enum terminator`() {
+        val repoRoot = HbcTestFixtures.locateRepoRoot() ?: return
+        val buildGradle = File(repoRoot, "patches/build.gradle.kts").readText(Charsets.UTF_8)
+        assertTrue(
+            buildGradle.contains("blankStringAndCharInteriors(stripped)"),
+            "patches/build.gradle.kts parseEnumIds must mask string/char interiors before scanning for terminator.",
+        )
+
+        fun blankStringAndCharInteriors(source: String): String {
+            val out = StringBuilder(source.length)
+            var i = 0
+            val n = source.length
+            var quote = '\u0000'
+            while (i < n) {
+                val c = source[i]
+                if (quote == '\u0000') {
+                    out.append(c)
+                    if (c == '"' || c == '\'') quote = c
+                    i++
+                } else if (c == '\\' && i + 1 < n) {
+                    val next = source[i + 1]
+                    out.append(' ')
+                    out.append(if (next == '\n' || next == '\r') next else ' ')
+                    i += 2
+                } else if (c == quote) {
+                    out.append(c)
+                    quote = '\u0000'
+                    i++
+                } else {
+                    out.append(if (c == '\n' || c == '\r') c else ' ')
+                    i++
+                }
+            }
+            return out.toString()
+        }
+
+        val trickyEnum = """
+            public enum DemoFeature {
+                FIRST("first);\n_id", "grp"),
+                SECOND("sec/*ond*/_id", "grp"),
+                THIRD("third_id", "grp");
+
+                private final String id;
+                DemoFeature(String id, String g) { this.id = id; }
+            }
+        """.trimIndent()
+        val masked = blankStringAndCharInteriors(trickyEnum)
+        assertEquals(trickyEnum.length, masked.length)
+        val headerMatch = Regex("""public\s+enum\s+DemoFeature\s*\{""").find(masked)!!
+        val startOffset = headerMatch.range.last + 1
+        val endMatch = Regex("""(?m)(?:^\s*|\)\s*);\s*$""").find(masked.substring(startOffset))!!
+        val section = trickyEnum.substring(startOffset, startOffset + endMatch.range.last + 1)
+        val ids = Regex("""(?m)^\s*([A-Z0-9_]+)\(\s*"([^"]+)"""").findAll(section)
+            .map { it.groupValues[1] to it.groupValues[2] }.toList()
+        assertEquals(
+            listOf("FIRST" to "first);\\n_id", "SECOND" to "sec/*ond*/_id", "THIRD" to "third_id"),
+            ids,
+        )
+    }
 }

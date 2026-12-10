@@ -129,12 +129,13 @@ abstract class GeneratePatchRegistryIdsTask : DefaultTask() {
         entryRegex: Regex,
     ): List<Pair<String, String>> {
         val stripped = stripJavaComments(source)
-        val headerMatch = Regex("""public\s+enum\s+$enumName\s*\{""").find(stripped)
+        val masked = blankStringAndCharInteriors(stripped)
+        val headerMatch = Regex("""public\s+enum\s+$enumName\s*\{""").find(masked)
             ?: throw GradleException("Could not find `public enum $enumName` declaration.")
-        val afterHeader = stripped.substring(headerMatch.range.last + 1)
-        val endMatch = Regex("""(?m)(?:^\s*|\)\s*);\s*$""").find(afterHeader)
+        val startOffset = headerMatch.range.last + 1
+        val endMatch = Regex("""(?m)(?:^\s*|\)\s*);\s*$""").find(masked.substring(startOffset))
             ?: throw GradleException("Could not locate constant list terminator in `$enumName`.")
-        val constantsSection = afterHeader.substring(0, endMatch.range.last + 1)
+        val constantsSection = stripped.substring(startOffset, startOffset + endMatch.range.last + 1)
 
         val entries = entryRegex.findAll(constantsSection)
             .map { it.groupValues[1] to it.groupValues[2] }
@@ -157,6 +158,40 @@ abstract class GeneratePatchRegistryIdsTask : DefaultTask() {
             }
         }
         return entries
+    }
+
+    /**
+     * Replaces string/char literal interiors with spaces (preserving length and line breaks) so
+     * embedded tokens such as `);` cannot falsely match enum structure delimiters.
+     */
+    private fun blankStringAndCharInteriors(source: String): String {
+        val out = StringBuilder(source.length)
+        var i = 0
+        val n = source.length
+        var quote = '\u0000'
+        while (i < n) {
+            val c = source[i]
+            if (quote == '\u0000') {
+                out.append(c)
+                if (c == '"' || c == '\'') {
+                    quote = c
+                }
+                i++
+            } else if (c == '\\' && i + 1 < n) {
+                val next = source[i + 1]
+                out.append(' ')
+                out.append(if (next == '\n' || next == '\r') next else ' ')
+                i += 2
+            } else if (c == quote) {
+                out.append(c)
+                quote = '\u0000'
+                i++
+            } else {
+                out.append(if (c == '\n' || c == '\r') c else ' ')
+                i++
+            }
+        }
+        return out.toString()
     }
 
     private fun stripJavaComments(source: String): String {

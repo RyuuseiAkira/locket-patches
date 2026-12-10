@@ -306,7 +306,7 @@ final class LocketJsonParser {
                         }
                         int code = 0;
                         for (int i = 0; i < 4; i++) {
-                            int digit = Character.digit(src.charAt(pos++), 16);
+                            int digit = hexDigit(src.charAt(pos++));
                             if (digit < 0) {
                                 throw new IllegalArgumentException("Invalid hex digit in \\u escape");
                             }
@@ -403,5 +403,18 @@ final class LocketJsonParser {
 
     private static boolean isDigit(char c) {
         return c >= '0' && c <= '9';
+    }
+
+    private static int hexDigit(char c) {
+        if (c >= '0' && c <= '9') {
+            return c - '0';
+        }
+        if (c >= 'a' && c <= 'f') {
+            return 10 + (c - 'a');
+        }
+        if (c >= 'A' && c <= 'F') {
+            return 10 + (c - 'A');
+        }
+        return -1;
     }
 }
