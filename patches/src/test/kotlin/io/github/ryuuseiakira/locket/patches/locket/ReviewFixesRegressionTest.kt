@@ -487,7 +487,8 @@ class ReviewFixesRegressionTest {
 
         // F2: Every Locket*Dialog.java + LocketSheetComponents.java uses a11y labels; LocketPatchesDialog sets live regions.
         val dialogFiles = extRoot.listFiles { f ->
-            f.isFile && f.extension == "java" && f.name.startsWith("Locket") && f.name.endsWith("Dialog.java")
+            f.isFile && f.extension == "java" && f.name.startsWith("Locket") && f.name.endsWith("Dialog.java") &&
+                f.name != "LocketBaseSheetDialog.java"
         }?.sortedBy { it.name }.orEmpty()
         assertTrue(dialogFiles.size >= 14, "Expected at least 14 Locket*Dialog.java files, found ${dialogFiles.size}.")
         for (dialogFile in dialogFiles) {

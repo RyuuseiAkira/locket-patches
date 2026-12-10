@@ -539,7 +539,8 @@ class ExtensionSyncTest {
             "Could not locate repository root from user.dir=${System.getProperty("user.dir")}"
         }
         val extRoot = File(repoRoot, "extensions/extension/src/main/java/io/github/ryuuseiakira/locket/extension")
-        val extendsDialogRegex = Regex("""\bextends\s+Dialog\b""")
+        val extendsDialogRegex = Regex("""\bextends\s+(?:Dialog|LocketBaseSheetDialog)\b""")
+        val extendsBaseSheetRegex = Regex("""\bextends\s+LocketBaseSheetDialog\b""")
         val onCreateRegex = Regex("""\bvoid\s+onCreate\s*\([^)]*\)\s*\{""")
         val onStartRegex = Regex("""\bvoid\s+onStart\s*\(\s*\)\s*\{""")
         val showRegex = Regex("""\bpublic\s+void\s+show\s*\(\s*\)\s*\{""")
@@ -560,19 +561,21 @@ class ExtensionSyncTest {
                 "${dialogFile.name} must use dark LocketSheetComponents confirmation modals instead of Theme_DeviceDefault_Dialog_Alert.",
             )
 
+            val inheritsBaseSheet = extendsBaseSheetRegex.containsMatchIn(source)
             val showBodies = extractAllJavaMethodBodies(source, showRegex)
-            assertTrue(
-                showBodies.isNotEmpty(),
-                "${dialogFile.name} must override public void show().",
-            )
+            if (!inheritsBaseSheet) {
+                assertTrue(
+                    showBodies.isNotEmpty(),
+                    "${dialogFile.name} must override public void show().",
+                )
+            }
             if (dialogFile.name == "LocketFriendMuteDialog.java" ||
                 dialogFile.name == "LocketRemoteConfigDialog.java" ||
-                dialogFile.name == "LocketRecipientPresetsDialog.java" ||
-                dialogFile.name == "LocketBookmarksDialog.java"
+                dialogFile.name == "LocketRecipientPresetsDialog.java"
             ) {
                 assertTrue(
-                    showBodies.size >= 2,
-                    "${dialogFile.name} must guard both outer and inner Dialog.show() overrides (found ${showBodies.size}).",
+                    showBodies.isNotEmpty(),
+                    "${dialogFile.name} must guard its inner Dialog.show() override (found ${showBodies.size}).",
                 )
             }
             for ((idx, showBody) in showBodies.withIndex()) {
@@ -581,18 +584,25 @@ class ExtensionSyncTest {
                         showBody.contains("isDestroyed()"),
                     "${dialogFile.name} show() #$idx must include isFinishing() / isDestroyed() lifecycle guard.",
                 )
+                val delegatesToBaseSuperShow = inheritsBaseSheet &&
+                    showBody.contains("super.show();") &&
+                    !showBody.contains("LocketLifecycle.registerDialog(")
+                if (!delegatesToBaseSuperShow) {
+                    assertTrue(
+                        showBody.contains("try") &&
+                            showBody.contains("catch") &&
+                            showBody.contains("RuntimeException"),
+                        "${dialogFile.name} show() #$idx must catch RuntimeException around super.show() (BadTokenException safety, H21).",
+                    )
+                }
+            }
+            if (!inheritsBaseSheet) {
                 assertTrue(
-                    showBody.contains("try") &&
-                        showBody.contains("catch") &&
-                        showBody.contains("RuntimeException"),
-                    "${dialogFile.name} show() #$idx must catch RuntimeException around super.show() (BadTokenException safety, H21).",
+                    source.contains("LocketLifecycle.registerDialog(") &&
+                        source.contains("LocketLifecycle.unregisterDialog("),
+                    "${dialogFile.name} must register and unregister with LocketLifecycle for App Lock & FLAG_SECURE sync (C2).",
                 )
             }
-            assertTrue(
-                source.contains("LocketLifecycle.registerDialog(") &&
-                    source.contains("LocketLifecycle.unregisterDialog("),
-                "${dialogFile.name} must register and unregister with LocketLifecycle for App Lock & FLAG_SECURE sync (C2).",
-            )
 
             if (!source.contains("getInsetsController(")) {
                 continue
@@ -621,6 +631,28 @@ class ExtensionSyncTest {
             }
         }
 
+        val baseSheetDialogFile = File(extRoot, "LocketBaseSheetDialog.java")
+        assertTrue(baseSheetDialogFile.isFile, "Expected LocketBaseSheetDialog.java to exist.")
+        val baseSheetDialog = baseSheetDialogFile.readText()
+        val baseOnStart = extractJavaMethodBody(baseSheetDialog, onStartRegex)
+        assertTrue(
+            baseOnStart != null && baseOnStart.contains("applyBottomSheetWindowInsets("),
+            "LocketBaseSheetDialog must configure bottom-sheet window insets inside onStart().",
+        )
+        val baseShow = extractJavaMethodBody(baseSheetDialog, showRegex)
+        assertTrue(
+            baseShow != null &&
+                Regex("""\bisFinishing\(\)\s*\|\|\s*(?:[A-Za-z0-9_]+\.)?isDestroyed\(\)""").containsMatchIn(baseShow) &&
+                baseShow.contains("LocketLifecycle.registerDialog("),
+            "LocketBaseSheetDialog.show() must check isFinishing() || isDestroyed() and register with LocketLifecycle.",
+        )
+        val dismissRegex = Regex("""(?:public|protected)\s+void\s+dismiss\s*\(\s*\)\s*\{""")
+        val baseDismiss = extractJavaMethodBody(baseSheetDialog, dismissRegex)
+        assertTrue(
+            baseDismiss != null && baseDismiss.contains("LocketLifecycle.unregisterDialog("),
+            "LocketBaseSheetDialog.dismiss() must unregister with LocketLifecycle.",
+        )
+
         val backupDialogFile = File(extRoot, "LocketBackupDialog.java")
         assertTrue(backupDialogFile.isFile, "Expected LocketBackupDialog.java to exist.")
         val backupDialog = backupDialogFile.readText()
@@ -638,12 +670,18 @@ class ExtensionSyncTest {
             backupDialog.contains("setContentView("),
             "LocketBackupDialog must initialize its content view via setContentView(...).",
         )
-
+        val backupExtendsBase = Regex("""\bclass\s+LocketBackupDialog\s+extends\s+LocketBaseSheetDialog\b""").containsMatchIn(backupDialog)
         val backupOnStart = extractJavaMethodBody(backupDialog, onStartRegex)
+        val backupShow = extractJavaMethodBody(backupDialog, showRegex)
         assertTrue(
-            backupOnStart != null &&
-                (backupOnStart.contains("getInsetsController(") || backupOnStart.contains("applyEdgeToEdgeDialogWindow(")),
-            "LocketBackupDialog must configure edge-to-edge window insets/controller inside onStart().",
+            backupExtendsBase ||
+                (
+                    backupOnStart != null &&
+                        (backupOnStart.contains("getInsetsController(") || backupOnStart.contains("applyEdgeToEdgeDialogWindow(")) &&
+                        backupShow != null &&
+                        Regex("""\bisFinishing\(\)\s*\|\|\s*(?:[A-Za-z0-9_]+\.)?isDestroyed\(\)""").containsMatchIn(backupShow)
+                    ),
+            "LocketBackupDialog must extend LocketBaseSheetDialog or configure edge-to-edge onStart() & guarded show().",
         )
         val sheetComponents = File(extRoot, "LocketSheetComponents.java").readText()
         assertTrue(
@@ -651,17 +689,11 @@ class ExtensionSyncTest {
             "LocketSheetComponents.applyEdgeToEdgeDialogWindow must configure WindowInsetsController safely.",
         )
 
-        val backupShow = extractJavaMethodBody(backupDialog, showRegex)
-        assertTrue(
-            backupShow != null &&
-                Regex("""\bisFinishing\(\)\s*\|\|\s*(?:[A-Za-z0-9_]+\.)?isDestroyed\(\)""").containsMatchIn(backupShow),
-            "LocketBackupDialog must override show() with an isFinishing() || isDestroyed() lifecycle guard.",
-        )
-
         val musicSpooferDialog = File(extRoot, "LocketMusicSpooferDialog.java").readText()
+        val musicExtendsBase = Regex("""\bclass\s+LocketMusicSpooferDialog\s+extends\s+LocketBaseSheetDialog\b""").containsMatchIn(musicSpooferDialog)
         assertTrue(
-            musicSpooferDialog.contains("applyBottomSheetWindowInsets("),
-            "LocketMusicSpooferDialog must apply bottom-sheet window & IME insets via applyBottomSheetWindowInsets (H21).",
+            musicExtendsBase || musicSpooferDialog.contains("applyBottomSheetWindowInsets("),
+            "LocketMusicSpooferDialog must extend LocketBaseSheetDialog or apply bottom-sheet window & IME insets via applyBottomSheetWindowInsets (H21).",
         )
 
         val optionJava = File(extRoot, "LocketPatchOption.java").readText()
@@ -826,5 +858,22 @@ class ExtensionSyncTest {
             dir = dir?.parentFile
         }
         return null
+    }
+
+    @Test
+    fun `LocketPatchFeature distinct patchGroup count matches total Morphe patch count`() {
+        val repoRoot = locateRepoRoot() ?: return
+        val featureFile = File(
+            repoRoot,
+            "extensions/extension/src/main/java/io/github/ryuuseiakira/locket/extension/LocketPatchFeature.java",
+        )
+        val src = featureFile.readText(Charsets.UTF_8)
+        val matches = Regex("""(?m)^\s*([A-Z0-9_]+)\(\s*\n?\s*"([^"]+)"\s*,\s*\n?\s*"([^"]+)"""").findAll(src).toList()
+        val distinctGroups = matches.map { it.groupValues[3] }.toSet()
+        assertEquals(
+            allPatches.size,
+            distinctGroups.size,
+            "Distinct patchGroup count (${distinctGroups.size}) must match Morphe patch count (${allPatches.size}).",
+        )
     }
 }

@@ -1228,7 +1228,7 @@ public enum LocketPatchOption {
             "Custom caption presets",
             "Injects your ⭐ Custom gradient caption cards into Locket's caption picker alongside live overlays",
             new Preset[0],
-            false
+            true
     ),
     NO_CROP_PHOTO_FIT(
             "no_crop_photo_fit",

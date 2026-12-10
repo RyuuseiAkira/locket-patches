@@ -118,10 +118,7 @@ val locketSettingsMenuPatch = patch(
 
         mainActivityOnNewIntentFingerprint.method.addInstructions(
             0,
-            """
-                invoke-static/range {p0 .. p1}, $LOCKET_PATCHES_ENTRY_CLASS->handleIntent(Landroid/app/Activity;Landroid/content/Intent;)V
-                invoke-static/range {p0 .. p1}, $LOCKET_SHORTCUTS_MANAGER_CLASS->handleLaunchIntent(Landroid/app/Activity;Landroid/content/Intent;)V
-            """.trimIndent(),
+            "invoke-static/range {p0 .. p1}, $LOCKET_PATCHES_ENTRY_CLASS->handleIntent(Landroid/app/Activity;Landroid/content/Intent;)V",
         )
 
         val getConstantsMethod = rnfbConfigGetConstantsFingerprint.method

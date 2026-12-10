@@ -862,6 +862,8 @@ public final class LocketPatchesSettings {
         LocketPatchesLogger.info("Settings", "Option " + option.id + " = " + normalized);
         if (option == LocketPatchOption.ANTI_UNSEND_MODE) {
             LocketUnsentStore.pruneNow();
+        } else if (option == LocketPatchOption.COVER_SCREEN_MODE) {
+            LocketGridDrawable.dismissCoverHeaderIfRevealed();
         }
         notifyLiveOptionChanged(option);
     }
@@ -885,6 +887,11 @@ public final class LocketPatchesSettings {
             LocketGridDrawable.refreshAll();
         } else if (option == LocketPatchOption.WIDGET_REFRESH_MINUTES) {
             LocketWidgetController.rescheduleNow(appContext);
+        } else if (option == LocketPatchOption.WIDGET_PRIVACY_BLUR
+                || option == LocketPatchOption.WIDGET_BLUR_STRENGTH) {
+            if (appContext != null) {
+                LocketCleanWidget.requestWidgetRefresh(appContext);
+            }
         } else if (option.feature == LocketPatchFeature.CLEAN_MINIMAL_WIDGET) {
             LocketWidgetController.rescheduleNow(appContext);
             LocketCleanWidget.requestWidgetRefresh(appContext);
@@ -925,17 +932,12 @@ public final class LocketPatchesSettings {
             if (appContext != null) {
                 LocketNotificationPrivacy.ensureScreenOffReceiverIfNeeded(appContext);
             }
-        } else if (option == LocketPatchOption.WIDGET_PRIVACY_BLUR
-                || option == LocketPatchOption.WIDGET_BLUR_STRENGTH) {
-            if (appContext != null) {
-                LocketCleanWidget.requestWidgetRefresh(appContext);
-            }
         } else if (option == LocketPatchOption.COVER_SCREEN_SWIPE_DOWN_HEADER) {
             if (!getOptionBoolean(option)) {
                 LocketGridDrawable.dismissCoverHeaderIfRevealed();
             }
-        } else if (option == LocketPatchOption.COVER_SCREEN_MODE) {
-            LocketGridDrawable.dismissCoverHeaderIfRevealed();
+        } else if (option == LocketPatchOption.CUSTOM_CAPTION_PRESETS) {
+            LocketCaptionPresets.pushLiveOverlayItemsToJs();
         } else if (option == LocketPatchOption.RECIPIENTS_MODE) {
             LocketRecipientStore.pushLiveUpdate(appContext);
         } else if (option == LocketPatchOption.CONFIRM_SEND_SCOPE && option.valueKey != null) {
@@ -1304,6 +1306,20 @@ public final class LocketPatchesSettings {
         return isActive(LocketPatchFeature.fromId(featureId));
     }
 
+    static void markApplied(LocketPatchFeature feature) {
+        if (feature != null) {
+            synchronized (APPLIED) {
+                APPLIED.add(feature);
+            }
+        }
+    }
+
+    static void resetAppliedForTest() {
+        synchronized (APPLIED) {
+            APPLIED.clear();
+        }
+    }
+
     public static int getAppliedPatchCount() {
         Set<String> groups = new HashSet<>();
         synchronized (APPLIED) {
@@ -1311,7 +1327,7 @@ public final class LocketPatchesSettings {
                 groups.add(f.patchGroup);
             }
         }
-        return 1 + groups.size(); // Settings menu + distinct applied patches
+        return groups.size();
     }
 
     public static String getLocketVersion(Context context) {

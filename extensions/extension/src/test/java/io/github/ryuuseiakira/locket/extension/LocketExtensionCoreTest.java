@@ -372,8 +372,43 @@ class LocketExtensionCoreTest {
         assertTrue(LocketAppLock.shouldRequireChatUnlock(1_000L, 31_000L, 30));
         assertFalse(LocketAppLock.shouldRequireChatBackgroundRelock(0L, 5_000L, 30));
         assertTrue(LocketAppLock.shouldRequireChatBackgroundRelock(1_000L, 31_000L, 30));
+    }
 
-        // Ensure Draft, OverlaySpoofer, and MusicSpoofer sheets never drop LocketLifecycle or activeDialogRef in onStop()
+    @Test
+    void liveCustomPresetsAccuratePatchCountAndTorch100PercentWork() {
+        assertTrue(LocketPatchOption.CUSTOM_CAPTION_PRESETS.isLive(),
+                "CUSTOM_CAPTION_PRESETS must be marked live=true");
+        assertTrue(LocketCameraProController.shouldApplyTorchStrengthPct(100),
+                "Torch strength 100% must still apply to restore max brightness");
+        assertTrue(LocketCameraProController.shouldApplyTorchStrengthPct(10));
+        assertFalse(LocketCameraProController.shouldApplyTorchStrengthPct(9));
+        assertFalse(LocketCameraProController.shouldApplyTorchStrengthPct(101));
+
+        // Verify distinct patchGroup count across all 94 features equals 61 Morphe patches (60 default + 1 opt-in)
+        java.util.Set<String> allGroups = new java.util.HashSet<>();
+        for (LocketPatchFeature f : LocketPatchFeature.values()) {
+            allGroups.add(f.patchGroup);
+        }
+        assertEquals(61, allGroups.size(), "Each of the 61 Morphe patches must map to 1 distinct patchGroup");
+        assertEquals("settings_menu", LocketPatchFeature.KEEP_SCREEN_AWAKE.patchGroup);
+        assertEquals("settings_menu", LocketPatchFeature.RECENTS_PRIVACY_SHIELD.patchGroup);
+
+        // Verify getAppliedPatchCount() counts distinct groups without +1 inflation
+        LocketPatchesSettings.resetAppliedForTest();
+        LocketPatchesSettings.markApplied(LocketPatchFeature.KEEP_SCREEN_AWAKE);
+        LocketPatchesSettings.markApplied(LocketPatchFeature.RECENTS_PRIVACY_SHIELD);
+        assertEquals(1, LocketPatchesSettings.getAppliedPatchCount());
+        for (LocketPatchFeature f : LocketPatchFeature.values()) {
+            if (f != LocketPatchFeature.DISABLE_PLAY_STORE_UPDATES) {
+                LocketPatchesSettings.markApplied(f);
+            }
+        }
+        assertEquals(60, LocketPatchesSettings.getAppliedPatchCount());
+        LocketPatchesSettings.resetAppliedForTest();
+    }
+
+    @Test
+    void dialogOnStopSafetyRulesHold() throws IOException {
         Path extDir = null;
         File probe = new File("").getAbsoluteFile();
         for (int i = 0; i < 6 && probe != null; i++) {
