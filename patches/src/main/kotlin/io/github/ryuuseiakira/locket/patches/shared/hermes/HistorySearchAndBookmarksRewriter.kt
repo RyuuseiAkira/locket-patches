@@ -1541,6 +1541,16 @@ internal object HistorySearchAndBookmarksRewriter {
         stringIds: Map<String, Int>,
         mutation: HermesMutation.HistorySearchFilter,
     ): RelocationResult {
+        val publisherRes = patchFriendsDropdownDrawablePublisher(doc, stringIds, mutation)
+        val overlayRes = patchHistoryFeedActionOverlay(doc, stringIds, mutation)
+        return RelocationResult(publisherRes.sites + overlayRes.sites)
+    }
+
+    private fun patchFriendsDropdownDrawablePublisher(
+        doc: HbcDocument,
+        stringIds: Map<String, Int>,
+        mutation: HermesMutation.HistorySearchFilter,
+    ): RelocationResult {
         val ffvId = stringIds.getValue("friendFilterModalVisible")
         val filterId = stringIds.getValue("filter")
         val flatListId = stringIds.getValue("FlatList")
@@ -1552,23 +1562,11 @@ internal object HistorySearchAndBookmarksRewriter {
             meta
         }
         require(headerMatches.size == 1) {
-            "Expected 1 HistoryHeader matching friendFilterModalVisible+filter without FlatList, found ${headerMatches.size}."
+            "Expected 1 FriendsDropdownButton matching friendFilterModalVisible+filter without FlatList, found ${headerMatches.size}."
         }
         val hdrFn = headerMatches.single()
         val hdrCode = doc.copySlice(hdrFn.codeOffset, hdrFn.codeSize)
-        requireSmallMutableFn(hdrFn, "HistoryHeader", rejectStackTopCalls = true, code = hdrCode)
-
-        val childClosures = HbcDecoder.collectChildClosures(hdrCode, generatorsOnly = false)
-            .distinct()
-            .map(doc::readFunctionMeta)
-            .filter { cm ->
-                cm.paramCount == 1 &&
-                    !HbcDecoder.containsStackTopCallOp(doc.copySlice(cm.codeOffset, cm.codeSize))
-            }
-        require(childClosures.size == 1) {
-            "Expected 1 paramCount=1 non-stackTop bridge child closure in HistoryHeader fn#${hdrFn.index}, found ${childClosures.size}."
-        }
-        val bridgeChildFn = childClosures.single()
+        requireSmallMutableFn(hdrFn, "FriendsDropdownButton", rejectStackTopCalls = true, code = hdrCode)
 
         val avatarFn = RNFBConfigGuardRewriter.findUniqueTarget(
             doc = doc,
@@ -1579,15 +1577,120 @@ internal object HistorySearchAndBookmarksRewriter {
         val avatarCode = doc.copySlice(avatarFn.codeOffset, avatarFn.codeSize)
         val drawableId = stringIds.getValue("LocketVectorDrawable")
         val slotDrawable = findEnvSlotBeforeGetById(avatarCode, envLevel = 0, targetStringId = drawableId)
+        require(slotDrawable >= 0) {
+            "Could not resolve LocketVectorDrawable env0 slot in UserOrPlaceholderAvatar fn#${avatarFn.index}."
+        }
+
+        val insnPcs = collectInsnPcs(hdrCode)
+        var rModEnv = -1
+        var getModEnvEnd = -1
+        for (pc in insnPcs) {
+            val len = HbcOpcodes.stepInstruction(hdrCode, pc, hdrCode.size)
+            if (hdrCode[pc] == OP_GET_ENVIRONMENT && rModEnv < 0 && (hdrCode[pc + 2].toInt() and 0xff) == 0) {
+                rModEnv = hdrCode[pc + 1].toInt() and 0xff
+                getModEnvEnd = pc + len
+                break
+            }
+        }
+        require(rModEnv >= 0 && getModEnvEnd > 0) {
+            "Missing FriendsDropdownButton env0 anchor in fn#${hdrFn.index}."
+        }
+
+        // Publish LocketVectorDrawable onto globalThis without touching "All Friends" button UI.
+        val origMaxReg = HbcDecoder.maxUsedLocalRegister(hdrCode)
+        val t0 = origMaxReg + 1
+        val t1 = origMaxReg + 2
+        val t2 = origMaxReg + 3
+        val newFrameSize = maxOf(
+            hdrFn.frameSize,
+            t2 + 1 + HbcOpcodes.maxFixedCallOutgoingSlots(hdrCode),
+        )
+        require(newFrameSize <= MAX_SMALL_FRAME_SIZE) {
+            "FriendsDropdownButton fn#${hdrFn.index} frameSize=$newFrameSize exceeds MAX_SMALL_FRAME_SIZE."
+        }
+
+        val baseCache = maxOf(hdrFn.highestReadCacheIndex, HbcDecoder.maxUsedReadCacheIndex(hdrCode)) + 1
+        val asm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = 48)
+        val lblDone = asm.createLabel("pubLvdDone")
+        asm.loadFromEnv(t0, rModEnv, slotDrawable)
+        asm.jmpFalse(t0, lblDone)
+        asm.getById(t0, t0, drawableId)
+        asm.jmpFalse(t0, lblDone)
+        asm.getGlobalObject(t1)
+        asm.loadConstString(t2, drawableId)
+        asm.putByVal(t1, t2, t0)
+        asm.bind(lblDone)
+
+        val inserted = HbcRelocator.insertAndAdjustJumpsWithMap(
+            origCode = hdrCode,
+            insertOff = getModEnvEnd,
+            insertedBlock = asm.finish(),
+            label = "${mutation.label}:HistoryDrawablePublisher",
+            redirectTargetsAtInsertOff = false,
+        )
+        return HbcRelocator.relocateSmallFunction(
+            doc = doc,
+            orig = hdrFn,
+            newCode = inserted.code,
+            newFrameSize = newFrameSize,
+            newHighestReadCacheIndex = maxOf(hdrFn.highestReadCacheIndex, asm.highestReadCacheIndex),
+            siteLabel = "${mutation.label}:HistoryDrawablePublisher",
+            exceptionHandlerMap = inserted.origToNewPc,
+            exceptionHandlerEndMap = inserted.origEndToNewPc,
+        )
+    }
+
+    private fun patchHistoryFeedActionOverlay(
+        doc: HbcDocument,
+        stringIds: Map<String, Int>,
+        mutation: HermesMutation.HistorySearchFilter,
+    ): RelocationResult {
+        val emptyId = stringIds.getValue("")
+        val reqIds = listOf(
+            stringIds.getValue("reactionBar"),
+            stringIds.getValue("reactionBarWrapper"),
+            stringIds.getValue("reactionBarInner"),
+            stringIds.getValue("ActivityPill"),
+            stringIds.getValue("SendReaction"),
+        )
+        val candidates = doc.functionsNamed(emptyId).filter { fn ->
+            fn.paramCount == 1 && HbcDecoder.containsAllStringRefs(doc, fn, reqIds)
+        }
+        require(candidates.size == 1) {
+            "Expected 1 History feed component function, found ${candidates.size}."
+        }
+        val hdrFn = candidates.single()
+        val hdrCode = doc.copySlice(hdrFn.codeOffset, hdrFn.codeSize)
+        requireSmallMutableFn(hdrFn, "History", rejectStackTopCalls = true, code = hdrCode)
+
+        val openMessageInputId = stringIds.getValue("openMessageInput")
+        val childClosures = HbcDecoder.collectChildClosures(hdrCode, generatorsOnly = false)
+            .distinct()
+            .map(doc::readFunctionMeta)
+            .filter { cm ->
+                cm.nameId == openMessageInputId &&
+                    cm.paramCount == 1 &&
+                    !HbcDecoder.containsStackTopCallOp(doc.copySlice(cm.codeOffset, cm.codeSize))
+            }
+        require(childClosures.size == 1) {
+            "Expected 1 paramCount=1 non-stackTop openMessageInput child closure in History fn#${hdrFn.index}, found ${childClosures.size}."
+        }
+        val bridgeChildFn = childClosures.single()
+
         val useEffectId = stringIds.getValue("useEffect")
         val viewId = stringIds.getValue("View")
         val jsxsId = stringIds.getValue("jsxs")
+        val drawableId = stringIds.getValue("LocketVectorDrawable")
+        val useDimensionsId = stringIds.getValue("useDimensions")
+        val reactionBarHeightId = stringIds.getValue("REACTION_BAR_HEIGHT")
+        val childrenId = stringIds.getValue("children")
+
         val slotReact = findEnvSlotBeforeGetById(hdrCode, envLevel = 0, targetStringId = useEffectId)
         val slotRn = findEnvSlotBeforeGetById(hdrCode, envLevel = 0, targetStringId = viewId)
         val slotJsx = findEnvSlotBeforeGetById(hdrCode, envLevel = 0, targetStringId = jsxsId)
-        require(slotReact >= 0 && slotRn >= 0 && slotJsx >= 0 && slotDrawable >= 0) {
-            "Could not resolve HistoryHeader env0 slots in fn#${hdrFn.index} " +
-                "(react=$slotReact, rn=$slotRn, jsx=$slotJsx, drawable=$slotDrawable)."
+        require(slotReact >= 0 && slotRn >= 0 && slotJsx >= 0) {
+            "Could not resolve History env0 slots in fn#${hdrFn.index} " +
+                "(react=$slotReact, rn=$slotRn, jsx=$slotJsx)."
         }
 
         val insnPcs = collectInsnPcs(hdrCode)
@@ -1595,8 +1698,15 @@ internal object HistorySearchAndBookmarksRewriter {
         var rModEnv = -1
         var createEnvEnd = -1
         var getModEnvEnd = -1
-        val retSites = ArrayList<Pair<Int, Int>>(2)
-        for (pc in insnPcs) {
+        var dimDst = -1
+        var dimCallEnd = -1
+        var bottomResDst = -1
+        var bottomResEnd = -1
+        var lastChPutPc = -1
+        var childrenArrReg = -1
+        var retPc = -1
+        for (i in insnPcs.indices) {
+            val pc = insnPcs[i]
             val len = HbcOpcodes.stepInstruction(hdrCode, pc, hdrCode.size)
             val op = hdrCode[pc]
             if (op == OP_CREATE_ENVIRONMENT && rLocalEnv < 0) {
@@ -1605,16 +1715,43 @@ internal object HistorySearchAndBookmarksRewriter {
             } else if (op == OP_GET_ENVIRONMENT && rModEnv < 0 && (hdrCode[pc + 2].toInt() and 0xff) == 0) {
                 rModEnv = hdrCode[pc + 1].toInt() and 0xff
                 getModEnvEnd = pc + len
-            } else if (op == OP_RET) {
-                retSites.add(pc to (hdrCode[pc + 1].toInt() and 0xff))
+            }
+            val g = HbcDecoder.decodeGetById(hdrCode, pc, hdrCode.size)
+            if (g != null && g.stringId == useDimensionsId && dimCallEnd < 0 && i + 1 < insnPcs.size) {
+                val npc = insnPcs[i + 1]
+                if (hdrCode[npc] == HbcOpcodes.OP_CALL1) {
+                    dimDst = hdrCode[npc + 1].toInt() and 0xff
+                    dimCallEnd = npc + HbcOpcodes.stepInstruction(hdrCode, npc, hdrCode.size)
+                }
+            }
+            if (g != null && g.stringId == reactionBarHeightId && bottomResEnd < 0 && i + 1 < insnPcs.size) {
+                val npc = insnPcs[i + 1]
+                if (hdrCode[npc] == HbcOpcodes.OP_ADD) {
+                    bottomResDst = hdrCode[npc + 1].toInt() and 0xff
+                    bottomResEnd = npc + HbcOpcodes.stepInstruction(hdrCode, npc, hdrCode.size)
+                }
+            }
+            val pno = HbcDecoder.decodePutNewOwnById(hdrCode, pc, hdrCode.size)
+            if (pno != null && pno.stringId == childrenId) {
+                lastChPutPc = pc
+                childrenArrReg = pno.valReg
+            }
+            if (op == OP_RET) {
+                retPc = pc
             }
         }
-        require(rLocalEnv >= 0 && rModEnv >= 0 && createEnvEnd > 0 && getModEnvEnd > 0 && retSites.isNotEmpty()) {
-            "Missing HistoryHeader prologue/ret anchors in fn#${hdrFn.index}."
-        }
         val prologueInsertOff = maxOf(createEnvEnd, getModEnvEnd)
+        require(
+            rLocalEnv >= 0 && rModEnv >= 0 && prologueInsertOff > 0 &&
+                dimDst >= 0 && dimCallEnd > prologueInsertOff &&
+                bottomResDst >= 0 && bottomResEnd > dimCallEnd &&
+                lastChPutPc > bottomResEnd && childrenArrReg >= 0 && retPc > lastChPutPc,
+        ) {
+            "Missing History anchors in fn#${hdrFn.index} " +
+                "(prologue=$prologueInsertOff, dim=$dimCallEnd, bottom=$bottomResEnd, ch=$lastChPutPc, ret=$retPc)."
+        }
 
-        // 1. Patch bridge child closure (fn#52207 / fn#52209) with VolumeKeyModule.addListener clear handlers.
+        // 1. Patch openMessageInput closure with VolumeKeyModule.addListener clear/action handlers.
         val bridgeRes = patchHistoryHeaderBridgeClosure(
             doc = doc,
             stringIds = stringIds,
@@ -1622,55 +1759,85 @@ internal object HistorySearchAndBookmarksRewriter {
             mutation = mutation,
         )
 
-        // 2. Patch HistoryHeader with unconditional useState(0) -> globalThis["mode"], async refresh ticker -> globalThis["m"],
-        //    and top pill + mode indicator bar right below the "Everyone / Friends" header tab.
+        // 2. Persistent saved registers (rSavedLocalEnv..rSavedBottomReserve) + 4 prologue-only scratch regs,
+        //    plus 32 dead registers from [0..origMaxReg] for Trampoline B right before final children assignment.
+        val excHandlers = HbcRelocator.readExceptionHandlers(doc, hdrFn)
         val origMaxReg = HbcDecoder.maxUsedLocalRegister(hdrCode)
         val rSavedLocalEnv = origMaxReg + 1
         val rSavedModEnv = origMaxReg + 2
-        val rRnfbMod = origMaxReg + 3
-        val rBmEnabled = origMaxReg + 4
-        val rSearchEnabled = origMaxReg + 5
-        val rPillCfg = origMaxReg + 6
-        val rBmMap = origMaxReg + 7
-        val rVipMap = origMaxReg + 8
-        val rMoment = origMaxReg + 9
-        val rAuthUid = origMaxReg + 10
-        val rFlt = origMaxReg + 11
-        val rHasBm = origMaxReg + 12
-        val rHasSearch = origMaxReg + 13
-        val rRnMod = origMaxReg + 14
-        val rLvdMod = origMaxReg + 15
-        val rJsxFn = origMaxReg + 16
-        val rJsxsFn = origMaxReg + 17
-        val rTouch = origMaxReg + 18
-        val rRows = origMaxReg + 19
-        val rBtns = origMaxReg + 20
-        val rPills = origMaxReg + 21
-        val rBridgeFn = origMaxReg + 22
-        val rBindFn = origMaxReg + 23
-        val rSearchText = origMaxReg + 24
-        val t0 = origMaxReg + 25
-        val t1 = origMaxReg + 26
-        val t2 = origMaxReg + 27
-        val t3 = origMaxReg + 28
-        val t4 = origMaxReg + 29
-        val t5 = origMaxReg + 30
-        val t6 = origMaxReg + 31
-        val t7 = origMaxReg + 32
+        val rSavedDims = origMaxReg + 3
+        val rSavedBottomReserve = origMaxReg + 4
+        val p0 = origMaxReg + 5
+        val p1 = origMaxReg + 6
+        val p2 = origMaxReg + 7
+        val p3 = origMaxReg + 8
+
+        val liveTailExclude = HashSet<Int>(16)
+        for (pc in insnPcs) {
+            if (pc < lastChPutPc) continue
+            val acc = HbcOpcodes.instructionRegAccess(hdrCode, pc, hdrCode.size, hdrFn.frameSize)
+            for (r in acc.reads) liveTailExclude.add(r)
+            for (r in acc.writes) liveTailExclude.add(r)
+        }
+        liveTailExclude.addAll(listOf(rSavedLocalEnv, rSavedModEnv, rSavedDims, rSavedBottomReserve))
+        val deadPool = MomentSaveShareRewriter.findDeadLowRegisters(
+            code = hdrCode,
+            atPc = lastChPutPc,
+            frameSize = origMaxReg + 1,
+            exclude = liveTailExclude,
+            count = 32,
+            exceptionHandlers = excHandlers,
+        )
+        require(deadPool.size == 32) {
+            "Expected 32 dead registers at History tail fn#${hdrFn.index}, got ${deadPool.size}."
+        }
+        val rRnfbMod = deadPool[0]
+        val rBmEnabled = deadPool[1]
+        val rSearchEnabled = deadPool[2]
+        val rPillCfg = deadPool[3]
+        val rBmMap = deadPool[4]
+        val rVipMap = deadPool[5]
+        val rMoment = deadPool[6]
+        val rAuthUid = deadPool[7]
+        val rFlt = deadPool[8]
+        val rHasBm = deadPool[9]
+        val rHasSearch = deadPool[10]
+        val rRnMod = deadPool[11]
+        val rLvdMod = deadPool[12]
+        val rJsxFn = deadPool[13]
+        val rJsxsFn = deadPool[14]
+        val rTouch = deadPool[15]
+        val rRows = deadPool[16]
+        val rBtns = deadPool[17]
+        val rPills = deadPool[18]
+        val rBridgeFn = deadPool[19]
+        val rBindFn = deadPool[20]
+        val rSearchText = deadPool[21]
+        val rTopVal = deadPool[22]
+        val rBandH = deadPool[23]
+        val t0 = deadPool[24]
+        val t1 = deadPool[25]
+        val t2 = deadPool[26]
+        val t3 = deadPool[27]
+        val t4 = deadPool[28]
+        val t5 = deadPool[29]
+        val t6 = deadPool[30]
+        val t7 = deadPool[31]
 
         val newFrameSize = maxOf(
             hdrFn.frameSize,
-            t7 + 1 + maxOf(CALL4_OUTGOING_SLOTS, HbcOpcodes.maxFixedCallOutgoingSlots(hdrCode)),
+            p3 + 1 + maxOf(CALL4_OUTGOING_SLOTS, HbcOpcodes.maxFixedCallOutgoingSlots(hdrCode)),
         )
         require(newFrameSize <= MAX_SMALL_FRAME_SIZE) {
-            "HistoryHeader fn#${hdrFn.index} frameSize=$newFrameSize exceeds MAX_SMALL_FRAME_SIZE."
+            "History fn#${hdrFn.index} frameSize=$newFrameSize exceeds MAX_SMALL_FRAME_SIZE."
         }
 
-        val insertions = ArrayList<InsertionSite>(1 + retSites.size)
-        insertions.add(InsertionSite(prologueInsertOff, byteArrayOf(OP_JMP_LONG, 0, 0, 0, 0), redirectTargetsAtInsertOff = false))
-        for ((retPc, _) in retSites) {
-            insertions.add(InsertionSite(retPc, byteArrayOf(OP_JMP_LONG, 0, 0, 0, 0), redirectTargetsAtInsertOff = true))
-        }
+        val insertions = listOf(
+            InsertionSite(prologueInsertOff, byteArrayOf(OP_JMP_LONG, 0, 0, 0, 0), redirectTargetsAtInsertOff = false),
+            InsertionSite(dimCallEnd, byteArrayOf(OP_JMP_LONG, 0, 0, 0, 0), redirectTargetsAtInsertOff = false),
+            InsertionSite(bottomResEnd, byteArrayOf(OP_JMP_LONG, 0, 0, 0, 0), redirectTargetsAtInsertOff = false),
+            InsertionSite(lastChPutPc, byteArrayOf(OP_JMP_LONG, 0, 0, 0, 0), redirectTargetsAtInsertOff = true),
+        )
         val inserted = insertMultipleAndAdjustJumps(
             origCode = hdrCode,
             insertions = insertions,
@@ -1679,36 +1846,62 @@ internal object HistorySearchAndBookmarksRewriter {
         val body = inserted.code
         val prologueStubOff = inserted.insertedAtPc.getValue(prologueInsertOff)
         val prologueResumePc = inserted.origToNewPc.getValue(prologueInsertOff)
+        val dimStubOff = inserted.insertedAtPc.getValue(dimCallEnd)
+        val dimResumePc = inserted.origToNewPc.getValue(dimCallEnd)
+        val bottomStubOff = inserted.insertedAtPc.getValue(bottomResEnd)
+        val bottomResumePc = inserted.origToNewPc.getValue(bottomResEnd)
+        val chStubOff = inserted.insertedAtPc.getValue(lastChPutPc)
+        val chResumePc = inserted.origToNewPc.getValue(lastChPutPc)
 
         val baseCache = maxOf(hdrFn.highestReadCacheIndex, HbcDecoder.maxUsedReadCacheIndex(body)) + 1
-        val asm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = body.size + 2600)
+        val asm = HbcAssembler(doc, initialReadCacheIndex = baseCache, initialCapacity = body.size + 2800)
         asm.emitRaw(body)
 
         val bindId = stringIds.getValue("bind")
 
-        // Trampoline A: unconditional useState(0) -> globalThis["mode"] & bind(3) async ticker -> globalThis["m"].
+        // Trampoline A0: unconditional useState(0) -> globalThis["mode"] & openMessageInput.bind(3) -> globalThis["m"].
         val trampProloguePc = asm.pc
         asm.mov(rSavedLocalEnv, rLocalEnv)
         asm.mov(rSavedModEnv, rModEnv)
-        asm.loadFromEnv(t0, rSavedModEnv, slotReact)
-        asm.getById(t0, t0, stringIds.getValue("useState"))
-        asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, t1)
-        asm.loadConstInt(t2, 0)
-        asm.call2(t0, t0, t1, t2)
-        asm.loadConstInt(t1, 1)
-        asm.getByVal(t0, t0, t1)
-        asm.getGlobalObject(t1)
-        asm.loadConstString(t2, stringIds.getValue("mode"))
-        asm.putByVal(t1, t2, t0)
-        asm.createClosure(t0, rSavedLocalEnv, bridgeChildFn.index)
-        asm.getById(t3, t0, bindId)
-        asm.loadConstInt(t2, 3)
-        asm.call2(t0, t3, t0, t2)
-        asm.loadConstString(t2, stringIds.getValue("m"))
-        asm.putByVal(t1, t2, t0)
-        val backPrologueOff = asm.pc
-        asm.emitByte(OP_JMP_LONG)
-        asm.emitI32Le(prologueResumePc - backPrologueOff)
+        asm.loadFromEnv(p0, rSavedModEnv, slotReact)
+        asm.getById(p0, p0, stringIds.getValue("useState"))
+        asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, p1)
+        asm.loadConstInt(p2, 0)
+        asm.call2(p0, p0, p1, p2)
+        asm.loadConstInt(p1, 1)
+        asm.getByVal(p0, p0, p1)
+        asm.getGlobalObject(p1)
+        asm.loadConstString(p2, stringIds.getValue("mode"))
+        asm.putByVal(p1, p2, p0)
+        asm.createClosure(p0, rSavedLocalEnv, bridgeChildFn.index)
+        asm.getById(p3, p0, bindId)
+        asm.loadConstInt(p2, 3)
+        asm.call2(p0, p3, p0, p2)
+        asm.loadConstString(p2, stringIds.getValue("m"))
+        asm.putByVal(p1, p2, p0)
+        run {
+            val jmpOff = asm.pc
+            asm.emitByte(OP_JMP_LONG)
+            asm.emitI32Le(prologueResumePc - jmpOff)
+        }
+
+        // Trampoline A1: save useDimensions() result into rSavedDims.
+        val trampDimPc = asm.pc
+        asm.mov(rSavedDims, dimDst)
+        run {
+            val jmpOff = asm.pc
+            asm.emitByte(OP_JMP_LONG)
+            asm.emitI32Le(dimResumePc - jmpOff)
+        }
+
+        // Trampoline A2: save computed bottomReserve into rSavedBottomReserve.
+        val trampBottomPc = asm.pc
+        asm.mov(rSavedBottomReserve, bottomResDst)
+        run {
+            val jmpOff = asm.pc
+            asm.emitByte(OP_JMP_LONG)
+            asm.emitI32Le(bottomResumePc - jmpOff)
+        }
 
         val jsxId = stringIds.getValue("jsx")
         val touchableOpacityId = stringIds.getValue("TouchableOpacity")
@@ -1753,10 +1946,9 @@ internal object HistorySearchAndBookmarksRewriter {
         val fontSizeId = stringIds.getValue("fontSize")
         val fontWeightId = stringIds.getValue("fontWeight")
         val weight600Id = stringIds.getValue("600")
-        val goldHexId = stringIds.getValue("#FFD700")
-        val whiteHexId = stringIds.getValue("#FFFFFF")
+        val goldHexId = stringIds.getValue("#FFB800")
+        val whiteHexId = stringIds.getValue("rgba(255, 255, 255, 0.84)")
         val styleId = stringIds.getValue("style")
-        val childrenId = stringIds.getValue("children")
         val onPressId = stringIds.getValue("onPress")
         val onLongPressId = stringIds.getValue("onLongPress")
         val delayLongPressId = stringIds.getValue("delayLongPress")
@@ -1768,16 +1960,27 @@ internal object HistorySearchAndBookmarksRewriter {
         val justifyContentId = stringIds.getValue("justifyContent")
         val centerId = stringIds.getValue("center")
         val gapId = stringIds.getValue("gap")
-        val marginTopId = stringIds.getValue("marginTop")
-        val marginBottomId = stringIds.getValue("marginBottom")
         val paddingHorizontalId = stringIds.getValue("paddingHorizontal")
         val paddingVerticalId = stringIds.getValue("paddingVertical")
         val borderRadiusId = stringIds.getValue("borderRadius")
         val borderWidthId = stringIds.getValue("borderWidth")
         val borderColorId = stringIds.getValue("borderColor")
         val backgroundColorId = stringIds.getValue("backgroundColor")
-        val pillBgId = stringIds.getValue("rgba(0, 0, 0, 0.25)")
-        val pillBorderId = stringIds.getValue("rgba(255, 255, 255, 0.2)")
+        val pillBgId = stringIds.getValue("rgba(255, 255, 255, 0.08)")
+        val pillBorderId = stringIds.getValue("rgba(255, 255, 255, 0.12)")
+        val positionId = stringIds.getValue("position")
+        val absoluteId = stringIds.getValue("absolute")
+        val topId = stringIds.getValue("top")
+        val leftId = stringIds.getValue("left")
+        val rightId = stringIds.getValue("right")
+        val pointerEventsId = stringIds.getValue("pointerEvents")
+        val boxNoneId = stringIds.getValue("box-none")
+        val zIndexId = stringIds.getValue("zIndex")
+        val elevationId = stringIds.getValue("elevation")
+        val insetsId = stringIds.getValue("insets")
+        val headerHeightId = stringIds.getValue("headerHeight")
+        val appHeightId = stringIds.getValue("appHeight")
+        val appWidthId = stringIds.getValue("appWidth")
         val searchConfigKeyId = stringIds.getValue(mutation.configKey)
 
         fun emitVectorIcon(dst: Int, iconNameId: Int, tintHexId: Int, sizeDp: Int) {
@@ -1811,7 +2014,7 @@ internal object HistorySearchAndBookmarksRewriter {
             asm.newObject(t4)
             asm.loadConstDouble(t5, 0.7)
             asm.putNewOwnById(t4, t5, activeOpacityId)
-            asm.loadConstInt(t5, 8)
+            asm.loadConstInt(t5, 10)
             asm.putNewOwnById(t4, t5, hitSlopId)
             emitBindAction(t5, tapAction)
             asm.putNewOwnById(t4, t5, onPressId)
@@ -1894,44 +2097,46 @@ internal object HistorySearchAndBookmarksRewriter {
             asm.call2(t5, t4, rPills, t3)
         }
 
-        // Trampoline B (per Ret site): append translucent Quick-Action Pill + Mode Indicator bar right under header tabs.
-        val retStubPatches = ArrayList<Pair<Int, Int>>(retSites.size)
-        val extraHandlers = ArrayList<Triple<Int, Int, Int>>(3 * retSites.size)
-        for ((idx, retPair) in retSites.withIndex()) {
-            val (retPc, rRet) = retPair
-            val retStubOff = inserted.insertedAtPc.getValue(retPc)
-            val retResumePc = inserted.origToNewPc.getValue(retPc)
-            val trampRetPc = asm.pc
-            retStubPatches.add(retStubOff to trampRetPc)
-
-            val lblHaveCfg = asm.createLabel("hdrHaveCfg_$idx")
-            val lblHaveFlt = asm.createLabel("hdrHaveFlt_$idx")
-            val lblCheckSearch = asm.createLabel("hdrCheckSearch_$idx")
-            val lblCheckFrom = asm.createLabel("hdrCheckFrom_$idx")
-            val lblSetSearchTrue = asm.createLabel("hdrSearchTrue_$idx")
-            val lblAfterFlags = asm.createLabel("hdrAfterFlags_$idx")
-            val lblStartBuild = asm.createLabel("hdrStartBuild_$idx")
-            val lblSkipQuickPill = asm.createLabel("hdrSkipQuick_$idx")
-            val lblBmNotSaved = asm.createLabel("hdrBmUnsaved_$idx")
-            val lblAfterBmColor = asm.createLabel("hdrAfterBmCol_$idx")
-            val lblIcon2 = asm.createLabel("hdrIcon2_$idx")
-            val lblBmFeedIdle = asm.createLabel("hdrBmFeedIdle_$idx")
-            val lblBmFeedPush = asm.createLabel("hdrBmFeedPush_$idx")
-            val lblIcon3 = asm.createLabel("hdrIcon3_$idx")
-            val lblSearchIdle = asm.createLabel("hdrSearchIdle_$idx")
-            val lblSearchPush = asm.createLabel("hdrSearchPush_$idx")
-            val lblIcon4 = asm.createLabel("hdrIcon4_$idx")
-            val lblVipIdle = asm.createLabel("hdrVipIdle_$idx")
-            val lblVipPush = asm.createLabel("hdrVipPush_$idx")
-            val lblFinalizeQuickPill = asm.createLabel("hdrFinalQuick_$idx")
-            val lblBuildModeRow = asm.createLabel("hdrBuildMode_$idx")
-            val lblCheckSearchPill = asm.createLabel("hdrSearchPill_$idx")
-            val lblBuildModeContainer = asm.createLabel("hdrModeBox_$idx")
-            val lblSearchLabelDone = asm.createLabel("hdrSearchLbl_$idx")
-            val lblBuildModeRowView = asm.createLabel("hdrModeRowView_$idx")
-            val lblWrapRows = asm.createLabel("hdrWrapRows_$idx")
-            val lblDoWrap = asm.createLabel("hdrDoWrap_$idx")
-            val lblResumeRet = asm.createLabel("hdrResumeRet_$idx")
+        // Trampoline B (at last PutNewOwnById("children") before Ret):
+        // Append floating translucent Quick-Action Pill + Mode Indicator bar centered between "All Friends" and the moment photo.
+        val extraHandlers = ArrayList<Triple<Int, Int, Int>>(3)
+        val trampChPc = asm.pc
+        run {
+            val lblHaveCfg = asm.createLabel("hdrHaveCfg")
+            val lblHaveFlt = asm.createLabel("hdrHaveFlt")
+            val lblCheckSearch = asm.createLabel("hdrCheckSearch")
+            val lblCheckFrom = asm.createLabel("hdrCheckFrom")
+            val lblSetSearchTrue = asm.createLabel("hdrSearchTrue")
+            val lblAfterFlags = asm.createLabel("hdrAfterFlags")
+            val lblAfterInsets = asm.createLabel("hdrAfterInsets")
+            val lblAfterHdrH = asm.createLabel("hdrAfterHdrH")
+            val lblNotCoverPos = asm.createLabel("hdrNotCoverPos")
+            val lblAfterAppH = asm.createLabel("hdrAfterAppH")
+            val lblAfterAppW = asm.createLabel("hdrAfterAppW")
+            val lblHalfPositive = asm.createLabel("hdrHalfPos")
+            val lblBandClampDone = asm.createLabel("hdrBandClamp")
+            val lblPositionDone = asm.createLabel("hdrPosDone")
+            val lblStartBuild = asm.createLabel("hdrStartBuild")
+            val lblSkipQuickPill = asm.createLabel("hdrSkipQuick")
+            val lblBmNotSaved = asm.createLabel("hdrBmUnsaved")
+            val lblAfterBmColor = asm.createLabel("hdrAfterBmCol")
+            val lblIcon2 = asm.createLabel("hdrIcon2")
+            val lblBmFeedIdle = asm.createLabel("hdrBmFeedIdle")
+            val lblBmFeedPush = asm.createLabel("hdrBmFeedPush")
+            val lblIcon3 = asm.createLabel("hdrIcon3")
+            val lblSearchIdle = asm.createLabel("hdrSearchIdle")
+            val lblSearchPush = asm.createLabel("hdrSearchPush")
+            val lblIcon4 = asm.createLabel("hdrIcon4")
+            val lblVipIdle = asm.createLabel("hdrVipIdle")
+            val lblVipPush = asm.createLabel("hdrVipPush")
+            val lblFinalizeQuickPill = asm.createLabel("hdrFinalQuick")
+            val lblBuildModeRow = asm.createLabel("hdrBuildMode")
+            val lblCheckSearchPill = asm.createLabel("hdrSearchPill")
+            val lblBuildModeContainer = asm.createLabel("hdrModeBox")
+            val lblSearchLabelDone = asm.createLabel("hdrSearchLbl")
+            val lblBuildModeRowView = asm.createLabel("hdrModeRowView")
+            val lblWrapRows = asm.createLabel("hdrWrapRows")
+            val lblResumeRet = asm.createLabel("hdrResumeRet")
 
             RNFBConfigGuardRewriter.emitLoadConfigObject(
                 asm = asm,
@@ -1952,8 +2157,12 @@ internal object HistorySearchAndBookmarksRewriter {
             asm.jmpTrue(rBmEnabled, lblHaveFlt)
             asm.jmpFalse(rSearchEnabled, lblResumeRet)
 
-            // Resolve React Native + jsx + LocketVectorDrawable (fail-soft to original rRet).
+            // Resolve globalThis["LocketVectorDrawable"], React Native, and jsx/jsxs (fail-soft).
             asm.bind(lblHaveFlt)
+            asm.getGlobalObject(t0)
+            asm.loadConstString(t1, drawableId)
+            asm.getByVal(rLvdMod, t0, t1)
+            asm.jmpFalse(rLvdMod, lblResumeRet)
             asm.loadFromEnv(rRnMod, rSavedModEnv, slotRn)
             asm.jmpFalse(rRnMod, lblResumeRet)
             asm.getById(rTouch, rRnMod, touchableOpacityId)
@@ -1962,10 +2171,6 @@ internal object HistorySearchAndBookmarksRewriter {
             asm.jmpFalse(t0, lblResumeRet)
             asm.getById(t0, rRnMod, textId)
             asm.jmpFalse(t0, lblResumeRet)
-            asm.loadFromEnv(rLvdMod, rSavedModEnv, slotDrawable)
-            asm.jmpFalse(rLvdMod, lblResumeRet)
-            asm.getById(rLvdMod, rLvdMod, drawableId)
-            asm.jmpFalse(rLvdMod, lblResumeRet)
             asm.loadFromEnv(t0, rSavedModEnv, slotJsx)
             asm.jmpFalse(t0, lblResumeRet)
             asm.getById(rJsxFn, t0, jsxId)
@@ -1973,7 +2178,7 @@ internal object HistorySearchAndBookmarksRewriter {
             asm.jmpFalse(rJsxFn, lblResumeRet)
             asm.jmpFalse(rJsxsFn, lblResumeRet)
 
-            // Load globalThis["filter"], pill, bookmarks, saved, moment, authUserId
+            // Load globalThis["filter"], flags rHasBm & rHasSearch, and hydrate rPillCfg
             asm.getGlobalObject(t0)
             asm.loadConstString(t1, filterKeyId)
             asm.getByVal(rFlt, t0, t1)
@@ -2017,30 +2222,94 @@ internal object HistorySearchAndBookmarksRewriter {
                     rTmp0 = t0,
                     rTmp1 = t1,
                     rTmp2 = t2,
-                    labelPrefix = "hdrPillCfg_$idx",
+                    labelPrefix = "hdrPillCfg",
                 ),
             )
 
             asm.createClosure(rBridgeFn, rSavedLocalEnv, bridgeChildFn.index)
             asm.getById(rBindFn, rBridgeFn, bindId)
 
-            // rows = [origHeader]; append Row 1 (quick pill) and/or Row 2 (mode indicators).
-            asm.newArray(rRows, 1)
-            asm.putOwnByIndex(rRows, rRet, 0)
+            // Compute overlay band [rTopVal, rTopVal + rBandH]:
+            //   insetsTop = rSavedDims?.insets?.top || 0
+            //   hdrH = rSavedDims?.headerHeight || 72
+            //   cover active -> top = insetsTop + 6, bandH = 32 (and skip Row 1)
+            //   unfolded     -> friendsBottom = insetsTop + hdrH - 14
+            //                   photoTop = insetsTop + hdrH + max(0, appHeight - insetsTop - hdrH - bottomReserve - appWidth - 65) * 0.5
+            //                   bandH = max(40, photoTop - friendsBottom)
+            asm.loadConstInt(t3, 0) // t3 = insetsTop
+            asm.jmpFalse(rSavedDims, lblAfterInsets)
+            asm.getProp(t0, rSavedDims, t1, insetsId)
+            asm.jmpFalse(t0, lblAfterInsets)
+            asm.getProp(t0, t0, t1, topId)
+            asm.jmpFalse(t0, lblAfterInsets)
+            asm.mov(t3, t0)
+            asm.bind(lblAfterInsets)
+
+            asm.loadConstInt(t4, 72) // t4 = hdrH
+            asm.jmpFalse(rSavedDims, lblAfterHdrH)
+            asm.getProp(t0, rSavedDims, t1, headerHeightId)
+            asm.jmpFalse(t0, lblAfterHdrH)
+            asm.mov(t4, t0)
+            asm.bind(lblAfterHdrH)
+
+            asm.getGlobalObject(t0)
+            asm.getProp(t0, t0, t1, layoutStateId)
+            asm.jmpFalse(t0, lblNotCoverPos)
+            asm.getProp(t0, t0, t1, activeId)
+            asm.jmpFalse(t0, lblNotCoverPos)
+            asm.loadConstInt(t1, 6)
+            asm.add(rTopVal, t3, t1)
+            asm.loadConstInt(rBandH, 32)
+            asm.newArray(rRows, 0)
+            asm.jmp(lblBuildModeRow)
+
+            asm.bind(lblNotCoverPos)
+            asm.add(t5, t3, t4) // t5 = insetsTop + hdrH
+            asm.loadConstInt(t0, 14)
+            asm.sub(rTopVal, t5, t0) // friendsBottom = insetsTop + hdrH - 14
+
+            asm.loadConstInt(t6, 0) // appHeight
+            asm.jmpFalse(rSavedDims, lblAfterAppH)
+            asm.getProp(t0, rSavedDims, t1, appHeightId)
+            asm.jmpFalse(t0, lblAfterAppH)
+            asm.mov(t6, t0)
+            asm.bind(lblAfterAppH)
+
+            asm.loadConstInt(t7, 0) // appWidth
+            asm.jmpFalse(rSavedDims, lblAfterAppW)
+            asm.getProp(t0, rSavedDims, t1, appWidthId)
+            asm.jmpFalse(t0, lblAfterAppW)
+            asm.mov(t7, t0)
+            asm.bind(lblAfterAppW)
+
+            asm.sub(t0, t6, t5) // appHeight - (insetsTop + hdrH)
+            asm.sub(t0, t0, rSavedBottomReserve)
+            asm.sub(t0, t0, t7) // - appWidth
+            asm.loadConstInt(t1, 65)
+            asm.sub(t0, t0, t1) // t0 = avail
+            asm.loadConstInt(t1, 0)
+            asm.jGreater(t0, t1, lblHalfPositive)
+            asm.loadConstInt(t0, 0)
+            asm.jmp(lblBandClampDone)
+
+            asm.bind(lblHalfPositive)
+            asm.loadConstDouble(t1, 0.5)
+            asm.mul(t0, t0, t1) // halfExtra = avail * 0.5
+            asm.bind(lblBandClampDone)
+
+            asm.add(t0, t5, t0) // photoTop = (insetsTop + hdrH) + halfExtra
+            asm.sub(rBandH, t0, rTopVal)
+            asm.loadConstInt(t1, 40)
+            asm.jGreaterEqual(rBandH, t1, lblPositionDone)
+            asm.loadConstInt(rBandH, 40)
+
+            asm.bind(lblPositionDone)
+            asm.newArray(rRows, 0)
 
             // Check quick pill enabled: pillCfg.pill !== false
             asm.getProp(t0, rPillCfg, t1, pillKeyId)
             asm.loadConstOp(OP_LOAD_CONST_FALSE, t1)
             asm.jStrictEqual(t0, t1, lblBuildModeRow)
-
-            // Hide Row 1 quick-action pill while Z Flip cover-screen layout is active
-            val lblAfterCoverCheck = asm.createLabel("hdrAfterCover_$idx")
-            asm.getGlobalObject(t0)
-            asm.getProp(t0, t0, t1, layoutStateId)
-            asm.jmpFalse(t0, lblAfterCoverCheck)
-            asm.getProp(t0, t0, t1, activeId)
-            asm.jmpTrue(t0, lblBuildModeRow)
-            asm.bind(lblAfterCoverCheck)
 
             extraHandlers.add(
                 emitHydrateGlobalJsonObject(
@@ -2052,7 +2321,7 @@ internal object HistorySearchAndBookmarksRewriter {
                     rTmp0 = t0,
                     rTmp1 = t1,
                     rTmp2 = t2,
-                    labelPrefix = "hdrBmMap_$idx",
+                    labelPrefix = "hdrBmMap",
                 ),
             )
             extraHandlers.add(
@@ -2065,7 +2334,7 @@ internal object HistorySearchAndBookmarksRewriter {
                     rTmp0 = t0,
                     rTmp1 = t1,
                     rTmp2 = t2,
-                    labelPrefix = "hdrVipMap_$idx",
+                    labelPrefix = "hdrVipMap",
                 ),
             )
             asm.getGlobalObject(t0)
@@ -2189,19 +2458,19 @@ internal object HistorySearchAndBookmarksRewriter {
             asm.getById(t0, rBtns, lengthId)
             asm.jmpFalse(t0, lblSkipQuickPill)
 
-            // Capsule <View style={...}>{rBtns}</View> inside centered row wrapper
+            // Frosted glass capsule <View key="pill" style={...}>{rBtns}</View>
             asm.newObject(t0)
             asm.loadConstString(t1, rowId)
             asm.putNewOwnById(t0, t1, flexDirectionId)
             asm.loadConstString(t1, centerId)
             asm.putNewOwnById(t0, t1, alignItemsId)
-            asm.loadConstInt(t1, 14)
+            asm.loadConstInt(t1, 22)
             asm.putNewOwnById(t0, t1, gapId)
-            asm.loadConstInt(t1, 12)
-            asm.putNewOwnById(t0, t1, paddingHorizontalId)
-            asm.loadConstInt(t1, 5)
-            asm.putNewOwnById(t0, t1, paddingVerticalId)
             asm.loadConstInt(t1, 18)
+            asm.putNewOwnById(t0, t1, paddingHorizontalId)
+            asm.loadConstInt(t1, 8)
+            asm.putNewOwnById(t0, t1, paddingVerticalId)
+            asm.loadConstInt(t1, 20)
             asm.putNewOwnById(t0, t1, borderRadiusId)
             asm.loadConstString(t1, pillBgId)
             asm.putNewOwnById(t0, t1, backgroundColorId)
@@ -2215,33 +2484,14 @@ internal object HistorySearchAndBookmarksRewriter {
             asm.putNewOwnById(t1, rBtns, childrenId)
             asm.getById(t2, rRnMod, viewId)
             asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, t3)
-            asm.call3(t0, rJsxFn, t3, t2, t1)
-
-            // Center row under Everyone/Friends tab: marginTop=6, marginBottom=2
-            asm.newObject(t1)
-            asm.loadConstString(t2, rowId)
-            asm.putNewOwnById(t1, t2, flexDirectionId)
-            asm.loadConstString(t2, centerId)
-            asm.putNewOwnById(t1, t2, justifyContentId)
-            asm.putNewOwnById(t1, t2, alignItemsId)
-            asm.loadConstInt(t2, 6)
-            asm.putNewOwnById(t1, t2, marginTopId)
-            asm.loadConstInt(t2, 2)
-            asm.putNewOwnById(t1, t2, marginBottomId)
-
-            asm.newObject(t2)
-            asm.putNewOwnById(t2, t1, styleId)
-            asm.putNewOwnById(t2, t0, childrenId)
-            asm.getById(t3, rRnMod, viewId)
-            asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, t4)
-            asm.loadConstString(t5, pillKeyId)
-            asm.call4(t0, rJsxFn, t4, t3, t2, t5)
+            asm.loadConstString(t4, pillKeyId)
+            asm.call4(t0, rJsxFn, t3, t2, t1, t4)
 
             asm.getById(t1, rRows, pushId)
             asm.call2(t2, t1, rRows, t0)
             asm.bind(lblSkipQuickPill)
 
-            // Row 2: Translucent mode indicator pills when Bookmarks or Search mode active
+            // Row 2: Frosted mode indicator pills when Bookmarks or Search mode active
             asm.bind(lblBuildModeRow)
             asm.jmpTrue(rHasBm, lblBuildModeContainer)
             asm.jmpTrue(rHasSearch, lblBuildModeContainer)
@@ -2250,7 +2500,7 @@ internal object HistorySearchAndBookmarksRewriter {
             asm.bind(lblBuildModeContainer)
             asm.newArray(rPills, 0)
 
-            // Indicator Pill 1: [ic_gold_heart] "Bookmarks" [ic_close] (#FFD700)
+            // Indicator Pill 1: [ic_gold_heart] "Bookmarks" [ic_close] (#FFB800)
             asm.jmpFalse(rHasBm, lblCheckSearchPill)
             asm.loadConstString(t0, bookmarksId)
             asm.getById(t1, t0, sliceId)
@@ -2260,7 +2510,7 @@ internal object HistorySearchAndBookmarksRewriter {
             asm.add(rSearchText, t1, t0)
             emitPushModePill(rLabelStr = rSearchText, leftIconId = icGoldHeartId, tintHexId = goldHexId, actionCode = 1, keyStrId = bookmarksId)
 
-            // Indicator Pill 2: [ic_search] "Search[: <q>]" [ic_close] (#FFFFFF)
+            // Indicator Pill 2: [ic_search] "Search[: <q>]" [ic_close]
             asm.bind(lblCheckSearchPill)
             asm.jmpFalse(rHasSearch, lblBuildModeRowView)
             asm.loadConstString(rSearchText, searchCapId)
@@ -2275,7 +2525,7 @@ internal object HistorySearchAndBookmarksRewriter {
             asm.bind(lblSearchLabelDone)
             emitPushModePill(rLabelStr = rSearchText, leftIconId = icSearchId, tintHexId = whiteHexId, actionCode = 2, keyStrId = searchCapId)
 
-            // Centered Row 2 wrapper: marginTop=4, marginBottom=2, gap=6
+            // Centered Row 2 container: flexDirection="row", justifyContent="center", alignItems="center", gap=6
             asm.bind(lblBuildModeRowView)
             asm.getById(t0, rPills, lengthId)
             asm.jmpFalse(t0, lblWrapRows)
@@ -2288,10 +2538,6 @@ internal object HistorySearchAndBookmarksRewriter {
             asm.putNewOwnById(t0, t1, alignItemsId)
             asm.loadConstInt(t1, 6)
             asm.putNewOwnById(t0, t1, gapId)
-            asm.loadConstInt(t1, 4)
-            asm.putNewOwnById(t0, t1, marginTopId)
-            asm.loadConstInt(t1, 2)
-            asm.putNewOwnById(t0, t1, marginBottomId)
 
             asm.newObject(t1)
             asm.putNewOwnById(t1, t0, styleId)
@@ -2302,31 +2548,52 @@ internal object HistorySearchAndBookmarksRewriter {
             asm.getById(t1, rRows, pushId)
             asm.call2(t2, t1, rRows, t0)
 
-            // Wrap rows only when at least one row (quick pill or mode indicator) was appended.
+            // Push floating overlay container into root History children when rRows.length > 0.
             asm.bind(lblWrapRows)
             asm.getById(t0, rRows, lengthId)
-            asm.loadConstInt(t1, 1)
-            asm.jGreater(t0, t1, lblDoWrap)
-            asm.jmp(lblResumeRet)
+            asm.jmpFalse(t0, lblResumeRet)
 
-            asm.bind(lblDoWrap)
             asm.newObject(t0)
-            asm.putNewOwnById(t0, rRows, childrenId)
-            asm.getById(t1, rRnMod, viewId)
-            asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, t2)
-            asm.call3(rRet, rJsxsFn, t2, t1, t0)
+            asm.loadConstString(t1, absoluteId)
+            asm.putNewOwnById(t0, t1, positionId)
+            asm.putNewOwnById(t0, rTopVal, topId)
+            asm.loadConstInt(t1, 0)
+            asm.putNewOwnById(t0, t1, leftId)
+            asm.putNewOwnById(t0, t1, rightId)
+            asm.putNewOwnById(t0, rBandH, heightId)
+            asm.loadConstString(t1, centerId)
+            asm.putNewOwnById(t0, t1, justifyContentId)
+            asm.putNewOwnById(t0, t1, alignItemsId)
+            asm.loadConstInt(t1, 6)
+            asm.putNewOwnById(t0, t1, gapId)
+            asm.loadConstInt(t1, 10)
+            asm.putNewOwnById(t0, t1, zIndexId)
+            asm.putNewOwnById(t0, t1, elevationId)
+
+            asm.newObject(t1)
+            asm.loadConstString(t2, boxNoneId)
+            asm.putNewOwnById(t1, t2, pointerEventsId)
+            asm.putNewOwnById(t1, t0, styleId)
+            asm.putNewOwnById(t1, rRows, childrenId)
+            asm.getById(t2, rRnMod, viewId)
+            asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, t3)
+            asm.loadConstString(t4, pillKeyId)
+            asm.call4(t0, rJsxsFn, t3, t2, t1, t4)
+
+            asm.getById(t1, childrenArrReg, pushId)
+            asm.call2(t2, t1, childrenArrReg, t0)
 
             asm.bind(lblResumeRet)
-            val backRetOff = asm.pc
+            val backChOff = asm.pc
             asm.emitByte(OP_JMP_LONG)
-            asm.emitI32Le(retResumePc - backRetOff)
+            asm.emitI32Le(chResumePc - backChOff)
         }
 
         val finalCode = asm.finish()
         HbcOpcodes.writeU32Le(finalCode, prologueStubOff + 1, (trampProloguePc - prologueStubOff).toLong() and 0xffffffffL)
-        for ((stubOff, trampPc) in retStubPatches) {
-            HbcOpcodes.writeU32Le(finalCode, stubOff + 1, (trampPc - stubOff).toLong() and 0xffffffffL)
-        }
+        HbcOpcodes.writeU32Le(finalCode, dimStubOff + 1, (trampDimPc - dimStubOff).toLong() and 0xffffffffL)
+        HbcOpcodes.writeU32Le(finalCode, bottomStubOff + 1, (trampBottomPc - bottomStubOff).toLong() and 0xffffffffL)
+        HbcOpcodes.writeU32Le(finalCode, chStubOff + 1, (trampChPc - chStubOff).toLong() and 0xffffffffL)
 
         val remapped = HbcRelocator.remapExceptionHandlers(
             doc,

@@ -112,11 +112,11 @@ public final class LocketGridDrawable extends Drawable {
     static final float DRAWER_DIVIDER_H_DP = 9f;
     static final float BTN_HIT_HALF_DP = 24f; // 48dp x 48dp touch target for collapsed anchor
     static final float CAPSULE_HIT_PAD_DP = 6f;
-    static final float TOP_PILL_TOP_DP = 14f;
+    static final float TOP_PILL_TOP_DP = 24f;
     static final float TOP_PILL_ICON_SIZE_DP = 26f;
-    static final float TOP_PILL_GAP_DP = 6f;
-    static final float TOP_PILL_PAD_H_DP = 8f;
-    static final float TOP_PILL_PAD_V_DP = 5f;
+    static final float TOP_PILL_GAP_DP = 10f;
+    static final float TOP_PILL_PAD_H_DP = 10f;
+    static final float TOP_PILL_PAD_V_DP = 4f;
     static final float TOP_PILL_MARGIN_DP = 8f;
     private static final long LONG_PRESS_MS = 450L;
     private static final long DRAWER_ANIM_MS = 200L;
@@ -143,10 +143,10 @@ public final class LocketGridDrawable extends Drawable {
     private static final int COLOR_BTN_STROKE_ON = 0xFFFFB800;
     private static final int COLOR_BTN_ICON_ON = 0xFFFFB800;
     private static final int COLOR_CHEVRON = 0xFFFFFFFF;
-    private static final int COLOR_TOP_PILL_BG = 0x40000000;
-    private static final int COLOR_TOP_PILL_STROKE = 0x33FFFFFF;
-    private static final int COLOR_TOP_PILL_ICON_ON = 0xFFFFD700;
-    private static final int COLOR_TOP_PILL_ICON_OFF = 0xFFFFFFFF;
+    private static final int COLOR_TOP_PILL_BG = 0x33000000;
+    private static final int COLOR_TOP_PILL_STROKE = COLOR_BTN_STROKE_ON;
+    private static final int COLOR_TOP_PILL_ICON_ON = 0xFFFFB800;
+    private static final int COLOR_TOP_PILL_ICON_OFF = 0xE6FFFFFF;
 
     private static final Object LOCK = new Object();
     private static final WeakHashMap<View, Attachment> ATTACHED = new WeakHashMap<>();
@@ -1944,7 +1944,7 @@ public final class LocketGridDrawable extends Drawable {
     /**
      * Computes the top-center viewfinder quick-action pill capsule bounds
      * {@code [left, top, right, bottom]} centered horizontally at {@code width * 0.5f} and
-     * {@code top = 14dp}, clamped within {@code [8dp, width - 8dp]}.
+     * {@code top = 24dp} (34dp tall, matching Flash & Zoom alignment), clamped within {@code [8dp, width - 8dp]}.
      */
     static float[] computeTopPillRect(float width, float height, float density, int iconCount) {
         if (width <= 0f || height <= 0f || iconCount <= 0) {
@@ -2714,17 +2714,19 @@ public final class LocketGridDrawable extends Drawable {
         capsuleFillPaint.setColor(COLOR_TOP_PILL_BG);
         canvas.drawRoundRect(scratchRectF, radius, radius, capsuleFillPaint);
 
-        float strokeW = 1.0f * density;
-        float halfStroke = strokeW * 0.5f;
-        capsuleStrokePaint.setStrokeWidth(strokeW);
-        capsuleStrokePaint.setColor(COLOR_TOP_PILL_STROKE);
-        scratchRectF.set(
-                capsule[0] + halfStroke,
-                capsule[1] + halfStroke,
-                capsule[2] - halfStroke,
-                capsule[3] - halfStroke
-        );
-        canvas.drawRoundRect(scratchRectF, Math.max(0f, radius - halfStroke), Math.max(0f, radius - halfStroke), capsuleStrokePaint);
+        if (LocketHistoryFilterDialog.isBookmarksModeActive() || LocketHistoryFilterDialog.isSearchModeActive()) {
+            float strokeW = 1.15f * density;
+            float halfStroke = strokeW * 0.5f;
+            capsuleStrokePaint.setStrokeWidth(strokeW);
+            capsuleStrokePaint.setColor(COLOR_TOP_PILL_STROKE);
+            scratchRectF.set(
+                    capsule[0] + halfStroke,
+                    capsule[1] + halfStroke,
+                    capsule[2] - halfStroke,
+                    capsule[3] - halfStroke
+            );
+            canvas.drawRoundRect(scratchRectF, Math.max(0f, radius - halfStroke), Math.max(0f, radius - halfStroke), capsuleStrokePaint);
+        }
 
         for (int i = 0; i < topPillIcons.length; i++) {
             float[] slot = computeTopPillIconRect(width, height, density, i, topPillIcons.length);
@@ -2793,7 +2795,7 @@ public final class LocketGridDrawable extends Drawable {
         float pillW = textW + padH * 2f;
         float pillH = 28f * density;
         float cx = width * 0.5f;
-        float top = (topPillVisible ? 56f : 16f) * density;
+        float top = (topPillVisible ? 66f : 16f) * density;
         float left = cx - pillW * 0.5f;
         float r = pillH * 0.5f;
 

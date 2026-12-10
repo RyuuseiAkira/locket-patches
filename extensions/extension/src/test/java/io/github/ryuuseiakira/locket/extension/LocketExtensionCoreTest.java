@@ -1196,9 +1196,9 @@ class LocketExtensionCoreTest {
         float[] pill = LocketGridDrawable.computeTopPillRect(1080f, 1920f, 3f, 2);
         assertEquals(4, pill.length);
         assertEquals(540f, (pill[0] + pill[2]) * 0.5f, 0.01f);
-        assertEquals(42f, pill[1], 0.01f);
-        assertEquals(222f, pill[2] - pill[0], 0.01f);
-        assertEquals(108f, pill[3] - pill[1], 0.01f);
+        assertEquals(72f, pill[1], 0.01f);
+        assertEquals(246f, pill[2] - pill[0], 0.01f);
+        assertEquals(102f, pill[3] - pill[1], 0.01f);
 
         float[] slot0 = LocketGridDrawable.computeTopPillIconRect(1080f, 1920f, 3f, 0, 2);
         float[] slot1 = LocketGridDrawable.computeTopPillIconRect(1080f, 1920f, 3f, 1, 2);
@@ -1206,7 +1206,7 @@ class LocketExtensionCoreTest {
         assertEquals(4, slot1.length);
         assertEquals(78f, slot0[2] - slot0[0], 0.01f);
         assertEquals(78f, slot0[3] - slot0[1], 0.01f);
-        assertEquals(18f, slot1[0] - slot0[2], 0.01f);
+        assertEquals(30f, slot1[0] - slot0[2], 0.01f);
         assertTrue(slot0[0] > pill[0] && slot1[2] < pill[2]);
         assertEquals(0, LocketGridDrawable.computeTopPillIconRect(1080f, 1920f, 3f, -1, 2).length);
         assertEquals(0, LocketGridDrawable.computeTopPillIconRect(1080f, 1920f, 3f, 2, 2).length);

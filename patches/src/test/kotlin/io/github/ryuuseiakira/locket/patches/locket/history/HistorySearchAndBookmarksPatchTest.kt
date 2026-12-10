@@ -522,8 +522,10 @@ class HistorySearchAndBookmarksPatchTest {
                     "TouchableOpacity", "Text", "View", "jsx", "jsxs",
                     "LocketVectorDrawable", "resourceName", "tintColor", "width", "height",
                     "ic_heart", "ic_heart_outline", "ic_gold_heart", "ic_search", "ic_activity_sparkles", "ic_close",
-                    "layoutState", "active",
-                    "rgba(0, 0, 0, 0.25)", "rgba(255, 255, 255, 0.2)", "#FFD700", "#FFFFFF", "600",
+                    "layoutState", "active", "position", "absolute", "pointerEvents", "box-none",
+                    "useDimensions", "REACTION_BAR_HEIGHT", "appHeight", "appWidth", "headerHeight", "insets",
+                    "rgba(255, 255, 255, 0.08)", "rgba(255, 255, 255, 0.12)", "rgba(255, 255, 255, 0.84)",
+                    "#FFB800", "600",
                     "Search", "B", "bookmarks", "slice", "activeOpacity", "hitSlop",
                     "onLongPress", "delayLongPress", "pill", "saved", "moment", "authUserId",
                 ),
@@ -535,7 +537,8 @@ class HistorySearchAndBookmarksPatchTest {
 
             val hdrIdOpStrings = collectIdOpStrings(hdrCode)
             for (nonId in listOf(
-                "saved", "#FFD700", "#FFFFFF", "600", "rgba(0, 0, 0, 0.25)", "rgba(255, 255, 255, 0.2)",
+                "saved", "#FFB800", "rgba(255, 255, 255, 0.84)", "600",
+                "rgba(255, 255, 255, 0.08)", "rgba(255, 255, 255, 0.12)",
                 "ic_heart", "ic_heart_outline", "ic_gold_heart", "ic_search", "ic_activity_sparkles", "ic_close",
             )) {
                 assertFalse(
@@ -559,6 +562,10 @@ class HistorySearchAndBookmarksPatchTest {
                 findDirectLoadEnvSlotBeforeGetById(hdrCode, hdrStrs.getValue("TouchableOpacity")),
                 "$name HistoryHeader must load TouchableOpacity from direct react-native env slot.",
             )
+            val pubSite = solo.appliedSites.firstOrNull { it.label.endsWith(":HistoryDrawablePublisher") }
+            assertNotNull(pubSite, "$name expected HistoryDrawablePublisher site.")
+            val pubMeta = doc.readFunctionMeta(pubSite.functionIndex)
+            assertTrue(pubMeta.frameSize <= 40, "$name FriendsDropdownButton must stay unmodified except tiny LVD publisher.")
 
             val hdrOnPressSite = solo.appliedSites.firstOrNull { it.label.endsWith(":HistoryHeader.onPress") }
             assertNotNull(hdrOnPressSite, "$name expected HistorySearchFilter:HistoryHeader.onPress site.")
