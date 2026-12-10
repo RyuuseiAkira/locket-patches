@@ -154,6 +154,7 @@ final class LocketPatchesDialog extends LocketBaseSheetDialog {
 
     private FilterCategory activeCategory = FilterCategory.ALL;
     private LocketSheetComponents.OptionGroupViews viewfinderIconsOptionGroup;
+    private LocketSheetComponents.OptionGroupViews quickActionPillOptionGroup;
 
     private View restartBanner;
     private View warningBanner;
@@ -260,6 +261,9 @@ final class LocketPatchesDialog extends LocketBaseSheetDialog {
             }
             if (viewfinderIconsOptionGroup != null) {
                 syncViewfinderIconTogglesUi();
+            }
+            if (quickActionPillOptionGroup != null) {
+                syncQuickActionPillTogglesUi();
             }
             if (restartBanner != null && LocketPatchesSettings.isPendingRestart()) {
                 restartBanner.setVisibility(View.VISIBLE);
@@ -420,6 +424,7 @@ final class LocketPatchesDialog extends LocketBaseSheetDialog {
         categoryChips.clear();
         activeCategory = FilterCategory.ALL;
         viewfinderIconsOptionGroup = null;
+        quickActionPillOptionGroup = null;
         warningBanner = null;
         warningBannerLabel = null;
         searchCountPill = null;
@@ -1034,6 +1039,50 @@ final class LocketPatchesDialog extends LocketBaseSheetDialog {
                     this::isViewfinderIconsModified
             );
         }
+        if (LocketPatchesSettings.hasAnyQuickActionPillFeatureApplied()) {
+            View pillRow = ui.addToggleRow(
+                    masterCard,
+                    "ic_sparkle",
+                    LocketTheme.COLOR_WHITE,
+                    LocketTheme.COLOR_WHITE_08,
+                    "Quick-action pill",
+                    "Show floating pill on History moments & camera viewfinder (bookmark, search, VIP)",
+                    LocketPatchFeature.ToggleMode.LIVE,
+                    LocketPatchesSettings.getOptionBoolean(LocketPatchOption.SHOW_MOMENT_ACTION_PILL),
+                    checked -> {
+                        LocketPatchesSettings.setOptionBoolean(
+                                hostActivity, LocketPatchOption.SHOW_MOMENT_ACTION_PILL, checked);
+                        updateQuickActionPillGroupState();
+                    },
+                    null
+            );
+            pauseAffectedRows.add(pillRow);
+            LocketToggleView pillMasterToggle = findToggleView(pillRow);
+            if (pillMasterToggle != null) {
+                optionToggleViews.put(LocketPatchOption.SHOW_MOMENT_ACTION_PILL, pillMasterToggle);
+            }
+            pillRow.setPadding(theme.dp(14), theme.dp(13), theme.dp(14), theme.dp(8));
+
+            final LocketSheetComponents.OptionGroupViews pillGroup = ui.addCollapsibleOptionGroup(
+                    masterCard,
+                    buildQuickActionPillSummary()
+            );
+            quickActionPillOptionGroup = pillGroup;
+            StringBuilder pillSubKeywords = new StringBuilder();
+            appendQuickActionPillKeywords(pillSubKeywords);
+            pillGroup.setLazyContentBuilder(() -> inflateQuickActionPillRows(pillGroup));
+            updateQuickActionPillGroupState();
+            registerSearchEntry(
+                    pillRow,
+                    pillGroup,
+                    "master quick action pill icons floating history viewfinder bookmark vault feed search vip live",
+                    pillSubKeywords.toString(),
+                    null,
+                    FilterCategory.SYSTEM,
+                    null,
+                    this::isQuickActionPillModified
+            );
+        }
         registerSearchSection(ui.addSection(content, "MASTER", masterCard), masterCard);
 
         // 3. Data-driven feature sections from LocketPatchFeature registry
@@ -1109,6 +1158,10 @@ final class LocketPatchesDialog extends LocketBaseSheetDialog {
                                         && musicSpooferSubtitle != null) {
                                     musicSpooferSubtitle.setText(buildMusicSpooferSubtitle());
                                 }
+                                if (currentFeature == LocketPatchFeature.HISTORY_SEARCH_FILTER
+                                        || currentFeature == LocketPatchFeature.BOOKMARKS_VAULT) {
+                                    updateQuickActionPillGroupState();
+                                }
                                 refreshConditionalActionRows();
                             }
                             if (currentFeature == LocketPatchFeature.APP_CHAT_LOCK) {
@@ -1152,7 +1205,8 @@ final class LocketPatchesDialog extends LocketBaseSheetDialog {
                 List<LocketPatchOption> allOptions = LocketPatchOption.forFeature(feature);
                 List<LocketPatchOption> options = new ArrayList<>(allOptions.size());
                 for (LocketPatchOption opt : allOptions) {
-                    if (!LocketPatchOption.isViewfinderIconQuickToggle(opt)) {
+                    if (!LocketPatchOption.isViewfinderIconQuickToggle(opt)
+                            && !LocketPatchOption.isQuickActionPillOption(opt)) {
                         options.add(opt);
                     }
                 }
@@ -1695,6 +1749,9 @@ final class LocketPatchesDialog extends LocketBaseSheetDialog {
         }
         List<LocketPatchOption> options = LocketPatchOption.forFeature(feature);
         for (LocketPatchOption opt : options) {
+            if (LocketPatchOption.isQuickActionPillOption(opt)) {
+                continue;
+            }
             if (LocketPatchesSettings.isOptionModified(opt)) {
                 return true;
             }
@@ -2206,6 +2263,7 @@ final class LocketPatchesDialog extends LocketBaseSheetDialog {
             updateFeatureOptionRowStates(feature);
         }
         updateViewfinderIconsGroupState();
+        updateQuickActionPillGroupState();
         refreshConditionalActionRows();
     }
 
@@ -2471,6 +2529,126 @@ final class LocketPatchesDialog extends LocketBaseSheetDialog {
                 sb.append(" \u00B7 ");
             }
             sb.append("Drafts");
+        }
+        return sb.length() > 0 ? sb.toString() : "All buttons hidden";
+    }
+
+    private boolean isQuickActionPillModified() {
+        LocketPatchOption[] pillOpts = {
+                LocketPatchOption.SHOW_MOMENT_ACTION_PILL,
+                LocketPatchOption.PILL_SHOW_BOOKMARK_ICON,
+                LocketPatchOption.PILL_SHOW_SEARCH_ICON,
+                LocketPatchOption.PILL_SHOW_VIP_ICON,
+        };
+        for (LocketPatchOption opt : pillOpts) {
+            if (LocketPatchesSettings.isOptionModified(opt)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void appendQuickActionPillKeywords(StringBuilder keywords) {
+        appendOptionKeywords(keywords, "Quick-action pill", LocketPatchOption.SHOW_MOMENT_ACTION_PILL);
+        if (LocketPatchesSettings.isApplied(LocketPatchFeature.BOOKMARKS_VAULT)) {
+            appendOptionKeywords(keywords, "Bookmark button", LocketPatchOption.PILL_SHOW_BOOKMARK_ICON);
+            appendOptionKeywords(keywords, "Add to VIP button", LocketPatchOption.PILL_SHOW_VIP_ICON);
+        }
+        if (LocketPatchesSettings.isApplied(LocketPatchFeature.HISTORY_SEARCH_FILTER)) {
+            appendOptionKeywords(keywords, "Search button", LocketPatchOption.PILL_SHOW_SEARCH_ICON);
+        }
+    }
+
+    private void inflateQuickActionPillRows(final LocketSheetComponents.OptionGroupViews pillGroup) {
+        if (LocketPatchesSettings.isApplied(LocketPatchFeature.BOOKMARKS_VAULT)) {
+            addQuickActionPillToggleRow(pillGroup, LocketPatchOption.PILL_SHOW_BOOKMARK_ICON, "Bookmark button");
+        }
+        if (LocketPatchesSettings.isApplied(LocketPatchFeature.HISTORY_SEARCH_FILTER)) {
+            addQuickActionPillToggleRow(pillGroup, LocketPatchOption.PILL_SHOW_SEARCH_ICON, "Search button");
+        }
+        if (LocketPatchesSettings.isApplied(LocketPatchFeature.BOOKMARKS_VAULT)) {
+            addQuickActionPillToggleRow(pillGroup, LocketPatchOption.PILL_SHOW_VIP_ICON, "Add to VIP button");
+        }
+    }
+
+    private void addQuickActionPillToggleRow(
+            final LocketSheetComponents.OptionGroupViews group,
+            final LocketPatchOption option,
+            String label
+    ) {
+        View optRow = ui.addOptionToggleRow(
+                group.trayContainer,
+                label,
+                option.subtitle,
+                LocketPatchesSettings.getOptionBoolean(option),
+                checked -> {
+                    LocketPatchesSettings.setOptionBoolean(hostActivity, option, checked);
+                    group.refreshSummary(buildQuickActionPillSummary());
+                },
+                null
+        );
+        LocketToggleView optToggle = findToggleView(optRow);
+        if (optToggle != null) {
+            optionToggleViews.put(option, optToggle);
+        }
+    }
+
+    private void syncQuickActionPillTogglesUi() {
+        LocketToggleView masterToggle = optionToggleViews.get(LocketPatchOption.SHOW_MOMENT_ACTION_PILL);
+        if (masterToggle != null) {
+            masterToggle.setChecked(
+                    LocketPatchesSettings.getOptionBoolean(LocketPatchOption.SHOW_MOMENT_ACTION_PILL),
+                    false
+            );
+        }
+        if (quickActionPillOptionGroup == null || quickActionPillOptionGroup.isContentInflated()) {
+            LocketPatchOption[] pillOpts = {
+                    LocketPatchOption.PILL_SHOW_BOOKMARK_ICON,
+                    LocketPatchOption.PILL_SHOW_SEARCH_ICON,
+                    LocketPatchOption.PILL_SHOW_VIP_ICON,
+            };
+            for (LocketPatchOption opt : pillOpts) {
+                LocketToggleView toggle = optionToggleViews.get(opt);
+                if (toggle != null) {
+                    toggle.setChecked(LocketPatchesSettings.getOptionBoolean(opt), false);
+                }
+            }
+        }
+        if (quickActionPillOptionGroup != null) {
+            quickActionPillOptionGroup.refreshSummary(buildQuickActionPillSummary());
+        }
+        updateQuickActionPillGroupState();
+    }
+
+    private void updateQuickActionPillGroupState() {
+        if (quickActionPillOptionGroup == null) {
+            return;
+        }
+        boolean active = !LocketPatchesSettings.isPaused()
+                && LocketPatchesSettings.isEnabled(LocketPatchFeature.BOOKMARKS_VAULT)
+                && LocketPatchesSettings.getOptionBoolean(LocketPatchOption.SHOW_MOMENT_ACTION_PILL);
+        quickActionPillOptionGroup.setActive(active);
+    }
+
+    private String buildQuickActionPillSummary() {
+        StringBuilder sb = new StringBuilder(32);
+        if (LocketPatchesSettings.isApplied(LocketPatchFeature.BOOKMARKS_VAULT)
+                && LocketPatchesSettings.getOptionBoolean(LocketPatchOption.PILL_SHOW_BOOKMARK_ICON)) {
+            sb.append("Bookmark");
+        }
+        if (LocketPatchesSettings.isApplied(LocketPatchFeature.HISTORY_SEARCH_FILTER)
+                && LocketPatchesSettings.getOptionBoolean(LocketPatchOption.PILL_SHOW_SEARCH_ICON)) {
+            if (sb.length() > 0) {
+                sb.append(" \u00B7 ");
+            }
+            sb.append("Search");
+        }
+        if (LocketPatchesSettings.isApplied(LocketPatchFeature.BOOKMARKS_VAULT)
+                && LocketPatchesSettings.getOptionBoolean(LocketPatchOption.PILL_SHOW_VIP_ICON)) {
+            if (sb.length() > 0) {
+                sb.append(" \u00B7 ");
+            }
+            sb.append("VIP");
         }
         return sb.length() > 0 ? sb.toString() : "All buttons hidden";
     }

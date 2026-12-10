@@ -1081,17 +1081,24 @@ class LocketExtensionCoreTest {
             Map<String, Object> defaultPill = LocketJsonParser.parseObject(LocketPatchesSettings.buildPillConfigJson());
             assertEquals(Boolean.TRUE, defaultPill.get("pill"));
             assertEquals(Boolean.TRUE, defaultPill.get("bm"));
-            assertEquals(Boolean.TRUE, defaultPill.get("b"));
+            assertFalse(defaultPill.containsKey("b"));
             assertEquals(Boolean.TRUE, defaultPill.get("s"));
             assertEquals(Boolean.TRUE, defaultPill.get("v"));
 
+            assertTrue(LocketPatchOption.isQuickActionPillOption(LocketPatchOption.SHOW_MOMENT_ACTION_PILL));
+            assertTrue(LocketPatchOption.isQuickActionPillOption(LocketPatchOption.PILL_SHOW_BOOKMARK_ICON));
+            assertTrue(LocketPatchOption.isQuickActionPillOption(LocketPatchOption.PILL_SHOW_SEARCH_ICON));
+            assertTrue(LocketPatchOption.isQuickActionPillOption(LocketPatchOption.PILL_SHOW_VIP_ICON));
+            assertFalse(LocketPatchOption.isQuickActionPillOption(LocketPatchOption.GRID_QUICK_TOGGLE));
+
+            LocketPatchesSettings.setOptionBoolean(null, LocketPatchOption.PILL_SHOW_BOOKMARK_ICON, false);
             LocketPatchesSettings.setOptionBoolean(null, LocketPatchOption.PILL_SHOW_VIP_ICON, false);
-            Map<String, Object> noVipPill = LocketJsonParser.parseObject(LocketPatchesSettings.buildPillConfigJson());
-            assertEquals(Boolean.TRUE, noVipPill.get("pill"));
-            assertEquals(Boolean.TRUE, noVipPill.get("bm"));
-            assertEquals(Boolean.TRUE, noVipPill.get("b"));
-            assertEquals(Boolean.TRUE, noVipPill.get("s"));
-            assertEquals(Boolean.FALSE, noVipPill.get("v"));
+            Map<String, Object> noBmVipPill = LocketJsonParser.parseObject(LocketPatchesSettings.buildPillConfigJson());
+            assertEquals(Boolean.TRUE, noBmVipPill.get("pill"));
+            assertEquals(Boolean.FALSE, noBmVipPill.get("bm"));
+            assertEquals(Boolean.TRUE, noBmVipPill.get("s"));
+            assertEquals(Boolean.FALSE, noBmVipPill.get("v"));
+            LocketPatchesSettings.setOptionBoolean(null, LocketPatchOption.PILL_SHOW_BOOKMARK_ICON, true);
 
             LocketPatchesSettings.setOptionBoolean(null, LocketPatchOption.SHOW_MOMENT_ACTION_PILL, false);
             Map<String, Object> masterOffPill = LocketJsonParser.parseObject(LocketPatchesSettings.buildPillConfigJson());
@@ -1280,7 +1287,7 @@ class LocketExtensionCoreTest {
             assertFalse(LocketGridDrawable.isCoverLayoutEnabled());
             prefs.edit().putBoolean(LocketPatchesSettings.KEY_PAUSED, false).apply();
 
-            LocketPatchesSettings.setOptionBoolean(null, LocketPatchOption.PILL_SHOW_BOOKMARKS_VIEW_ICON, false);
+            LocketPatchesSettings.setOptionBoolean(null, LocketPatchOption.PILL_SHOW_BOOKMARK_ICON, false);
             assertArrayEquals(
                     new int[]{LocketGridDrawable.BTN_PILL_SEARCH},
                     LocketGridDrawable.resolveTopPillIcons()
@@ -1289,7 +1296,7 @@ class LocketExtensionCoreTest {
             LocketPatchesSettings.setOptionBoolean(null, LocketPatchOption.PILL_SHOW_SEARCH_ICON, false);
             assertEquals(0, LocketGridDrawable.resolveTopPillIcons().length);
 
-            LocketPatchesSettings.setOptionBoolean(null, LocketPatchOption.PILL_SHOW_BOOKMARKS_VIEW_ICON, true);
+            LocketPatchesSettings.setOptionBoolean(null, LocketPatchOption.PILL_SHOW_BOOKMARK_ICON, true);
             LocketPatchesSettings.setOptionBoolean(null, LocketPatchOption.PILL_SHOW_SEARCH_ICON, true);
             LocketPatchesSettings.setOptionBoolean(null, LocketPatchOption.SHOW_MOMENT_ACTION_PILL, false);
             assertEquals(0, LocketGridDrawable.resolveTopPillIcons().length);

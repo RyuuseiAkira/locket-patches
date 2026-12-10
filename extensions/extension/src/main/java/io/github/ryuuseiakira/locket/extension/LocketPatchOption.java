@@ -1862,8 +1862,8 @@ public enum LocketPatchOption {
             1,
             "true",
             "",
-            "Show quick-action pill",
-            "Shows the floating quick-action pill on History moments for instant Bookmark, Vault, Search & VIP actions",
+            "Quick-action pill",
+            "Show the floating quick-action pill on History moments & the camera viewfinder (bookmark, search, VIP)",
             new Preset[0],
             true
     ),
@@ -1877,23 +1877,8 @@ public enum LocketPatchOption {
             1,
             "true",
             "",
-            "Pill: Bookmark button",
-            "Shows the Bookmark heart toggle button inside the quick-action pill",
-            new Preset[0],
-            true
-    ),
-    PILL_SHOW_BOOKMARKS_VIEW_ICON(
-            "pill_show_bookmarks_view_icon",
-            LocketPatchFeature.BOOKMARKS_VAULT,
-            "lp_opt_pill_show_bookmarks_view_icon",
-            null,
-            Type.BOOL,
-            0,
-            1,
-            "true",
-            "",
-            "Pill: Bookmarks View button",
-            "Shows the Bookmarks Vault / Feed shortcut button inside the quick-action pill",
+            "Bookmark button",
+            "Tap to bookmark moment (icon fills when saved); hold to open Bookmarks feed (on viewfinder, tap opens Bookmarks feed)",
             new Preset[0],
             true
     ),
@@ -1907,8 +1892,8 @@ public enum LocketPatchOption {
             1,
             "true",
             "",
-            "Pill: Search button",
-            "Shows the History Search & Filter button inside the quick-action pill",
+            "Search button",
+            "Tap to search & filter History; hold to clear active search",
             new Preset[0],
             true
     ),
@@ -1922,8 +1907,8 @@ public enum LocketPatchOption {
             1,
             "true",
             "",
-            "Pill: Add to VIP button",
-            "Shows the VIP friend star toggle button inside the quick-action pill",
+            "Add to VIP button",
+            "Tap on a friend's moment to confirm adding or removing VIP auto-save",
             new Preset[0],
             true
     );
@@ -2072,6 +2057,14 @@ public enum LocketPatchOption {
                 || opt == MIC_QUICK_TOGGLE
                 || opt == EXPOSURE_QUICK_TOGGLE
                 || opt == DRAFTS_QUICK_TOGGLE;
+    }
+
+    /** Returns {@code true} when {@code opt} belongs to the Master Quick-action pill controls. */
+    public static boolean isQuickActionPillOption(LocketPatchOption opt) {
+        return opt == SHOW_MOMENT_ACTION_PILL
+                || opt == PILL_SHOW_BOOKMARK_ICON
+                || opt == PILL_SHOW_SEARCH_ICON
+                || opt == PILL_SHOW_VIP_ICON;
     }
 
     public static LocketPatchOption fromId(String id) {

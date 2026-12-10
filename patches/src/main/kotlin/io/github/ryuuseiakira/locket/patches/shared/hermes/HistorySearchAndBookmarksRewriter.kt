@@ -1677,6 +1677,8 @@ internal object HistorySearchAndBookmarksRewriter {
         val jsxsId = stringIds.getValue("jsxs")
         val drawableId = stringIds.getValue("LocketVectorDrawable")
         val useDimensionsId = stringIds.getValue("useDimensions")
+        val historyZoomStyleId = stringIds.getValue("historyZoomStyle")
+        val defaultId = stringIds.getValue("default")
         val reactionBarHeightId = stringIds.getValue("REACTION_BAR_HEIGHT")
         val childrenId = stringIds.getValue("children")
 
@@ -1691,8 +1693,11 @@ internal object HistorySearchAndBookmarksRewriter {
         val insnPcs = collectInsnPcs(hdrCode)
         var rLocalEnv = -1
         var rModEnv = -1
+        var slotAnimated = -1
         var createEnvEnd = -1
         var getModEnvEnd = -1
+        var zoomStyleDst = -1
+        var zoomStyleEnd = -1
         var dimDst = -1
         var dimCallEnd = -1
         var bottomResDst = -1
@@ -1712,6 +1717,22 @@ internal object HistorySearchAndBookmarksRewriter {
                 getModEnvEnd = pc + len
             }
             val g = HbcDecoder.decodeGetById(hdrCode, pc, hdrCode.size)
+            if (g != null && g.stringId == historyZoomStyleId && zoomStyleEnd < 0) {
+                zoomStyleDst = g.dstReg
+                zoomStyleEnd = pc + len
+            }
+            if (g != null && g.stringId == viewId && slotAnimated < 0 && i >= 2) {
+                val gDef = HbcDecoder.decodeGetById(hdrCode, insnPcs[i - 1], hdrCode.size)
+                val lEnv = HbcDecoder.decodeLoadFromEnvironment(hdrCode, insnPcs[i - 2], hdrCode.size)
+                if (gDef != null &&
+                    gDef.stringId == defaultId &&
+                    lEnv != null &&
+                    gDef.dstReg == g.objReg &&
+                    lEnv.dstReg == gDef.objReg
+                ) {
+                    slotAnimated = lEnv.slot
+                }
+            }
             if (g != null && g.stringId == useDimensionsId && dimCallEnd < 0 && i + 1 < insnPcs.size) {
                 val npc = insnPcs[i + 1]
                 if (hdrCode[npc] == HbcOpcodes.OP_CALL1) {
@@ -1737,13 +1758,14 @@ internal object HistorySearchAndBookmarksRewriter {
         }
         val prologueInsertOff = maxOf(createEnvEnd, getModEnvEnd)
         require(
-            rLocalEnv >= 0 && rModEnv >= 0 && prologueInsertOff > 0 &&
-                dimDst >= 0 && dimCallEnd > prologueInsertOff &&
+            rLocalEnv >= 0 && rModEnv >= 0 && slotAnimated >= 0 && prologueInsertOff > 0 &&
+                zoomStyleDst >= 0 && zoomStyleEnd > prologueInsertOff &&
+                dimDst >= 0 && dimCallEnd > zoomStyleEnd &&
                 bottomResDst >= 0 && bottomResEnd > dimCallEnd &&
                 lastChPutPc > bottomResEnd && childrenArrReg >= 0 && retPc > lastChPutPc,
         ) {
             "Missing History anchors in fn#${hdrFn.index} " +
-                "(prologue=$prologueInsertOff, dim=$dimCallEnd, bottom=$bottomResEnd, ch=$lastChPutPc, ret=$retPc)."
+                "(prologue=$prologueInsertOff, zoom=$zoomStyleEnd, dim=$dimCallEnd, bottom=$bottomResEnd, ch=$lastChPutPc, ret=$retPc, anim=$slotAnimated)."
         }
 
         // 1. Patch openMessageInput closure with VolumeKeyModule.addListener clear/action handlers.
@@ -1754,7 +1776,7 @@ internal object HistorySearchAndBookmarksRewriter {
             mutation = mutation,
         )
 
-        // 2. Persistent saved registers (rSavedLocalEnv..rSavedBottomReserve) + 4 prologue-only scratch regs,
+        // 2. Persistent saved registers (rSavedLocalEnv..rSavedZoomStyle) + 4 prologue-only scratch regs,
         //    plus 32 dead registers from [0..origMaxReg] for Trampoline B right before final children assignment.
         val excHandlers = HbcRelocator.readExceptionHandlers(doc, hdrFn)
         val origMaxReg = HbcDecoder.maxUsedLocalRegister(hdrCode)
@@ -1762,10 +1784,11 @@ internal object HistorySearchAndBookmarksRewriter {
         val rSavedModEnv = origMaxReg + 2
         val rSavedDims = origMaxReg + 3
         val rSavedBottomReserve = origMaxReg + 4
-        val p0 = origMaxReg + 5
-        val p1 = origMaxReg + 6
-        val p2 = origMaxReg + 7
-        val p3 = origMaxReg + 8
+        val rSavedZoomStyle = origMaxReg + 5
+        val p0 = origMaxReg + 6
+        val p1 = origMaxReg + 7
+        val p2 = origMaxReg + 8
+        val p3 = origMaxReg + 9
 
         val liveTailExclude = HashSet<Int>(16)
         for (pc in insnPcs) {
@@ -1774,7 +1797,7 @@ internal object HistorySearchAndBookmarksRewriter {
             for (r in acc.reads) liveTailExclude.add(r)
             for (r in acc.writes) liveTailExclude.add(r)
         }
-        liveTailExclude.addAll(listOf(rSavedLocalEnv, rSavedModEnv, rSavedDims, rSavedBottomReserve))
+        liveTailExclude.addAll(listOf(rSavedLocalEnv, rSavedModEnv, rSavedDims, rSavedBottomReserve, rSavedZoomStyle))
         val deadPool = MomentSaveShareRewriter.findDeadLowRegisters(
             code = hdrCode,
             atPc = lastChPutPc,
@@ -1829,6 +1852,7 @@ internal object HistorySearchAndBookmarksRewriter {
 
         val insertions = listOf(
             InsertionSite(prologueInsertOff, byteArrayOf(OP_JMP_LONG, 0, 0, 0, 0), redirectTargetsAtInsertOff = false),
+            InsertionSite(zoomStyleEnd, byteArrayOf(OP_JMP_LONG, 0, 0, 0, 0), redirectTargetsAtInsertOff = false),
             InsertionSite(dimCallEnd, byteArrayOf(OP_JMP_LONG, 0, 0, 0, 0), redirectTargetsAtInsertOff = false),
             InsertionSite(bottomResEnd, byteArrayOf(OP_JMP_LONG, 0, 0, 0, 0), redirectTargetsAtInsertOff = false),
             InsertionSite(lastChPutPc, byteArrayOf(OP_JMP_LONG, 0, 0, 0, 0), redirectTargetsAtInsertOff = true),
@@ -1841,6 +1865,8 @@ internal object HistorySearchAndBookmarksRewriter {
         val body = inserted.code
         val prologueStubOff = inserted.insertedAtPc.getValue(prologueInsertOff)
         val prologueResumePc = inserted.origToNewPc.getValue(prologueInsertOff)
+        val zoomStyleStubOff = inserted.insertedAtPc.getValue(zoomStyleEnd)
+        val zoomStyleResumePc = inserted.origToNewPc.getValue(zoomStyleEnd)
         val dimStubOff = inserted.insertedAtPc.getValue(dimCallEnd)
         val dimResumePc = inserted.origToNewPc.getValue(dimCallEnd)
         val bottomStubOff = inserted.insertedAtPc.getValue(bottomResEnd)
@@ -1878,6 +1904,11 @@ internal object HistorySearchAndBookmarksRewriter {
             asm.jmpAbsolute(prologueResumePc)
         }
 
+        // Trampoline A0b: save historyZoomStyle animated style object into rSavedZoomStyle.
+        val trampZoomStylePc = asm.pc
+        asm.mov(rSavedZoomStyle, zoomStyleDst)
+        asm.jmpAbsolute(zoomStyleResumePc)
+
         // Trampoline A1: save useDimensions() result into rSavedDims.
         val trampDimPc = asm.pc
         asm.mov(rSavedDims, dimDst)
@@ -1905,18 +1936,18 @@ internal object HistorySearchAndBookmarksRewriter {
         val momentKeyId = stringIds.getValue("moment")
         val authUserIdKeyId = stringIds.getValue("authUserId")
         val bmKeyId = stringIds.getValue("bm")
-        val bKeyId = stringIds.getValue("b")
         val sKeyId = stringIds.getValue("s")
         val vKeyId = stringIds.getValue("v")
         val canonicalUidId = stringIds.getValue("canonical_uid")
         val userId = stringIds.getValue("user")
         val resourceNameId = stringIds.getValue("resourceName")
+        val resizeModeId = stringIds.getValue("resizeMode")
+        val containId = stringIds.getValue("contain")
         val tintColorId = stringIds.getValue("tintColor")
         val widthId = stringIds.getValue("width")
         val heightId = stringIds.getValue("height")
-        val icHeartOutlineId = stringIds.getValue("ic_heart_outline")
-        val icGoldHeartId = stringIds.getValue("ic_gold_heart")
-        val icHeartId = stringIds.getValue("ic_heart")
+        val icBookmarkOutlineId = stringIds.getValue("bookmark-outline")
+        val icBookmarkFilledId = stringIds.getValue("bookmark-filled")
         val icSearchId = stringIds.getValue("ic_search")
         val icVipId = stringIds.getValue("ic_activity_sparkles")
         val icCloseId = stringIds.getValue("ic_close")
@@ -1982,6 +2013,8 @@ internal object HistorySearchAndBookmarksRewriter {
             asm.newObject(t1)
             asm.loadConstString(t2, iconNameId)
             asm.putNewOwnById(t1, t2, resourceNameId)
+            asm.loadConstString(t2, containId)
+            asm.putNewOwnById(t1, t2, resizeModeId)
             asm.putNewOwnById(t1, t0, styleId)
             asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, t2)
             asm.call3(dst, rJsxFn, t2, rLvdMod, t1)
@@ -1995,11 +2028,12 @@ internal object HistorySearchAndBookmarksRewriter {
         fun emitPushQuickActionIcon(
             iconNameId: Int,
             tintHexId: Int,
+            sizeDp: Int = 18,
             tapAction: Int,
             holdAction: Int?,
             keyStrId: Int,
         ) {
-            emitVectorIcon(dst = t3, iconNameId = iconNameId, tintHexId = tintHexId, sizeDp = 18)
+            emitVectorIcon(dst = t3, iconNameId = iconNameId, tintHexId = tintHexId, sizeDp = sizeDp)
             asm.newObject(t4)
             asm.loadConstDouble(t5, 0.7)
             asm.putNewOwnById(t4, t5, activeOpacityId)
@@ -2021,10 +2055,17 @@ internal object HistorySearchAndBookmarksRewriter {
             asm.call2(t5, t4, rBtns, t3)
         }
 
-        fun emitPushModePill(rLabelStr: Int, leftIconId: Int, tintHexId: Int, actionCode: Int, keyStrId: Int) {
-            // Left 12x12 vector icon + label Text + right 12x12 close vector icon
+        fun emitPushModePill(
+            rLabelStr: Int,
+            leftIconId: Int,
+            leftSizeDp: Int = 12,
+            tintHexId: Int,
+            actionCode: Int,
+            keyStrId: Int,
+        ) {
+            // Left vector icon + label Text + right 12x12 close vector icon
             emitBindAction(t7, actionCode)
-            emitVectorIcon(dst = t3, iconNameId = leftIconId, tintHexId = tintHexId, sizeDp = 12)
+            emitVectorIcon(dst = t3, iconNameId = leftIconId, tintHexId = tintHexId, sizeDp = leftSizeDp)
 
             asm.newObject(t4)
             asm.loadConstString(t5, tintHexId)
@@ -2108,10 +2149,6 @@ internal object HistorySearchAndBookmarksRewriter {
             val lblStartBuild = asm.createLabel("hdrStartBuild")
             val lblSkipQuickPill = asm.createLabel("hdrSkipQuick")
             val lblBmNotSaved = asm.createLabel("hdrBmUnsaved")
-            val lblAfterBmColor = asm.createLabel("hdrAfterBmCol")
-            val lblIcon2 = asm.createLabel("hdrIcon2")
-            val lblBmFeedIdle = asm.createLabel("hdrBmFeedIdle")
-            val lblBmFeedPush = asm.createLabel("hdrBmFeedPush")
             val lblIcon3 = asm.createLabel("hdrIcon3")
             val lblSearchIdle = asm.createLabel("hdrSearchIdle")
             val lblSearchPush = asm.createLabel("hdrSearchPush")
@@ -2334,58 +2371,34 @@ internal object HistorySearchAndBookmarksRewriter {
 
             asm.newArray(rBtns, 0)
 
-            // Quick Icon 1: Bookmark current moment (tap = bookmark, hold = bookmarks feed)
-            asm.jmpFalse(rBmEnabled, lblIcon2)
+            // Quick Icon 1: Unified Bookmark ribbon (tap = bookmark, hold = bookmarks feed)
+            asm.jmpFalse(rBmEnabled, lblIcon3)
             asm.getProp(t0, rPillCfg, t1, bmKeyId)
             asm.loadConstOp(OP_LOAD_CONST_FALSE, t1)
-            asm.jStrictEqual(t0, t1, lblIcon2)
+            asm.jStrictEqual(t0, t1, lblIcon3)
             asm.jmpFalse(rMoment, lblBmNotSaved)
             asm.getProp(t0, rMoment, t1, canonicalUidId)
             asm.jmpFalse(t0, lblBmNotSaved)
             asm.getByVal(t0, rBmMap, t0)
             asm.jmpFalse(t0, lblBmNotSaved)
             emitPushQuickActionIcon(
-                iconNameId = icGoldHeartId,
+                iconNameId = icBookmarkFilledId,
                 tintHexId = goldHexId,
+                sizeDp = 19,
                 tapAction = 4,
                 holdAction = 5,
                 keyStrId = bookmarkId,
             )
-            asm.jmp(lblAfterBmColor)
+            asm.jmp(lblIcon3)
             asm.bind(lblBmNotSaved)
             emitPushQuickActionIcon(
-                iconNameId = icHeartOutlineId,
+                iconNameId = icBookmarkOutlineId,
                 tintHexId = whiteHexId,
+                sizeDp = 19,
                 tapAction = 4,
                 holdAction = 5,
                 keyStrId = bookmarkId,
             )
-            asm.bind(lblAfterBmColor)
-
-            // Quick Icon 2: Bookmarks Feed toggle (tap = feed mode, hold = Bookmarks Vault)
-            asm.bind(lblIcon2)
-            asm.jmpFalse(rBmEnabled, lblIcon3)
-            asm.getProp(t0, rPillCfg, t1, bKeyId)
-            asm.loadConstOp(OP_LOAD_CONST_FALSE, t1)
-            asm.jStrictEqual(t0, t1, lblIcon3)
-            asm.jmpFalse(rHasBm, lblBmFeedIdle)
-            emitPushQuickActionIcon(
-                iconNameId = icHeartId,
-                tintHexId = goldHexId,
-                tapAction = 5,
-                holdAction = 6,
-                keyStrId = bookmarksId,
-            )
-            asm.jmp(lblBmFeedPush)
-            asm.bind(lblBmFeedIdle)
-            emitPushQuickActionIcon(
-                iconNameId = icHeartId,
-                tintHexId = whiteHexId,
-                tapAction = 5,
-                holdAction = 6,
-                keyStrId = bookmarksId,
-            )
-            asm.bind(lblBmFeedPush)
 
             // Quick Icon 3: Search & Filter (tap = search modal, hold = clear search)
             asm.bind(lblIcon3)
@@ -2489,7 +2502,7 @@ internal object HistorySearchAndBookmarksRewriter {
             asm.bind(lblBuildModeContainer)
             asm.newArray(rPills, 0)
 
-            // Indicator Pill 1: [ic_gold_heart] "Bookmarks" [ic_close] (#FFB800)
+            // Indicator Pill 1: [bookmark-filled] "Bookmarks" [ic_close] (#FFB800)
             asm.jmpFalse(rHasBm, lblCheckSearchPill)
             asm.loadConstString(t0, bookmarksId)
             asm.getById(t1, t0, sliceId)
@@ -2497,7 +2510,14 @@ internal object HistorySearchAndBookmarksRewriter {
             asm.call2(t0, t1, t0, t2)
             asm.loadConstString(t1, bCapId)
             asm.add(rSearchText, t1, t0)
-            emitPushModePill(rLabelStr = rSearchText, leftIconId = icGoldHeartId, tintHexId = goldHexId, actionCode = 1, keyStrId = bookmarksId)
+            emitPushModePill(
+                rLabelStr = rSearchText,
+                leftIconId = icBookmarkFilledId,
+                leftSizeDp = 13,
+                tintHexId = goldHexId,
+                actionCode = 1,
+                keyStrId = bookmarksId,
+            )
 
             // Indicator Pill 2: [ic_search] "Search[: <q>]" [ic_close]
             asm.bind(lblCheckSearchPill)
@@ -2559,12 +2579,28 @@ internal object HistorySearchAndBookmarksRewriter {
             asm.putNewOwnById(t0, t1, zIndexId)
             asm.putNewOwnById(t0, t1, elevationId)
 
+            // Fade all History pills in sync with Locket's pinch/rotate zoom via Animated.View + historyZoomStyle.
+            val lblRenderWrap = asm.createLabel("hdrRenderWrap")
+            asm.getById(t2, rRnMod, viewId)
+            asm.jmpFalse(rSavedZoomStyle, lblRenderWrap)
+            asm.loadFromEnv(t3, rSavedModEnv, slotAnimated)
+            asm.jmpFalse(t3, lblRenderWrap)
+            asm.getById(t3, t3, defaultId)
+            asm.jmpFalse(t3, lblRenderWrap)
+            asm.getById(t3, t3, viewId)
+            asm.jmpFalse(t3, lblRenderWrap)
+            asm.mov(t2, t3)
+            asm.newArray(t3, 2)
+            asm.putOwnByIndex(t3, t0, 0)
+            asm.putOwnByIndex(t3, rSavedZoomStyle, 1)
+            asm.mov(t0, t3)
+
+            asm.bind(lblRenderWrap)
             asm.newObject(t1)
-            asm.loadConstString(t2, boxNoneId)
-            asm.putNewOwnById(t1, t2, pointerEventsId)
+            asm.loadConstString(t3, boxNoneId)
+            asm.putNewOwnById(t1, t3, pointerEventsId)
             asm.putNewOwnById(t1, t0, styleId)
             asm.putNewOwnById(t1, rRows, childrenId)
-            asm.getById(t2, rRnMod, viewId)
             asm.loadConstOp(OP_LOAD_CONST_UNDEFINED, t3)
             asm.loadConstString(t4, pillKeyId)
             asm.call4(t0, rJsxsFn, t3, t2, t1, t4)
@@ -2578,6 +2614,7 @@ internal object HistorySearchAndBookmarksRewriter {
 
         val finalCode = asm.finish()
         HbcOpcodes.writeU32Le(finalCode, prologueStubOff + 1, (trampProloguePc - prologueStubOff).toLong() and 0xffffffffL)
+        HbcOpcodes.writeU32Le(finalCode, zoomStyleStubOff + 1, (trampZoomStylePc - zoomStyleStubOff).toLong() and 0xffffffffL)
         HbcOpcodes.writeU32Le(finalCode, dimStubOff + 1, (trampDimPc - dimStubOff).toLong() and 0xffffffffL)
         HbcOpcodes.writeU32Le(finalCode, bottomStubOff + 1, (trampBottomPc - bottomStubOff).toLong() and 0xffffffffL)
         HbcOpcodes.writeU32Le(finalCode, chStubOff + 1, (trampChPc - chStubOff).toLong() and 0xffffffffL)
@@ -2635,7 +2672,6 @@ internal object HistorySearchAndBookmarksRewriter {
         val lblAction3InitRev = asm.createLabel("hdrAct3Init")
         val lblAction4 = asm.createLabel("hdrAct4")
         val lblAction5 = asm.createLabel("hdrAct5")
-        val lblAction6 = asm.createLabel("hdrAct6")
         val lblAction7 = asm.createLabel("hdrAct7")
         val lblAction8 = asm.createLabel("hdrAct8")
         val lblRetUndef = asm.createLabel("hdrBridgeRet")
@@ -2648,7 +2684,6 @@ internal object HistorySearchAndBookmarksRewriter {
             3 to lblAction3,
             4 to lblAction4,
             5 to lblAction5,
-            6 to lblAction6,
             7 to lblAction7,
             8 to lblAction8,
         )) {
@@ -2724,9 +2759,8 @@ internal object HistorySearchAndBookmarksRewriter {
         )
         asm.jmp(lblRetUndef)
 
-        // this === 5 -> Bookmarks Feed mode toggle; this === 6 -> Bookmarks Vault dialog (long press); this === 7 -> Search modal
+        // this === 5 -> Bookmarks Feed mode toggle (long press); this === 7 -> Search modal
         emitSimpleBridgeAction(lblAction5, listOf("locket", ":", "open", ":", "bookmarks", "_", "mode"))
-        emitSimpleBridgeAction(lblAction6, listOf("locket", ":", "open", ":", "bookmarks"))
         emitSimpleBridgeAction(lblAction7, listOf("locket", ":", "open", ":", "history", "_", "filter"))
 
         // this === 8 -> VIP confirm tap ("locket:open:vip_confirm:" + String(moment.user))
@@ -3012,7 +3046,7 @@ internal object HistorySearchAndBookmarksRewriter {
         asm.getById(d0, d6, stringIds.getValue("push"))
         asm.call2(d1, d0, d6, d5)
 
-        // 1b. Bookmarks Vault item: { id: "bookmarks", label: "Bookmarks", icon: "ic_heart", onPress: saveOnPress.bind(2) }
+        // 1b. Bookmarks Vault item: { id: "bookmarks", label: "Bookmarks", icon: "bookmark-outline", onPress: saveOnPress.bind(2) }
         asm.bind(lblPushVault)
         asm.newObject(d5)
         asm.loadConstString(d2, stringIds.getValue("bookmarks"))
@@ -3023,7 +3057,7 @@ internal object HistorySearchAndBookmarksRewriter {
         asm.loadConstString(d1, stringIds.getValue("B"))
         asm.add(d0, d1, d0) // "Bookmarks"
         asm.putNewOwnById(d5, d0, stringIds.getValue("label"))
-        asm.loadConstString(d2, stringIds.getValue("ic_heart"))
+        asm.loadConstString(d2, stringIds.getValue("bookmark-outline"))
         asm.putNewOwnById(d5, d2, stringIds.getValue("icon"))
         asm.createClosure(d2, rEnv, saveOnPressFnIdx)
         asm.getById(d0, d2, stringIds.getValue("bind"))
@@ -3737,7 +3771,7 @@ internal object HistorySearchAndBookmarksRewriter {
             rScr3 = t7,
         )
 
-        // Tile 2: Bookmarks Vault shortcut -> label = "B" + "bookmarks".slice(1) = "Bookmarks", icon = "ic_heart"
+        // Tile 2: Bookmarks Vault shortcut -> label = "B" + "bookmarks".slice(1) = "Bookmarks", icon = "bookmark-outline"
         asm.bind(lblBmVaultTile)
         asm.loadConstString(t0, stringIds.getValue("bookmarks")) // key = "bookmarks"
         asm.getById(t2, t0, stringIds.getValue("slice"))
@@ -3745,7 +3779,7 @@ internal object HistorySearchAndBookmarksRewriter {
         asm.call2(t1, t2, t0, t3)
         asm.loadConstString(t2, stringIds.getValue("B"))
         asm.add(t1, t2, t1) // "Bookmarks"
-        asm.loadConstString(t2, stringIds.getValue("ic_heart"))
+        asm.loadConstString(t2, stringIds.getValue("bookmark-outline"))
         asm.loadConstString(t3, stringIds.getValue("#FFFFFF"))
         emitPushCustomTile(
             rKey = t0,

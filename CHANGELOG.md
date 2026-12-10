@@ -1,3 +1,17 @@
+## [2.0.0-dev.11](https://github.com/RyuuseiAkira/locket-patches/compare/v2.0.0-dev.10...v2.0.0-dev.11) (2026-12-10)
+
+### ✨ New Features
+
+* **history,settings:** merge bookmark pill icon and move pill controls under Master ([5a40678](https://github.com/RyuuseiAkira/locket-patches/commit/5a406784ae42317fbd59a957944bc2c6dfcb68e3))
+
+## [2.0.0-dev.10](https://github.com/RyuuseiAkira/locket-patches/compare/v2.0.0-dev.9...v2.0.0-dev.10) (2026-12-10)
+
+### ✨ New Features
+
+* **bookmarks:** alias bookmark-outline/filled to stock media3 bookmark drawables ([0e8fc7c](https://github.com/RyuuseiAkira/locket-patches/commit/0e8fc7cf343dc084c96c3622901aa511a436b7ce))
+* **captions:** support no-emoji (text-only) cards in Custom Captions Studio ([237ff99](https://github.com/RyuuseiAkira/locket-patches/commit/237ff996a28bf1d54442feec3a661cc456819baf))
+* **history:** bookmark ribbon icon, heart clipping fix, and pinch-zoom pill fade ([981cbee](https://github.com/RyuuseiAkira/locket-patches/commit/981cbee1e3abcde3b1f5b97a8c5cf37b99ddfc61))
+
 ## [2.0.0-dev.9](https://github.com/RyuuseiAkira/locket-patches/compare/v2.0.0-dev.8...v2.0.0-dev.9) (2026-12-10)
 
 ### 🔧 Improvements

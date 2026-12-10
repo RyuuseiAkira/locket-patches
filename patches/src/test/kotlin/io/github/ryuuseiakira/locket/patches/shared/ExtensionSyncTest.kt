@@ -293,14 +293,14 @@ class ExtensionSyncTest {
         val javaOptionPrefKeys = javaOptionEntries.map { it.groupValues[3] }.toSet()
         val javaOptionValueKeysList = javaOptionEntries.mapNotNull { it.groupValues[4].takeIf(String::isNotEmpty) }
         val javaOptionValueKeys = javaOptionValueKeysList.toSet()
-        assertEquals(110, javaOptionIds.size, "Expected 110 option entries in LocketPatchOption.java.")
-        assertEquals(110, javaOptionPrefKeys.size, "Option SharedPreferences keys must be unique.")
+        assertEquals(109, javaOptionIds.size, "Expected 109 option entries in LocketPatchOption.java.")
+        assertEquals(109, javaOptionPrefKeys.size, "Option SharedPreferences keys must be unique.")
         assertTrue(
             javaOptionPrefKeys.all { it.startsWith("lp_opt_") },
             "Every LocketPatchOption prefKey must start with lp_opt_.",
         )
         assertEquals(javaOptionValueKeysList.size, javaOptionValueKeys.size, "Option RNFBConfigModule valueKeys must be unique.")
-        assertEquals(46, javaOptionValueKeys.size, "Expected 46 Hermes-wired option valueKeys (64 native-only options have null valueKey).")
+        assertEquals(46, javaOptionValueKeys.size, "Expected 46 Hermes-wired option valueKeys (63 native-only options have null valueKey).")
         assertTrue(
             (javaConfigKeys intersect javaOptionValueKeys).isEmpty(),
             "Option valueKeys must not collide with LocketPatchFeature runtimeConfigKeys: ${javaConfigKeys intersect javaOptionValueKeys}",

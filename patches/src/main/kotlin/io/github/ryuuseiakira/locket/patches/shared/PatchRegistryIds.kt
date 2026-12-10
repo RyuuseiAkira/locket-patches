@@ -56,6 +56,8 @@ internal const val LOCKET_PERFORMANCE_BOOST_CLASS =
     "Lio/github/ryuuseiakira/locket/extension/LocketPerformanceBoost;"
 internal const val LOCKET_SHORTCUTS_MANAGER_CLASS =
     "Lio/github/ryuuseiakira/locket/extension/LocketShortcutsManager;"
+internal const val LOCKET_BRAND_ICONS_CLASS =
+    "Lio/github/ryuuseiakira/locket/extension/LocketBrandIcons;"
 internal const val LOCKET_QUICK_SNAP_TILE_SERVICE_NAME =
     "io.github.ryuuseiakira.locket.extension.LocketQuickSnapTileService"
 internal const val LOCKET_WIDGET_BLUR_TILE_SERVICE_NAME =

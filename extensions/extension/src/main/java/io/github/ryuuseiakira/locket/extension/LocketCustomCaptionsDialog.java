@@ -121,6 +121,8 @@ final class LocketCustomCaptionsDialog extends LocketBaseSheetDialog {
 
     // Input views
     private EditText emojiInput;
+    private TextView noEmojiChip;
+    private Boolean lastNoEmojiChipActive;
     private EditText textInput;
     private TextView charCountView;
 
@@ -532,8 +534,8 @@ final class LocketCustomCaptionsDialog extends LocketBaseSheetDialog {
         row.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        emojiInput = buildInput("\u2728", LocketCaptionPresets.MAX_EMOJI_LENGTH);
-        emojiInput.setContentDescription("Caption emoji");
+        emojiInput = buildInput("\u2014", LocketCaptionPresets.MAX_EMOJI_LENGTH);
+        emojiInput.setContentDescription("Caption emoji (optional, leave blank for none)");
         emojiInput.setText("\u2728");
         emojiInput.setGravity(Gravity.CENTER);
         emojiInput.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
@@ -605,6 +607,23 @@ final class LocketCustomCaptionsDialog extends LocketBaseSheetDialog {
         emojiRow.setOrientation(LinearLayout.HORIZONTAL);
         emojiRow.setLayoutParams(new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        noEmojiChip = new TextView(hostActivity);
+        noEmojiChip.setText("None");
+        noEmojiChip.setContentDescription("No emoji (text only)");
+        noEmojiChip.setGravity(Gravity.CENTER);
+        noEmojiChip.setMinimumWidth(theme.dp(54));
+        noEmojiChip.setMinimumHeight(theme.dp(44));
+        noEmojiChip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        noEmojiChip.setTypeface(theme.fontBold);
+        noEmojiChip.setPadding(theme.dp(12), theme.dp(6), theme.dp(12), theme.dp(6));
+        LinearLayout.LayoutParams noneLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        noneLp.rightMargin = theme.dp(6);
+        noEmojiChip.setLayoutParams(noneLp);
+        noEmojiChip.setOnClickListener(v -> emojiInput.setText(""));
+        emojiRow.addView(noEmojiChip);
+
         for (int i = 0; i < QUICK_EMOJIS.length; i++) {
             final String em = QUICK_EMOJIS[i];
             TextView chip = new TextView(hostActivity);
@@ -1377,11 +1396,31 @@ final class LocketCustomCaptionsDialog extends LocketBaseSheetDialog {
                 : new int[]{topColor, bottomColor};
     }
 
+    private void refreshNoEmojiChipState(boolean active) {
+        if (noEmojiChip == null || Boolean.valueOf(active).equals(lastNoEmojiChipActive)) {
+            return;
+        }
+        lastNoEmojiChipActive = active;
+        if (active) {
+            GradientDrawable bg = new GradientDrawable();
+            bg.setColor(LocketTheme.COLOR_GOLD_TINT);
+            bg.setCornerRadius(theme.dp(10));
+            bg.setStroke(theme.dp(1), LocketTheme.COLOR_GOLD_STROKE);
+            noEmojiChip.setBackground(bg);
+            noEmojiChip.setTextColor(LocketTheme.COLOR_GOLD_LIGHT);
+        } else {
+            noEmojiChip.setBackground(theme.buildValueChipBackground());
+            noEmojiChip.setTextColor(LocketTheme.COLOR_WHITE_60);
+        }
+    }
+
+    private static String formatCardPillText(String emoji, String text) {
+        return (emoji == null || emoji.isEmpty()) ? text : (emoji + "  " + text);
+    }
+
     private void updatePreview() {
         String emoji = sanitizeField(emojiInput.getText() == null ? "" : emojiInput.getText().toString());
-        if (emoji.isEmpty()) {
-            emoji = "\u2728";
-        }
+        refreshNoEmojiChipState(emoji.isEmpty());
         String text = sanitizeField(textInput.getText() == null ? "" : textInput.getText().toString());
         if (text.isEmpty()) {
             text = "Your custom caption";
@@ -1390,7 +1429,7 @@ final class LocketCustomCaptionsDialog extends LocketBaseSheetDialog {
         String textColorHex = resolveActiveTextColorHex();
         int textColorInt = LocketCaptionPresets.parseCssColorInt(textColorHex, LocketTheme.COLOR_WHITE);
 
-        previewPill.setText(emoji + "  " + text);
+        previewPill.setText(formatCardPillText(emoji, text));
         previewPill.setTextColor(textColorInt);
         GradientDrawable bg = new GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
@@ -1427,9 +1466,6 @@ final class LocketCustomCaptionsDialog extends LocketBaseSheetDialog {
             return;
         }
         String emoji = sanitizeField(emojiInput.getText() == null ? "" : emojiInput.getText().toString());
-        if (emoji.isEmpty()) {
-            emoji = "\u2728";
-        }
         String fromHex = LocketColorPickerView.formatHexRgb(topColor);
         String midHex = hasMidStop ? LocketColorPickerView.formatHexRgb(midColor) : "";
         String toHex = LocketColorPickerView.formatHexRgb(bottomColor);
@@ -1616,7 +1652,7 @@ final class LocketCustomCaptionsDialog extends LocketBaseSheetDialog {
             pillHolder.setLayoutParams(holderLp);
 
             TextView pill = new TextView(hostActivity);
-            pill.setText(card.emoji + "  " + card.text);
+            pill.setText(formatCardPillText(card.emoji, card.text));
             pill.setTextColor(card.toTextColorInt());
             pill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
             pill.setTypeface(theme.fontBold);
