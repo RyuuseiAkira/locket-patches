@@ -3,17 +3,28 @@
 
 package io.github.ryuuseiakira.locket.patches.locket.history
 
+import app.morphe.patcher.Fingerprint
+import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.patch.patch
 import app.morphe.patches.all.misc.fix.spoofsignature.spoofSignaturePatch
 import io.github.ryuuseiakira.locket.patches.locket.settings.locketSettingsMenuPatch
 import io.github.ryuuseiakira.locket.patches.shared.Constants
 import io.github.ryuuseiakira.locket.patches.shared.Constants.COMPATIBILITY_LOCKET
+import io.github.ryuuseiakira.locket.patches.shared.LOCKET_BRAND_ICONS_CLASS
 import io.github.ryuuseiakira.locket.patches.shared.PatchFeatureId
 import io.github.ryuuseiakira.locket.patches.shared.PatchOptionId
 import io.github.ryuuseiakira.locket.patches.shared.applyPatchDefaultInMainApplication
+import io.github.ryuuseiakira.locket.patches.shared.containsCallToMethod
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HermesMutation
 import io.github.ryuuseiakira.locket.patches.shared.markFeatureAppliedInMainApplication
 import io.github.ryuuseiakira.locket.patches.shared.queueBundleMutations
+
+private val vectorDrawableSetResourceNameFingerprint = Fingerprint(
+    definingClass = "Lcom/klarna/vectordrawable/VectorDrawableManager;",
+    name = "setResourceName",
+    parameters = listOf("Landroid/widget/ImageView;", "Ljava/lang/String;"),
+    returnType = "V",
+)
 
 @Suppress("unused")
 val historySearchAndBookmarksPatch = patch(
@@ -40,6 +51,17 @@ val historySearchAndBookmarksPatch = patch(
         applyPatchDefaultInMainApplication(PatchOptionId.PILL_SHOW_BOOKMARKS_VIEW_ICON, "true")
         applyPatchDefaultInMainApplication(PatchOptionId.PILL_SHOW_SEARCH_ICON, "true")
         applyPatchDefaultInMainApplication(PatchOptionId.PILL_SHOW_VIP_ICON, "true")
+
+        val setResourceNameMethod = vectorDrawableSetResourceNameFingerprint.method
+        if (!setResourceNameMethod.containsCallToMethod(LOCKET_BRAND_ICONS_CLASS, "resolveVectorResourceName")) {
+            setResourceNameMethod.addInstructions(
+                0,
+                """
+                    invoke-static/range {p1 .. p2}, $LOCKET_BRAND_ICONS_CLASS->resolveVectorResourceName(Landroid/widget/ImageView;Ljava/lang/String;)Ljava/lang/String;
+                    move-result-object p2
+                """.trimIndent(),
+            )
+        }
 
         queueBundleMutations(
             "History search, filters & bookmarks",

@@ -230,4 +230,22 @@ class LocketParsersAndStoresTest {
                 new float[]{120.0f, 144.0f}, 1080, 2400, "90"));
         assertFalse(LocketDisplayRefresh.selectBestDisplayModeId(ids, widths, heights, hz, 1080, 2400, "max") == 0);
     }
+
+    // -------------------------------------------------------------------------
+    // LocketBrandIcons
+    // -------------------------------------------------------------------------
+
+    @Test
+    void brandIconsResolvesBookmarkAliasesWithFallbackAndPassesThroughStockNames() {
+        assertNull(LocketBrandIcons.resolveVectorResourceName(null, true, true));
+        assertEquals("ic_search", LocketBrandIcons.resolveVectorResourceName("ic_search", true, true));
+        assertEquals("media3_icon_bookmark_unfilled",
+                LocketBrandIcons.resolveVectorResourceName("bookmark-outline", true, true));
+        assertEquals("media3_icon_bookmark_filled",
+                LocketBrandIcons.resolveVectorResourceName("bookmark-filled", true, true));
+        assertEquals("ic_heart",
+                LocketBrandIcons.resolveVectorResourceName("bookmark-outline", false, true));
+        assertEquals("ic_gold_heart",
+                LocketBrandIcons.resolveVectorResourceName("bookmark-filled", true, false));
+    }
 }
