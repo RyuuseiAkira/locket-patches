@@ -402,8 +402,26 @@ internal object HbcDecoder {
         startOff: Int = 0,
         endOff: Int = code.size,
     ): Boolean {
-        if (requiredIds.isEmpty()) return true
-        val remaining = requiredIds.toMutableSet()
+        val count = requiredIds.size
+        if (count == 0) return true
+        if (count <= 64) {
+            var remainingMask = if (count == 64) -1L else (1L shl count) - 1L
+            var pos = startOff
+            while (pos < endOff && remainingMask != 0L) {
+                val strId = extractStringId(code, pos, endOff)
+                if (strId != null) {
+                    for (i in 0 until count) {
+                        val bit = 1L shl i
+                        if ((remainingMask and bit) != 0L && requiredIds[i] == strId) {
+                            remainingMask = remainingMask and bit.inv()
+                        }
+                    }
+                }
+                pos += HbcOpcodes.stepInstruction(code, pos, endOff)
+            }
+            return remainingMask == 0L
+        }
+        val remaining = requiredIds.toHashSet()
         var pos = startOff
         while (pos < endOff && remaining.isNotEmpty()) {
             val strId = extractStringId(code, pos, endOff)
@@ -413,10 +431,8 @@ internal object HbcDecoder {
         return remaining.isEmpty()
     }
 
-    fun containsAllStringRefs(doc: HbcDocument, fn: FunctionMeta, requiredIds: List<Int>): Boolean {
-        if (requiredIds.isEmpty()) return true
-        return containsAllStringRefs(doc.copySlice(fn.codeOffset, fn.codeSize), requiredIds)
-    }
+    fun containsAllStringRefs(doc: HbcDocument, fn: FunctionMeta, requiredIds: List<Int>): Boolean =
+        doc.containsAllStringRefs(fn, requiredIds)
 
     fun containsStackTopCallOp(code: ByteArray): Boolean {
         var pos = 0

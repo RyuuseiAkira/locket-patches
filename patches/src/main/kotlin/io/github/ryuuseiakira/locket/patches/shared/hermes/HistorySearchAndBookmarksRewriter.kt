@@ -3302,26 +3302,29 @@ internal object HistorySearchAndBookmarksRewriter {
             val f = doc.readFunctionMeta(i)
             if (f.overflowed || f.codeSize > 1000) continue
             val cc = doc.copySlice(f.codeOffset, f.codeSize)
-            val pcs = collectInsnPcs(cc)
             var hasShareToApp = false
             var hasSave = false
             var hasDelete = false
             var hasReport = false
             var lastCl = -1
             var saveFnIdx = -1
-            for (pc in pcs) {
+            var pc = 0
+            while (pc < cc.size) {
                 val cl = HbcDecoder.decodeCreateClosure(cc, pc, cc.size)
                 if (cl != null) lastCl = cl.funcIdx
-                val pno = HbcDecoder.decodePutNewOwnById(cc, pc, cc.size) ?: continue
-                when (pno.stringId) {
-                    shareToAppId -> hasShareToApp = true
-                    saveId -> {
-                        hasSave = true
-                        if (lastCl >= 0) saveFnIdx = lastCl
+                val pno = HbcDecoder.decodePutNewOwnById(cc, pc, cc.size)
+                if (pno != null) {
+                    when (pno.stringId) {
+                        shareToAppId -> hasShareToApp = true
+                        saveId -> {
+                            hasSave = true
+                            if (lastCl >= 0) saveFnIdx = lastCl
+                        }
+                        confirmDeleteId -> hasDelete = true
+                        confirmReportId -> hasReport = true
                     }
-                    confirmDeleteId -> hasDelete = true
-                    confirmReportId -> hasReport = true
                 }
+                pc += HbcOpcodes.stepInstruction(cc, pc, cc.size)
             }
             if (hasShareToApp && hasSave && hasDelete && hasReport && saveFnIdx >= 0) {
                 matches.add(saveFnIdx)

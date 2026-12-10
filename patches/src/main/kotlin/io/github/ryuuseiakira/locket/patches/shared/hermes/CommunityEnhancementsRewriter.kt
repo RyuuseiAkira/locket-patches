@@ -595,18 +595,51 @@ internal object CommunityEnhancementsRewriter {
             stringIds.getValue("setDeletedMoments"),
             stringIds.getValue("deletedMomentsInitTimestamp"),
         )
-        val reducerMatches = ArrayList<FunctionMeta>(1)
+        val deleteMomentReqIds = listOf(
+            stringIds.getValue("deleteMomentV2"),
+            stringIds.getValue("addDeletedMoments"),
+            stringIds.getValue("canonical_uid"),
+        )
+        val hcReqIds = listOf(
+            stringIds.getValue("currentMomentIndex"),
+            stringIds.getValue("shouldVideoPlay"),
+            stringIds.getValue("VideoMoment"),
+            stringIds.getValue("FadeInFastImage"),
+            stringIds.getValue("AbusiveContentPreview"),
+            stringIds.getValue("HistoryCellBottomData"),
+        )
+
+        var reducer: FunctionMeta? = null
+        var reducerCount = 0
+        var deleteMomentFn: FunctionMeta? = null
+        var deleteMomentCount = 0
+        var historyCellFn: FunctionMeta? = null
+        var historyCellCount = 0
         for (idx in 0 until doc.functionCount) {
             val meta = doc.readFunctionMeta(idx)
-            if (HbcDecoder.containsAllStringRefs(doc, meta, parentIds)) {
-                reducerMatches.add(meta)
+            if (doc.containsAllStringRefs(meta, parentIds)) {
+                reducer = meta
+                reducerCount++
+            }
+            if (doc.containsAllStringRefs(meta, deleteMomentReqIds)) {
+                deleteMomentFn = meta
+                deleteMomentCount++
+            }
+            if (doc.containsAllStringRefs(meta, hcReqIds)) {
+                historyCellFn = meta
+                historyCellCount++
             }
         }
-        require(reducerMatches.size == 1) {
-            "Expected 1 History deletedMoments reducer parent, found ${reducerMatches.size}."
+        require(reducerCount == 1 && reducer != null) {
+            "Expected 1 History deletedMoments reducer parent, found $reducerCount."
+        }
+        require(deleteMomentCount == 1 && deleteMomentFn != null) {
+            "Expected 1 deleteMoment generator referencing deleteMomentV2 + addDeletedMoments + canonical_uid, found $deleteMomentCount."
+        }
+        require(historyCellCount == 1 && historyCellFn != null) {
+            "Expected 1 HistoryCell function for Deleted badge, found $historyCellCount."
         }
 
-        val reducer = reducerMatches.single()
         val reducerCode = doc.copySlice(reducer.codeOffset, reducer.codeSize)
         val mutatorReqIds = listOf(
             stringIds.getValue("deletedMoments"),
@@ -623,7 +656,7 @@ internal object CommunityEnhancementsRewriter {
             val cl = HbcDecoder.decodeCreateClosure(reducerCode, pos, reducerCode.size, generatorsOnly = false)
             if (cl != null && cl.funcIdx in 0 until doc.functionCount && seenFuncIds.add(cl.funcIdx)) {
                 val cm = doc.readFunctionMeta(cl.funcIdx)
-                if (HbcDecoder.containsAllStringRefs(doc, cm, mutatorReqIds)) {
+                if (doc.containsAllStringRefs(cm, mutatorReqIds)) {
                     mutators.add(cm)
                 }
             }
@@ -634,11 +667,11 @@ internal object CommunityEnhancementsRewriter {
         }
 
         val sites = ArrayList<AppliedSite>(4)
-        sites.addAll(patchDeleteMomentSelfPassthrough(doc, stringIds, mutation).sites)
+        sites.addAll(patchDeleteMomentSelfPassthrough(doc, stringIds, deleteMomentFn, mutation).sites)
         for (mutator in mutators) {
             sites.addAll(patchDeletedMomentsMutator(doc, stringIds, mutator, mutation).sites)
         }
-        sites.addAll(patchHistoryCellDeletedBadge(doc, stringIds, mutation).sites)
+        sites.addAll(patchHistoryCellDeletedBadge(doc, stringIds, historyCellFn, mutation).sites)
         return RelocationResult(sites)
     }
 
@@ -651,25 +684,11 @@ internal object CommunityEnhancementsRewriter {
     private fun patchDeleteMomentSelfPassthrough(
         doc: HbcDocument,
         stringIds: Map<String, Int>,
+        orig: FunctionMeta,
         mutation: HermesMutation.KeepDeletedLockets,
     ): RelocationResult {
-        val deleteMomentV2Id = stringIds.getValue("deleteMomentV2")
-        val addDeletedMomentsId = stringIds.getValue("addDeletedMoments")
         val canonicalUidId = stringIds.getValue("canonical_uid")
         val deleteMomentId = stringIds.getValue("deleteMoment") // StringKind::String -> LoadConstString + GetByVal/PutByVal only!
-
-        val reqIds = listOf(deleteMomentV2Id, addDeletedMomentsId, canonicalUidId)
-        val matches = ArrayList<FunctionMeta>(1)
-        for (idx in 0 until doc.functionCount) {
-            val meta = doc.readFunctionMeta(idx)
-            if (HbcDecoder.containsAllStringRefs(doc, meta, reqIds)) {
-                matches.add(meta)
-            }
-        }
-        require(matches.size == 1) {
-            "Expected 1 deleteMoment generator referencing deleteMomentV2 + addDeletedMoments + canonical_uid, found ${matches.size}."
-        }
-        val orig = matches.single()
         require(!orig.overflowed && (orig.flags and FLAG_HAS_DEBUG_INFO) == 0) {
             "deleteMoment fn#${orig.index} uses unsupported header/debug flags."
         }
@@ -959,50 +978,18 @@ internal object CommunityEnhancementsRewriter {
     private fun patchHistoryCellDeletedBadge(
         doc: HbcDocument,
         stringIds: Map<String, Int>,
+        orig: FunctionMeta,
         mutation: HermesMutation.KeepDeletedLockets,
     ): RelocationResult {
-        val anchorNames = setOf(
-            "currentMomentIndex",
-            "shouldVideoPlay",
-            "VideoMoment",
-            "FadeInFastImage",
-            "AbusiveContentPreview",
-            "HistoryCellBottomData",
-            "item",
-        )
-        val resolvedAnchors = doc.resolveStringIds(anchorNames)
-        val missingAnchors = anchorNames.filter { it !in resolvedAnchors }
-        require(missingAnchors.isEmpty()) {
-            "HistoryCell anchor string(s) missing from bundle: ${missingAnchors.joinToString(", ")}."
-        }
-        val hcReqIds = listOf(
-            resolvedAnchors.getValue("currentMomentIndex"),
-            resolvedAnchors.getValue("shouldVideoPlay"),
-            resolvedAnchors.getValue("VideoMoment"),
-            resolvedAnchors.getValue("FadeInFastImage"),
-            resolvedAnchors.getValue("AbusiveContentPreview"),
-            resolvedAnchors.getValue("HistoryCellBottomData"),
-        )
-        val hcMatches = ArrayList<FunctionMeta>(1)
-        for (idx in 0 until doc.functionCount) {
-            val meta = doc.readFunctionMeta(idx)
-            if (HbcDecoder.containsAllStringRefs(doc, meta, hcReqIds)) {
-                hcMatches.add(meta)
-            }
-        }
-        require(hcMatches.size == 1) {
-            "Expected 1 HistoryCell function for Deleted badge, found ${hcMatches.size}."
-        }
-        val orig = hcMatches.single()
         require(!orig.overflowed && (orig.flags and FLAG_HAS_DEBUG_INFO) == 0) {
             "HistoryCell fn#${orig.index} uses unsupported header/debug flags."
         }
         val origCode = doc.copySlice(orig.codeOffset, orig.codeSize)
         val insns = decodeAll(origCode)
 
-        val itemId = resolvedAnchors.getValue("item")
-        val abusiveId = resolvedAnchors.getValue("AbusiveContentPreview")
-        val bottomDataId = resolvedAnchors.getValue("HistoryCellBottomData")
+        val itemId = stringIds.getValue("item")
+        val abusiveId = stringIds.getValue("AbusiveContentPreview")
+        val bottomDataId = stringIds.getValue("HistoryCellBottomData")
         val defaultId = stringIds.getValue("default")
         val viewId = stringIds.getValue("View")
         val textId = stringIds.getValue("Text")

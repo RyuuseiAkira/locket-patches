@@ -170,9 +170,8 @@ class HbcRewriterUtilsTest {
         val okCode = byteArrayOf(OP_LOAD_CONST_UNDEFINED, 0x00, OP_RET, 0x00)
         HbcRewriterUtils.requireSmallMutableFn(fakeMeta(), "okFn", rejectStackTopCalls = true, code = okCode)
 
-        assertFailsWith<IllegalArgumentException> {
-            HbcRewriterUtils.requireSmallMutableFn(fakeMeta(overflowed = true), "overflowFn")
-        }
+        // Overflowed functions without debug info are supported via LargeFuncHeader relocation.
+        HbcRewriterUtils.requireSmallMutableFn(fakeMeta(overflowed = true), "overflowFn")
         assertFailsWith<IllegalArgumentException> {
             HbcRewriterUtils.requireSmallMutableFn(fakeMeta(flags = FLAG_HAS_DEBUG_INFO), "debugFn")
         }
@@ -205,11 +204,11 @@ class HbcRewriterUtilsTest {
         )
         assertEquals(ScratchQuad(6, 7, 8, 9, 20), quad)
 
-        // Overflowing MAX_SMALL_FRAME_SIZE fails cleanly
-        val highRegCode = byteArrayOf(OP_MOV, 120.toByte(), 0x00, OP_RET, 0x00)
+        // Overflowing 8-bit Reg8 limit (255) fails cleanly
+        val highRegCode = byteArrayOf(OP_MOV, 245.toByte(), 0x00, OP_RET, 0x00)
         assertFailsWith<IllegalArgumentException> {
             HbcRewriterUtils.allocateFreshScratchRegs(
-                orig = fakeMeta(frameSize = MAX_SMALL_FRAME_SIZE),
+                orig = fakeMeta(frameSize = 250),
                 origCode = highRegCode,
                 count = 4,
                 callSlots = CALL2_OUTGOING_SLOTS,

@@ -59,7 +59,7 @@ class HermesHbc96Test {
                 HbcOpcodes.OP_CALL2, 0x04, 0x01, 0x02, 0x00,
                 HbcOpcodes.OP_RET, 0x04,
             )
-            functions.add(SyntheticFunction(nameId = fnId, code = prefix + seq))
+            functions.add(SyntheticFunction(nameId = fnId, code = prefix + seq, readCacheCount = 3))
             mutations.add(HermesMutation.RemoteConfigReturnConst(fnName, getter, keyName, opcode))
         }
 
@@ -168,7 +168,7 @@ class HermesHbc96Test {
         )
         val bundle = buildBundle(
             strings = listOf("androidGoldSubscriptionOverride", "getBoolean", "android_gold_subscription_override"),
-            functions = listOf(SyntheticFunction(nameId = 0, code = seq, useLargeHeader = true)),
+            functions = listOf(SyntheticFunction(nameId = 0, code = seq, useLargeHeader = true, readCacheCount = 1)),
         )
 
         val result = HermesPatcher.patch(

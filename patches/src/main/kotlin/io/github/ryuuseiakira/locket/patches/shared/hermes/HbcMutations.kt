@@ -3,6 +3,7 @@
 
 package io.github.ryuuseiakira.locket.patches.shared.hermes
 
+import java.io.OutputStream
 import kotlin.reflect.KClass
 
 private fun MutableSet<String>.addAllOf(vararg items: String) {
@@ -1651,6 +1652,8 @@ sealed class HermesMutation {
                 "deleteMoment", "deleteMomentV2", "Deleted",
                 "unsortedMoments", "filteredAndSorted",
                 "momentsByFriend", "splice",
+                "currentMomentIndex", "shouldVideoPlay", "VideoMoment",
+                "FadeInFastImage", "AbusiveContentPreview", "HistoryCellBottomData", "item",
                 "locket", ":", "VolumeKeyModule", "NativeModules", "addListener",
                 "JSON", "parse", "Object", "keys", "length",
                 "string", "object",
@@ -2368,10 +2371,30 @@ object HermesPatcher {
         patch(bundle, listOf(mutation))
 
     fun patchTagged(bundle: ByteArray, entries: List<TaggedMutation>): BatchPatchResult {
+        val (doc, appliedSites) = patchTaggedToDocument(bundle, entries, takeOwnership = false)
+        return BatchPatchResult(bytes = doc.toFinalBytes(), appliedSites = appliedSites)
+    }
+
+    fun patchTaggedToOutput(
+        bundle: ByteArray,
+        entries: List<TaggedMutation>,
+        openOutput: () -> OutputStream,
+        takeOwnership: Boolean = true,
+    ): List<AppliedSite> {
+        val (doc, appliedSites) = patchTaggedToDocument(bundle, entries, takeOwnership = takeOwnership)
+        openOutput().use { doc.writeFinalTo(it) }
+        return appliedSites
+    }
+
+    private fun patchTaggedToDocument(
+        bundle: ByteArray,
+        entries: List<TaggedMutation>,
+        takeOwnership: Boolean,
+    ): Pair<HbcDocument, List<AppliedSite>> {
         require(entries.isNotEmpty()) { "At least one Hermes mutation is required." }
 
         val dedupEntries = deduplicateSingletonEntries(entries)
-        val doc = HbcDocument.parse(bundle)
+        val doc = HbcDocument.parse(bundle, takeOwnership = takeOwnership)
         val failures = ArrayList<MutationFailure>()
 
         // 1. Pre-pass: repurpose exclusive non-overlapping string slots before resolving string IDs.
@@ -2426,7 +2449,7 @@ object HermesPatcher {
         }
         throwIfFailed(failures)
 
-        return BatchPatchResult(bytes = doc.toFinalBytes(), appliedSites = appliedSites)
+        return doc to appliedSites
     }
 
     internal fun hermesIdentifierHash(value: String): Int = HbcDocument.hermesIdentifierHash(value)

@@ -4,7 +4,6 @@
 package io.github.ryuuseiakira.locket.patches.shared.hermes
 
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcDocument.Companion.FLAG_HAS_DEBUG_INFO
-import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcDocument.Companion.MAX_SMALL_FRAME_SIZE
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_CREATE_CLOSURE
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_CREATE_CLOSURE_LONG_INDEX
 import io.github.ryuuseiakira.locket.patches.shared.hermes.HbcOpcodes.OP_CREATE_GENERATOR
@@ -308,8 +307,8 @@ internal object HbcRewriterUtils {
         rejectStackTopCalls: Boolean = false,
         code: ByteArray? = null,
     ) {
-        require(!fn.overflowed && (fn.flags and FLAG_HAS_DEBUG_INFO) == 0) {
-            "Expected non-overflowed small function without debug info for $label (fn#${fn.index})."
+        require((fn.flags and FLAG_HAS_DEBUG_INFO) == 0) {
+            "Expected function without debug info for $label (fn#${fn.index})."
         }
         if (rejectStackTopCalls) {
             val bytecode = requireNotNull(code) {
@@ -350,8 +349,8 @@ internal object HbcRewriterUtils {
         val base = maxReferencedReg(origCode, orig.frameSize) + 1
         val effectiveCallSlots = maxOf(callSlots, HbcOpcodes.maxFixedCallOutgoingSlots(origCode))
         val newFrameSize = maxOf(orig.frameSize, base + count + effectiveCallSlots)
-        require(newFrameSize <= MAX_SMALL_FRAME_SIZE) {
-            "Expanded frameSize=$newFrameSize for fn#${orig.index} exceeds SmallFuncHeader limit ($MAX_SMALL_FRAME_SIZE)."
+        require(newFrameSize <= 0xff) {
+            "Expanded frameSize=$newFrameSize for fn#${orig.index} exceeds 8-bit Reg8 limit (255)."
         }
         return ScratchQuad(base, base + 1, base + 2, base + 3, newFrameSize)
     }

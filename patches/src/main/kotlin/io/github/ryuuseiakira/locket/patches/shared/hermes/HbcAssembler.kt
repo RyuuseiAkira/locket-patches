@@ -498,6 +498,9 @@ internal class HbcAssembler(
         onError: Label,
     ): Triple<Int, Int, Int> {
         require(rTmp0 != rTmp1) { "emitSafeJsonParse requires distinct scratch registers (got r$rTmp0)." }
+        require(rInput != rTmp0 && rInput != rTmp1) {
+            "emitSafeJsonParse requires input r$rInput distinct from scratch registers r$rTmp0, r$rTmp1."
+        }
         val lblOk = createLabel("safeJsonParseOk")
         getGlobalObject(rTmp0)
         getProp(rTmp0, rTmp0, rTmp1, jsonStrId)

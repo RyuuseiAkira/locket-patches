@@ -82,13 +82,26 @@ internal object SimpleMutationsRewriter {
         require(matchCount == 1) {
             "Expected 1 patchable Call2 site in '${mutation.functionName}' for '${mutation.configKey}', found $matchCount."
         }
+        val retOpId = mutation.returnOpcode.toInt() and 0xff
+        val retOpLen = if (retOpId in HbcOpcodes.OPCODE_LENGTHS.indices) HbcOpcodes.OPCODE_LENGTHS[retOpId] else -1
+        require(retOpLen == 2) {
+            "RemoteConfigReturnConst requires a 2-byte LoadConst opcode (got 0x${retOpId.toString(16)} with len=$retOpLen)."
+        }
 
         val absOff = fn.codeOffset + matchedRelCallOff
         val rDstByte = matchedReturnReg.toByte()
-        doc.writeBytes(
-            absOff,
-            byteArrayOf(mutation.returnOpcode, rDstByte, OP_RET, rDstByte, OP_UNREACHABLE),
+        val patchBytes = byteArrayOf(mutation.returnOpcode, rDstByte, OP_RET, rDstByte, OP_UNREACHABLE)
+        val patchedCode = code.copyOf()
+        System.arraycopy(patchBytes, 0, patchedCode, matchedRelCallOff, patchBytes.size)
+        HbcValidator.validateFunction(
+            doc = doc,
+            code = patchedCode,
+            frameSize = fn.frameSize,
+            highestReadCacheIndex = fn.highestReadCacheIndex,
+            exceptionHandlers = HbcRelocator.readExceptionHandlers(doc, fn),
+            highestWriteCacheIndex = fn.highestWriteCacheIndex,
         )
+        doc.writeBytes(absOff, patchBytes)
 
         return AppliedSite(
             label = mutation.label,
