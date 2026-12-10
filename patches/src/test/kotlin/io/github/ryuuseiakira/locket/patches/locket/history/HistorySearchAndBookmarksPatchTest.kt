@@ -453,6 +453,7 @@ class HistorySearchAndBookmarksPatchTest {
                 HermesMutation.BookmarksVault(),
                 HermesMutation.VideoPlaybackControl(),
                 HermesMutation.KeepDeletedLockets(),
+                HermesMutation.CoverScreenLayout(),
             )
             val fwd = HermesPatcher.patch(rawBytes, batch)
             val rev = HermesPatcher.patch(rawBytes, batch.reversed())
@@ -520,7 +521,8 @@ class HistorySearchAndBookmarksPatchTest {
                     "useState", "mode", "m", "filter", "bookmark", "q", "media", "from", "all",
                     "TouchableOpacity", "Text", "View", "jsx", "jsxs",
                     "LocketVectorDrawable", "resourceName", "tintColor", "width", "height",
-                    "ic_heart", "ic_heart_outline", "ic_gold_heart", "ic_search", "ic_gold", "ic_close",
+                    "ic_heart", "ic_heart_outline", "ic_gold_heart", "ic_search", "ic_activity_sparkles", "ic_close",
+                    "layoutState", "active",
                     "rgba(0, 0, 0, 0.25)", "rgba(255, 255, 255, 0.2)", "#FFD700", "#FFFFFF", "600",
                     "Search", "B", "bookmarks", "slice", "activeOpacity", "hitSlop",
                     "onLongPress", "delayLongPress", "pill", "saved", "moment", "authUserId",
@@ -534,7 +536,7 @@ class HistorySearchAndBookmarksPatchTest {
             val hdrIdOpStrings = collectIdOpStrings(hdrCode)
             for (nonId in listOf(
                 "saved", "#FFD700", "#FFFFFF", "600", "rgba(0, 0, 0, 0.25)", "rgba(255, 255, 255, 0.2)",
-                "ic_heart", "ic_heart_outline", "ic_gold_heart", "ic_search", "ic_gold", "ic_close",
+                "ic_heart", "ic_heart_outline", "ic_gold_heart", "ic_search", "ic_activity_sparkles", "ic_close",
             )) {
                 assertFalse(
                     hdrStrs.getValue(nonId) in hdrIdOpStrings,

@@ -2200,7 +2200,7 @@ sealed class HermesMutation {
                 "friendFilterModalVisible", "setFriendFilterModalVisible",
                 "FlatList", "dismissableModalBackground", "Modal",
                 "jsx", "jsxs", "Pressable", "Text", "renderItem", "onPress",
-                "ic_search", "ic_heart", "ic_heart_outline", "ic_gold_heart", "ic_gold", "ic_close",
+                "ic_search", "ic_heart", "ic_heart_outline", "ic_gold_heart", "ic_activity_sparkles", "ic_close",
                 "resourceName", "width", "height", "#FFD700", "tintColor", "style",
                 "#FFFFFF", "color", "fontSize", "600", "fontWeight",
                 "Search", " ", "&", "Filter", "children", "bind",
@@ -2219,6 +2219,7 @@ sealed class HermesMutation {
                 "pill", "saved", "bm", "b", "s", "v", "m", "rev",
                 "moment", "authUserId", "user", "thumbnail_url", "video_url",
                 "vi", "p", "confirm", "function",
+                "layoutState", "active",
                 configKey, bookmarksKey,
             )
             out.addRNFBConfigStrings()

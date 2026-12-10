@@ -1717,6 +1717,8 @@ internal object HistorySearchAndBookmarksRewriter {
         val bookmarksId = stringIds.getValue("bookmarks")
         val filterKeyId = stringIds.getValue("filter")
         val pillKeyId = stringIds.getValue("pill")
+        val layoutStateId = stringIds.getValue("layoutState")
+        val activeId = stringIds.getValue("active")
         val savedKeyId = stringIds.getValue("saved")
         val momentKeyId = stringIds.getValue("moment")
         val authUserIdKeyId = stringIds.getValue("authUserId")
@@ -1734,7 +1736,7 @@ internal object HistorySearchAndBookmarksRewriter {
         val icGoldHeartId = stringIds.getValue("ic_gold_heart")
         val icHeartId = stringIds.getValue("ic_heart")
         val icSearchId = stringIds.getValue("ic_search")
-        val icGoldId = stringIds.getValue("ic_gold")
+        val icVipId = stringIds.getValue("ic_activity_sparkles")
         val icCloseId = stringIds.getValue("ic_close")
         val qId = stringIds.getValue("q")
         val mediaId = stringIds.getValue("media")
@@ -2031,6 +2033,15 @@ internal object HistorySearchAndBookmarksRewriter {
             asm.loadConstOp(OP_LOAD_CONST_FALSE, t1)
             asm.jStrictEqual(t0, t1, lblBuildModeRow)
 
+            // Hide Row 1 quick-action pill while Z Flip cover-screen layout is active
+            val lblAfterCoverCheck = asm.createLabel("hdrAfterCover_$idx")
+            asm.getGlobalObject(t0)
+            asm.getProp(t0, t0, t1, layoutStateId)
+            asm.jmpFalse(t0, lblAfterCoverCheck)
+            asm.getProp(t0, t0, t1, activeId)
+            asm.jmpTrue(t0, lblBuildModeRow)
+            asm.bind(lblAfterCoverCheck)
+
             extraHandlers.add(
                 emitHydrateGlobalJsonObject(
                     asm = asm,
@@ -2157,7 +2168,7 @@ internal object HistorySearchAndBookmarksRewriter {
             asm.getByVal(t0, rVipMap, t0)
             asm.jmpFalse(t0, lblVipIdle)
             emitPushQuickActionIcon(
-                iconNameId = icGoldId,
+                iconNameId = icVipId,
                 tintHexId = goldHexId,
                 tapAction = 8,
                 holdAction = null,
@@ -2166,7 +2177,7 @@ internal object HistorySearchAndBookmarksRewriter {
             asm.jmp(lblVipPush)
             asm.bind(lblVipIdle)
             emitPushQuickActionIcon(
-                iconNameId = icGoldId,
+                iconNameId = icVipId,
                 tintHexId = whiteHexId,
                 tapAction = 8,
                 holdAction = null,

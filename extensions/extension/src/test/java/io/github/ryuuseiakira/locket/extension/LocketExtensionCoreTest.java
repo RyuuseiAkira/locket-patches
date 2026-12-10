@@ -1142,6 +1142,21 @@ class LocketExtensionCoreTest {
                     new int[]{LocketGridDrawable.BTN_PILL_BOOKMARKS, LocketGridDrawable.BTN_PILL_SEARCH},
                     LocketGridDrawable.resolveTopPillIcons()
             );
+            assertEquals(0, LocketGridDrawable.resolveTopPillIcons(true).length);
+            assertArrayEquals(
+                    new int[]{LocketGridDrawable.BTN_PILL_BOOKMARKS, LocketGridDrawable.BTN_PILL_SEARCH},
+                    LocketGridDrawable.resolveTopPillIcons(false)
+            );
+
+            assertFalse(LocketGridDrawable.isCoverLayoutEnabled());
+            LocketPatchesSettings.setAppliedForTest(LocketPatchFeature.COVER_SCREEN_LAYOUT, true);
+            assertTrue(LocketGridDrawable.isCoverLayoutEnabled());
+            LocketPatchesSettings.setEnabled(null, LocketPatchFeature.COVER_SCREEN_LAYOUT, false);
+            assertFalse(LocketGridDrawable.isCoverLayoutEnabled());
+            LocketPatchesSettings.setEnabled(null, LocketPatchFeature.COVER_SCREEN_LAYOUT, true);
+            prefs.edit().putBoolean(LocketPatchesSettings.KEY_PAUSED, true).apply();
+            assertFalse(LocketGridDrawable.isCoverLayoutEnabled());
+            prefs.edit().putBoolean(LocketPatchesSettings.KEY_PAUSED, false).apply();
 
             LocketPatchesSettings.setOptionBoolean(null, LocketPatchOption.PILL_SHOW_BOOKMARKS_VIEW_ICON, false);
             assertArrayEquals(
@@ -1168,6 +1183,7 @@ class LocketExtensionCoreTest {
                     LocketGridDrawable.resolveTopPillIcons()
             );
         } finally {
+            LocketPatchesSettings.setAppliedForTest(LocketPatchFeature.COVER_SCREEN_LAYOUT, false);
             LocketPatchesSettings.setAppliedForTest(LocketPatchFeature.BOOKMARKS_VAULT, false);
             LocketPatchesSettings.setAppliedForTest(LocketPatchFeature.HISTORY_SEARCH_FILTER, false);
             LocketPatchesSettings.setPrefsForTest(null);

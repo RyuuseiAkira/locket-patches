@@ -897,7 +897,12 @@ public final class LocketGridDrawable extends Drawable {
      * Empty when master Pause is ON, master action pill is OFF, or every icon toggle is OFF.
      */
     public static int[] resolveTopPillIcons() {
-        if (LocketPatchesSettings.isPaused()
+        return resolveTopPillIcons(false);
+    }
+
+    static int[] resolveTopPillIcons(boolean coverModeActive) {
+        if (coverModeActive
+                || LocketPatchesSettings.isPaused()
                 || !LocketPatchesSettings.getOptionBoolean(LocketPatchOption.SHOW_MOMENT_ACTION_PILL)) {
             return new int[0];
         }
@@ -942,7 +947,9 @@ public final class LocketGridDrawable extends Drawable {
 
         int action = event.getActionMasked();
         int[] visibleIcons = resolveVisibleIcons();
-        int[] topPillIcons = captureStage != STAGE_MEDIA_SELECTED ? resolveTopPillIcons() : new int[0];
+        int[] topPillIcons = captureStage != STAGE_MEDIA_SELECTED
+                ? resolveTopPillIcons(isCoverModeActiveForPills(activity, null))
+                : new int[0];
         if (visibleIcons.length == 0) {
             if (drawerExpanded || drawerProgress > 0f) {
                 resetDrawerImmediate();
@@ -1227,10 +1234,22 @@ public final class LocketGridDrawable extends Drawable {
         longPressTriggered = false;
     }
 
-    private static boolean isCoverSwipeHeaderEnabled() {
+    static boolean isCoverLayoutEnabled() {
         return LocketPatchesSettings.isApplied(LocketPatchFeature.COVER_SCREEN_LAYOUT)
-                && LocketPatchesSettings.isActive(LocketPatchFeature.COVER_SCREEN_LAYOUT)
+                && LocketPatchesSettings.isActive(LocketPatchFeature.COVER_SCREEN_LAYOUT);
+    }
+
+    private static boolean isCoverSwipeHeaderEnabled() {
+        return isCoverLayoutEnabled()
                 && LocketPatchesSettings.getOptionBoolean(LocketPatchOption.COVER_SCREEN_SWIPE_DOWN_HEADER);
+    }
+
+    private static boolean isCoverModeActiveForPills(Activity activity, View fallbackView) {
+        if (!isCoverLayoutEnabled()) {
+            return false;
+        }
+        Activity hostActivity = activity != null ? activity : LocketLifecycle.getResumedActivity();
+        return isActivityInCoverMode(hostActivity, fallbackView);
     }
 
     private static boolean isActivityInCoverMode(Activity activity, View fallbackView) {
@@ -1564,7 +1583,7 @@ public final class LocketGridDrawable extends Drawable {
         previewView.getLocationOnScreen(loc);
         float d = drawable.density;
         if (isTopPillButton(button)) {
-            int[] topIcons = resolveTopPillIcons();
+            int[] topIcons = resolveTopPillIcons(isCoverModeActiveForPills(null, previewView));
             if (topIcons.length == 0) {
                 return false;
             }
@@ -2162,7 +2181,7 @@ public final class LocketGridDrawable extends Drawable {
                 && LocketPatchesSettings.isEnabled(LocketPatchFeature.CAMERA_GRID_OVERLAY);
         int[] visibleIcons = resolveVisibleIcons();
         boolean showDrawer = visibleIcons.length > 0;
-        int[] topPillIcons = resolveTopPillIcons();
+        int[] topPillIcons = resolveTopPillIcons(isCoverModeActiveForPills(null, host));
         boolean showTopPill = topPillIcons.length > 0;
         long nowMs = SystemClock.uptimeMillis();
         float[] timerState = computeCountdownState(timerStartMs, timerDurationMs, nowMs);
@@ -2215,7 +2234,7 @@ public final class LocketGridDrawable extends Drawable {
         }
 
         if (showHudPill) {
-            drawHudPill(canvas, (float) w, hudPillText, hudPillUntilMs - nowMs);
+            drawHudPill(canvas, (float) w, hudPillText, hudPillUntilMs - nowMs, showTopPill);
         }
 
         canvas.restore();
@@ -2763,7 +2782,7 @@ public final class LocketGridDrawable extends Drawable {
         }
     }
 
-    private void drawHudPill(Canvas canvas, float width, String label, long remainingMs) {
+    private void drawHudPill(Canvas canvas, float width, String label, long remainingMs, boolean topPillVisible) {
         if (label == null || label.isEmpty()) {
             return;
         }
@@ -2774,7 +2793,7 @@ public final class LocketGridDrawable extends Drawable {
         float pillW = textW + padH * 2f;
         float pillH = 28f * density;
         float cx = width * 0.5f;
-        float top = (resolveTopPillIcons().length > 0 ? 56f : 16f) * density;
+        float top = (topPillVisible ? 56f : 16f) * density;
         float left = cx - pillW * 0.5f;
         float r = pillH * 0.5f;
 
